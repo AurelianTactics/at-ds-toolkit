@@ -29,6 +29,16 @@ def test_missing_summary_parity_with_mixed_sentinels(sentinels_pd, sentinels_pl)
     )
 
 
+def test_missing_summary_parity_with_a_boolean_sentinel(sentinels_pd, sentinels_pl):
+    # Sentinels never apply to boolean columns, so only -999 counts here.
+    na_values = [True, -999]
+
+    pd.testing.assert_frame_equal(
+        polars_eda.missing_summary(sentinels_pl, na_values=na_values),
+        pandas_eda.missing_summary(sentinels_pd, na_values=na_values),
+    )
+
+
 def test_missing_summary_parity_on_empty_dataframe(empty_pd, empty_pl):
     pd.testing.assert_frame_equal(
         polars_eda.missing_summary(empty_pl),

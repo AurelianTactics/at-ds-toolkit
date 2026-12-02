@@ -36,19 +36,34 @@ def missing_summary(df: pd.DataFrame, na_values: list | None = None) -> pd.DataF
 
     Missing means null, NaN or NaT, plus any sentinel listed in
     ``na_values`` (for example ``[-999, ""]``). Each sentinel is checked
-    against every column; ``df`` itself is not changed.
+    against every column except boolean columns, where sentinels are never
+    applied; ``df`` itself is not changed.
 
     Displays the table and returns it. When nothing is missing, or ``df``
     has no rows, the table is empty but has the same columns.
     """
     if na_values is not None:
-        df = df.replace(na_values, float("nan"))
+        df = _sentinels_to_missing(df, na_values)
     n_missing = df.isna().sum()
     summary = pd.DataFrame({"n_missing": n_missing, "pct_missing": 100 * n_missing / len(df)})
     summary = summary[summary["n_missing"] > 0]
     summary = summary.sort_values("n_missing", ascending=False, kind="stable")
     display(summary)
     return summary
+
+
+def _sentinels_to_missing(df: pd.DataFrame, na_values: list) -> pd.DataFrame:
+    """Return a copy of df with every sentinel in na_values replaced by NaN.
+
+    Boolean columns are left alone: a sentinel such as ``True`` or ``1``
+    never turns a boolean value into missing.
+    """
+    df = df.copy()
+    for name in df.columns:
+        if not pd.api.types.is_bool_dtype(df[name]):
+            df[name] = df[name].replace(na_values, float("nan"))
+    return df
+
 
 def categorical_summary(df: pd.DataFrame) -> pd.DataFrame:
     """Show and return the categorical summary: one row per categorical column.

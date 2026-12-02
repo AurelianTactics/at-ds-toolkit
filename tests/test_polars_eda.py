@@ -124,6 +124,12 @@ def test_missing_summary_without_na_values_ignores_sentinels(sentinels_pl):
     pd.testing.assert_frame_equal(summary, expected)
 
 
+def test_missing_summary_never_applies_sentinels_to_a_boolean_column(sentinels_pl):
+    summary = polars_eda.missing_summary(sentinels_pl.select("flag"), na_values=[True, False])
+
+    assert summary.empty
+
+
 def test_missing_summary_does_not_modify_the_input(sentinels_pl):
     before = sentinels_pl.clone()
 
