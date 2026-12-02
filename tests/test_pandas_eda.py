@@ -592,6 +592,19 @@ def test_plot_numeric_by_target_with_a_string_target_leaves_out_rows_where_it_is
     pd.testing.assert_frame_equal(table, by_klass)
 
 
+@pytest.mark.parametrize("target", ["mean", "median"])
+def test_plot_numeric_by_target_with_a_target_named_like_a_table_column(target):
+    # Class 0 holds x 1 and 3, class 1 holds x 2 and 4.
+    df = pd.DataFrame({target: [0, 1, 0, 1], "x": [1.0, 2.0, 3.0, 4.0]})
+
+    table = pandas_eda.plot_numeric_by_target(df, target)
+
+    expected = pd.DataFrame(
+        {"feature": ["x", "x"], "class": [0, 1], "mean": [2.0, 3.0], "median": [2.0, 3.0]}
+    )
+    pd.testing.assert_frame_equal(table, expected)
+
+
 def test_plot_numeric_by_target_draws_one_violin_panel_per_feature_never_the_target(
     by_target_pd,
 ):

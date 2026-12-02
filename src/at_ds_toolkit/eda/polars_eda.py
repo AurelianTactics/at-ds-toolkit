@@ -516,14 +516,17 @@ def _means_and_medians_by_class(df: pl.DataFrame, target: str, columns: list[str
         return empty.astype({"mean": "float64", "median": "float64"})
     parts = []
     for name in columns:
-        stats = df.group_by(target).agg(
-            pl.col(name).mean().alias("mean"), pl.col(name).median().alias("median")
+        # Rename the two columns first, so a target named "mean" or "median"
+        # cannot clash with the statistics.
+        pair = df.select(pl.col(target).alias("class"), pl.col(name).alias("value"))
+        stats = pair.group_by("class").agg(
+            pl.col("value").mean().alias("mean"), pl.col("value").median().alias("median")
         )
-        stats = stats.sort(target)
+        stats = stats.sort("class")
         part = pd.DataFrame(
             {
                 "feature": name,
-                "class": stats[target].to_numpy(),
+                "class": stats["class"].to_numpy(),
                 "mean": stats["mean"].to_numpy(),
                 "median": stats["median"].to_numpy(),
             }
