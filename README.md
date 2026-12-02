@@ -14,6 +14,7 @@ Every function is written twice, in plain pandas and in plain polars, so each ca
 | Function | What it does |
 | --- | --- |
 | `overview(df)` | Prints the dataset's size, each column's dtype and non-missing count, memory use, and the number of duplicate rows. Returns nothing. |
+| `missing_summary(df, na_values=None)` | Shows and returns one row per column with missing values (`n_missing`, `pct_missing`), worst first. `na_values` lists sentinels such as `[-999, ""]` to count as missing. |
 | `numeric_summary(df, percentiles=None)` | Displays and returns one row per numeric column (integer or float): the `describe` statistics with the chosen percentiles (fractions, default `[0.25, 0.5, 0.75]`), plus `n_zeros` and `n_unique`. |
 
 `notebooks/eda_demo.ipynb` runs every function from both modules on seaborn's Titanic dataset.
