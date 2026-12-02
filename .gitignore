@@ -1,0 +1,10 @@
+# Environment
+.venv/
+
+# Caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Notebook checkpoints
+.ipynb_checkpoints/
