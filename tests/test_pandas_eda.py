@@ -653,19 +653,25 @@ def test_plot_numeric_by_target_names_a_column_it_cannot_use(
         pandas_eda.plot_numeric_by_target(by_target_pd, target, columns=columns)
 
 
-def test_plot_numeric_by_target_with_no_numeric_features_prints_and_draws_nothing(
+def test_plot_numeric_by_target_with_no_numeric_features_displays_the_empty_table_and_draws_nothing(
     by_target_pd, capsys
 ):
     pandas_eda.plot_numeric_by_target(by_target_pd[["survived", "klass", "name"]], "survived")
 
-    assert capsys.readouterr().out.strip() == "No numeric features to plot."
+    out = capsys.readouterr().out
+    assert out.startswith("No numeric features to plot.\n")
+    assert "Columns: [feature, class, mean, median]" in out
     assert plt.get_fignums() == []
 
 
-def test_plot_numeric_by_target_with_no_rows_prints_and_draws_nothing(by_target_pd, capsys):
+def test_plot_numeric_by_target_with_no_rows_displays_the_empty_table_and_draws_nothing(
+    by_target_pd, capsys
+):
     pandas_eda.plot_numeric_by_target(by_target_pd.head(0), "survived")
 
-    assert capsys.readouterr().out.strip() == "No rows to plot."
+    out = capsys.readouterr().out
+    assert out.startswith("No rows to plot.\n")
+    assert "Columns: [feature, class, mean, median]" in out
     assert plt.get_fignums() == []
 
 

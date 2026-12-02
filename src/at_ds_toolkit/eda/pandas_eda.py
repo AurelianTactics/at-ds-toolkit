@@ -360,6 +360,8 @@ def plot_numeric_by_target(
     ``mean`` and ``median`` of the feature's non-missing values in that class.
 
     Rows where the target is missing are left out of the plot and the table.
+    With no numeric features or no rows, prints a one-line message, draws
+    nothing, and displays and returns the empty table.
     """
     if target not in df.columns:
         raise ValueError(f"Column {target!r} is not in the DataFrame.")
@@ -368,22 +370,24 @@ def plot_numeric_by_target(
         columns = features
     else:
         _check_columns(df, columns, features, "numeric feature")
-    rows = df[df[target].notna()]
-    table = _means_and_medians_by_class(rows, target, columns)
+    with_target = df[df[target].notna()]
+    table = _means_and_medians_by_class(with_target, target, columns)
     if not columns:
         print("No numeric features to plot.")
+        display(table)
         return table
-    if len(rows) == 0:
+    if len(with_target) == 0:
         print("No rows to plot.")
+        display(table)
         return table
 
     # Classes become text so seaborn treats them as categories, in sorted order.
-    labels = rows[target].astype(str)
+    class_names = with_target[target].astype(str)
     classes = [str(value) for value in table["class"].unique()]
     fig, axes = _plot_grid(len(columns))
     for ax, name in zip(axes, columns):
-        if rows[name].notna().any():
-            sns.violinplot(x=labels, y=rows[name], order=classes, ax=ax)
+        if with_target[name].notna().any():
+            sns.violinplot(x=class_names, y=with_target[name], order=classes, ax=ax)
             ax.set_title(name)
         else:
             ax.set_title(f"{name} (all missing)")

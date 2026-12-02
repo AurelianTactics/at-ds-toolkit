@@ -467,6 +467,9 @@ def plot_numeric_by_target(
     When more than ``max_rows`` rows have a target, the violins are drawn
     from a seeded random sample of ``max_rows`` of them (the same sample on
     every run) and the figure title says "sample of N of M rows".
+
+    With no numeric features or no rows, prints a one-line message, draws
+    nothing, and displays and returns the empty table.
     """
     if target not in df.columns:
         raise ValueError(f"Column {target!r} is not in the DataFrame.")
@@ -475,31 +478,33 @@ def plot_numeric_by_target(
         columns = features
     else:
         _check_columns(df, columns, features, "numeric feature")
-    # NaN becomes null, so it counts as missing; then drop rows with no target.
-    rows = df.select(target, *columns).with_columns(cs.float().fill_nan(None))
-    rows = rows.filter(pl.col(target).is_not_null())
-    table = _means_and_medians_by_class(rows, target, columns)
+    # Turn NaN into missing (null) so polars matches pandas; then drop rows with no target.
+    with_target = df.select(target, *columns).with_columns(cs.float().fill_nan(None))
+    with_target = with_target.filter(pl.col(target).is_not_null())
+    table = _means_and_medians_by_class(with_target, target, columns)
     if not columns:
         print("No numeric features to plot.")
+        display(table)
         return table
-    if rows.height == 0:
+    if with_target.height == 0:
         print("No rows to plot.")
+        display(table)
         return table
 
-    sample = _sample_rows(rows, max_rows)
+    sample = _sample_rows(with_target, max_rows)
     # Classes become text so seaborn treats them as categories, in sorted order.
-    labels = [str(value) for value in sample[target]]
+    class_names = [str(value) for value in sample[target]]
     classes = [str(value) for value in table["class"].unique()]
     fig, axes = _plot_grid(len(columns))
     for ax, name in zip(axes, columns):
         if sample[name].null_count() < sample.height:
-            sns.violinplot(x=labels, y=sample[name].to_numpy(), order=classes, ax=ax)
+            sns.violinplot(x=class_names, y=sample[name].to_numpy(), order=classes, ax=ax)
             ax.set_title(name)
         else:
             ax.set_title(f"{name} (all missing)")
         ax.set_xlabel(target)
-    if sample.height < rows.height:
-        fig.suptitle(_sample_note(sample.height, rows.height))
+    if sample.height < with_target.height:
+        fig.suptitle(_sample_note(sample.height, with_target.height))
     fig.tight_layout()
     display(table)
     return table
