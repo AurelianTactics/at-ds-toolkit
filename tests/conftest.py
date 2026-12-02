@@ -7,9 +7,24 @@ so the expected values worked out by hand apply to both.
 import math
 from datetime import datetime
 
-import pandas as pd
-import polars as pl
-import pytest
+import matplotlib
+
+# Plot tests draw with matplotlib's non-interactive Agg backend. It is chosen
+# before pyplot is imported anywhere, so no window ever opens.
+matplotlib.use("Agg")
+
+import matplotlib.pyplot as plt  # noqa: E402
+import pandas as pd  # noqa: E402
+import polars as pl  # noqa: E402
+import pytest  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def close_figures():
+    """Close every figure after each test so figures do not pile up."""
+    yield
+    plt.close("all")
+
 
 NAN = float("nan")
 
@@ -228,12 +243,18 @@ def gaps_pl():
     return pl.DataFrame(GAPS)
 
 
-@pytest.fixture
-def agg_backend():
-    """Draw on matplotlib's non-interactive backend, closing every figure afterwards."""
-    import matplotlib
-    import matplotlib.pyplot as plt
+# --- distribution plots ------------------------------------------------------
 
-    matplotlib.use("Agg")
-    yield
-    plt.close("all")
+# Twelve numeric columns, x0 to x11, of ten rows each: enough for a grid of
+# several rows of panels.
+WIDE = {f"x{i}": [float(i * row) for row in range(10)] for i in range(12)}
+
+
+@pytest.fixture
+def wide_pd():
+    return pd.DataFrame(WIDE)
+
+
+@pytest.fixture
+def wide_pl():
+    return pl.DataFrame(WIDE)
