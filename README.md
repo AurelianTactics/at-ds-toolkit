@@ -17,6 +17,8 @@ Every function is written twice, in plain pandas and in plain polars, so each ca
 | `missing_summary(df, na_values=None)` | Shows and returns one row per column with missing values (`n_missing`, `pct_missing`), worst first. `na_values` lists sentinels such as `[-999, ""]` to count as missing. |
 | `numeric_summary(df, percentiles=None)` | Shows and returns one row per numeric column (integer or float): the `describe` statistics with the chosen percentiles (fractions, default `[0.25, 0.5, 0.75]`), plus `n_zeros` and `n_unique`. |
 | `categorical_summary(df)` | Shows and returns one row per categorical column (string, category, boolean): `n_unique` distinct non-missing values, the most frequent value `top` (ties go to the value that sorts first) and `top_pct`, its percent of all rows. |
+| `top_correlations(df, n=10)` | Shows and returns the `n` most strongly correlated pairs of numeric columns (`column_a`, `column_b`, `correlation`), strongest first by absolute value, each pair once. Pearson, from the rows where both values are present; constant columns and undefined pairs are left out. |
+| `plot_correlation_heatmap(df)` | Draws the same correlations as a lower-triangle heatmap on a fixed -1 to 1 scale. Returns nothing. |
 
 `notebooks/eda_demo.ipynb` runs every function from both modules on seaborn's Titanic dataset.
 
