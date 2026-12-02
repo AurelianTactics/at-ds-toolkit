@@ -150,3 +150,66 @@ def _categorical_columns(df: pl.DataFrame) -> list[str]:
     """
     kinds = cs.string() | cs.categorical() | cs.enum() | cs.boolean() | cs.by_dtype(pl.Null)
     return df.select(kinds).columns
+
+
+def numeric_summary(df: pl.DataFrame, percentiles: list[float] | None = None) -> pd.DataFrame:
+    """Display and return the numeric summary of a dataset, as a pandas DataFrame.
+
+    One row per numeric column (integer or float; booleans are not numeric),
+    indexed by column name. The columns match pandas ``describe``: count of
+    non-missing values, mean, std, min, the percentiles and max, then
+    ``n_zeros`` (values equal to zero) and ``n_unique`` (distinct
+    non-missing values). As in pandas, null and NaN both count as missing,
+    std is the sample standard deviation, and percentiles use linear
+    interpolation.
+
+    ``percentiles`` are fractions between 0 and 1, as in ``describe``,
+    e.g. ``[0.01, 0.99]``. The default is ``[0.25, 0.5, 0.75]``. Only the
+    requested percentiles appear, labelled as ``describe`` labels them ('1%').
+
+    With no numeric columns, or no rows, the table is empty but has the
+    usual columns.
+    """
+    if percentiles is None:
+        percentiles = [0.25, 0.5, 0.75]
+    columns = _numeric_summary_columns(percentiles)
+    names = _numeric_columns(df)
+    if df.height == 0 or not names:
+        summary = pd.DataFrame(columns=columns)
+    else:
+        rows = {name: _numeric_statistics(df[name], percentiles) for name in names}
+        summary = pd.DataFrame.from_dict(rows, orient="index", columns=columns, dtype="float64")
+        summary = summary.astype({"n_zeros": "int64", "n_unique": "int64"})
+    display(summary)
+    return summary
+
+
+def _numeric_statistics(column: pl.Series, percentiles: list[float]) -> list:
+    """One numeric column's row of the numeric summary, ignoring null and NaN.
+
+    In table order: count, mean, std, min, the percentiles (sorted, as
+    ``describe`` sorts them), max, n_zeros, n_unique. Statistics that do
+    not exist (the mean of no values, the std of one value) are None.
+    """
+    values = column.fill_nan(None).drop_nulls()
+    return [
+        values.len(),
+        values.mean(),
+        values.std(),
+        values.min(),
+        *[values.quantile(p, interpolation="linear") for p in sorted(percentiles)],
+        values.max(),
+        (values == 0).sum(),
+        values.n_unique(),
+    ]
+
+
+def _numeric_summary_columns(percentiles: list[float]) -> list[str]:
+    """Column names of a numeric summary, with percentiles labelled as pandas ``describe`` does."""
+    describe_names = pd.DataFrame({"x": [0.0]}).describe(percentiles=percentiles).index
+    return list(describe_names) + ["n_zeros", "n_unique"]
+
+
+def _numeric_columns(df: pl.DataFrame) -> list[str]:
+    """Names of the numeric columns: integer or float dtype, not boolean or decimal."""
+    return [name for name, dtype in df.schema.items() if dtype.is_integer() or dtype.is_float()]
