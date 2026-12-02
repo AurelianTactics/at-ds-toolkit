@@ -2,7 +2,10 @@
 
 import re
 
-from at_ds_toolkit.eda import polars_eda
+import pandas as pd
+import pytest
+
+from at_ds_toolkit.eda import pandas_eda, polars_eda
 
 
 def column_line(out, column):
@@ -66,3 +69,98 @@ def test_overview_on_single_row(single_row_pl, capsys):
     assert "Rows: 1" in out
     assert column_line(out, "age") == ("Int64", 1)
     assert "Duplicate rows: 0" in out
+
+
+# --- numeric_summary -------------------------------------------------------
+
+
+def test_numeric_summary_gives_describe_statistics_zeros_and_unique_counts(
+    numbers_pl, numbers_summary
+):
+    summary = polars_eda.numeric_summary(numbers_pl)
+
+    assert isinstance(summary, pd.DataFrame)
+    pd.testing.assert_frame_equal(summary, numbers_summary, check_dtype=False)
+
+
+def test_numeric_summary_ignores_boolean_datetime_and_string_columns(numbers_pl):
+    summary = polars_eda.numeric_summary(numbers_pl)
+
+    assert list(summary.index) == ["visits", "price", "constant", "unrecorded"]
+
+
+def test_numeric_summary_shows_only_the_requested_percentiles(numbers_pl):
+    summary = polars_eda.numeric_summary(numbers_pl, percentiles=[0.01, 0.99])
+
+    assert list(summary.columns) == [
+        "count", "mean", "std", "min", "1%", "99%", "max", "n_zeros", "n_unique"
+    ]
+    # visits sorted 0 0 0 1 2 3 4 5 6 9: 99% at position 8.91 -> 6 + 0.91 * 3.
+    assert summary.loc["visits", "1%"] == pytest.approx(0.0)
+    assert summary.loc["visits", "99%"] == pytest.approx(8.73)
+    # price sorted 0 0 1.5 2.5 2.5 4.5 6.5 8.5: 99% at 6.93 -> 6.5 + 0.93 * 2.
+    assert summary.loc["price", "99%"] == pytest.approx(8.36)
+
+
+def test_numeric_summary_with_no_numeric_columns_is_empty(numbers_pl, numbers_summary):
+    summary = polars_eda.numeric_summary(numbers_pl.select("member", "joined", "city"))
+
+    assert len(summary) == 0
+    assert list(summary.columns) == list(numbers_summary.columns)
+
+
+def test_numeric_summary_with_no_rows_is_empty(numbers_pl, numbers_summary):
+    summary = polars_eda.numeric_summary(numbers_pl.head(0))
+
+    assert len(summary) == 0
+    assert list(summary.columns) == list(numbers_summary.columns)
+
+
+def test_numeric_summary_on_single_row(numbers_pl):
+    summary = polars_eda.numeric_summary(numbers_pl.head(1))
+
+    nan = float("nan")
+    expected = pd.DataFrame.from_dict(
+        {
+            "visits": [1, 0, nan, 0, 0, 0, 0, 0, 1, 1],
+            "price": [1, 1.5, nan, 1.5, 1.5, 1.5, 1.5, 1.5, 0, 1],
+            "constant": [1, 7, nan, 7, 7, 7, 7, 7, 0, 1],
+            "unrecorded": [0, nan, nan, nan, nan, nan, nan, nan, 0, 0],
+        },
+        orient="index",
+        columns=["count", "mean", "std", "min", "25%", "50%", "75%", "max", "n_zeros", "n_unique"],
+    )
+    pd.testing.assert_frame_equal(summary, expected, check_dtype=False)
+
+
+def test_numeric_summary_displays_the_table(numbers_pl, capsys):
+    polars_eda.numeric_summary(numbers_pl)
+
+    out = capsys.readouterr().out
+    assert "n_unique" in out
+    assert "visits" in out
+
+
+@pytest.mark.parametrize("percentiles", [None, [0.99, 0.01, 0.5], [0.025, 1 / 3]])
+def test_numeric_summary_parity(numbers_pd, numbers_pl, percentiles):
+    expected = pandas_eda.numeric_summary(numbers_pd, percentiles=percentiles)
+
+    summary = polars_eda.numeric_summary(numbers_pl, percentiles=percentiles)
+
+    pd.testing.assert_frame_equal(summary, expected)
+
+
+def test_numeric_summary_parity_on_single_row(numbers_pd, numbers_pl):
+    expected = pandas_eda.numeric_summary(numbers_pd.head(1))
+
+    summary = polars_eda.numeric_summary(numbers_pl.head(1))
+
+    pd.testing.assert_frame_equal(summary, expected)
+
+
+def test_numeric_summary_parity_with_no_rows(numbers_pd, numbers_pl):
+    expected = pandas_eda.numeric_summary(numbers_pd.head(0))
+
+    summary = polars_eda.numeric_summary(numbers_pl.head(0))
+
+    pd.testing.assert_frame_equal(summary, expected)

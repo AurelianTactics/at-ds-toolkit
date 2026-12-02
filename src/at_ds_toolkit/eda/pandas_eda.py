@@ -4,6 +4,7 @@ Mirrored by polars_eda.py: same function names, same arguments (see ADR 0001).
 """
 
 import pandas as pd
+from IPython.display import display
 
 
 def overview(df: pd.DataFrame) -> None:
@@ -18,3 +19,47 @@ def overview(df: pd.DataFrame) -> None:
     """
     df.info(memory_usage="deep")
     print(f"Duplicate rows: {df.duplicated().sum()}")
+
+
+def numeric_summary(df: pd.DataFrame, percentiles: list[float] | None = None) -> pd.DataFrame:
+    """Display and return the numeric summary of a dataset.
+
+    One row per numeric column (integer or float; booleans are not numeric),
+    indexed by column name. The columns are pandas ``describe`` statistics,
+    count of non-missing values, mean, std, min, the percentiles and max,
+    then ``n_zeros`` (values equal to zero) and ``n_unique`` (distinct
+    non-missing values).
+
+    ``percentiles`` are fractions between 0 and 1, as in ``describe``,
+    e.g. ``[0.01, 0.99]``. The default is ``[0.25, 0.5, 0.75]``. Only the
+    requested percentiles appear, labelled as ``describe`` labels them ('1%').
+
+    With no numeric columns, or no rows, the table is empty but has the
+    usual columns.
+    """
+    if percentiles is None:
+        percentiles = [0.25, 0.5, 0.75]
+    numeric = df[_numeric_columns(df)]
+    if numeric.empty:
+        summary = pd.DataFrame(columns=_numeric_summary_columns(percentiles))
+    else:
+        summary = numeric.describe(percentiles=percentiles).T
+        summary["n_zeros"] = (numeric == 0).sum()
+        summary["n_unique"] = numeric.nunique()
+    display(summary)
+    return summary
+
+
+def _numeric_summary_columns(percentiles: list[float]) -> list[str]:
+    """Column names of a numeric summary, with percentiles labelled as ``describe`` does."""
+    describe_names = pd.DataFrame({"x": [0.0]}).describe(percentiles=percentiles).index
+    return list(describe_names) + ["n_zeros", "n_unique"]
+
+
+def _numeric_columns(df: pd.DataFrame) -> list[str]:
+    """Names of the numeric columns: integer or float dtype, not boolean."""
+    return [
+        name
+        for name in df.columns
+        if pd.api.types.is_integer_dtype(df[name]) or pd.api.types.is_float_dtype(df[name])
+    ]
