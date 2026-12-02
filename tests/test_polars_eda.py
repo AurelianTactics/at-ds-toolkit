@@ -124,6 +124,12 @@ def test_missing_summary_without_na_values_ignores_sentinels(sentinels_pl):
     pd.testing.assert_frame_equal(summary, expected)
 
 
+def test_missing_summary_never_applies_sentinels_to_a_boolean_column(sentinels_pl):
+    summary = polars_eda.missing_summary(sentinels_pl.select("flag"), na_values=[True, False])
+
+    assert summary.empty
+
+
 def test_missing_summary_does_not_modify_the_input(sentinels_pl):
     before = sentinels_pl.clone()
 
@@ -147,6 +153,7 @@ def test_missing_summary_on_empty_dataframe_is_empty(empty_pl):
     assert summary.empty
     assert list(summary.columns) == ["n_missing", "pct_missing"]
 
+
 # --- categorical_summary ---
 
 
@@ -160,6 +167,12 @@ def test_categorical_summary_tie_goes_to_value_that_sorts_first(passengers_pl):
     summary = polars_eda.categorical_summary(passengers_pl)
 
     assert categorical_row(summary, "sex") == (2, "female", 50.0)
+
+
+def test_categorical_summary_tie_ignores_the_declared_category_order(shirts_pl):
+    summary = polars_eda.categorical_summary(shirts_pl)
+
+    assert categorical_row(summary, "size") == (3, "large", 37.5)
 
 
 def test_categorical_summary_includes_boolean_column(passengers_pl):
@@ -480,7 +493,7 @@ def panel_titles():
 
 
 def bars(panel):
-    """Read a bar chart panel's (label, count) pairs, top to bottom."""
+    """Read a bar plot panel's (label, count) pairs, top to bottom."""
     labels = [label.get_text() for label in panel.get_yticklabels()]
     counts = [bar.get_width() for bar in panel.patches]
     return list(zip(labels, counts))
@@ -597,6 +610,12 @@ def test_plot_categorical_distributions_draws_boolean_and_category_columns(passe
     assert bars(klass) == [("Third", 5), ("First", 3), ("Second", 2)]
 
 
+def test_plot_categorical_distributions_tie_ignores_the_declared_category_order(shirts_pl):
+    polars_eda.plot_categorical_distributions(shirts_pl, top_n=1)
+
+    assert bars(drawn_panels()[0]) == [("large", 3)]
+
+
 def test_plot_categorical_distributions_counts_all_rows_of_a_large_frame():
     # 150,000 rows, more than the histograms' default max_rows: counts are exact.
     df = pl.DataFrame({"size": ["small"] * 90_000 + ["large"] * 60_000})
@@ -662,6 +681,19 @@ def test_plot_numeric_by_target_with_a_string_target_leaves_out_rows_where_it_is
     pd.testing.assert_frame_equal(table, by_klass)
 
 
+@pytest.mark.parametrize("target", ["mean", "median"])
+def test_plot_numeric_by_target_with_a_target_named_like_a_table_column(target):
+    # Class 0 holds x 1 and 3, class 1 holds x 2 and 4.
+    df = pl.DataFrame({target: [0, 1, 0, 1], "x": [1.0, 2.0, 3.0, 4.0]})
+
+    table = polars_eda.plot_numeric_by_target(df, target)
+
+    expected = pd.DataFrame(
+        {"feature": ["x", "x"], "class": [0, 1], "mean": [2.0, 3.0], "median": [2.0, 3.0]}
+    )
+    pd.testing.assert_frame_equal(table, expected)
+
+
 def test_plot_numeric_by_target_draws_one_violin_panel_per_feature_never_the_target(
     by_target_pl,
 ):
@@ -720,19 +752,25 @@ def test_plot_numeric_by_target_names_a_column_it_cannot_use(
         polars_eda.plot_numeric_by_target(by_target_pl, target, columns=columns)
 
 
-def test_plot_numeric_by_target_with_no_numeric_features_prints_and_draws_nothing(
+def test_plot_numeric_by_target_with_no_numeric_features_displays_the_empty_table_and_draws_nothing(
     by_target_pl, capsys
 ):
     polars_eda.plot_numeric_by_target(by_target_pl.select("survived", "klass", "name"), "survived")
 
-    assert capsys.readouterr().out.strip() == "No numeric features to plot."
+    out = capsys.readouterr().out
+    assert out.startswith("No numeric features to plot.\n")
+    assert "Columns: [feature, class, mean, median]" in out
     assert plt.get_fignums() == []
 
 
-def test_plot_numeric_by_target_with_no_rows_prints_and_draws_nothing(by_target_pl, capsys):
+def test_plot_numeric_by_target_with_no_rows_displays_the_empty_table_and_draws_nothing(
+    by_target_pl, capsys
+):
     polars_eda.plot_numeric_by_target(by_target_pl.head(0), "survived")
 
-    assert capsys.readouterr().out.strip() == "No rows to plot."
+    out = capsys.readouterr().out
+    assert out.startswith("No rows to plot.\n")
+    assert "Columns: [feature, class, mean, median]" in out
     assert plt.get_fignums() == []
 
 

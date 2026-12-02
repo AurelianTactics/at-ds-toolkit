@@ -41,7 +41,7 @@ def overview(df: pl.DataFrame) -> None:
 
 
 def missing_summary(df: pl.DataFrame, na_values: list | None = None) -> pd.DataFrame:
-    """Show and return the missing summary of a dataset.
+    """Display and return the missing summary of a dataset.
 
     One row per column that has at least one missing value, indexed by
     column name, sorted by ``n_missing`` descending (ties keep column order):
@@ -52,14 +52,15 @@ def missing_summary(df: pl.DataFrame, na_values: list | None = None) -> pd.DataF
     Missing means null or NaN (both are counted, as in pandas), plus any
     sentinel listed in ``na_values`` (for example ``[-999, ""]``). Number
     sentinels are checked against integer and float columns, text sentinels
-    against string and categorical columns; ``df`` itself is not changed.
+    against string and categorical columns. Sentinels are never applied to
+    boolean columns. ``df`` itself is not changed.
 
     Displays the table and returns it as a pandas DataFrame, shaped like
     the pandas module's result. When nothing is missing, or ``df`` has no
     rows, the table is empty but has the same columns.
     """
     if na_values is not None:
-        df = _blank_sentinels(df, na_values)
+        df = _sentinels_to_missing(df, na_values)
     n_missing = pd.Series({name: _n_missing(df[name]) for name in df.columns}, dtype="int64")
     summary = pd.DataFrame({"n_missing": n_missing, "pct_missing": 100 * n_missing / df.height})
     summary = summary[summary["n_missing"] > 0]
@@ -68,26 +69,30 @@ def missing_summary(df: pl.DataFrame, na_values: list | None = None) -> pd.DataF
     return summary
 
 
-def _blank_sentinels(df: pl.DataFrame, na_values: list) -> pl.DataFrame:
+def _sentinels_to_missing(df: pl.DataFrame, na_values: list) -> pl.DataFrame:
     """Return a copy of df with every sentinel in na_values replaced by null.
 
     Number sentinels apply to integer and float columns, text sentinels to
     string and categorical columns. Boolean and other columns are left alone,
-    as pandas ``replace`` leaves them. Comparing a column with a sentinel of
-    the wrong kind raises in polars, which is why the sentinels are split.
+    as in the pandas module. Comparing a column with a sentinel of the wrong
+    kind raises in polars, which is why the sentinels are split.
     """
     numbers = [v for v in na_values if isinstance(v, (int, float)) and not isinstance(v, bool)]
     texts = [v for v in na_values if isinstance(v, str)]
-    blanked = []
+    replaced = []
     for name, dtype in df.schema.items():
+        column = pl.col(name)
         if (dtype.is_integer() or dtype.is_float()) and numbers:
-            is_sentinel = pl.any_horizontal([pl.col(name) == v for v in numbers])
+            # True where the value equals any of the number sentinels.
+            is_sentinel = pl.any_horizontal([column == number for number in numbers])
         elif (dtype == pl.String or dtype == pl.Categorical or dtype == pl.Enum) and texts:
-            is_sentinel = pl.col(name).is_in(texts)
+            is_sentinel = column.is_in(texts)
         else:
             continue
-        blanked.append(pl.when(is_sentinel).then(None).otherwise(pl.col(name)).alias(name))
-    return df.with_columns(blanked)
+        # In pandas terms: column.mask(is_sentinel), i.e. null where is_sentinel, else the value.
+        without_sentinels = pl.when(is_sentinel).then(None).otherwise(column)
+        replaced.append(without_sentinels.alias(name))
+    return df.with_columns(replaced)
 
 
 def _n_missing(column: pl.Series) -> int:
@@ -106,15 +111,16 @@ def _format_bytes(n_bytes: float) -> str:
         n_bytes /= 1024
     return f"{n_bytes:.1f} TB"
 
+
 def categorical_summary(df: pl.DataFrame) -> pd.DataFrame:
-    """Show and return the categorical summary: one row per categorical column.
+    """Display and return the categorical summary: one row per categorical column.
 
     Categorical columns are string, category and boolean columns. The table
     is a pandas DataFrame indexed by column name, with:
 
     - ``n_unique``: the number of distinct non-missing values
     - ``top``: the most frequent non-missing value; on a tie, the value that
-      sorts first
+      sorts first as text, whatever the declared order of the categories
     - ``top_pct``: the percent of all rows (0 to 100) holding ``top``
 
     For an all-missing column, ``n_unique`` is 0 and ``top`` and ``top_pct``
@@ -125,11 +131,9 @@ def categorical_summary(df: pl.DataFrame) -> pd.DataFrame:
     columns = _categorical_columns(df) if df.height > 0 else []
     names, n_unique, top, top_pct = [], [], [], []
     for name in columns:
-        values = df[name].drop_nulls()
-        # Most frequent first; among equal counts, the value that sorts first.
-        counts = values.value_counts().sort(["count", name], descending=[True, False])
+        counts = _top_counts(df[name], 1)
         names.append(name)
-        n_unique.append(values.n_unique())
+        n_unique.append(df[name].drop_nulls().n_unique())
         if counts.height == 0:
             top.append(None)
             top_pct.append(float("nan"))
@@ -176,36 +180,44 @@ def numeric_summary(df: pl.DataFrame, percentiles: list[float] | None = None) ->
     """
     if percentiles is None:
         percentiles = [0.25, 0.5, 0.75]
-    columns = _numeric_summary_columns(percentiles)
     names = _numeric_columns(df)
     if df.height == 0 or not names:
-        summary = pd.DataFrame(columns=columns)
+        summary = pd.DataFrame(columns=_numeric_summary_columns(percentiles))
     else:
         rows = {name: _numeric_statistics(df[name], percentiles) for name in names}
-        summary = pd.DataFrame.from_dict(rows, orient="index", columns=columns, dtype="float64")
+        summary = pd.DataFrame.from_dict(rows, orient="index", dtype="float64")
         summary = summary.astype({"n_zeros": "int64", "n_unique": "int64"})
     display(summary)
     return summary
 
 
-def _numeric_statistics(column: pl.Series, percentiles: list[float]) -> list:
+def _numeric_statistics(column: pl.Series, percentiles: list[float]) -> dict:
     """One numeric column's row of the numeric summary, ignoring null and NaN.
 
-    In table order: count, mean, std, min, the percentiles (sorted, as
-    ``describe`` sorts them), max, n_zeros, n_unique. Statistics that do
-    not exist (the mean of no values, the std of one value) are None.
+    Returns a dict from table column name to value, in table order: count,
+    mean, std, min, the percentiles (sorted and labelled as ``describe``
+    does, e.g. '25%'), max, n_zeros, n_unique. Statistics that do not exist
+    (the mean of no values, the std of one value) are None.
     """
     values = column.fill_nan(None).drop_nulls()
-    return [
-        values.len(),
-        values.mean(),
-        values.std(),
-        values.min(),
-        *[values.quantile(p, interpolation="linear") for p in sorted(percentiles)],
-        values.max(),
-        (values == 0).sum(),
-        values.n_unique(),
-    ]
+    statistics = {
+        "count": values.len(),
+        "mean": values.mean(),
+        "std": values.std(),
+        "min": values.min(),
+    }
+    for label, p in zip(_percentile_labels(percentiles), sorted(percentiles)):
+        statistics[label] = values.quantile(p, interpolation="linear")
+    statistics["max"] = values.max()
+    statistics["n_zeros"] = (values == 0).sum()
+    statistics["n_unique"] = values.n_unique()
+    return statistics
+
+
+def _percentile_labels(percentiles: list[float]) -> list[str]:
+    """The percentiles labelled as pandas ``describe`` labels them, in sorted order (e.g. '25%')."""
+    describe_names = pd.DataFrame({"x": [0.0]}).describe(percentiles=percentiles).index
+    return [name for name in describe_names if name.endswith("%")]
 
 
 def _numeric_summary_columns(percentiles: list[float]) -> list[str]:
@@ -287,15 +299,12 @@ def _correlation_pairs(df: pl.DataFrame) -> pd.DataFrame:
     Returned as a pandas DataFrame.
     """
     names = _numeric_columns(df)
+    # Turn NaN into missing (null) so polars matches pandas.
     numeric = df.select(names).with_columns(cs.float().fill_nan(None))
-    pairs = [(a, b) for i, a in enumerate(names) for b in names[i + 1 :]]
     rows = []
-    if pairs:
-        # One pass over the data: every pair's correlation in a single select.
-        correlations = numeric.select(
-            pl.corr(a, b).alias(str(k)) for k, (a, b) in enumerate(pairs)
-        ).row(0)
-        for (column_a, column_b), correlation in zip(pairs, correlations):
+    for i, column_a in enumerate(names):
+        for column_b in names[i + 1 :]:
+            correlation = numeric.select(pl.corr(column_a, column_b)).item()
             if not pd.isna(correlation):
                 rows.append((column_a, column_b, correlation))
     table = pd.DataFrame(rows, columns=["column_a", "column_b", "correlation"])
@@ -390,11 +399,11 @@ def _check_columns(df: pl.DataFrame, columns: list[str], allowed: list[str], kin
 def plot_categorical_distributions(
     df: pl.DataFrame, columns: list[str] | None = None, top_n: int = 10
 ) -> None:
-    """Draw a grid of bar charts, one panel per categorical column, titled with its name.
+    """Draw a grid of bar plots, one panel per categorical column, titled with its name.
 
     Each panel shows the counts of the column's ``top_n`` most frequent
     non-missing values, most frequent at the top; equal counts go to the
-    value that sorts first. The counts are computed in polars on all rows,
+    value that sorts first as text. The counts are computed in polars on all rows,
     never on a sample. A column with no values gets an empty panel titled
     "(all missing)". ``columns`` restricts the plot to those categorical
     columns; by default every categorical column is plotted.
@@ -415,8 +424,8 @@ def plot_categorical_distributions(
     for ax, name in zip(axes, columns):
         counts = _top_counts(df[name], top_n)
         if counts.height > 0:
-            labels = [str(value) for value in counts[name]]
-            sns.barplot(x=counts["count"].to_numpy(), y=labels, orient="h", ax=ax)
+            value_names = [str(value) for value in counts["value"]]
+            sns.barplot(x=counts["count"].to_numpy(), y=value_names, orient="h", ax=ax)
             ax.set_title(name)
             ax.set_xlabel("Count")
         else:
@@ -427,11 +436,14 @@ def plot_categorical_distributions(
 def _top_counts(column: pl.Series, top_n: int) -> pl.DataFrame:
     """Count the top_n most frequent non-missing values of a column.
 
-    Returns a polars DataFrame with the column's values and their ``count``,
-    most frequent first; equal counts go to the value that sorts first.
+    Returns a polars DataFrame with the column's values (``value``) and
+    their ``count``, most frequent first. Equal counts go to the value whose
+    text sorts first, whatever the declared order of an Enum column's
+    categories (as in the pandas module).
     """
-    counts = column.drop_nulls().value_counts()
-    counts = counts.sort(["count", column.name], descending=[True, False])
+    counts = column.drop_nulls().rename("value").value_counts()
+    # Sort by count, most first; among equal counts, by the value written as text.
+    counts = counts.sort([pl.col("count"), pl.col("value").cast(pl.String)], descending=[True, False])
     return counts.head(top_n)
 
 
@@ -461,6 +473,9 @@ def plot_numeric_by_target(
     When more than ``max_rows`` rows have a target, the violins are drawn
     from a seeded random sample of ``max_rows`` of them (the same sample on
     every run) and the figure title says "sample of N of M rows".
+
+    With no numeric features or no rows, prints a one-line message, draws
+    nothing, and displays and returns the empty table.
     """
     if target not in df.columns:
         raise ValueError(f"Column {target!r} is not in the DataFrame.")
@@ -469,31 +484,33 @@ def plot_numeric_by_target(
         columns = features
     else:
         _check_columns(df, columns, features, "numeric feature")
-    # NaN becomes null, so it counts as missing; then drop rows with no target.
-    rows = df.select(target, *columns).with_columns(cs.float().fill_nan(None))
-    rows = rows.filter(pl.col(target).is_not_null())
-    table = _means_and_medians_by_class(rows, target, columns)
+    # Turn NaN into missing (null) so polars matches pandas; then drop rows with no target.
+    with_target = df.select(target, *columns).with_columns(cs.float().fill_nan(None))
+    with_target = with_target.filter(pl.col(target).is_not_null())
+    table = _means_and_medians_by_class(with_target, target, columns)
     if not columns:
         print("No numeric features to plot.")
+        display(table)
         return table
-    if rows.height == 0:
+    if with_target.height == 0:
         print("No rows to plot.")
+        display(table)
         return table
 
-    sample = _sample_rows(rows, max_rows)
+    sample = _sample_rows(with_target, max_rows)
     # Classes become text so seaborn treats them as categories, in sorted order.
-    labels = [str(value) for value in sample[target]]
+    class_names = [str(value) for value in sample[target]]
     classes = [str(value) for value in table["class"].unique()]
     fig, axes = _plot_grid(len(columns))
     for ax, name in zip(axes, columns):
         if sample[name].null_count() < sample.height:
-            sns.violinplot(x=labels, y=sample[name].to_numpy(), order=classes, ax=ax)
+            sns.violinplot(x=class_names, y=sample[name].to_numpy(), order=classes, ax=ax)
             ax.set_title(name)
         else:
             ax.set_title(f"{name} (all missing)")
         ax.set_xlabel(target)
-    if sample.height < rows.height:
-        fig.suptitle(_sample_note(sample.height, rows.height))
+    if sample.height < with_target.height:
+        fig.suptitle(_sample_note(sample.height, with_target.height))
     fig.tight_layout()
     display(table)
     return table
@@ -515,14 +532,17 @@ def _means_and_medians_by_class(df: pl.DataFrame, target: str, columns: list[str
         return empty.astype({"mean": "float64", "median": "float64"})
     parts = []
     for name in columns:
-        stats = df.group_by(target).agg(
-            pl.col(name).mean().alias("mean"), pl.col(name).median().alias("median")
+        # Rename the two columns first, so a target named "mean" or "median"
+        # cannot clash with the statistics.
+        pair = df.select(pl.col(target).alias("class"), pl.col(name).alias("value"))
+        stats = pair.group_by("class").agg(
+            pl.col("value").mean().alias("mean"), pl.col("value").median().alias("median")
         )
-        stats = stats.sort(target)
+        stats = stats.sort("class")
         part = pd.DataFrame(
             {
                 "feature": name,
-                "class": stats[target].to_numpy(),
+                "class": stats["class"].to_numpy(),
                 "mean": stats["mean"].to_numpy(),
                 "median": stats["median"].to_numpy(),
             }
