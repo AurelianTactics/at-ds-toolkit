@@ -36,6 +36,56 @@ def overview(df: pl.DataFrame) -> None:
     print(f"Duplicate rows: {df.height - df.n_unique()}")
 
 
+def missing_summary(df: pl.DataFrame, na_values: list | None = None) -> pd.DataFrame:
+    """Show and return the missing summary of a dataset.
+
+    One row per column that has at least one missing value, indexed by
+    column name, sorted by ``n_missing`` descending (ties keep column order):
+
+    - ``n_missing``: the number of missing values in the column.
+    - ``pct_missing``: ``n_missing`` as a percent of all rows (0 to 100).
+
+    Missing means null or NaN (both are counted, as in pandas), plus any
+    sentinel listed in ``na_values`` (for example ``[-999, ""]``). Number
+    sentinels are checked against integer and float columns, text sentinels
+    against string and categorical columns; ``df`` itself is not changed.
+
+    Displays the table and returns it as a pandas DataFrame, shaped like
+    the pandas module's result. When nothing is missing, or ``df`` has no
+    rows, the table is empty but has the same columns.
+    """
+    if na_values is not None:
+        df = _blank_sentinels(df, na_values)
+    n_missing = pd.Series({name: _n_missing(df[name]) for name in df.columns}, dtype="int64")
+    summary = pd.DataFrame({"n_missing": n_missing, "pct_missing": 100 * n_missing / df.height})
+    summary = summary[summary["n_missing"] > 0]
+    summary = summary.sort_values("n_missing", ascending=False, kind="stable")
+    display(summary)
+    return summary
+
+
+def _blank_sentinels(df: pl.DataFrame, na_values: list) -> pl.DataFrame:
+    """Return a copy of df with every sentinel in na_values replaced by null.
+
+    Number sentinels apply to integer and float columns, text sentinels to
+    string and categorical columns. Boolean and other columns are left alone,
+    as pandas ``replace`` leaves them. Comparing a column with a sentinel of
+    the wrong kind raises in polars, which is why the sentinels are split.
+    """
+    numbers = [v for v in na_values if isinstance(v, (int, float)) and not isinstance(v, bool)]
+    texts = [v for v in na_values if isinstance(v, str)]
+    blanked = []
+    for name, dtype in df.schema.items():
+        if (dtype.is_integer() or dtype.is_float()) and numbers:
+            is_sentinel = pl.any_horizontal([pl.col(name) == v for v in numbers])
+        elif (dtype == pl.String or dtype == pl.Categorical or dtype == pl.Enum) and texts:
+            is_sentinel = pl.col(name).is_in(texts)
+        else:
+            continue
+        blanked.append(pl.when(is_sentinel).then(None).otherwise(pl.col(name)).alias(name))
+    return df.with_columns(blanked)
+
+
 def _n_missing(column: pl.Series) -> int:
     """Count the missing values in a column: nulls, plus NaNs in float columns."""
     n_missing = column.null_count()
@@ -51,7 +101,6 @@ def _format_bytes(n_bytes: float) -> str:
             return f"{n_bytes:.1f} {unit}"
         n_bytes /= 1024
     return f"{n_bytes:.1f} TB"
-
 
 def categorical_summary(df: pl.DataFrame) -> pd.DataFrame:
     """Show and return the categorical summary: one row per categorical column.
