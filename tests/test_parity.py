@@ -85,3 +85,15 @@ def test_numeric_summary_parity_with_no_rows(numbers_pd, numbers_pl):
     summary = polars_eda.numeric_summary(numbers_pl.head(0))
 
     pd.testing.assert_frame_equal(summary, expected)
+
+
+# --- top_correlations --------------------------------------------------------
+
+
+@pytest.mark.parametrize("frame", ["ranked", "gaps", "people", "numbers", "passengers", "empty"])
+def test_top_correlations_parity(frame, request):
+    expected = pandas_eda.top_correlations(request.getfixturevalue(f"{frame}_pd"))
+
+    summary = polars_eda.top_correlations(request.getfixturevalue(f"{frame}_pl"))
+
+    pd.testing.assert_frame_equal(summary, expected)
