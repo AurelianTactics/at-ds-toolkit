@@ -1,0 +1,26 @@
+# at-ds-toolkit
+
+Data science toolkit: utility `.py` modules that are imported into Jnotebooks, where the results are run and read. EDA is the first area. The toolkit will grow over time
+
+Use the vocabulary in `GLOSSARY.md`. Decisions with lasting consequences are recorded in `docs/adr/`.
+
+## Principles
+
+The owner must be able to read a function, check it, and trust it. That outranks cleverness, brevity and generality.
+
+- **Simple over general.** Write plain pandas or plain polars. No abstraction layers, no class hierarchies, no config objects, no decorators.
+- **One function, one job.** Short functions with descriptive names and a docstring that says what is shown and what is returned.
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs live as GitHub issues in the private repo `AurelianTactics/at-ds-toolkit`, managed with the `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default labels: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
