@@ -144,6 +144,12 @@ def test_categorical_summary_tie_goes_to_value_that_sorts_first(passengers_pd):
     assert categorical_row(summary, "sex") == (2, "female", 50.0)
 
 
+def test_categorical_summary_tie_ignores_the_declared_category_order(shirts_pd):
+    summary = pandas_eda.categorical_summary(shirts_pd)
+
+    assert categorical_row(summary, "size") == (3, "large", 37.5)
+
+
 def test_categorical_summary_includes_boolean_column(passengers_pd):
     summary = pandas_eda.categorical_summary(passengers_pd)
 
@@ -523,6 +529,12 @@ def test_plot_categorical_distributions_draws_boolean_and_category_columns(passe
     alone, klass = drawn_panels()
     assert bars(alone) == [("True", 6), ("False", 4)]
     assert bars(klass) == [("Third", 5), ("First", 3), ("Second", 2)]
+
+
+def test_plot_categorical_distributions_tie_ignores_the_declared_category_order(shirts_pd):
+    pandas_eda.plot_categorical_distributions(shirts_pd, top_n=1)
+
+    assert bars(drawn_panels()[0]) == [("large", 3)]
 
 
 def test_plot_categorical_distributions_on_a_single_row(passengers_pd):

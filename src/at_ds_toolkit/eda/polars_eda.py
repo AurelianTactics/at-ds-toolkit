@@ -114,7 +114,7 @@ def categorical_summary(df: pl.DataFrame) -> pd.DataFrame:
 
     - ``n_unique``: the number of distinct non-missing values
     - ``top``: the most frequent non-missing value; on a tie, the value that
-      sorts first
+      sorts first as text, whatever the declared order of the categories
     - ``top_pct``: the percent of all rows (0 to 100) holding ``top``
 
     For an all-missing column, ``n_unique`` is 0 and ``top`` and ``top_pct``
@@ -125,11 +125,9 @@ def categorical_summary(df: pl.DataFrame) -> pd.DataFrame:
     columns = _categorical_columns(df) if df.height > 0 else []
     names, n_unique, top, top_pct = [], [], [], []
     for name in columns:
-        values = df[name].drop_nulls()
-        # Most frequent first; among equal counts, the value that sorts first.
-        counts = values.value_counts().sort(["count", name], descending=[True, False])
+        counts = _top_counts(df[name], 1)
         names.append(name)
-        n_unique.append(values.n_unique())
+        n_unique.append(df[name].drop_nulls().n_unique())
         if counts.height == 0:
             top.append(None)
             top_pct.append(float("nan"))
@@ -394,7 +392,7 @@ def plot_categorical_distributions(
 
     Each panel shows the counts of the column's ``top_n`` most frequent
     non-missing values, most frequent at the top; equal counts go to the
-    value that sorts first. The counts are computed in polars on all rows,
+    value that sorts first as text. The counts are computed in polars on all rows,
     never on a sample. A column with no values gets an empty panel titled
     "(all missing)". ``columns`` restricts the plot to those categorical
     columns; by default every categorical column is plotted.
@@ -415,8 +413,8 @@ def plot_categorical_distributions(
     for ax, name in zip(axes, columns):
         counts = _top_counts(df[name], top_n)
         if counts.height > 0:
-            labels = [str(value) for value in counts[name]]
-            sns.barplot(x=counts["count"].to_numpy(), y=labels, orient="h", ax=ax)
+            value_names = [str(value) for value in counts["value"]]
+            sns.barplot(x=counts["count"].to_numpy(), y=value_names, orient="h", ax=ax)
             ax.set_title(name)
             ax.set_xlabel("Count")
         else:
@@ -427,11 +425,14 @@ def plot_categorical_distributions(
 def _top_counts(column: pl.Series, top_n: int) -> pl.DataFrame:
     """Count the top_n most frequent non-missing values of a column.
 
-    Returns a polars DataFrame with the column's values and their ``count``,
-    most frequent first; equal counts go to the value that sorts first.
+    Returns a polars DataFrame with the column's values (``value``) and
+    their ``count``, most frequent first. Equal counts go to the value whose
+    text sorts first, whatever the declared order of an Enum column's
+    categories (as in the pandas module).
     """
-    counts = column.drop_nulls().value_counts()
-    counts = counts.sort(["count", column.name], descending=[True, False])
+    counts = column.drop_nulls().rename("value").value_counts()
+    # Sort by count, most first; among equal counts, by the value written as text.
+    counts = counts.sort([pl.col("count"), pl.col("value").cast(pl.String)], descending=[True, False])
     return counts.head(top_n)
 
 

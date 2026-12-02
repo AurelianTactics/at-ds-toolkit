@@ -58,7 +58,7 @@ def categorical_summary(df: pd.DataFrame) -> pd.DataFrame:
 
     - ``n_unique``: the number of distinct non-missing values
     - ``top``: the most frequent non-missing value; on a tie, the value that
-      sorts first
+      sorts first as text, whatever the declared order of the categories
     - ``top_pct``: the percent of all rows (0 to 100) holding ``top``
 
     For an all-missing column, ``n_unique`` is 0 and ``top`` and ``top_pct``
@@ -69,16 +69,15 @@ def categorical_summary(df: pd.DataFrame) -> pd.DataFrame:
     columns = _categorical_columns(df) if len(df) > 0 else []
     names, n_unique, top, top_pct = [], [], [], []
     for name in columns:
-        values = df[name].dropna()
-        modes = values.mode()  # the most frequent values, sorted
+        counts = _top_counts(df[name], 1)
         names.append(name)
-        n_unique.append(values.nunique())
-        if len(modes) == 0:
+        n_unique.append(df[name].nunique())
+        if len(counts) == 0:
             top.append(None)
             top_pct.append(float("nan"))
         else:
-            top.append(modes.iloc[0])
-            top_pct.append((values == modes.iloc[0]).sum() / len(df) * 100)
+            top.append(counts.index[0])
+            top_pct.append(counts.iloc[0] / len(df) * 100)
 
     summary = pd.DataFrame(
         {"n_unique": n_unique, "top": top, "top_pct": top_pct}, index=names
@@ -281,7 +280,7 @@ def plot_categorical_distributions(
 
     Each panel shows the counts of the column's ``top_n`` most frequent
     non-missing values, most frequent at the top; equal counts go to the
-    value that sorts first. A column with no values gets an empty panel
+    value that sorts first as text. A column with no values gets an empty panel
     titled "(all missing)". ``columns`` restricts the plot to those
     categorical columns; by default every categorical column is plotted.
 
@@ -301,7 +300,8 @@ def plot_categorical_distributions(
     for ax, name in zip(axes, columns):
         counts = _top_counts(df[name], top_n)
         if len(counts) > 0:
-            sns.barplot(x=counts.to_numpy(), y=list(counts.index), orient="h", ax=ax)
+            value_names = [str(value) for value in counts.index]
+            sns.barplot(x=counts.to_numpy(), y=value_names, orient="h", ax=ax)
             ax.set_title(name)
             ax.set_xlabel("Count")
         else:
@@ -312,11 +312,16 @@ def plot_categorical_distributions(
 def _top_counts(column: pd.Series, top_n: int) -> pd.Series:
     """Count the top_n most frequent non-missing values of a column.
 
-    Returns the counts indexed by each value written as text, most frequent
-    first; equal counts go to the text that sorts first.
+    Returns the counts indexed by the values, most frequent first. Equal
+    counts go to the value whose text sorts first, whatever the declared
+    order of a category column's categories. Categories that never occur
+    are left out.
     """
-    counts = column.dropna().astype(str).value_counts()
-    counts = counts.sort_index().sort_values(ascending=False, kind="stable")
+    counts = column.dropna().value_counts()
+    counts = counts[counts > 0]
+    # Sort by the values written as text, then (stable) by count, most first.
+    counts = counts.sort_index(key=lambda values: values.astype(str))
+    counts = counts.sort_values(ascending=False, kind="stable")
     return counts.head(top_n)
 
 

@@ -52,6 +52,13 @@ def test_categorical_summary_parity_on_people(people_pd, people_pl):
     pd.testing.assert_frame_equal(actual, expected)
 
 
+def test_categorical_summary_parity_on_a_tie_in_a_category_column(shirts_pd, shirts_pl):
+    expected = pandas_eda.categorical_summary(shirts_pd)
+    actual = polars_eda.categorical_summary(shirts_pl)
+
+    pd.testing.assert_frame_equal(actual, expected)
+
+
 def test_categorical_summary_parity_with_no_rows(empty_pd, empty_pl):
     expected = pandas_eda.categorical_summary(empty_pd)
     actual = polars_eda.categorical_summary(empty_pl)

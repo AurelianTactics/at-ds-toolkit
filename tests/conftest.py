@@ -135,6 +135,25 @@ def passengers_pl():
     return pl.DataFrame(PASSENGERS).with_columns(pl.col("klass").cast(pl.Categorical))
 
 
+# Eight shirts in a category column whose declared order (small, medium,
+# large) differs from alphabetical order (large, medium, small).
+# "small" and "large" tie with 3 each, "medium" has 2. Ties go to the value
+# that sorts first as text, whatever the declared order: top is "large", 37.5%.
+SIZES = ["small", "large", "small", "medium", "large", "small", "large", "medium"]
+SIZE_ORDER = ["small", "medium", "large"]
+
+
+@pytest.fixture
+def shirts_pd():
+    return pd.DataFrame({"size": pd.Categorical(SIZES, categories=SIZE_ORDER, ordered=True)})
+
+
+@pytest.fixture
+def shirts_pl():
+    # A polars Enum keeps its declared order, as a pandas category does.
+    return pl.DataFrame({"size": pl.Series(SIZES, dtype=pl.Enum(SIZE_ORDER))})
+
+
 # --- numeric_summary -------------------------------------------------------
 
 # Ten rows with every kind of column, for the numeric summary.
