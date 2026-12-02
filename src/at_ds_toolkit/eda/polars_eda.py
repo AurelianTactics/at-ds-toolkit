@@ -4,9 +4,13 @@ Mirrors pandas_eda.py: same function names, same arguments (see ADR 0001).
 Where polars and pandas differ, these functions follow pandas.
 """
 
+import math
+
+import matplotlib.pyplot as plt
 import pandas as pd
 import polars as pl
 import polars.selectors as cs
+import seaborn as sns
 from IPython.display import display
 
 
@@ -213,3 +217,136 @@ def _numeric_summary_columns(percentiles: list[float]) -> list[str]:
 def _numeric_columns(df: pl.DataFrame) -> list[str]:
     """Names of the numeric columns: integer or float dtype, not boolean or decimal."""
     return [name for name, dtype in df.schema.items() if dtype.is_integer() or dtype.is_float()]
+
+
+# --- distribution plots ------------------------------------------------------
+
+
+def plot_numeric_distributions(
+    df: pl.DataFrame, columns: list[str] | None = None, max_rows: int = 100_000
+) -> None:
+    """Draw a grid of histograms, one panel per numeric column, titled with its name.
+
+    Shows each distribution's shape, skew and outliers. Missing values
+    (null and NaN) are left out; a column with no values left gets an empty
+    panel titled "(all missing)". ``columns`` restricts the plot to those
+    numeric columns; by default every numeric column is plotted.
+
+    When ``df`` has more than ``max_rows`` rows, the histograms are drawn
+    from a seeded random sample of ``max_rows`` rows (the same sample on
+    every run) and the figure title says "sample of N of M rows". With
+    ``max_rows`` rows or fewer, every row is plotted and there is no title.
+
+    Returns nothing.
+    """
+    if columns is None:
+        columns = _numeric_columns(df)
+    else:
+        _check_columns(df, columns, _numeric_columns(df), "numeric")
+    if not columns:
+        print("No numeric columns to plot.")
+        return
+    if df.height == 0:
+        print("No rows to plot.")
+        return
+    sample = _sample_rows(df.select(columns), max_rows)
+    fig, axes = _plot_grid(len(columns))
+    for ax, name in zip(axes, columns):
+        values = sample[name].fill_nan(None).drop_nulls().to_numpy()
+        sns.histplot(x=values, ax=ax)
+        ax.set_title(name if len(values) > 0 else f"{name} (all missing)")
+    if sample.height < df.height:
+        fig.suptitle(_sample_note(sample.height, df.height))
+    fig.tight_layout()
+
+
+def _sample_rows(df: pl.DataFrame, max_rows: int) -> pl.DataFrame:
+    """Return df when it has max_rows rows or fewer, else a random sample of max_rows rows.
+
+    The sample is seeded, so the same df and max_rows give the same sample
+    on every run.
+    """
+    if df.height <= max_rows:
+        return df
+    return df.sample(n=max_rows, seed=0)
+
+
+def _sample_note(n_sampled: int, n_rows: int) -> str:
+    """The figure title for a plot drawn from a sample, e.g. 'sample of 100 of 1,000 rows'."""
+    return f"sample of {n_sampled:,} of {n_rows:,} rows"
+
+
+def _plot_grid(n_panels: int) -> tuple:
+    """Make a figure with a grid of n_panels panels, at most three per row.
+
+    Returns the figure and a list of its first n_panels axes, row by row;
+    any spare panels in the last row are hidden.
+    """
+    n_cols = min(n_panels, 3)
+    n_rows = math.ceil(n_panels / n_cols)
+    fig, axes = plt.subplots(n_rows, n_cols, figsize=(4.5 * n_cols, 3.5 * n_rows), squeeze=False)
+    axes = list(axes.flat)
+    for ax in axes[n_panels:]:
+        ax.set_visible(False)
+    return fig, axes[:n_panels]
+
+
+def _check_columns(df: pl.DataFrame, columns: list[str], allowed: list[str], kind: str) -> None:
+    """Raise a ValueError naming the first of columns that is not in df or not in allowed.
+
+    ``allowed`` lists the columns of the right kind for the caller, and
+    ``kind`` names that kind in the message (e.g. "numeric").
+    """
+    for name in columns:
+        if name not in df.columns:
+            raise ValueError(f"Column {name!r} is not in the DataFrame.")
+        if name not in allowed:
+            raise ValueError(f"Column {name!r} is not a {kind} column.")
+
+
+def plot_categorical_distributions(
+    df: pl.DataFrame, columns: list[str] | None = None, top_n: int = 10
+) -> None:
+    """Draw a grid of bar charts, one panel per categorical column, titled with its name.
+
+    Each panel shows the counts of the column's ``top_n`` most frequent
+    non-missing values, most frequent at the top; equal counts go to the
+    value that sorts first. The counts are computed in polars on all rows,
+    never on a sample. A column with no values gets an empty panel titled
+    "(all missing)". ``columns`` restricts the plot to those categorical
+    columns; by default every categorical column is plotted.
+
+    Returns nothing.
+    """
+    if columns is None:
+        columns = _categorical_columns(df)
+    else:
+        _check_columns(df, columns, _categorical_columns(df), "categorical")
+    if not columns:
+        print("No categorical columns to plot.")
+        return
+    if df.height == 0:
+        print("No rows to plot.")
+        return
+    fig, axes = _plot_grid(len(columns))
+    for ax, name in zip(axes, columns):
+        counts = _top_counts(df[name], top_n)
+        if counts.height > 0:
+            labels = [str(value) for value in counts[name]]
+            sns.barplot(x=counts["count"].to_numpy(), y=labels, orient="h", ax=ax)
+            ax.set_title(name)
+            ax.set_xlabel("Count")
+        else:
+            ax.set_title(f"{name} (all missing)")
+    fig.tight_layout()
+
+
+def _top_counts(column: pl.Series, top_n: int) -> pl.DataFrame:
+    """Count the top_n most frequent non-missing values of a column.
+
+    Returns a polars DataFrame with the column's values and their ``count``,
+    most frequent first; equal counts go to the value that sorts first.
+    """
+    counts = column.drop_nulls().value_counts()
+    counts = counts.sort(["count", column.name], descending=[True, False])
+    return counts.head(top_n)

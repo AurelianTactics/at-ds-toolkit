@@ -17,6 +17,8 @@ Every function is written twice, in plain pandas and in plain polars, so each ca
 | `missing_summary(df, na_values=None)` | Shows and returns one row per column with missing values (`n_missing`, `pct_missing`), worst first. `na_values` lists sentinels such as `[-999, ""]` to count as missing. |
 | `numeric_summary(df, percentiles=None)` | Shows and returns one row per numeric column (integer or float): the `describe` statistics with the chosen percentiles (fractions, default `[0.25, 0.5, 0.75]`), plus `n_zeros` and `n_unique`. |
 | `categorical_summary(df)` | Shows and returns one row per categorical column (string, category, boolean): `n_unique` distinct non-missing values, the most frequent value `top` (ties go to the value that sorts first) and `top_pct`, its percent of all rows. |
+| `plot_numeric_distributions(df, columns=None)` | Draws a grid of histograms, one per numeric column (or the named `columns`), ignoring missing values. The polars version takes `max_rows=100_000`: larger data is plotted from a seeded random sample, and the figure title says "sample of N of M rows". |
+| `plot_categorical_distributions(df, columns=None, top_n=10)` | Draws a grid of bar charts, one per categorical column (or the named `columns`), with the counts of its `top_n` most frequent non-missing values. Counted on all rows in both modules. |
 
 `notebooks/eda_demo.ipynb` runs every function from both modules on seaborn's Titanic dataset.
 

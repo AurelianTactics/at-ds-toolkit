@@ -170,3 +170,34 @@ def numbers_summary():
     }
     columns = ["count", "mean", "std", "min", "25%", "50%", "75%", "max", "n_zeros", "n_unique"]
     return pd.DataFrame.from_dict(rows, orient="index", columns=columns)
+
+
+# --- distribution plots ------------------------------------------------------
+
+# Plot tests draw with matplotlib's non-interactive Agg backend, and close
+# every figure after each test so figures do not pile up.
+import matplotlib  # noqa: E402
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def close_figures():
+    yield
+    plt.close("all")
+
+
+# Twelve numeric columns, x0 to x11, of ten rows each: enough for a grid of
+# several rows of panels.
+WIDE = {f"x{i}": [float(i * row) for row in range(10)] for i in range(12)}
+
+
+@pytest.fixture
+def wide_pd():
+    return pd.DataFrame(WIDE)
+
+
+@pytest.fixture
+def wide_pl():
+    return pl.DataFrame(WIDE)

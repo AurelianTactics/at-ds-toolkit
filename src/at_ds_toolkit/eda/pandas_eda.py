@@ -3,7 +3,11 @@
 Mirrored by polars_eda.py: same function names, same arguments (see ADR 0001).
 """
 
+import math
+
+import matplotlib.pyplot as plt
 import pandas as pd
+import seaborn as sns
 from IPython.display import display
 
 
@@ -135,3 +139,108 @@ def _numeric_columns(df: pd.DataFrame) -> list[str]:
         for name in df.columns
         if pd.api.types.is_integer_dtype(df[name]) or pd.api.types.is_float_dtype(df[name])
     ]
+
+
+# --- distribution plots ------------------------------------------------------
+
+
+def plot_numeric_distributions(df: pd.DataFrame, columns: list[str] | None = None) -> None:
+    """Draw a grid of histograms, one panel per numeric column, titled with its name.
+
+    Shows each distribution's shape, skew and outliers. Missing values are
+    left out; a column with no values left gets an empty panel titled
+    "(all missing)". ``columns`` restricts the plot to those numeric
+    columns; by default every numeric column is plotted.
+
+    Returns nothing.
+    """
+    if columns is None:
+        columns = _numeric_columns(df)
+    else:
+        _check_columns(df, columns, _numeric_columns(df), "numeric")
+    if not columns:
+        print("No numeric columns to plot.")
+        return
+    if len(df) == 0:
+        print("No rows to plot.")
+        return
+    fig, axes = _plot_grid(len(columns))
+    for ax, name in zip(axes, columns):
+        values = df[name].dropna().to_numpy()
+        sns.histplot(x=values, ax=ax)
+        ax.set_title(name if len(values) > 0 else f"{name} (all missing)")
+    fig.tight_layout()
+
+
+def _plot_grid(n_panels: int) -> tuple:
+    """Make a figure with a grid of n_panels panels, at most three per row.
+
+    Returns the figure and a list of its first n_panels axes, row by row;
+    any spare panels in the last row are hidden.
+    """
+    n_cols = min(n_panels, 3)
+    n_rows = math.ceil(n_panels / n_cols)
+    fig, axes = plt.subplots(n_rows, n_cols, figsize=(4.5 * n_cols, 3.5 * n_rows), squeeze=False)
+    axes = list(axes.flat)
+    for ax in axes[n_panels:]:
+        ax.set_visible(False)
+    return fig, axes[:n_panels]
+
+
+def _check_columns(df: pd.DataFrame, columns: list[str], allowed: list[str], kind: str) -> None:
+    """Raise a ValueError naming the first of columns that is not in df or not in allowed.
+
+    ``allowed`` lists the columns of the right kind for the caller, and
+    ``kind`` names that kind in the message (e.g. "numeric").
+    """
+    for name in columns:
+        if name not in df.columns:
+            raise ValueError(f"Column {name!r} is not in the DataFrame.")
+        if name not in allowed:
+            raise ValueError(f"Column {name!r} is not a {kind} column.")
+
+
+def plot_categorical_distributions(
+    df: pd.DataFrame, columns: list[str] | None = None, top_n: int = 10
+) -> None:
+    """Draw a grid of bar charts, one panel per categorical column, titled with its name.
+
+    Each panel shows the counts of the column's ``top_n`` most frequent
+    non-missing values, most frequent at the top; equal counts go to the
+    value that sorts first. A column with no values gets an empty panel
+    titled "(all missing)". ``columns`` restricts the plot to those
+    categorical columns; by default every categorical column is plotted.
+
+    Returns nothing.
+    """
+    if columns is None:
+        columns = _categorical_columns(df)
+    else:
+        _check_columns(df, columns, _categorical_columns(df), "categorical")
+    if not columns:
+        print("No categorical columns to plot.")
+        return
+    if len(df) == 0:
+        print("No rows to plot.")
+        return
+    fig, axes = _plot_grid(len(columns))
+    for ax, name in zip(axes, columns):
+        counts = _top_counts(df[name], top_n)
+        if len(counts) > 0:
+            sns.barplot(x=counts.to_numpy(), y=list(counts.index), orient="h", ax=ax)
+            ax.set_title(name)
+            ax.set_xlabel("Count")
+        else:
+            ax.set_title(f"{name} (all missing)")
+    fig.tight_layout()
+
+
+def _top_counts(column: pd.Series, top_n: int) -> pd.Series:
+    """Count the top_n most frequent non-missing values of a column.
+
+    Returns the counts indexed by each value written as text, most frequent
+    first; equal counts go to the text that sorts first.
+    """
+    counts = column.dropna().astype(str).value_counts()
+    counts = counts.sort_index().sort_values(ascending=False, kind="stable")
+    return counts.head(top_n)
