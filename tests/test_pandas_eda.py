@@ -557,3 +557,91 @@ def test_plot_categorical_distributions_with_no_rows_prints_and_draws_nothing(
 
     assert capsys.readouterr().out.strip() == "No rows to plot."
     assert plt.get_fignums() == []
+
+
+# --- plot_numeric_by_target --------------------------------------------------
+
+
+def test_plot_numeric_by_target_returns_mean_and_median_per_integer_class(
+    by_target_pd, by_survived
+):
+    table = pandas_eda.plot_numeric_by_target(by_target_pd, "survived")
+
+    pd.testing.assert_frame_equal(table, by_survived)
+
+
+def test_plot_numeric_by_target_with_a_string_target_leaves_out_rows_where_it_is_missing(
+    by_target_pd, by_klass
+):
+    # klass is missing in two rows, "second" has a single row, fare has gaps,
+    # and the numeric column survived becomes a feature.
+    table = pandas_eda.plot_numeric_by_target(by_target_pd, "klass")
+
+    pd.testing.assert_frame_equal(table, by_klass)
+
+
+def test_plot_numeric_by_target_draws_one_violin_panel_per_feature_never_the_target(
+    by_target_pd,
+):
+    pandas_eda.plot_numeric_by_target(by_target_pd, "survived")
+
+    assert panel_titles() == ["age", "fare"]
+    assert [label.get_text() for label in drawn_panels()[0].get_xticklabels()] == ["0", "1"]
+
+
+def test_plot_numeric_by_target_draws_no_class_for_a_missing_target(by_target_pd):
+    pandas_eda.plot_numeric_by_target(by_target_pd, "klass")
+
+    labels = [label.get_text() for label in drawn_panels()[0].get_xticklabels()]
+    assert labels == ["first", "second", "third"]
+
+
+def test_plot_numeric_by_target_restricts_plot_and_table_to_named_columns(
+    by_target_pd, by_survived
+):
+    table = pandas_eda.plot_numeric_by_target(by_target_pd, "survived", columns=["fare"])
+
+    assert panel_titles() == ["fare"]
+    expected = by_survived[by_survived["feature"] == "fare"].reset_index(drop=True)
+    pd.testing.assert_frame_equal(table, expected)
+
+
+@pytest.mark.parametrize(
+    "target, columns, message",
+    [
+        ("died", None, "'died' is not in the DataFrame"),
+        ("survived", ["age", "height"], "'height' is not in the DataFrame"),
+        ("survived", ["name"], "'name' is not a numeric feature"),
+        ("survived", ["survived"], "'survived' is not a numeric feature"),
+    ],
+)
+def test_plot_numeric_by_target_names_a_column_it_cannot_use(
+    by_target_pd, target, columns, message
+):
+    with pytest.raises(ValueError, match=message):
+        pandas_eda.plot_numeric_by_target(by_target_pd, target, columns=columns)
+
+
+def test_plot_numeric_by_target_with_no_numeric_features_prints_and_draws_nothing(
+    by_target_pd, capsys
+):
+    pandas_eda.plot_numeric_by_target(by_target_pd[["survived", "klass", "name"]], "survived")
+
+    assert capsys.readouterr().out.strip() == "No numeric features to plot."
+    assert plt.get_fignums() == []
+
+
+def test_plot_numeric_by_target_with_no_rows_prints_and_draws_nothing(by_target_pd, capsys):
+    pandas_eda.plot_numeric_by_target(by_target_pd.head(0), "survived")
+
+    assert capsys.readouterr().out.strip() == "No rows to plot."
+    assert plt.get_fignums() == []
+
+
+def test_plot_numeric_by_target_on_an_all_missing_feature(by_target_pd):
+    df = by_target_pd.assign(unrecorded=float("nan"))
+
+    table = pandas_eda.plot_numeric_by_target(df, "survived", columns=["unrecorded"])
+
+    assert panel_titles() == ["unrecorded (all missing)"]
+    assert table["mean"].isna().all() and table["median"].isna().all()
