@@ -97,3 +97,23 @@ def test_top_correlations_parity(frame, request):
     summary = polars_eda.top_correlations(request.getfixturevalue(f"{frame}_pl"))
 
     pd.testing.assert_frame_equal(summary, expected)
+
+
+# --- plot_numeric_by_target --------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "frame, target",
+    [
+        ("by_target", "survived"),  # integer 0/1 target
+        ("by_target", "klass"),  # string target with missing values
+        ("people", "survived"),  # boolean target, features with null and NaN
+        ("empty", "survived"),  # no rows
+    ],
+)
+def test_plot_numeric_by_target_parity(frame, target, request):
+    expected = pandas_eda.plot_numeric_by_target(request.getfixturevalue(f"{frame}_pd"), target)
+
+    table = polars_eda.plot_numeric_by_target(request.getfixturevalue(f"{frame}_pl"), target)
+
+    pd.testing.assert_frame_equal(table, expected)
