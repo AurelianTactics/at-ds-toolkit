@@ -179,36 +179,44 @@ def numeric_summary(df: pl.DataFrame, percentiles: list[float] | None = None) ->
     """
     if percentiles is None:
         percentiles = [0.25, 0.5, 0.75]
-    columns = _numeric_summary_columns(percentiles)
     names = _numeric_columns(df)
     if df.height == 0 or not names:
-        summary = pd.DataFrame(columns=columns)
+        summary = pd.DataFrame(columns=_numeric_summary_columns(percentiles))
     else:
         rows = {name: _numeric_statistics(df[name], percentiles) for name in names}
-        summary = pd.DataFrame.from_dict(rows, orient="index", columns=columns, dtype="float64")
+        summary = pd.DataFrame.from_dict(rows, orient="index", dtype="float64")
         summary = summary.astype({"n_zeros": "int64", "n_unique": "int64"})
     display(summary)
     return summary
 
 
-def _numeric_statistics(column: pl.Series, percentiles: list[float]) -> list:
+def _numeric_statistics(column: pl.Series, percentiles: list[float]) -> dict:
     """One numeric column's row of the numeric summary, ignoring null and NaN.
 
-    In table order: count, mean, std, min, the percentiles (sorted, as
-    ``describe`` sorts them), max, n_zeros, n_unique. Statistics that do
-    not exist (the mean of no values, the std of one value) are None.
+    Returns a dict from table column name to value, in table order: count,
+    mean, std, min, the percentiles (sorted and labelled as ``describe``
+    does, e.g. '25%'), max, n_zeros, n_unique. Statistics that do not exist
+    (the mean of no values, the std of one value) are None.
     """
     values = column.fill_nan(None).drop_nulls()
-    return [
-        values.len(),
-        values.mean(),
-        values.std(),
-        values.min(),
-        *[values.quantile(p, interpolation="linear") for p in sorted(percentiles)],
-        values.max(),
-        (values == 0).sum(),
-        values.n_unique(),
-    ]
+    statistics = {
+        "count": values.len(),
+        "mean": values.mean(),
+        "std": values.std(),
+        "min": values.min(),
+    }
+    for label, p in zip(_percentile_labels(percentiles), sorted(percentiles)):
+        statistics[label] = values.quantile(p, interpolation="linear")
+    statistics["max"] = values.max()
+    statistics["n_zeros"] = (values == 0).sum()
+    statistics["n_unique"] = values.n_unique()
+    return statistics
+
+
+def _percentile_labels(percentiles: list[float]) -> list[str]:
+    """The percentiles labelled as pandas ``describe`` labels them, in sorted order (e.g. '25%')."""
+    describe_names = pd.DataFrame({"x": [0.0]}).describe(percentiles=percentiles).index
+    return [name for name in describe_names if name.endswith("%")]
 
 
 def _numeric_summary_columns(percentiles: list[float]) -> list[str]:
@@ -290,15 +298,12 @@ def _correlation_pairs(df: pl.DataFrame) -> pd.DataFrame:
     Returned as a pandas DataFrame.
     """
     names = _numeric_columns(df)
+    # Turn NaN into missing (null) so polars matches pandas.
     numeric = df.select(names).with_columns(cs.float().fill_nan(None))
-    pairs = [(a, b) for i, a in enumerate(names) for b in names[i + 1 :]]
     rows = []
-    if pairs:
-        # One pass over the data: every pair's correlation in a single select.
-        correlations = numeric.select(
-            pl.corr(a, b).alias(str(k)) for k, (a, b) in enumerate(pairs)
-        ).row(0)
-        for (column_a, column_b), correlation in zip(pairs, correlations):
+    for i, column_a in enumerate(names):
+        for column_b in names[i + 1 :]:
+            correlation = numeric.select(pl.corr(column_a, column_b)).item()
             if not pd.isna(correlation):
                 rows.append((column_a, column_b, correlation))
     table = pd.DataFrame(rows, columns=["column_a", "column_b", "correlation"])
