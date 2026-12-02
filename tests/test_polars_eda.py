@@ -153,6 +153,7 @@ def test_missing_summary_on_empty_dataframe_is_empty(empty_pl):
     assert summary.empty
     assert list(summary.columns) == ["n_missing", "pct_missing"]
 
+
 # --- categorical_summary ---
 
 
@@ -492,7 +493,7 @@ def panel_titles():
 
 
 def bars(panel):
-    """Read a bar chart panel's (label, count) pairs, top to bottom."""
+    """Read a bar plot panel's (label, count) pairs, top to bottom."""
     labels = [label.get_text() for label in panel.get_yticklabels()]
     counts = [bar.get_width() for bar in panel.patches]
     return list(zip(labels, counts))

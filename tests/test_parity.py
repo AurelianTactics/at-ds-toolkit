@@ -91,6 +91,7 @@ def test_missing_summary_parity_on_empty_dataframe(empty_pd, empty_pl):
         pandas_eda.missing_summary(empty_pd),
     )
 
+
 # --- categorical_summary ---
 
 

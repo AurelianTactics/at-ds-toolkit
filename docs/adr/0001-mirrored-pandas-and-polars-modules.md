@@ -6,4 +6,4 @@ Each EDA function is written twice: once in plain pandas (`pandas_eda`) and once
 
 - Every new function is added to both modules, with a parity test.
 - The polars functions return their summaries as pandas DataFrames, and follow pandas behaviour where the two libraries differ (for example, NaN counts as missing).
-- The polars plot functions take one extra argument, `max_rows`, because they sample large data before plotting.
+- Two polars plot functions, `plot_numeric_distributions` and `plot_numeric_by_target`, take one extra argument, `max_rows`, because they sample large data before plotting.

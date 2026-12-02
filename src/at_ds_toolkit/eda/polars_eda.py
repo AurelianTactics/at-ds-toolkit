@@ -41,7 +41,7 @@ def overview(df: pl.DataFrame) -> None:
 
 
 def missing_summary(df: pl.DataFrame, na_values: list | None = None) -> pd.DataFrame:
-    """Show and return the missing summary of a dataset.
+    """Display and return the missing summary of a dataset.
 
     One row per column that has at least one missing value, indexed by
     column name, sorted by ``n_missing`` descending (ties keep column order):
@@ -111,8 +111,9 @@ def _format_bytes(n_bytes: float) -> str:
         n_bytes /= 1024
     return f"{n_bytes:.1f} TB"
 
+
 def categorical_summary(df: pl.DataFrame) -> pd.DataFrame:
-    """Show and return the categorical summary: one row per categorical column.
+    """Display and return the categorical summary: one row per categorical column.
 
     Categorical columns are string, category and boolean columns. The table
     is a pandas DataFrame indexed by column name, with:
@@ -398,7 +399,7 @@ def _check_columns(df: pl.DataFrame, columns: list[str], allowed: list[str], kin
 def plot_categorical_distributions(
     df: pl.DataFrame, columns: list[str] | None = None, top_n: int = 10
 ) -> None:
-    """Draw a grid of bar charts, one panel per categorical column, titled with its name.
+    """Draw a grid of bar plots, one panel per categorical column, titled with its name.
 
     Each panel shows the counts of the column's ``top_n`` most frequent
     non-missing values, most frequent at the top; equal counts go to the

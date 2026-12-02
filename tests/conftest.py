@@ -100,6 +100,7 @@ def sentinels_pd():
 def sentinels_pl():
     return pl.DataFrame(SENTINELS)
 
+
 # Ten passengers for the categorical summary, one column per case to check.
 # - "sex": 5 female and 5 male, a tie, so top is "female" (sorts first), 50%.
 # - "alone": boolean, 6 True and 4 False, so top is True, 60%.
@@ -172,6 +173,7 @@ NUMBERS = {
     "joined": [datetime(2024, 1, day) for day in range(1, 11)],
     "city": ["Oslo", "Rome", "Oslo", "Lima", "Rome", "Oslo", "Lima", "Kyiv", "Oslo", "Rome"],
 }
+
 
 @pytest.fixture
 def numbers_pd():
