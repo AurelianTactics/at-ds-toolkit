@@ -4,6 +4,8 @@ Each frame exists as a pandas and a polars version built from the same data,
 so the expected values worked out by hand apply to both.
 """
 
+from datetime import datetime
+
 import pandas as pd
 import polars as pl
 import pytest
@@ -56,3 +58,38 @@ def single_row_pd():
 def single_row_pl():
     """The first person only."""
     return pl.DataFrame(PEOPLE).head(1)
+
+
+# Ten passengers for the categorical summary, one column per case to check.
+# - "sex": 5 female and 5 male, a tie, so top is "female" (sorts first), 50%.
+# - "alone": boolean, 6 True and 4 False, so top is True, 60%.
+# - "deck": 3 missing; B 4, C 2, E 1, so 3 distinct and top "B", 40% of all rows.
+# - "ticket": every value unique, so 10 distinct and top "A1" (sorts first), 10%.
+# - "country": a single distinct value, so 1 distinct and top "UK", 100%.
+# - "cabin": missing in every row, so 0 distinct and no top.
+# - "klass": a category column; Third 5, First 3, Second 2, so top "Third", 50%.
+# - "age", "fare" (numeric) and "boarded" (datetime) are not categorical.
+PASSENGERS = {
+    "sex": ["male", "female", "female", "male", "female", "male", "male", "female", "male", "female"],
+    "alone": [True, False, True, True, False, True, False, True, True, False],
+    "deck": ["B", None, "C", "B", None, "B", "E", None, "C", "B"],
+    "ticket": ["A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9", "A10"],
+    "country": ["UK"] * 10,
+    "cabin": [None] * 10,
+    "klass": ["Third", "First", "Third", "Second", "Third", "First", "Second", "Third", "Third", "First"],
+    "age": [22, 38, 26, 35, 35, 54, 2, 27, 14, 4],
+    "fare": [7.25, 71.28, 7.92, 53.1, 8.05, 51.86, 21.07, 11.13, 30.07, 16.7],
+    "boarded": [datetime(1912, 4, 10)] * 10,
+}
+
+
+@pytest.fixture
+def passengers_pd():
+    df = pd.DataFrame(PASSENGERS)
+    df["klass"] = df["klass"].astype("category")
+    return df
+
+
+@pytest.fixture
+def passengers_pl():
+    return pl.DataFrame(PASSENGERS).with_columns(pl.col("klass").cast(pl.Categorical))

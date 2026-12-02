@@ -14,6 +14,7 @@ Every function is written twice, in plain pandas and in plain polars, so each ca
 | Function | What it does |
 | --- | --- |
 | `overview(df)` | Prints the dataset's size, each column's dtype and non-missing count, memory use, and the number of duplicate rows. Returns nothing. |
+| `categorical_summary(df)` | Shows and returns one row per categorical column (string, category, boolean): `n_unique` distinct non-missing values, the most frequent value `top` (ties go to the value that sorts first) and `top_pct`, its percent of all rows. |
 
 `notebooks/eda_demo.ipynb` runs every function from both modules on seaborn's Titanic dataset.
 
