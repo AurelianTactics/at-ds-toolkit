@@ -3,7 +3,7 @@ name = "at-ds-toolkit"
 version = "0.1.0"
 description = "Data science toolkit of helpers imported into notebooks, starting with EDA in pandas and polars."
 authors = [
-    { name = "AurelianTactics", email = "jamesdilorenzo@gmail.com" }
+    { name = "AurelianTactics" }
 ]
 requires-python = ">=3.12"
 dependencies = [

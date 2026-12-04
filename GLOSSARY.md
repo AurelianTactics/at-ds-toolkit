@@ -47,6 +47,26 @@ _Avoid_: Label, outcome, y, response
 Any column that is not the target.
 _Avoid_: Predictor, variable, x
 
+**Class**:
+One value of the target. A binary target has two classes, and the one being counted is the positive class.
+_Avoid_: Level (of the target), label value
+
+**Level**:
+One group of a feature's rows: a distinct value of a categorical feature, or one bucket of a numeric feature.
+_Avoid_: Category, value, bin
+
+**Bucket**:
+A range of values of a numeric column, used to treat it as a set of levels.
+_Avoid_: Bin, band, interval
+
+**Target rate**:
+The share of a group's rows whose target is the positive class.
+_Avoid_: Target score, hit rate, conversion
+
+**Segment**:
+One level of the feature that a table is split by, so that each other feature can be compared across it.
+_Avoid_: Split, slice, group
+
 ### Quality
 
 **Parity**:

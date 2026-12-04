@@ -1,4 +1,7 @@
 # to_do.md
+* add the overall value counts with NA
+* have a generic couple of notebooks that given a load path or flexible header run through everything
+* maybe flip the percentils
 
 ## progressive discloser
 * eda versus other things
@@ -12,3 +15,8 @@
 3. Test each on hand-built DataFrames that include edge cases (empty, all missing, constant, single row, mixed types). Plot functions get a smoke test only.
 4. Add a parity test that feeds the same data to both modules.
 5. Add a cell for it to `notebooks/eda_demo.ipynb`.
+
+* avird ideas
+* brainstorm other things
+## Backlog
+* way for agent to take anonymized, and read and flag key thigns
