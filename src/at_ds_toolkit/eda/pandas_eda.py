@@ -134,6 +134,9 @@ def numeric_summary(df: pd.DataFrame, percentiles: list[float] | None = None) ->
         summary = pd.DataFrame(columns=_numeric_summary_columns(percentiles))
     else:
         summary = numeric.describe(percentiles=percentiles).T
+        if 0.5 not in percentiles:
+            # pandas 2 describe always adds the median; show only the requested percentiles.
+            summary = summary.drop(columns="50%")
         summary["n_zeros"] = (numeric == 0).sum()
         summary["n_unique"] = numeric.nunique()
     display(summary)
@@ -143,6 +146,9 @@ def numeric_summary(df: pd.DataFrame, percentiles: list[float] | None = None) ->
 def _numeric_summary_columns(percentiles: list[float]) -> list[str]:
     """Column names of a numeric summary, with percentiles labelled as ``describe`` does."""
     describe_names = pd.DataFrame({"x": [0.0]}).describe(percentiles=percentiles).index
+    if 0.5 not in percentiles:
+        # pandas 2 describe always adds the median; show only the requested percentiles.
+        describe_names = describe_names.drop("50%")
     return list(describe_names) + ["n_zeros", "n_unique"]
 
 

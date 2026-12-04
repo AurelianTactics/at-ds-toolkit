@@ -216,13 +216,15 @@ def _numeric_statistics(column: pl.Series, percentiles: list[float]) -> dict:
 
 def _percentile_labels(percentiles: list[float]) -> list[str]:
     """The percentiles labelled as pandas ``describe`` labels them, in sorted order (e.g. '25%')."""
-    describe_names = pd.DataFrame({"x": [0.0]}).describe(percentiles=percentiles).index
-    return [name for name in describe_names if name.endswith("%")]
+    return [name for name in _numeric_summary_columns(percentiles) if name.endswith("%")]
 
 
 def _numeric_summary_columns(percentiles: list[float]) -> list[str]:
     """Column names of a numeric summary, with percentiles labelled as pandas ``describe`` does."""
     describe_names = pd.DataFrame({"x": [0.0]}).describe(percentiles=percentiles).index
+    if 0.5 not in percentiles:
+        # pandas 2 describe always adds the median; show only the requested percentiles.
+        describe_names = describe_names.drop("50%")
     return list(describe_names) + ["n_zeros", "n_unique"]
 
 
