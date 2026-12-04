@@ -25,7 +25,7 @@ from data.distributions import WIDE  # noqa: E402
 from data.missing import SENTINELS  # noqa: E402
 from data.overview import PEOPLE  # noqa: E402
 from data.summaries import NUMBERS, PASSENGERS, SIZE_ORDER, SIZES  # noqa: E402
-from data.target import AWKWARD, BY_TARGET, EMPTY_BUCKET, GAMES, RATES  # noqa: E402
+from data.target import AWKWARD, BY_TARGET, EMPTY_BUCKET, GAMES, RATES, SEGMENTS  # noqa: E402
 
 TITANIC_CSV = Path(__file__).parent.parent / "data" / "titanic.csv"
 
@@ -258,3 +258,37 @@ def random_numbers():
 def rate_table():
     """Build an expected target rate table from (feature, level, n, pct_rows, n_positive, target_rate) rows."""
     return target.rate_table
+
+
+@pytest.fixture
+def segments_pd():
+    return pd.DataFrame(SEGMENTS)
+
+
+@pytest.fixture
+def segments_pl():
+    return pl.DataFrame(SEGMENTS)
+
+
+@pytest.fixture
+def by_sex_table():
+    """SEGMENTS split by sex, rows of pclass, worked by hand in data/target.py."""
+    return target.by_sex_table()
+
+
+@pytest.fixture
+def by_age_table():
+    """SEGMENTS split by 2 age buckets, rows of sex, worked by hand in data/target.py."""
+    return target.by_age_table()
+
+
+@pytest.fixture
+def by_deck_table():
+    """SEGMENTS split by deck (2 segments, (other), (missing)), rows of sex, worked by hand in data/target.py."""
+    return target.by_deck_table()
+
+
+@pytest.fixture
+def segment_table():
+    """Build an expected target rate by segment table from segment names and hand-worked rows."""
+    return target.segment_table
