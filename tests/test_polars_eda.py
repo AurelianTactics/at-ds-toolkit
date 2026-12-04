@@ -83,7 +83,7 @@ def missing_table(rows):
             "n_missing": pd.Series([n for _, n, _ in rows], dtype="int64"),
             "pct_missing": pd.Series([pct for _, _, pct in rows], dtype="float64"),
         }
-    ).set_axis(pd.Index([name for name, _, _ in rows], dtype="str"))
+    ).set_axis(pd.Index([name for name, _, _ in rows], dtype="object"))
 
 
 def test_missing_summary_lists_columns_with_missing_values_worst_first(people_pl):
