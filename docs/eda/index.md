@@ -1,0 +1,64 @@
+# EDA
+
+Exploratory data analysis of a single tabular dataset. EDA comes as two mirrored packages with the same topic modules, function names and arguments:
+
+- `at_ds_toolkit.eda.pandas_eda` for pandas DataFrames
+- `at_ds_toolkit.eda.polars_eda` for polars DataFrames, for data too large for pandas
+
+What each function shows and returns, and which topic module it lives in: [the function catalogue](functions.md).
+
+## Rules
+
+- **pandas is the reference.** The owner knows pandas well and polars little, so the pandas version is the one that gets read and checked first.
+- **Where pandas and polars differ, make the polars version behave like pandas** if that is simple (for example, NaN counts as missing).
+- **The mirror rule** ([ADR 0001](../adr/0001-mirrored-pandas-and-polars-packages.md)): every EDA function is written twice, in plain pandas and in plain polars, with the same name and arguments, in the topic module of the same name. Parity tests, not shared code, keep the two in agreement. The rule covers EDA only; other areas default to pandas only.
+- **polars summaries are returned as pandas DataFrames**, so results read the same whichever library is used.
+- **Pins move together only when Snowflake upgrades its runtime**, with the test suite re-run on the new versions ([ADR 0002](../adr/0002-pin-to-snowflake-container-runtime.md)).
+
+Use the vocabulary in [`GLOSSARY.md`](../../GLOSSARY.md). Keep each function short and plain, with a docstring that says what is shown and what is returned (see [`CLAUDE.md`](../../CLAUDE.md)).
+
+## Adding an EDA function
+
+Pick the topic module the function belongs to (see the layout below), here called `<topic>`.
+
+1. Write it in the pandas topic module, `src/at_ds_toolkit/eda/pandas_eda/<topic>.py`.
+2. Write its mirror in the polars topic module of the same name, `src/at_ds_toolkit/eda/polars_eda/<topic>.py`, with the same name and arguments.
+3. Add it to both packages' `__all__`: import it from the topic module in `pandas_eda/__init__.py` and `polars_eda/__init__.py`, and list it in each `__all__`. A test fails if the two lists differ.
+4. Test each on hand-built frames with edge cases (empty, all missing, constant, single row, mixed types), in `tests/pandas_eda/test_<topic>.py` and `tests/polars_eda/test_<topic>.py`. Put the hand-built data, with the expected values worked out by hand beside it, in `tests/data/<topic>.py`, and turn it into pandas and polars fixtures in `tests/conftest.py`. Tests call the function through the package (`pandas_eda.fn(...)`), never through a topic module. Plot functions get a smoke test only.
+5. Add a parity test in `tests/parity/test_<topic>.py` that feeds the same data to both packages and compares the results.
+6. Add a cell that calls it to all four EDA notebooks in `notebooks/eda/`, in the section for its topic module. A test fails if a public function is missing from any of them.
+7. Add a line to the [function catalogue](functions.md), under its topic module.
+
+A helper used by one topic module stays in that module. A helper used by several goes in the package's private `_helpers` module.
+
+## Layout
+
+```
+src/at_ds_toolkit/eda/pandas_eda/       EDA package for pandas
+    __init__.py                         imports the public functions, lists them in __all__
+    _helpers.py                         private helpers shared by several topic modules
+    overview.py                         topic modules, in this order:
+    missing.py                            overview, missing, summaries,
+    summaries.py                          correlations, distributions, target
+    correlations.py
+    distributions.py
+    target.py
+src/at_ds_toolkit/eda/polars_eda/       the same package for polars, with the same files
+
+tests/pandas_eda/test_<topic>.py        tests for the pandas package, one file per topic module
+tests/polars_eda/test_<topic>.py        tests for the polars package, one file per topic module
+tests/parity/test_<topic>.py            parity tests, one file per topic module (none for distributions: plots only)
+tests/parity/test_public_functions.py   both packages' __all__ match, and list every public function
+tests/test_notebooks.py                 every public function is called in all four notebooks
+tests/data/<topic>.py                   hand-built test data with hand-worked expectations
+tests/conftest.py                       turns the test data into pandas and polars fixtures
+
+data/titanic.csv                        Titanic, read by the demo notebooks
+
+notebooks/eda/pandas_titanic.ipynb      every pandas function run on Titanic
+notebooks/eda/polars_titanic.ipynb      every polars function run on Titanic
+notebooks/eda/pandas_blank.ipynb        load your own data, name the target and segment, Run all
+notebooks/eda/polars_blank.ipynb        the same for polars
+```
+
+Each notebook has one section per topic module, in the order above.

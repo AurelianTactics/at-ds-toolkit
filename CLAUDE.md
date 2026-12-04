@@ -5,6 +5,7 @@
 - The toolkit will grow over time
 - Use the vocabulary in `GLOSSARY.md`
 - Decisions with lasting consequences are recorded in `docs/adr/`.
+- The documentation starts at `docs/index.md`.
 
 ## Principles
 
