@@ -64,20 +64,23 @@ def numeric_summary(df: pd.DataFrame, percentiles: list[float] | None = None) ->
     if numeric.empty:
         summary = pd.DataFrame(columns=_numeric_summary_columns(percentiles))
     else:
-        summary = numeric.describe(percentiles=percentiles).T
-        if 0.5 not in percentiles:
-            # pandas 2 describe always adds the median; show only the requested percentiles.
-            summary = summary.drop(columns="50%")
+        summary = _describe(numeric, percentiles).T
         summary["n_zeros"] = (numeric == 0).sum()
         summary["n_unique"] = numeric.nunique()
     display(summary)
     return summary
 
 
-def _numeric_summary_columns(percentiles: list[float]) -> list[str]:
-    """Column names of a numeric summary, with percentiles labelled as ``describe`` does."""
-    describe_names = pd.DataFrame({"x": [0.0]}).describe(percentiles=percentiles).index
+def _describe(numeric: pd.DataFrame, percentiles: list[float]) -> pd.DataFrame:
+    """pandas ``describe`` of numeric, one row per statistic, with only the requested percentiles."""
+    described = numeric.describe(percentiles=percentiles)
     if 0.5 not in percentiles:
         # pandas 2 describe always adds the median; show only the requested percentiles.
-        describe_names = describe_names.drop("50%")
+        described = described.drop(index="50%")
+    return described
+
+
+def _numeric_summary_columns(percentiles: list[float]) -> list[str]:
+    """Column names of a numeric summary, with percentiles labelled as ``describe`` does."""
+    describe_names = _describe(pd.DataFrame({"x": [0.0]}), percentiles).index
     return list(describe_names) + ["n_zeros", "n_unique"]
