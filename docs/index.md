@@ -1,0 +1,18 @@
+# Documentation index
+
+Start here, then read only the part your task needs.
+
+## Areas of the toolkit
+
+- **EDA**: exploratory data analysis of a single tabular dataset, in mirrored pandas and polars packages. See [`docs/eda/index.md`](eda/index.md).
+
+## Across the toolkit
+
+- [`GLOSSARY.md`](../GLOSSARY.md): the vocabulary used in code, docstrings and docs.
+- [`docs/adr/`](adr/): decisions with lasting consequences.
+  - [0001](adr/0001-mirrored-pandas-and-polars-packages.md): mirrored pandas and polars packages, no shared abstraction.
+  - [0002](adr/0002-pin-to-snowflake-container-runtime.md): Python and packages pinned to the Snowflake Container Runtime.
+- [`docs/agents/`](agents/): how agents work in this repo.
+  - [Issue tracker](agents/issue-tracker.md): issues and specs are GitHub issues, managed with `gh`.
+  - [Triage labels](agents/triage-labels.md): the five triage labels.
+  - [Domain docs](agents/domain.md): how to use the glossary and the ADRs.

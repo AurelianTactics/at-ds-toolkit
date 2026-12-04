@@ -1,0 +1,50 @@
+# EDA function catalogue
+
+Every public EDA function, grouped by topic module. Each one is in both packages, in the topic module of the same name: `src/at_ds_toolkit/eda/pandas_eda/<topic>.py` and `src/at_ds_toolkit/eda/polars_eda/<topic>.py`. Call them through the package:
+
+```python
+from at_ds_toolkit.eda import pandas_eda as eda   # or: polars_eda as eda
+```
+
+The polars versions return their summaries as pandas DataFrames. For the rules and the steps for adding a function, see the [EDA index](index.md).
+
+## `overview`
+
+| Function | What it shows and returns |
+| --- | --- |
+| `overview(df)` | Prints the dataset's size, each column's dtype and non-missing count, memory use, and the number of duplicate rows. Returns nothing. |
+
+## `missing`
+
+| Function | What it shows and returns |
+| --- | --- |
+| `missing_summary(df, na_values=None)` | Shows and returns one row per column with missing values (`n_missing`, `pct_missing`), worst first. `na_values` lists sentinels such as `[-999, ""]` to count as missing. |
+
+## `summaries`
+
+| Function | What it shows and returns |
+| --- | --- |
+| `numeric_summary(df, percentiles=None)` | Shows and returns one row per numeric column (integer or float): the `describe` statistics with the chosen percentiles (fractions, default `[0.25, 0.5, 0.75]`), plus `n_zeros` and `n_unique`. |
+| `categorical_summary(df)` | Shows and returns one row per categorical column (string, category, boolean): `n_unique` distinct non-missing values, the most frequent value `top` (ties go to the value that sorts first as text, whatever the declared order of the categories) and `top_pct`, its percent of all rows. |
+
+## `correlations`
+
+| Function | What it shows and returns |
+| --- | --- |
+| `top_correlations(df, n=10)` | Shows and returns the `n` most strongly correlated pairs of numeric columns (`column_a`, `column_b`, `correlation`), strongest first by absolute value, each pair once. Pearson, from the rows where both values are present; constant columns and undefined pairs are left out. |
+| `plot_correlation_heatmap(df)` | Draws the same correlations as a lower-triangle heatmap on a fixed -1 to 1 scale. Returns nothing. |
+
+## `distributions`
+
+| Function | What it shows and returns |
+| --- | --- |
+| `plot_numeric_distributions(df, columns=None)` | Draws a grid of histograms, one per numeric column (or the named `columns`), ignoring missing values. Returns nothing. The polars version takes `max_rows=100_000`: larger data is plotted from a seeded random sample, and the figure title says "sample of N of M rows". |
+| `plot_categorical_distributions(df, columns=None, top_n=10)` | Draws a grid of bar plots, one per categorical column (or the named `columns`), with the counts of its `top_n` most frequent non-missing values. Counted on all rows in both packages. Returns nothing. |
+
+## `target`
+
+| Function | What it shows and returns |
+| --- | --- |
+| `plot_numeric_by_target(df, target, columns=None)` | Draws one violin plot per numeric feature (or the named `columns`), split by the classes of `target`, whatever its dtype (a 0/1 integer target works). Shows and returns a table of each feature's `mean` and `median` per class. Rows with a missing target are left out. The polars version takes `max_rows=100_000`: larger data is plotted from a seeded random sample ("sample of N of M rows" in the title), but the table is always computed on all rows. |
+| `target_rate_table(df, target, columns=None, top_n=10, n_buckets=10)` | Shows and returns, for a binary `target` (0/1 or True/False; 1/True is the positive class), one row per level of each categorical and numeric feature (or the named `columns`; never datetimes), indexed by (`feature`, `level`) under an `(all rows)` baseline: `n`, `pct_rows` (percent of rows with a known target), `n_positive` and `target_rate` (`n_positive / n`, 0 to 1). A categorical feature's levels are its `top_n` most frequent values, then `(other)`; a numeric feature's are its values if it has `n_buckets` or fewer, else `pd.qcut` equal-frequency buckets labelled like `(22.0, 28.0]`; then `(missing)`. Levels are text, and -0.0 reads as 0.0. Rows with a missing target are left out; any other target raises `ValueError`. |
+| `target_rate_by_segment(df, target, segment, columns=None, top_n=10, n_buckets=10, n_segments=5)` | Shows and returns the rows of `target_rate_table` (same target, features and levels; the `segment` feature is never a row), with two-level columns, segment then statistic: an `(all)` column group over all rows, then one column group per segment, each holding `n` and `target_rate`. The segments are the levels of `segment` (categorical or numeric), formed by the same rules with `n_segments` in place of `top_n` and `n_buckets`. A level with no rows in a segment shows `n` 0 and a missing `target_rate`. A `segment` that is the target, is not a column, is a datetime or is named in `columns` raises `ValueError`. |
