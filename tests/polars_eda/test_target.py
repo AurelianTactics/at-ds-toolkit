@@ -336,3 +336,210 @@ def test_target_rate_table_with_no_features_left_shows_only_the_all_rows_row(
 
     expected = rate_table([("(all rows)", "(all rows)", 10, 100.0, 5, 0.5)])
     pd.testing.assert_frame_equal(table, expected)
+
+
+# --- target_rate_by_segment --------------------------------------------------
+
+
+def test_target_rate_by_segment_splits_by_a_categorical_segment(segments_pl, by_sex_table):
+    # Worked by hand in data/target.py. pclass 2 has no m rows and pclass 3
+    # no f rows: those cells show n 0 and a missing rate.
+    table = polars_eda.target_rate_by_segment(segments_pl, "y", "sex", columns=["pclass"])
+
+    pd.testing.assert_frame_equal(table, by_sex_table)
+
+
+def test_target_rate_by_segment_displays_the_table_it_returns(segments_pl, capsys):
+    polars_eda.target_rate_by_segment(segments_pl, "y", "sex")
+
+    out = capsys.readouterr().out
+    assert "target_rate" in out and "(all)" in out and "(all rows)" in out
+
+
+def test_target_rate_by_segment_splits_by_the_buckets_of_a_numeric_segment(
+    segments_pl, by_age_table
+):
+    # Worked by hand in data/target.py: 2 age buckets, then (missing).
+    table = polars_eda.target_rate_by_segment(
+        segments_pl, "y", "age", columns=["sex"], n_segments=2
+    )
+
+    pd.testing.assert_frame_equal(table, by_age_table)
+
+
+def test_target_rate_by_segment_shows_other_and_missing_segments(segments_pl, by_deck_table):
+    # Worked by hand in data/target.py: A and B, then (other) and (missing).
+    table = polars_eda.target_rate_by_segment(
+        segments_pl, "y", "deck", columns=["sex"], n_segments=2
+    )
+
+    pd.testing.assert_frame_equal(table, by_deck_table)
+
+
+def test_target_rate_by_segment_leaves_the_segment_and_the_target_out_of_the_rows(segments_pl):
+    # The datetime boarded is never a feature either.
+    table = polars_eda.target_rate_by_segment(segments_pl, "y", "sex")
+
+    features = list(table.index.get_level_values("feature").unique())
+    assert features == ["(all rows)", "deck", "age", "pclass"]
+
+
+def test_target_rate_by_segment_forms_rows_with_top_n_and_n_buckets_and_segments_with_n_segments(
+    segments_pl, segment_table
+):
+    # Rows: deck's 2 most frequent values, then (other) and (missing); age in
+    # 2 buckets, then (missing). Segments: sex's 1 most frequent value, f
+    # (f and m tie on 5, f sorts first), then (other), which is m.
+    # Worked from the rows of each level in data/target.py.
+    table = polars_eda.target_rate_by_segment(
+        segments_pl, "y", "sex", columns=["deck", "age"], top_n=2, n_buckets=2, n_segments=1
+    )
+
+    expected = segment_table(
+        ["(all)", "f", "(other)"],
+        [
+            ("(all rows)", "(all rows)", 10, 0.5, 5, 0.8, 5, 0.2),
+            ("deck", "A", 3, 2 / 3, 2, 1.0, 1, 0.0),  # f rows 0 2, m row 5
+            ("deck", "B", 3, 2 / 3, 1, 1.0, 2, 0.5),  # f row 9, m rows 1 6
+            ("deck", "(other)", 2, 0.0, 1, 0.0, 1, 0.0),  # f row 7, m row 3
+            ("deck", "(missing)", 2, 0.5, 1, 1.0, 1, 0.0),  # f row 4, m row 8
+            ("age", "(4.999, 25.0]", 5, 0.6, 3, 1.0, 2, 0.0),  # f rows 0 2 4, m rows 1 3
+            ("age", "(25.0, 45.0]", 4, 0.25, 1, 0.0, 3, 1 / 3),  # f row 7, m rows 5 6 8
+            ("age", "(missing)", 1, 1.0, 1, 1.0, 0, float("nan")),  # f row 9
+        ],
+    )
+    pd.testing.assert_frame_equal(table, expected)
+
+
+@pytest.mark.parametrize(
+    "segment, columns, message",
+    [
+        ("y", None, "Segment 'y' is the target"),
+        ("cabin", None, "'cabin' is not in the DataFrame"),
+        ("boarded", None, "'boarded' is not a categorical or numeric column"),
+        ("sex", ["pclass", "sex"], "'sex' is the segment, so it cannot be a feature"),
+    ],
+)
+def test_target_rate_by_segment_rejects_a_segment_it_cannot_use(
+    segments_pl, segment, columns, message
+):
+    with pytest.raises(ValueError, match=message):
+        polars_eda.target_rate_by_segment(segments_pl, "y", segment, columns=columns)
+
+
+def test_target_rate_by_segment_rejects_a_target_that_is_not_binary(segments_pl):
+    with pytest.raises(ValueError, match="Target 'pclass' must hold only 0/1 integers or True/False"):
+        polars_eda.target_rate_by_segment(segments_pl, "pclass", "sex")
+
+
+def test_target_rate_by_segment_on_an_empty_frame_shows_only_the_all_rows_row_and_all_group(
+    segments_pl, segment_table
+):
+    table = polars_eda.target_rate_by_segment(segments_pl.head(0), "y", "sex")
+
+    expected = segment_table(["(all)"], [("(all rows)", "(all rows)", 0, float("nan"))])
+    pd.testing.assert_frame_equal(table, expected)
+
+
+def test_target_rate_by_segment_with_a_target_of_one_class_has_rates_of_zero(
+    segments_pl, segment_table
+):
+    # Every known target becomes 0; cells with no rows keep a missing rate.
+    df = segments_pl.with_columns(pl.col("y") * 0)
+
+    table = polars_eda.target_rate_by_segment(df, "y", "sex", columns=["pclass"])
+
+    nan = float("nan")
+    expected = segment_table(
+        ["(all)", "f", "m"],
+        [
+            ("(all rows)", "(all rows)", 10, 0.0, 5, 0.0, 5, 0.0),
+            ("pclass", "1", 4, 0.0, 3, 0.0, 1, 0.0),
+            ("pclass", "2", 2, 0.0, 2, 0.0, 0, nan),
+            ("pclass", "3", 4, 0.0, 0, nan, 4, 0.0),
+        ],
+    )
+    pd.testing.assert_frame_equal(table, expected)
+
+
+def test_target_rate_by_segment_on_an_all_missing_segment_and_feature(segments_pl, segment_table):
+    # cabin is never present (polars Null), weight a float that is always NaN.
+    df = segments_pl.with_columns(cabin=pl.lit(None), weight=pl.lit(float("nan")))
+
+    table = polars_eda.target_rate_by_segment(df, "y", "cabin", columns=["weight"])
+
+    expected = segment_table(
+        ["(all)", "(missing)"],
+        [
+            ("(all rows)", "(all rows)", 10, 0.5, 10, 0.5),
+            ("weight", "(missing)", 10, 0.5, 10, 0.5),
+        ],
+    )
+    pd.testing.assert_frame_equal(table, expected)
+
+
+def test_target_rate_by_segment_on_a_constant_segment_and_feature(segments_pl, segment_table):
+    df = segments_pl.with_columns(country=pl.lit("UK"), seats=pl.lit(7))
+
+    table = polars_eda.target_rate_by_segment(df, "y", "country", columns=["seats"])
+
+    expected = segment_table(
+        ["(all)", "UK"],
+        [
+            ("(all rows)", "(all rows)", 10, 0.5, 10, 0.5),
+            ("seats", "7", 10, 0.5, 10, 0.5),
+        ],
+    )
+    pd.testing.assert_frame_equal(table, expected)
+
+
+def test_target_rate_by_segment_on_a_single_row(segments_pl, segment_table):
+    # Row 0: y 1, sex f, deck A, age 5.0, pclass 1.
+    table = polars_eda.target_rate_by_segment(segments_pl.head(1), "y", "sex")
+
+    expected = segment_table(
+        ["(all)", "f"],
+        [
+            ("(all rows)", "(all rows)", 1, 1.0, 1, 1.0),
+            ("deck", "A", 1, 1.0, 1, 1.0),
+            ("age", "5.0", 1, 1.0, 1, 1.0),
+            ("pclass", "1", 1, 1.0, 1, 1.0),
+        ],
+    )
+    pd.testing.assert_frame_equal(table, expected)
+
+
+def test_target_rate_by_segment_shows_an_empty_bucket_of_the_segment(
+    empty_bucket_pl, segment_table
+):
+    # Worked by hand in data/target.py: ties leave the middle bucket of x
+    # empty. x is the only feature, so no features are left for the rows.
+    table = polars_eda.target_rate_by_segment(empty_bucket_pl, "y", "x", n_segments=3)
+
+    expected = segment_table(
+        ["(all)", "(-0.001, 1.0]", "(1.0, 1.667]", "(1.667, 9.0]"],
+        [("(all rows)", "(all rows)", 8, 0.5, 5, 0.6, 0, float("nan"), 3, 1 / 3)],
+    )
+    pd.testing.assert_frame_equal(table, expected)
+
+
+def test_target_rate_by_segment_with_no_features_left_shows_only_the_all_rows_row(
+    segments_pl, segment_table
+):
+    # The datetime boarded is never a feature, and the segment sex is not one.
+    table = polars_eda.target_rate_by_segment(segments_pl.select("y", "sex", "boarded"), "y", "sex")
+
+    expected = segment_table(
+        ["(all)", "f", "m"], [("(all rows)", "(all rows)", 10, 0.5, 5, 0.8, 5, 0.2)]
+    )
+    pd.testing.assert_frame_equal(table, expected)
+
+
+def test_target_rate_by_segment_with_a_true_false_target(games_pl, segment_table):
+    # GAMES: won True False True True; hand L R R L. Split by hand, no features left.
+    table = polars_eda.target_rate_by_segment(games_pl, "won", "hand")
+
+    expected = segment_table(
+        ["(all)", "L", "R"], [("(all rows)", "(all rows)", 4, 0.75, 2, 1.0, 2, 0.5)]
+    )
+    pd.testing.assert_frame_equal(table, expected)

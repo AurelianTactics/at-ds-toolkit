@@ -207,3 +207,114 @@ def rates_table():
             ("alone", "True", 5, 50.0, 4, 0.8),
         ]
     )
+
+
+# --- target_rate_by_segment --------------------------------------------------
+
+# Eleven passengers. Row 10 has no target, so it is dropped before anything is
+# counted (its age 50 would move the age buckets if it were not): ten rows are
+# left, five of them positive (rows 0 2 4 6 9), so the baseline rate is 0.5.
+#
+# row  y  sex  deck  age  pclass
+#  0   1  f    A      5   1
+#  1   0  m    B     10   3
+#  2   1  f    A     15   1
+#  3   0  m    C     20   3
+#  4   1  f    -     25   2
+#  5   0  m    A     30   3
+#  6   1  m    B     35   1
+#  7   0  f    D     40   2
+#  8   0  m    -     45   3
+#  9   1  f    B      -   1
+#
+# The rows of each level, with y:
+# - sex:    f rows 0 2 4 7 9 (y 1 1 1 0 1, n 5, rate 0.8);
+#           m rows 1 3 5 6 8 (y 0 0 0 1 0, n 5, rate 0.2). They tie on 5, "f" sorts first.
+# - pclass: 1 rows 0 2 6 9 (y 1 1 1 1); 2 rows 4 7 (y 1 0); 3 rows 1 3 5 8
+#           (y 0 0 0 0). pclass 2 has only f rows and pclass 3 only m rows.
+# - age in 2 buckets: the known ages 5 10 ... 45 have median 25, so the edges
+#   are 5, 25, 45 and the buckets (4.999, 25.0] (rows 0-4, y 1 0 1 0 1, n 5,
+#   rate 0.6) and (25.0, 45.0] (rows 5-8, y 0 1 0 0, n 4, rate 0.25); then
+#   (missing), row 9 (y 1, n 1, rate 1).
+# - deck with its 2 most frequent values: A rows 0 2 5 (y 1 1 0, rate 2/3) and
+#   B rows 1 6 9 (y 0 1 1, rate 2/3) tie on 3, A sorts first; (other) is C and
+#   D, rows 3 7 (y 0 0, rate 0); (missing) rows 4 8 (y 1 0, rate 0.5).
+# - "boarded" (datetime) is never a feature and cannot be the segment.
+SEGMENTS = {
+    "y": [1, 0, 1, 0, 1, 0, 1, 0, 0, 1, None],
+    "sex": ["f", "m", "f", "m", "f", "m", "m", "f", "m", "f", "m"],
+    "deck": ["A", "B", "A", "C", None, "A", "B", "D", None, "B", "A"],
+    "age": [5.0, 10.0, 15.0, 20.0, 25.0, 30.0, 35.0, 40.0, 45.0, NAN, 50.0],
+    "pclass": [1, 3, 1, 3, 2, 3, 1, 2, 3, 1, 3],
+    "boarded": [datetime(1912, 4, 10)] * 11,
+}
+
+
+def segment_table(segments, rows):
+    """A target rate by segment table from hand-worked rows.
+
+    segments names the column groups, "(all)" first. Each row is (feature,
+    level), then n and target_rate for each group in that order.
+    """
+    index = pd.MultiIndex.from_tuples([row[:2] for row in rows], names=["feature", "level"])
+    columns = pd.MultiIndex.from_product(
+        [segments, ["n", "target_rate"]], names=["segment", "statistic"]
+    )
+    table = pd.DataFrame([row[2:] for row in rows], index=index, columns=columns)
+    types = {column: "int64" if column[1] == "n" else "float64" for column in columns}
+    return table.astype(types)
+
+
+def by_sex_table():
+    """SEGMENTS split by sex, with the rows of pclass, worked by hand above.
+
+    pclass 1: f rows 0 2 9 (y 1 1 1), m row 6 (y 1).
+    pclass 2: f rows 4 7 (y 1 0); no m rows, so n 0 and a missing rate.
+    pclass 3: no f rows, so n 0 and a missing rate; m rows 1 3 5 8 (y 0 0 0 0).
+    """
+    return segment_table(
+        ["(all)", "f", "m"],
+        [
+            ("(all rows)", "(all rows)", 10, 0.5, 5, 0.8, 5, 0.2),
+            ("pclass", "1", 4, 1.0, 3, 1.0, 1, 1.0),
+            ("pclass", "2", 2, 0.5, 2, 0.5, 0, NAN),
+            ("pclass", "3", 4, 0.0, 0, NAN, 4, 0.0),
+        ],
+    )
+
+
+def by_age_table():
+    """SEGMENTS split by age in 2 buckets, with the rows of sex, worked by hand above.
+
+    f (rows 0 2 4 7 9): first bucket rows 0 2 4 (y 1 1 1), second row 7 (y 0),
+                        (missing) row 9 (y 1).
+    m (rows 1 3 5 6 8): first bucket rows 1 3 (y 0 0), second rows 5 6 8
+                        (y 0 1 0), no (missing) rows.
+    """
+    return segment_table(
+        ["(all)", "(4.999, 25.0]", "(25.0, 45.0]", "(missing)"],
+        [
+            ("(all rows)", "(all rows)", 10, 0.5, 5, 0.6, 4, 0.25, 1, 1.0),
+            ("sex", "f", 5, 0.8, 3, 1.0, 1, 0.0, 1, 1.0),
+            ("sex", "m", 5, 0.2, 2, 0.0, 3, 1 / 3, 0, NAN),
+        ],
+    )
+
+
+def by_deck_table():
+    """SEGMENTS split by deck in 2 segments plus (other) and (missing), with the rows of sex.
+
+    Worked by hand above.
+    f (rows 0 2 4 7 9): A rows 0 2 (y 1 1), B row 9 (y 1), (other) row 7 (y 0),
+                        (missing) row 4 (y 1).
+    m (rows 1 3 5 6 8): A row 5 (y 0), B rows 1 6 (y 0 1), (other) row 3 (y 0),
+                        (missing) row 8 (y 0).
+    """
+    return segment_table(
+        ["(all)", "A", "B", "(other)", "(missing)"],
+        [
+            ("(all rows)", "(all rows)", 10, 0.5, 3, 2 / 3, 3, 2 / 3, 2, 0.0, 2, 0.5),
+            ("sex", "f", 5, 0.8, 2, 1.0, 1, 1.0, 1, 0.0, 1, 1.0),
+            ("sex", "m", 5, 0.2, 1, 0.0, 2, 0.5, 1, 0.0, 1, 0.0),
+        ],
+    )

@@ -1,8 +1,8 @@
-"""Parity tests for plot_numeric_by_target and target_rate_table.
+"""Parity tests for plot_numeric_by_target, target_rate_table and target_rate_by_segment.
 
 The same hand-built data fed to both packages gives the same summary.
 Floats are compared with pandas' default tolerance; the target rate tables'
-levels, bucket labels included, are text and must match exactly.
+levels and segments, bucket labels included, are text and must match exactly.
 """
 
 import pandas as pd
@@ -99,5 +99,65 @@ def test_target_rate_table_parity_with_a_true_false_target_that_has_missing_valu
     expected = pandas_eda.target_rate_table(pd.DataFrame(data), "won")
 
     table = polars_eda.target_rate_table(pl.DataFrame(data), "won")
+
+    pd.testing.assert_frame_equal(table, expected)
+
+
+# --- target_rate_by_segment --------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "frame, target, segment, options",
+    [
+        ("segments", "y", "sex", {}),  # categorical segment
+        ("segments", "y", "age", {"n_segments": 2}),  # numeric segment in buckets
+        ("segments", "y", "pclass", {}),  # numeric segment with few values
+        ("segments", "y", "deck", {"n_segments": 2}),  # (other) and (missing) segments
+        ("segments", "y", "sex", {"columns": ["deck", "age"], "top_n": 2, "n_buckets": 2}),
+        ("rates", "survived", "alone", {"top_n": 2, "n_buckets": 3}),  # boolean segment
+        ("rates", "survived", "fare", {"n_segments": 3}),  # float segment with NaN
+        ("games", "won", "hand", {}),  # True/False target
+        ("people", "survived", "age", {}),  # boolean target, features with null and NaN
+        ("empty", "survived", "age", {}),  # no rows
+        ("empty_bucket", "y", "x", {"n_segments": 3}),  # an empty segment bucket
+        ("awkward", "y", "ties", {}),  # repeated bucket edges dropped
+        ("awkward", "y", "gaps", {"n_segments": 4}),
+        ("titanic", "survived", "sex", {}),  # the demo notebooks' data
+        ("titanic", "survived", "pclass", {"top_n": 3, "n_buckets": 4}),
+        ("titanic", "survived", "age", {}),
+    ],
+)
+def test_target_rate_by_segment_parity(frame, target, segment, options, request):
+    expected = pandas_eda.target_rate_by_segment(
+        request.getfixturevalue(f"{frame}_pd"), target, segment, **options
+    )
+
+    table = polars_eda.target_rate_by_segment(
+        request.getfixturevalue(f"{frame}_pl"), target, segment, **options
+    )
+
+    pd.testing.assert_frame_equal(table, expected)
+
+
+def test_target_rate_by_segment_parity_on_a_single_row(segments_pd, segments_pl):
+    expected = pandas_eda.target_rate_by_segment(segments_pd.head(1), "y", "sex")
+
+    table = polars_eda.target_rate_by_segment(segments_pl.head(1), "y", "sex")
+
+    pd.testing.assert_frame_equal(table, expected)
+
+
+@pytest.mark.parametrize("seed", range(10))
+def test_target_rate_by_segment_parity_on_random_numbers(seed, random_numbers):
+    # 301 random rows, split by the skewed feature (1 to 10 segments), so
+    # segment and row buckets alike must agree to the last row.
+    data = random_numbers(seed)
+    n_segments = seed + 1
+
+    expected = pandas_eda.target_rate_by_segment(
+        pd.DataFrame(data), "y", "skewed", n_segments=n_segments
+    )
+
+    table = polars_eda.target_rate_by_segment(pl.DataFrame(data), "y", "skewed", n_segments=n_segments)
 
     pd.testing.assert_frame_equal(table, expected)

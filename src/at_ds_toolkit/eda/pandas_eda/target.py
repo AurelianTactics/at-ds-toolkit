@@ -14,6 +14,7 @@ from ._helpers import (
 
 # Names of the levels and rows that are not a feature's own values.
 ALL_ROWS = "(all rows)"
+ALL = "(all)"
 OTHER = "(other)"
 MISSING = "(missing)"
 
@@ -166,6 +167,106 @@ def target_rate_table(
     table["target_rate"] = table["n_positive"] / table["n"]
     display(table)
     return table
+
+
+def target_rate_by_segment(
+    df: pd.DataFrame,
+    target: str,
+    segment: str,
+    columns: list[str] | None = None,
+    top_n: int = 10,
+    n_buckets: int = 10,
+    n_segments: int = 5,
+) -> pd.DataFrame:
+    """Display and return the target rate at each level of each feature, split by segment.
+
+    Shows whether a feature's target rates differ from one segment to
+    another (a two-way interaction). The target, the features and their
+    levels follow the rules of target_rate_table: a binary 0/1 or
+    True/False ``target`` (anything else raises a ValueError), rows with a
+    missing target dropped, the categorical and numeric features other than
+    the target (or only the named ``columns``), and levels formed with
+    ``top_n`` and ``n_buckets``, shown as text.
+
+    The segments are the levels of the feature ``segment``, formed by the
+    same rules with ``n_segments`` in place of both ``top_n`` and
+    ``n_buckets``: a categorical segment's ``n_segments`` most frequent
+    values, then ``(other)``; a numeric segment's values, or its
+    ``n_segments`` equal-frequency buckets; then ``(missing)``. The segment
+    and the target are never rows. A ``segment`` that is the target, is not
+    a column, or is not categorical or numeric (such as a datetime) raises a
+    ValueError, and so does naming the segment in ``columns``.
+
+    The table is indexed by (``feature``, ``level``), with the
+    (``(all rows)``, ``(all rows)``) baseline first. Its columns have two
+    levels, ``segment`` then ``statistic``: first the ``(all)`` group, over
+    all rows, then one group per segment, in the segment's level order.
+    Each group holds plain numbers:
+
+    - ``n``: the rows at the level in the segment
+    - ``target_rate``: the share of them whose target is the positive class,
+      a fraction from 0 to 1
+
+    A level with no rows in a segment shows ``n`` 0 and a missing
+    ``target_rate``. Small cells are shown as they are; read the rate
+    with its ``n``.
+
+    Edge cases, as in target_rate_table:
+
+    - no rows with a known target (such as an empty frame): only the
+      ``(all rows)`` row and only the ``(all)`` group, with ``n`` 0 and
+      ``target_rate`` missing (0 / 0);
+    - a target that is all one class: every ``target_rate`` is 0, or every
+      one is 1, except the missing rates of cells with no rows;
+    - an all-missing feature: one level, ``(missing)``; an all-missing
+      segment: one segment group, ``(missing)``;
+    - a constant feature: one level; a constant segment: one segment group;
+    - a single row: one level of each feature and one segment group;
+    - an empty bucket of the segment (possible when many values tie): its
+      group is shown, with ``n`` 0 in every row;
+    - no features left once the target, the segment and datetimes are left
+      out: only the ``(all rows)`` row, with every group.
+
+    Displays the table and returns it.
+    """
+    known = _rows_with_known_target(df, target)
+    if segment == target:
+        raise ValueError(f"Segment {segment!r} is the target.")
+    kinds = _categorical_columns(df) + _numeric_columns(df)
+    _check_columns(df, [segment], kinds, "categorical or numeric")
+    if columns is not None and segment in columns:
+        raise ValueError(f"Column {segment!r} is the segment, so it cannot be a feature.")
+    features = [name for name in _target_features(df, target, columns) if name != segment]
+
+    feature_levels = {ALL_ROWS: (pd.Series(ALL_ROWS, index=known.index), [ALL_ROWS])}
+    for name in features:
+        feature_levels[name] = _levels(known, name, top_n, n_buckets)
+    segment_levels, segments = _levels(known, segment, n_segments, n_segments)
+    groups = [_n_and_target_rate(known[target], feature_levels, pd.Series(True, index=known.index))]
+    for level in segments:
+        groups.append(_n_and_target_rate(known[target], feature_levels, segment_levels == level))
+    table = pd.concat(groups, axis=1, keys=[ALL] + segments, names=["segment", "statistic"])
+    display(table)
+    return table
+
+
+def _n_and_target_rate(
+    target: pd.Series, feature_levels: dict[str, tuple[pd.Series, list[str]]], in_group: pd.Series
+) -> pd.DataFrame:
+    """Count n and the target rate at each (feature, level), over the rows in_group.
+
+    target holds 0/1 integers; feature_levels maps each feature to its
+    (row_levels, order), as made by _levels; in_group is True for the rows
+    to count. All three share one index. Returns one row per (feature,
+    level), in order, with ``n`` and ``target_rate``; a level with no rows
+    gets n 0 and a missing rate.
+    """
+    parts = [
+        _level_counts(target[in_group], row_levels[in_group], order)
+        for row_levels, order in feature_levels.values()
+    ]
+    counts = pd.concat(parts, keys=list(feature_levels), names=["feature", "level"])
+    return pd.DataFrame({"n": counts["n"], "target_rate": counts["n_positive"] / counts["n"]})
 
 
 def _rows_with_known_target(df: pd.DataFrame, target: str) -> pd.DataFrame:
