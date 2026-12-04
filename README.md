@@ -7,7 +7,7 @@ EDA comes as two mirrored modules with the same function names and arguments:
 - `at_ds_toolkit.eda.pandas_eda` for pandas DataFrames
 - `at_ds_toolkit.eda.polars_eda` for polars DataFrames, for data too large for pandas
 
-Every function is written twice, in plain pandas and in plain polars, so each can be read and checked by eye (see `docs/adr/0001-mirrored-pandas-and-polars-modules.md`). The vocabulary used in code and docs is defined in `GLOSSARY.md`.
+Every function is written twice, in plain pandas and in plain polars, so each can be read and checked by eye (see `docs/adr/0001-mirrored-pandas-and-polars-packages.md`). The vocabulary used in code and docs is defined in `GLOSSARY.md`.
 
 ## Functions
 
