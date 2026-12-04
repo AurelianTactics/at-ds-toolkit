@@ -413,7 +413,7 @@ def test_target_rate_by_segment_rejects_a_target_that_is_not_binary(segments_pd)
         pandas_eda.target_rate_by_segment(segments_pd, "pclass", "sex")
 
 
-def test_target_rate_by_segment_on_an_empty_frame_shows_only_the_all_rows_row_and_all_group(
+def test_target_rate_by_segment_on_an_empty_frame_shows_only_the_all_rows_row_and_all_column_group(
     segments_pd, segment_table
 ):
     table = pandas_eda.target_rate_by_segment(segments_pd.head(0), "y", "sex")

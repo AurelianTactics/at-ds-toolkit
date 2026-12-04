@@ -19,7 +19,7 @@ from ._helpers import (
 
 # Names of the levels and rows that are not a feature's own values.
 ALL_ROWS = "(all rows)"
-ALL = "(all)"
+ALL_SEGMENTS = "(all)"
 OTHER = "(other)"
 MISSING = "(missing)"
 
@@ -51,8 +51,7 @@ def plot_numeric_by_target(
     With no numeric features or no rows, prints a one-line message, draws
     nothing, and displays and returns the empty table.
     """
-    if target not in df.columns:
-        raise ValueError(f"Column {target!r} is not in the DataFrame.")
+    _check_columns(df, [target], df.columns, "target")
     features = [name for name in _numeric_columns(df) if name != target]
     if columns is None:
         columns = features
@@ -83,6 +82,7 @@ def plot_numeric_by_target(
         else:
             ax.set_title(f"{name} (all missing)")
         ax.set_xlabel(target)
+        ax.set_ylabel("")
     if sample.height < with_target.height:
         fig.suptitle(_sample_note(sample.height, with_target.height))
     fig.tight_layout()
@@ -189,14 +189,13 @@ def target_rate_table(
 
     Displays the table and returns it.
     """
+    df = _missing_values_as_in_pandas(df)
+    _check_target(df, target)
     known = _rows_with_known_target(df, target)
     features = _target_features(df, target, columns)
-    all_rows = pl.Series([ALL_ROWS] * known.height, dtype=pl.String)
-    parts = [_level_counts(known[target], all_rows, [ALL_ROWS])]
-    for name in features:
-        row_levels, order = _levels(known, name, top_n, n_buckets)
-        parts.append(_level_counts(known[target], row_levels, order))
-    table = pd.concat(parts, keys=[ALL_ROWS] + features, names=["feature", "level"])
+    feature_levels = _feature_levels(known, features, top_n, n_buckets)
+    every_row = pl.Series([True] * known.height, dtype=pl.Boolean)
+    table = _counts_at_each_level(known[target], feature_levels, every_row)
     table.insert(1, "pct_rows", table["n"] / known.height * 100)
     table["target_rate"] = table["n_positive"] / table["n"]
     display(table)
@@ -236,9 +235,9 @@ def target_rate_by_segment(
 
     The table is indexed by (``feature``, ``level``), with the
     (``(all rows)``, ``(all rows)``) baseline first. Its columns have two
-    levels, ``segment`` then ``statistic``: first the ``(all)`` group, over
-    all rows, then one group per segment, in the segment's level order.
-    Each group holds plain numbers:
+    levels, ``segment`` then ``statistic``: first the ``(all)`` column
+    group, over all rows, then one column group per segment, in the
+    segment's level order. Each column group holds plain numbers:
 
     - ``n``: the rows at the level in the segment
     - ``target_rate``: the share of them whose target is the positive class,
@@ -251,90 +250,95 @@ def target_rate_by_segment(
     Edge cases, as in target_rate_table:
 
     - no rows with a known target (such as an empty frame): only the
-      ``(all rows)`` row and only the ``(all)`` group, with ``n`` 0 and
+      ``(all rows)`` row and only the ``(all)`` column group, with ``n`` 0 and
       ``target_rate`` missing (0 / 0);
     - a target that is all one class: every ``target_rate`` is 0, or every
       one is 1, except the missing rates of cells with no rows;
     - an all-missing feature: one level, ``(missing)``; an all-missing
-      segment: one segment group, ``(missing)``;
-    - a constant feature: one level; a constant segment: one segment group;
-    - a single row: one level of each feature and one segment group;
+      segment: one segment, ``(missing)``;
+    - a constant feature: one level; a constant segment: one segment;
+    - a single row: one level of each feature and one segment;
     - an empty bucket of the segment (possible when many values tie): its
-      group is shown, with ``n`` 0 in every row;
+      column group is shown, with ``n`` 0 in every row;
     - no features left once the target, the segment and datetimes are left
-      out: only the ``(all rows)`` row, with every group.
+      out: only the ``(all rows)`` row, with every column group.
 
     Displays the table and returns it.
     """
+    df = _missing_values_as_in_pandas(df)
+    _check_target(df, target)
     known = _rows_with_known_target(df, target)
     if segment == target:
         raise ValueError(f"Segment {segment!r} is the target.")
-    kinds = _categorical_columns(df) + _numeric_columns(df)
-    _check_columns(df, [segment], kinds, "categorical or numeric")
+    _check_columns(df, [segment], _categorical_and_numeric_columns(df), "categorical or numeric")
     if columns is not None and segment in columns:
         raise ValueError(f"Column {segment!r} is the segment, so it cannot be a feature.")
     features = [name for name in _target_features(df, target, columns) if name != segment]
 
-    feature_levels = {ALL_ROWS: (pl.Series([ALL_ROWS] * known.height, dtype=pl.String), [ALL_ROWS])}
-    for name in features:
-        feature_levels[name] = _levels(known, name, top_n, n_buckets)
+    feature_levels = _feature_levels(known, features, top_n, n_buckets)
     segment_levels, segments = _levels(known, segment, n_segments, n_segments)
     every_row = pl.Series([True] * known.height, dtype=pl.Boolean)
-    groups = [_n_and_target_rate(known[target], feature_levels, every_row)]
+    all_counts = _counts_at_each_level(known[target], feature_levels, every_row)
+    column_groups = [_n_and_target_rate(all_counts)]
     for level in segments:
-        groups.append(_n_and_target_rate(known[target], feature_levels, segment_levels == level))
-    table = pd.concat(groups, axis=1, keys=[ALL] + segments, names=["segment", "statistic"])
+        counts = _counts_at_each_level(known[target], feature_levels, segment_levels == level)
+        column_groups.append(_n_and_target_rate(counts))
+    table = pd.concat(
+        column_groups, axis=1, keys=[ALL_SEGMENTS] + segments, names=["segment", "statistic"]
+    )
     display(table)
     return table
 
 
-def _n_and_target_rate(
-    target: pl.Series, feature_levels: dict[str, tuple[pl.Series, list[str]]], in_group: pl.Series
-) -> pd.DataFrame:
-    """Count n and the target rate at each (feature, level), over the rows in_group.
+def _missing_values_as_in_pandas(df: pl.DataFrame) -> pl.DataFrame:
+    """Store df's missing values as pandas would, so both packages show the same levels.
 
-    target holds 0/1 integers; feature_levels maps each feature to its
-    (row_levels, order), as made by _levels; in_group is True for the rows
-    to count. All three are in the same row order. Returns a pandas
-    DataFrame with one row per (feature, level), in order, with ``n`` and
-    ``target_rate``; a level with no rows gets n 0 and a missing rate.
+    NaN becomes null, so that it counts as missing. An integer column with
+    missing values (anywhere, even in rows whose target is missing) becomes
+    floats, as pandas stores it, so that its levels read "1.0" in both
+    packages.
     """
-    parts = [
-        _level_counts(target.filter(in_group), row_levels.filter(in_group), order)
-        for row_levels, order in feature_levels.values()
-    ]
-    counts = pd.concat(parts, keys=list(feature_levels), names=["feature", "level"])
-    return pd.DataFrame({"n": counts["n"], "target_rate": counts["n_positive"] / counts["n"]})
-
-
-def _rows_with_known_target(df: pl.DataFrame, target: str) -> pl.DataFrame:
-    """Check that target is binary and return the rows of df where it is known.
-
-    The target must be boolean, or integers or floats that are all 0 or 1.
-    Otherwise raises a ValueError naming it. In the returned rows the
-    target is 0/1 integers, so its sum counts the positive class.
-
-    The other columns are made to look as they would in pandas: NaN becomes
-    null, so that it counts as missing, and an integer column with missing
-    values becomes floats, as pandas stores it, so that its levels read
-    "1.0" in both packages.
-    """
-    if target not in df.columns:
-        raise ValueError(f"Column {target!r} is not in the DataFrame.")
     df = df.with_columns(cs.float().fill_nan(None))
-    with_gaps = [
+    with_missing = [
         name for name, dtype in df.schema.items() if dtype.is_integer() and df[name].null_count() > 0
     ]
-    df = df.with_columns(pl.col(with_gaps).cast(pl.Float64))
-    known = df.filter(pl.col(target).is_not_null())
-    values = known[target]
+    return df.with_columns(pl.col(with_missing).cast(pl.Float64))
+
+
+def _check_target(df: pl.DataFrame, target: str) -> None:
+    """Raise a ValueError unless target is a column of df that holds only 0/1 or True/False.
+
+    Missing values aside: the target must be boolean, or integers or floats
+    that are all 0 or 1. The error names the target. NaN must already be
+    null (see _missing_values_as_in_pandas).
+    """
+    _check_columns(df, [target], df.columns, "target")
+    values = df[target].drop_nulls()
     if values.dtype.is_integer() or values.dtype.is_float():
         binary = ((values == 0) | (values == 1)).all()
     else:
         binary = values.dtype in (pl.Boolean, pl.Null)
     if not binary:
         raise ValueError(f"Target {target!r} must hold only 0/1 integers or True/False.")
+
+
+def _rows_with_known_target(df: pl.DataFrame, target: str) -> pl.DataFrame:
+    """Return the rows of df where target is known, with target as 0/1 integers.
+
+    So the target's sum counts the positive class. Check the target with
+    _check_target first.
+    """
+    known = df.filter(pl.col(target).is_not_null())
     return known.with_columns(pl.col(target).cast(pl.Int64))
+
+
+def _categorical_and_numeric_columns(df: pl.DataFrame) -> list[str]:
+    """Name the columns that can be features or a segment, in column order.
+
+    These are the categorical and numeric columns; datetimes are left out.
+    """
+    usable = _categorical_columns(df) + _numeric_columns(df)
+    return [name for name in df.columns if name in usable]
 
 
 def _target_features(df: pl.DataFrame, target: str, columns: list[str] | None) -> list[str]:
@@ -344,12 +348,50 @@ def _target_features(df: pl.DataFrame, target: str, columns: list[str] | None) -
     column order; datetime columns are never features. With ``columns``,
     those features, after checking each is one of them.
     """
-    kinds = _categorical_columns(df) + _numeric_columns(df)
-    features = [name for name in df.columns if name in kinds and name != target]
+    features = [name for name in _categorical_and_numeric_columns(df) if name != target]
     if columns is None:
         return features
     _check_columns(df, columns, features, "categorical or numeric feature")
     return list(columns)
+
+
+def _feature_levels(
+    known: pl.DataFrame, features: list[str], top_n: int, n_buckets: int
+) -> dict[str, tuple[pl.Series, list[str]]]:
+    """Map (all rows), then each feature, to its (row_levels, order), as made by _levels.
+
+    (all rows) is the baseline: one level, (all rows), holding every row of
+    known.
+    """
+    feature_levels = {ALL_ROWS: (pl.Series([ALL_ROWS] * known.height, dtype=pl.String), [ALL_ROWS])}
+    for name in features:
+        feature_levels[name] = _levels(known, name, top_n, n_buckets)
+    return feature_levels
+
+
+def _counts_at_each_level(
+    target: pl.Series, feature_levels: dict[str, tuple[pl.Series, list[str]]], rows: pl.Series
+) -> pd.DataFrame:
+    """Count n and n_positive at each (feature, level), over the rows where rows is True.
+
+    target holds 0/1 integers; feature_levels comes from _feature_levels;
+    rows is True for the rows to count. All are in the same row order.
+    Returns a pandas DataFrame with one row per (feature, level), in order,
+    indexed by (``feature``, ``level``); a level with no rows gets 0.
+    """
+    parts = [
+        _level_counts(target.filter(rows), row_levels.filter(rows), order)
+        for row_levels, order in feature_levels.values()
+    ]
+    return pd.concat(parts, keys=list(feature_levels), names=["feature", "level"])
+
+
+def _n_and_target_rate(counts: pd.DataFrame) -> pd.DataFrame:
+    """Keep n from counts (made by _counts_at_each_level) and add target_rate, n_positive / n.
+
+    A level with no rows gets a missing rate (0 / 0).
+    """
+    return pd.DataFrame({"n": counts["n"], "target_rate": counts["n_positive"] / counts["n"]})
 
 
 def _levels(df: pl.DataFrame, name: str, top_n: int, n_buckets: int) -> tuple[pl.Series, list[str]]:
@@ -357,8 +399,8 @@ def _levels(df: pl.DataFrame, name: str, top_n: int, n_buckets: int) -> tuple[pl
 
     A numeric feature is cut into at most n_buckets levels, a categorical
     one keeps its top_n most frequent values (see target_rate_table). Every
-    level is text. df must come from _rows_with_known_target (NaN already
-    null, integers with nulls already floats). Returns a String Series with
+    level is text. df must have been through _missing_values_as_in_pandas
+    (NaN already null, integers with nulls already floats). Returns a String Series with
     one level per row of df, and the list of levels.
     """
     if name in _numeric_columns(df):
@@ -416,6 +458,12 @@ def _numeric_levels(column: pl.Series, n_buckets: int) -> tuple[pl.Series, list[
     return row_levels, order
 
 
+# _bucket_edges, _bucket_labels, _label_precision and _round_edge copy how
+# pd.qcut makes and labels its buckets, so the levels match pandas exactly.
+# They mirror pandas/core/reshape/tile.py (pandas 2.3): qcut's quantiles, then
+# _format_labels, _infer_precision and _round_frac.
+
+
 def _bucket_edges(values: pl.Series, n_buckets: int) -> list[float]:
     """The edges of the equal-frequency buckets that pd.qcut makes of values, in order.
 
@@ -433,31 +481,39 @@ def _bucket_edges(values: pl.Series, n_buckets: int) -> list[float]:
 def _bucket_labels(edges: list[float]) -> list[str]:
     """Label the buckets between edges with pandas' interval text, as pd.qcut does.
 
-    pandas rounds the edges to the fewest digits, three or more (see
-    _round_edge), that keep them apart, then lowers the first edge by one
-    unit in the last digit so that the smallest value is inside the first
-    bucket: edges 2, 7.3333, 18 give '(1.999, 7.333]' and '(7.333, 18.0]'.
+    The edges are rounded (see _label_precision and _round_edge), then the
+    first is lowered by one unit in its last digit, so that the smallest
+    value is inside the first bucket: edges 2, 7.3333, 18 give
+    '(1.999, 7.333]' and '(7.333, 18.0]'. (pandas' _format_labels)
     """
-    precision = 3  # pandas' fallback when no precision up to 19 keeps the edges apart
-    for digits in range(3, 20):
-        if len({_round_edge(edge, digits) for edge in edges}) == len(edges):
-            precision = digits
-            break
+    precision = _label_precision(edges)
     rounded = [_round_edge(edge, precision) for edge in edges]
     rounded[0] = rounded[0] - 10 ** (-precision)
     return [f"({left}, {right}]" for left, right in zip(rounded[:-1], rounded[1:])]
 
 
+def _label_precision(edges: list[float]) -> int:
+    """The fewest digits, from 3 to 19, that keep the rounded edges apart; 3 if none does.
+
+    (pandas' _infer_precision)
+    """
+    for precision in range(3, 20):
+        if len({_round_edge(edge, precision) for edge in edges}) == len(edges):
+            return precision
+    return 3
+
+
 def _round_edge(edge: float, precision: int) -> float:
-    """Round a bucket edge as pandas does for its labels.
+    """Round a bucket edge for its label, with numpy's rounding. (pandas' _round_frac)
 
     An edge of 1 or more in size keeps precision decimals; a smaller one
-    keeps precision significant digits. Uses numpy's rounding, as pandas does.
+    keeps precision significant digits. 0, inf and NaN are left as they are.
     """
     if edge == 0 or not np.isfinite(edge):
         return edge
     if abs(edge) >= 1:
         return np.around(edge, precision)
+    # The decimals that keep precision significant digits: 0.0123 with precision 3 keeps 4.
     digits = -int(np.floor(np.log10(abs(edge)))) - 1 + precision
     return np.around(edge, digits)
 

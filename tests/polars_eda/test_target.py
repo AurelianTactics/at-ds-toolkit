@@ -449,7 +449,7 @@ def test_target_rate_by_segment_rejects_a_target_that_is_not_binary(segments_pl)
         polars_eda.target_rate_by_segment(segments_pl, "pclass", "sex")
 
 
-def test_target_rate_by_segment_on_an_empty_frame_shows_only_the_all_rows_row_and_all_group(
+def test_target_rate_by_segment_on_an_empty_frame_shows_only_the_all_rows_row_and_all_column_group(
     segments_pl, segment_table
 ):
     table = polars_eda.target_rate_by_segment(segments_pl.head(0), "y", "sex")
