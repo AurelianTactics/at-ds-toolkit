@@ -1,8 +1,10 @@
-# at-ds-toolkit
+# CLAUDE.md
 
-Data science toolkit: utility `.py` modules that are imported into Jnotebooks, where the results are run and read. EDA is the first area. The toolkit will grow over time
-
-Use the vocabulary in `GLOSSARY.md`. Decisions with lasting consequences are recorded in `docs/adr/`.
+- Data science toolkit
+- EDA utility `.py` modules that are imported into notebooks, where the results are run and read.
+- The toolkit will grow over time
+- Use the vocabulary in `GLOSSARY.md`
+- Decisions with lasting consequences are recorded in `docs/adr/`.
 
 ## Principles
 

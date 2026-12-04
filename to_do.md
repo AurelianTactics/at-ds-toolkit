@@ -17,6 +17,10 @@
 5. Add a cell for it to `notebooks/eda_demo.ipynb`.
 
 * avird ideas
-* brainstorm other things
+* research and brainstorm other things
+
 ## Backlog
 * way for agent to take anonymized, and read and flag key thigns
+* possible NA but coded as a value (ie 0 when all the other numbers are in the 2000's)
+* when numeric should be considered more categorical ish
+* add in the avird stuff
