@@ -10,7 +10,7 @@ from .missing import missing_summary
 from .summaries import numeric_summary, categorical_summary
 from .correlations import top_correlations, plot_correlation_heatmap
 from .distributions import plot_numeric_distributions, plot_categorical_distributions
-from .target import plot_numeric_by_target
+from .target import plot_numeric_by_target, target_rate_table
 
 __all__ = [
     "overview",
@@ -22,4 +22,5 @@ __all__ = [
     "plot_numeric_distributions",
     "plot_categorical_distributions",
     "plot_numeric_by_target",
+    "target_rate_table",
 ]

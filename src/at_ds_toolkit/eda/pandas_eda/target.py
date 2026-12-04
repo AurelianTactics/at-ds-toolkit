@@ -4,7 +4,18 @@ import pandas as pd
 import seaborn as sns
 from IPython.display import display
 
-from ._helpers import _check_columns, _numeric_columns, _plot_grid
+from ._helpers import (
+    _categorical_columns,
+    _check_columns,
+    _numeric_columns,
+    _plot_grid,
+    _top_counts,
+)
+
+# Names of the levels and rows that are not a feature's own values.
+ALL_ROWS = "(all rows)"
+OTHER = "(other)"
+MISSING = "(missing)"
 
 
 def plot_numeric_by_target(
@@ -81,3 +92,170 @@ def _means_and_medians_by_class(df: pd.DataFrame, target: str, columns: list[str
         stats.insert(0, "feature", name)
         parts.append(stats)
     return pd.concat(parts, ignore_index=True)
+
+
+def target_rate_table(
+    df: pd.DataFrame,
+    target: str,
+    columns: list[str] | None = None,
+    top_n: int = 10,
+    n_buckets: int = 10,
+) -> pd.DataFrame:
+    """Display and return the target rate at each level of each feature.
+
+    ``target`` must hold only 0/1 integers or True/False, missing values
+    aside; 1/True is the positive class. Anything else raises a ValueError
+    naming the target. Rows with a missing target are dropped before
+    anything is counted.
+
+    The features are every categorical (string, category, boolean) and
+    numeric (integer or float) column other than the target, in column
+    order, or only the named ``columns``, in the order given. Datetime
+    columns are never features.
+
+    The levels of a feature, in the order shown:
+
+    - categorical: its ``top_n`` most frequent values, most frequent first
+      (ties go to the value that sorts first as text), then ``(other)`` for
+      all the other values, if there are any;
+    - numeric with ``n_buckets`` or fewer distinct values: each value, in
+      value order;
+    - other numeric: equal-frequency buckets, as made by
+      ``pd.qcut(q=n_buckets, duplicates="drop")``, in value order and
+      labelled with pandas' interval text, such as ``(22.0, 28.0]``. A
+      bucket that holds no rows (possible when many values tie) is still
+      shown, with ``n`` 0;
+    - then ``(missing)``, if the feature has missing values.
+
+    Levels are shown as text (``"1"``, ``"True"``, ``"(22.0, 28.0]"``), so
+    the values of different features can share one index.
+
+    The table is indexed by (``feature``, ``level``). Its first row,
+    (``(all rows)``, ``(all rows)``), is the baseline over all rows with a
+    known target. The columns are plain numbers:
+
+    - ``n``: the rows at the level
+    - ``pct_rows``: ``n`` as a percent (0 to 100) of all rows with a known target
+    - ``n_positive``: the rows at the level whose target is the positive class
+    - ``target_rate``: ``n_positive / n``, a fraction from 0 to 1
+
+    Edge cases:
+
+    - no rows with a known target (such as an empty frame): only the
+      ``(all rows)`` row, with ``n`` and ``n_positive`` 0, and ``pct_rows``
+      and ``target_rate`` missing (0 / 0);
+    - a target that is all one class: every ``target_rate`` is 0, or every
+      one is 1;
+    - an all-missing feature: one level, ``(missing)``, holding every row;
+    - a constant feature: one level, its value (then ``(missing)``, if any);
+    - a single row: the row is the one level of each feature;
+    - no features left once the target and datetimes are left out: only the
+      ``(all rows)`` row.
+
+    Displays the table and returns it.
+    """
+    known = _rows_with_known_target(df, target)
+    features = _target_features(df, target, columns)
+    all_rows = pd.Series(ALL_ROWS, index=known.index)
+    parts = [_level_counts(known[target], all_rows, [ALL_ROWS])]
+    for name in features:
+        row_levels, order = _levels(known, name, top_n, n_buckets)
+        parts.append(_level_counts(known[target], row_levels, order))
+    table = pd.concat(parts, keys=[ALL_ROWS] + features, names=["feature", "level"])
+    table.insert(1, "pct_rows", table["n"] / len(known) * 100)
+    table["target_rate"] = table["n_positive"] / table["n"]
+    display(table)
+    return table
+
+
+def _rows_with_known_target(df: pd.DataFrame, target: str) -> pd.DataFrame:
+    """Check that target is binary and return the rows of df where it is known.
+
+    The target must hold only 0/1 integers or True/False (0.0/1.0 floats,
+    which pandas makes of 0/1 integers with missing values, count too).
+    Otherwise raises a ValueError naming it. In the returned rows the target
+    is 0/1 integers, so its sum counts the positive class.
+    """
+    if target not in df.columns:
+        raise ValueError(f"Column {target!r} is not in the DataFrame.")
+    known = df[df[target].notna()].copy()
+    if not known[target].isin([0, 1]).all():
+        raise ValueError(f"Target {target!r} must hold only 0/1 integers or True/False.")
+    known[target] = known[target].astype("int64")
+    return known
+
+
+def _target_features(df: pd.DataFrame, target: str, columns: list[str] | None) -> list[str]:
+    """Name the features to show against target.
+
+    By default, every categorical and numeric column other than target, in
+    column order; datetime columns are never features. With ``columns``,
+    those features, after checking each is one of them.
+    """
+    kinds = _categorical_columns(df) + _numeric_columns(df)
+    features = [name for name in df.columns if name in kinds and name != target]
+    if columns is None:
+        return features
+    _check_columns(df, columns, features, "categorical or numeric feature")
+    return list(columns)
+
+
+def _levels(df: pd.DataFrame, name: str, top_n: int, n_buckets: int) -> tuple[pd.Series, list[str]]:
+    """Each row's level of feature name, and the feature's levels in the order to show them.
+
+    A numeric feature is cut into at most n_buckets levels, a categorical
+    one keeps its top_n most frequent values (see target_rate_table). Every
+    level is text. Returns a Series of levels with df's index, and the list
+    of levels.
+    """
+    if name in _numeric_columns(df):
+        return _numeric_levels(df[name], n_buckets)
+    return _categorical_levels(df[name], top_n)
+
+
+def _categorical_levels(column: pd.Series, top_n: int) -> tuple[pd.Series, list[str]]:
+    """Each row's level of a categorical column, and its levels in order.
+
+    The levels are the top_n most frequent values, most frequent first,
+    then (other) and (missing) if any rows have them.
+    """
+    top = [str(value) for value in _top_counts(column, top_n).index]
+    as_text = column.astype(object).map(str)
+    row_levels = as_text.where(as_text.isin(top), OTHER).where(column.notna(), MISSING)
+    order = top + [level for level in [OTHER, MISSING] if (row_levels == level).any()]
+    return row_levels, order
+
+
+def _numeric_levels(column: pd.Series, n_buckets: int) -> tuple[pd.Series, list[str]]:
+    """Each row's level of a numeric column, and its levels in order.
+
+    With n_buckets or fewer distinct values, each value is a level;
+    otherwise the levels are pd.qcut's equal-frequency buckets, labelled
+    with their interval text. Both in value order, then (missing) if any
+    rows have it.
+    """
+    values = column.dropna()
+    if values.nunique() <= n_buckets:
+        order = [str(value) for value in sorted(values.unique())]
+        row_levels = column.astype(object).map(str)
+    else:
+        buckets = pd.qcut(column, q=n_buckets, duplicates="drop")
+        order = [str(bucket) for bucket in buckets.cat.categories]
+        row_levels = buckets.astype(object).map(str)
+    row_levels = row_levels.where(column.notna(), MISSING)
+    if column.isna().any():
+        order.append(MISSING)
+    return row_levels, order
+
+
+def _level_counts(target: pd.Series, row_levels: pd.Series, order: list[str]) -> pd.DataFrame:
+    """Count the rows (n) and positive-class rows (n_positive) at each level.
+
+    target holds 0/1 integers and row_levels each row's level, with the same
+    index. Returns one row per level of order, in that order; a level with
+    no rows gets 0.
+    """
+    counts = target.groupby(row_levels).agg(["size", "sum"])
+    counts = counts.reindex(order, fill_value=0).astype("int64")
+    counts.columns = ["n", "n_positive"]
+    return counts

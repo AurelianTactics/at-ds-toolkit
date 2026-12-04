@@ -6,6 +6,8 @@ fixture (``*_pd``) and a polars fixture (``*_pl``) built from the same data,
 so the hand-worked expectations apply to both.
 """
 
+from pathlib import Path
+
 import matplotlib
 
 # Plot tests draw with matplotlib's non-interactive Agg backend. It is chosen
@@ -23,7 +25,9 @@ from data.distributions import WIDE  # noqa: E402
 from data.missing import SENTINELS  # noqa: E402
 from data.overview import PEOPLE  # noqa: E402
 from data.summaries import NUMBERS, PASSENGERS, SIZE_ORDER, SIZES  # noqa: E402
-from data.target import BY_TARGET  # noqa: E402
+from data.target import AWKWARD, BY_TARGET, EMPTY_BUCKET, GAMES, RATES  # noqa: E402
+
+TITANIC_CSV = Path(__file__).parent.parent / "data" / "titanic.csv"
 
 
 @pytest.fixture(autouse=True)
@@ -184,3 +188,73 @@ def by_survived():
 def by_klass():
     """The per-class table of BY_TARGET with target "klass", worked by hand in data/target.py."""
     return target.by_klass()
+
+
+@pytest.fixture
+def rates_pd():
+    return pd.DataFrame(RATES)
+
+
+@pytest.fixture
+def rates_pl():
+    return pl.DataFrame(RATES)
+
+
+@pytest.fixture
+def rates_table():
+    """The target rate table of RATES (top_n=2, n_buckets=3), worked by hand in data/target.py."""
+    return target.rates_table()
+
+
+@pytest.fixture
+def games_pd():
+    return pd.DataFrame(GAMES)
+
+
+@pytest.fixture
+def games_pl():
+    return pl.DataFrame(GAMES)
+
+
+@pytest.fixture
+def empty_bucket_pd():
+    return pd.DataFrame(EMPTY_BUCKET)
+
+
+@pytest.fixture
+def empty_bucket_pl():
+    return pl.DataFrame(EMPTY_BUCKET)
+
+
+@pytest.fixture
+def awkward_pd():
+    return pd.DataFrame(AWKWARD)
+
+
+@pytest.fixture
+def awkward_pl():
+    return pl.DataFrame(AWKWARD)
+
+
+@pytest.fixture
+def titanic_pd():
+    """Titanic, read from the repo's CSV, as the demo notebooks read it."""
+    return pd.read_csv(TITANIC_CSV)
+
+
+@pytest.fixture
+def titanic_pl():
+    """Titanic, read from the repo's CSV, as the demo notebooks read it."""
+    return pl.read_csv(TITANIC_CSV)
+
+
+@pytest.fixture
+def random_numbers():
+    """Make a dict of 301 random rows from a seed (see data/target.py)."""
+    return target.random_numbers
+
+
+@pytest.fixture
+def rate_table():
+    """Build an expected target rate table from (feature, level, n, pct_rows, n_positive, target_rate) rows."""
+    return target.rate_table
