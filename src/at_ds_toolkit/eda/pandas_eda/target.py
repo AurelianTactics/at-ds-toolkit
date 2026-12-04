@@ -120,7 +120,7 @@ def target_rate_table(
       (ties go to the value that sorts first as text), then ``(other)`` for
       all the other values, if there are any;
     - numeric with ``n_buckets`` or fewer distinct values: each value, in
-      value order;
+      value order (-0.0 is shown as 0.0, one level with it);
     - other numeric: equal-frequency buckets, as made by
       ``pd.qcut(q=n_buckets, duplicates="drop")``, in value order and
       labelled with pandas' interval text, such as ``(22.0, 28.0]``. A
@@ -333,8 +333,11 @@ def _numeric_levels(column: pd.Series, n_buckets: int) -> tuple[pd.Series, list[
     With n_buckets or fewer distinct values, each value is a level;
     otherwise the levels are pd.qcut's equal-frequency buckets, labelled
     with their interval text. Both in value order, then (missing) if any
-    rows have it.
+    rows have it. -0.0 is shown as 0.0, so the two zeros make one level.
     """
+    if pd.api.types.is_float_dtype(column):
+        # -0.0 equals 0.0 but prints as "-0.0", which would split the zeros' rows.
+        column = column.replace(-0.0, 0.0)
     values = column.dropna()
     if values.nunique() <= n_buckets:
         order = [str(value) for value in sorted(values.unique())]

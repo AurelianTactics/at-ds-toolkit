@@ -25,7 +25,7 @@ from data.distributions import WIDE  # noqa: E402
 from data.missing import SENTINELS  # noqa: E402
 from data.overview import PEOPLE  # noqa: E402
 from data.summaries import NUMBERS, PASSENGERS, SIZE_ORDER, SIZES  # noqa: E402
-from data.target import AWKWARD, BY_TARGET, EMPTY_BUCKET, GAMES, RATES, SEGMENTS  # noqa: E402
+from data.target import AWKWARD, BY_TARGET, EMPTY_BUCKET, GAMES, NEGATIVE_ZERO, RATES, SEGMENTS  # noqa: E402
 
 TITANIC_CSV = Path(__file__).parent.parent / "data" / "titanic.csv"
 
@@ -224,6 +224,16 @@ def empty_bucket_pd():
 @pytest.fixture
 def empty_bucket_pl():
     return pl.DataFrame(EMPTY_BUCKET)
+
+
+@pytest.fixture
+def negative_zero_pd():
+    return pd.DataFrame(NEGATIVE_ZERO)
+
+
+@pytest.fixture
+def negative_zero_pl():
+    return pl.DataFrame(NEGATIVE_ZERO)
 
 
 @pytest.fixture

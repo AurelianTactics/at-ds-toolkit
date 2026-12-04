@@ -126,6 +126,28 @@ EMPTY_BUCKET = {
     "x": [0.0, 0.0, 1.0, 1.0, 1.0, 2.0, 5.0, 9.0],
 }
 
+# Six rows whose numeric features hold -0.0 as well as 0.0. -0.0 equals 0.0
+# but prints as "-0.0", so it is shown as 0.0: one level, never two.
+# Baseline: y 1 0 1 0 1 0, 3 of 6, rate 0.5.
+# With n_buckets=2:
+# - "x" (2 distinct values, so each value is a level):
+#   0.0: rows 0 1 2 (-0.0 0.0 0.0), y 1 0 1, n 3 (50%), rate 2/3.
+#   1.0: rows 3 4 5, y 0 1 0, n 3 (50%), rate 1/3.
+# - "z" (5 distinct values, so 2 equal-frequency buckets): sorted -2 -1 0 0 1 2,
+#   the median sits between the two zeros: 0.0. The edges are -2, 0, 2, and
+#   pandas widens the first by 0.001.
+#   (-2.001, 0.0]: rows 0 1 2 3, y 1 0 1 0, n 4 (66.7%), rate 0.5.
+#   (0.0, 2.0]:    rows 4 5, y 1 0, n 2 (33.3%), rate 0.5.
+# Split by x (segments 0.0 = rows 0 1 2, 1.0 = rows 3 4 5), the rows of z:
+#   (-2.001, 0.0]: in 0.0 rows 0 1 2 (y 1 0 1, rate 2/3); in 1.0 row 3 (y 0, rate 0).
+#   (0.0, 2.0]:    in 0.0 no rows (n 0, rate missing); in 1.0 rows 4 5 (y 1 0, rate 0.5).
+NEGATIVE_ZERO = {
+    "y": [1, 0, 1, 0, 1, 0],
+    "x": [-0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+    "z": [-2.0, -1.0, -0.0, -0.0, 1.0, 2.0],
+}
+
+
 # 41 rows of awkward numeric features for the target_rate_table parity tests,
 # which check that both packages make the same buckets with the same labels.
 # The target "y" is 1 on every third row and missing in the last row.

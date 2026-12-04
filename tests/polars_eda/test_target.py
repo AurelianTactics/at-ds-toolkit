@@ -230,6 +230,23 @@ def test_target_rate_table_shows_a_bucket_with_no_rows(empty_bucket_pl, rate_tab
     pd.testing.assert_frame_equal(table, expected)
 
 
+def test_target_rate_table_shows_negative_zero_as_zero(negative_zero_pl, rate_table):
+    # Worked by hand in data/target.py: -0.0 and 0.0 are one level, "0.0",
+    # both as a value (x) and as a bucket edge (z).
+    table = polars_eda.target_rate_table(negative_zero_pl, "y", n_buckets=2)
+
+    expected = rate_table(
+        [
+            ("(all rows)", "(all rows)", 6, 100.0, 3, 0.5),
+            ("x", "0.0", 3, 50.0, 2, 2 / 3),
+            ("x", "1.0", 3, 50.0, 1, 1 / 3),
+            ("z", "(-2.001, 0.0]", 4, 400 / 6, 2, 0.5),
+            ("z", "(0.0, 2.0]", 2, 200 / 6, 1, 0.5),
+        ]
+    )
+    pd.testing.assert_frame_equal(table, expected)
+
+
 def test_target_rate_table_with_a_true_false_target(games_pl, rate_table):
     table = polars_eda.target_rate_table(games_pl, "won")
 
@@ -541,5 +558,21 @@ def test_target_rate_by_segment_with_a_true_false_target(games_pl, segment_table
 
     expected = segment_table(
         ["(all)", "L", "R"], [("(all rows)", "(all rows)", 4, 0.75, 2, 1.0, 2, 0.5)]
+    )
+    pd.testing.assert_frame_equal(table, expected)
+
+
+def test_target_rate_by_segment_shows_negative_zero_as_zero(negative_zero_pl, segment_table):
+    # Worked by hand in data/target.py: the segment x has one zero segment,
+    # "0.0", holding the -0.0 row too; z's bucket edge reads 0.0.
+    table = polars_eda.target_rate_by_segment(negative_zero_pl, "y", "x", n_buckets=2)
+
+    expected = segment_table(
+        ["(all)", "0.0", "1.0"],
+        [
+            ("(all rows)", "(all rows)", 6, 0.5, 3, 2 / 3, 3, 1 / 3),
+            ("z", "(-2.001, 0.0]", 4, 0.5, 3, 2 / 3, 1, 0.0),
+            ("z", "(0.0, 2.0]", 2, 0.5, 0, float("nan"), 2, 0.5),
+        ],
     )
     pd.testing.assert_frame_equal(table, expected)
