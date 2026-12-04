@@ -41,6 +41,7 @@ def test_plot_numeric_by_target_parity(frame, target, request):
         ("games", "won", {}),  # True/False target
         ("people", "survived", {}),  # boolean target, features with null and NaN
         ("empty", "survived", {}),  # no rows
+        ("negative_zero", "y", {"n_buckets": 2}),  # -0.0 as a value and as a bucket edge
         ("awkward", "y", {}),  # ties, skew, floats, edges on values, 10 buckets
         ("awkward", "y", {"n_buckets": 3}),
         ("awkward", "y", {"n_buckets": 7}),
@@ -120,6 +121,8 @@ def test_target_rate_table_parity_with_a_true_false_target_that_has_missing_valu
         ("people", "survived", "age", {}),  # boolean target, features with null and NaN
         ("empty", "survived", "age", {}),  # no rows
         ("empty_bucket", "y", "x", {"n_segments": 3}),  # an empty segment bucket
+        ("negative_zero", "y", "x", {"n_buckets": 2}),  # -0.0 in a segment value
+        ("negative_zero", "y", "z", {"n_segments": 2}),  # -0.0 as a segment bucket edge
         ("awkward", "y", "ties", {}),  # repeated bucket edges dropped
         ("awkward", "y", "gaps", {"n_segments": 4}),
         ("titanic", "survived", "sex", {}),  # the demo notebooks' data
