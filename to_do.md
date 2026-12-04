@@ -1,7 +1,7 @@
 # to_do.md
 * add the overall value counts with NA
 * have a generic couple of notebooks that given a load path or flexible header run through everything
-* maybe flip the percentils
+* 8 warnings in tests for some reason
 
 ## progressive discloser
 * eda versus other things
