@@ -1,5 +1,8 @@
 """Hand-built data for the target tests, with expected values."""
 
+from datetime import datetime
+
+import numpy as np
 import pandas as pd
 
 NAN = float("nan")
@@ -57,4 +60,150 @@ def by_klass():
             "mean": [1 / 3, 1.0, 0.5, 32.0, 60.0, 29.25, 52 / 3, NAN, 64 / 3],
             "median": [0.0, 1.0, 0.5, 26.0, 60.0, 27.0, 10.0, NAN, 8.0],
         }
+    )
+
+
+# --- target_rate_table -------------------------------------------------------
+
+# Eleven passengers. Row 10 has no target, so it is dropped before anything is
+# counted: ten rows are left, five of them positive (rows 0 2 3 6 9), so the
+# baseline target rate is 0.5. "survived" is 0/1 with a missing value, so
+# pandas stores it as floats 0.0/1.0, which still count as 0/1.
+#
+# With top_n=2 and n_buckets=3:
+# - "deck" (categorical): B rows 0 2 6, C rows 1 4 9, E row 5, D row 7,
+#   missing rows 3 8. B and C tie on 3, B sorts first. E and D go to (other).
+#   B: survived 1 1 1, rate 1. C: 0 0 1, rate 1/3. (other): 0 0, rate 0.
+#   (missing): 1 0, rate 0.5.
+# - "fare" (numeric, 9 distinct known values, NaN in row 4): equal-frequency
+#   buckets of 2 4 6 8 10 12 14 16 18. The 1/3 and 2/3 quantiles sit at
+#   positions 8/3 and 16/3 of the sorted values (counting from 0):
+#   6 + 2/3 * 2 = 7.333... and 12 + 1/3 * 2 = 12.666..., shown to three
+#   decimals. pandas widens the first edge by 0.001 to take in the smallest
+#   value, so the first bucket is (1.999, 7.333].
+#   (1.999, 7.333]:   2 4 6    (rows 0 2 3), survived 1 1 1, rate 1.
+#   (7.333, 12.667]:  8 10 12  (rows 6 8 9), survived 1 0 1, rate 2/3.
+#   (12.667, 18.0]:   14 16 18 (rows 7 5 1), survived 0 0 0, rate 0.
+#   (missing): row 4, survived 0, rate 0.
+#   Row 10's fare 30 would move the edges if its row were not dropped first.
+# - "sibsp" (numeric, 3 distinct values, not more than n_buckets): its values
+#   are the levels, in value order. 0: rows 0 2 5 6 9, survived 1 1 0 1 1,
+#   rate 0.8. 1: rows 1 4 7, rate 0. 2: rows 3 8, survived 1 0, rate 0.5.
+# - "alone" (boolean, so categorical): True rows 0 2 3 5 6, survived 1 1 1 0 1,
+#   rate 0.8; False rows 1 4 7 8 9, survived 0 0 0 0 1, rate 0.2. They tie on
+#   5 rows, and "False" sorts first as text.
+# - "boarded" (datetime) is never a feature.
+RATES = {
+    "survived": [1, 0, 1, 1, 0, 0, 1, 0, 0, 1, None],
+    "deck": ["B", "C", "B", None, "C", "E", "B", "D", None, "C", "B"],
+    "fare": [2.0, 18.0, 4.0, 6.0, NAN, 16.0, 8.0, 14.0, 10.0, 12.0, 30.0],
+    "sibsp": [0, 1, 0, 2, 1, 0, 0, 1, 2, 0, 2],
+    "alone": [True, False, True, True, False, True, True, False, False, False, True],
+    "boarded": [datetime(1912, 4, 10)] * 11,
+}
+
+# Four games with a True/False target "won"; True is the positive class.
+# "hand": L rows 0 3 (won True True, rate 1), R rows 1 2 (False True, rate 0.5).
+# L and R tie on 2 rows and L sorts first. Baseline: 3 of 4 won, rate 0.75.
+GAMES = {
+    "won": [True, False, True, True],
+    "hand": ["L", "R", "R", "L"],
+}
+
+
+# Eight rows whose 3 equal-frequency buckets leave the middle one empty.
+# "x" sorted is 0 0 1 1 1 2 5 9 (positions 0 to 7). The 1/3 quantile sits at
+# position 7/3 = 2.33, between two 1s: 1.0. The 2/3 quantile sits at 14/3 =
+# 4.67, between 1 (position 4) and 2 (position 5): 1 + 2/3 = 1.667. So the
+# buckets are (-0.001, 1.0], (1.0, 1.667] and (1.667, 9.0], and no value lies
+# above 1 and up to 1.667.
+# (-0.001, 1.0]: 0 0 1 1 1, y 1 0 1 1 0, n 5 (62.5%), rate 3/5.
+# (1.0, 1.667]:  no rows, n 0, rate 0 / 0 (missing).
+# (1.667, 9.0]:  2 5 9, y 0 1 0, n 3 (37.5%), rate 1/3.
+# Baseline: 4 of 8, rate 0.5.
+EMPTY_BUCKET = {
+    "y": [1, 0, 1, 1, 0, 0, 1, 0],
+    "x": [0.0, 0.0, 1.0, 1.0, 1.0, 2.0, 5.0, 9.0],
+}
+
+# 41 rows of awkward numeric features for the target_rate_table parity tests,
+# which check that both packages make the same buckets with the same labels.
+# The target "y" is 1 on every third row and missing in the last row.
+# - "ties": 25 zeros, then 1 to 16, so many bucket edges repeat and are dropped.
+# - "skew": 1.5 to the power 0 to 40, a long right tail.
+# - "decimals": 0.1 * i, floats such as 0.30000000000000004.
+# - "on_edges": 1 to 41; with 40 known rows the quantiles fall exactly on
+#   values, where a last-bit difference in an edge moves a row.
+# - "tiny": 0.00001 * i, labelled with significant digits rather than decimals.
+# - "signs": +-0.37 * i, negative and positive.
+# - "gaps": 0.25 * i with a null every 5th row and NaN every 7th.
+AWKWARD = {
+    "y": [1 if i % 3 == 0 else 0 for i in range(40)] + [None],
+    "ties": [0] * 25 + list(range(1, 17)),
+    "skew": [1.5**i for i in range(41)],
+    "decimals": [0.1 * i for i in range(41)],
+    "on_edges": list(range(1, 42)),
+    "tiny": [0.00001 * i for i in range(41)],
+    "signs": [-0.37 * i if i % 2 else 0.37 * i for i in range(41)],
+    "gaps": [None if i % 5 == 0 else NAN if i % 7 == 0 else 0.25 * i for i in range(41)],
+}
+
+
+def random_numbers(seed):
+    """A frame of 301 random rows for the parity tests, the same for the same seed.
+
+    A 0/1 target "y" and four numeric features: normal floats on a random
+    scale, small integers (many ties), cubed exponentials rounded to 2
+    decimals (skewed, with ties) and values drawn from a few awkward floats.
+    With 301 rows, 300 steps between the sorted values divide evenly by most
+    numbers of buckets, so many quantiles fall exactly on a value.
+    """
+    rng = np.random.default_rng(seed)
+    n = 301
+    return {
+        "y": rng.integers(0, 2, size=n).tolist(),
+        "normal": (rng.normal(size=n) * 10.0 ** rng.integers(-4, 6)).tolist(),
+        "small_integers": rng.integers(0, 20, size=n).tolist(),
+        "skewed": np.round(rng.exponential(size=n) ** 3, 2).tolist(),
+        "awkward_floats": rng.choice([0.1, 0.2, 0.3, 1 / 3, 7.25, 1e-5, 0.7], size=n).tolist(),
+    }
+
+
+def rate_table(rows):
+    """A target rate table from (feature, level, n, pct_rows, n_positive, target_rate) rows."""
+    features, levels, n, pct_rows, n_positive, target_rate = zip(*rows)
+    index = pd.MultiIndex.from_arrays([list(features), list(levels)], names=["feature", "level"])
+    table = pd.DataFrame(
+        {
+            "n": list(n),
+            "pct_rows": list(pct_rows),
+            "n_positive": list(n_positive),
+            "target_rate": list(target_rate),
+        },
+        index=index,
+    )
+    return table.astype(
+        {"n": "int64", "pct_rows": "float64", "n_positive": "int64", "target_rate": "float64"}
+    )
+
+
+def rates_table():
+    """The target rate table of RATES with top_n=2 and n_buckets=3, worked by hand above."""
+    return rate_table(
+        [
+            ("(all rows)", "(all rows)", 10, 100.0, 5, 0.5),
+            ("deck", "B", 3, 30.0, 3, 1.0),
+            ("deck", "C", 3, 30.0, 1, 1 / 3),
+            ("deck", "(other)", 2, 20.0, 0, 0.0),
+            ("deck", "(missing)", 2, 20.0, 1, 0.5),
+            ("fare", "(1.999, 7.333]", 3, 30.0, 3, 1.0),
+            ("fare", "(7.333, 12.667]", 3, 30.0, 2, 2 / 3),
+            ("fare", "(12.667, 18.0]", 3, 30.0, 0, 0.0),
+            ("fare", "(missing)", 1, 10.0, 0, 0.0),
+            ("sibsp", "0", 5, 50.0, 4, 0.8),
+            ("sibsp", "1", 3, 30.0, 0, 0.0),
+            ("sibsp", "2", 2, 20.0, 1, 0.5),
+            ("alone", "False", 5, 50.0, 1, 0.2),
+            ("alone", "True", 5, 50.0, 4, 0.8),
+        ]
     )
