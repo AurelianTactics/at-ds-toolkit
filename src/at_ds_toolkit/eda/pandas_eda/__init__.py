@@ -1,0 +1,24 @@
+"""EDA functions for pandas DataFrames, one topic module per kind of output.
+
+Mirrored by the polars_eda package: same topic modules, same function names,
+same arguments (see ADR 0001).
+"""
+
+from .overview import overview
+from .missing import missing_summary
+from .summaries import numeric_summary, categorical_summary
+from .correlations import top_correlations, plot_correlation_heatmap
+from .distributions import plot_numeric_distributions, plot_categorical_distributions
+from .target import plot_numeric_by_target
+
+__all__ = [
+    "overview",
+    "missing_summary",
+    "numeric_summary",
+    "categorical_summary",
+    "top_correlations",
+    "plot_correlation_heatmap",
+    "plot_numeric_distributions",
+    "plot_categorical_distributions",
+    "plot_numeric_by_target",
+]
