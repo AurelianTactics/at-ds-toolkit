@@ -195,7 +195,9 @@ def target_rate_table(
     - no features left once the target and datetimes are left out: only the
       ``(all rows)`` row.
 
-    Displays the table and returns it.
+    Displays the table with its index as columns (``feature`` and
+    ``level``), rounded to 3 decimals; returns it indexed, at full
+    precision.
     """
     df = _missing_values_as_in_pandas(df)
     _check_target(df, target)
@@ -206,7 +208,7 @@ def target_rate_table(
     table = _counts_at_each_level(known[target], feature_levels, every_row)
     table.insert(1, "pct_rows", table["n"] / known.height * 100)
     table["target_rate"] = table["n_positive"] / table["n"]
-    display(table)
+    display(_display_form(table))
     return table
 
 
@@ -271,7 +273,11 @@ def target_rate_by_segment(
     - no features left once the target, the segment and datetimes are left
       out: only the ``(all rows)`` row, with every column group.
 
-    Displays the table and returns it.
+    Displays the table with its index as columns (``feature`` and
+    ``level``) and its two-level headers flattened to ``segment |
+    statistic`` (such as ``(all) | n`` and ``female | target_rate``),
+    rounded to 3 decimals; returns it indexed, with its two-level
+    columns, at full precision.
     """
     df = _missing_values_as_in_pandas(df)
     _check_target(df, target)
@@ -294,7 +300,7 @@ def target_rate_by_segment(
     table = pd.concat(
         column_groups, axis=1, keys=[ALL_SEGMENTS] + segments, names=["segment", "statistic"]
     )
-    display(table)
+    display(_display_form(table))
     return table
 
 
