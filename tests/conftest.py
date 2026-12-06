@@ -21,7 +21,7 @@ import pytest  # noqa: E402
 
 from data import summaries, target  # noqa: E402
 from data.correlations import GAPS, RANKED  # noqa: E402
-from data.distributions import WIDE  # noqa: E402
+from data.distributions import JOBS, WIDE  # noqa: E402
 from data.missing import SENTINELS  # noqa: E402
 from data.overview import PEOPLE  # noqa: E402
 from data.summaries import NUMBERS, PASSENGERS, SIZE_ORDER, SIZES  # noqa: E402
@@ -35,6 +35,40 @@ def close_figures():
     """Close every figure after each test so figures do not pile up."""
     yield
     plt.close("all")
+
+
+@pytest.fixture
+def shown_figures(monkeypatch):
+    """Record each figure that plt.show() would show, in place of showing it.
+
+    Returns a list that fills up, in the order shown, with one dict per
+    figure open at each plt.show() call:
+    - ``titles``: the title of each of its visible panels;
+    - ``size``: its (width, height) in inches;
+    - ``xticklabels`` and ``yticklabels``: the tick label texts of its
+      visible panels, in tick order (top to bottom for a horizontal bar plot);
+    - ``panels``: its visible panels (axes), to read bars and histograms from.
+
+    A figure left open is recorded again at the next plt.show() call.
+    """
+    shown = []
+
+    def record_open_figures():
+        for number in plt.get_fignums():
+            fig = plt.figure(number)
+            panels = [ax for ax in fig.axes if ax.get_visible()]
+            shown.append(
+                {
+                    "titles": [ax.get_title() for ax in panels],
+                    "size": tuple(float(inches) for inches in fig.get_size_inches()),
+                    "xticklabels": [label.get_text() for ax in panels for label in ax.get_xticklabels()],
+                    "yticklabels": [label.get_text() for ax in panels for label in ax.get_yticklabels()],
+                    "panels": panels,
+                }
+            )
+
+    monkeypatch.setattr(plt, "show", record_open_figures)
+    return shown
 
 
 # --- overview ----------------------------------------------------------------
@@ -163,6 +197,16 @@ def wide_pd():
 @pytest.fixture
 def wide_pl():
     return pl.DataFrame(WIDE)
+
+
+@pytest.fixture
+def jobs_pd():
+    return pd.DataFrame(JOBS)
+
+
+@pytest.fixture
+def jobs_pl():
+    return pl.DataFrame(JOBS)
 
 
 # --- target ------------------------------------------------------------------

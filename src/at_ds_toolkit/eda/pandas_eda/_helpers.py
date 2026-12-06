@@ -40,6 +40,13 @@ def _plot_grid(n_panels: int) -> tuple:
     return fig, axes[:n_panels]
 
 
+def _cut_label(label: str) -> str:
+    """Cut a plot label longer than 30 characters to its first 29 characters plus '…'."""
+    if len(label) > 30:
+        return label[:29] + "…"
+    return label
+
+
 def _check_columns(df: pd.DataFrame, columns: list[str], allowed: list[str], kind: str) -> None:
     """Raise a ValueError naming the first of columns that is not in df or not in allowed.
 
