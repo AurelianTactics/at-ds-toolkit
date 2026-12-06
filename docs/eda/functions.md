@@ -34,6 +34,7 @@ The polars versions return their summaries as pandas DataFrames; the one excepti
 | --- | --- |
 | `numeric_summary(df, percentiles=None)` | Shows (in display form, starting with a `column` column, with `count` as a whole number) and returns one row per numeric column (integer or float), indexed by column name: the `describe` statistics with the chosen percentiles (fractions, default `[0.25, 0.5, 0.75]`), plus `n_zeros` and `n_unique`. |
 | `categorical_summary(df)` | Shows (in display form, starting with a `column` column) and returns one row per categorical column (string, category, boolean), indexed by column name: `n_unique` distinct non-missing values, the most frequent value `top` (ties go to the value that sorts first as text, whatever the declared order of the categories) and `top_pct`, its percent of all rows. |
+| `level_counts(df, columns=None, top_n=10)` | Shows (in display form: rounded, with no index column added) and returns, for every column of every dtype (or the named `columns`), the counts of its levels: its `top_n` most frequent non-missing values (ties go to the value that sorts first as text), then `(other)` for the rest, then `(missing)`, which is never cut off. One long table with a plain 0..n index: `column`, `level` (text; -0.0 reads as 0.0), `n` and `pct` (percent of all rows, so each column's adds up to 100). An unknown column raises `ValueError`. |
 
 ## `correlations`
 

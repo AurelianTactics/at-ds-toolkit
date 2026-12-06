@@ -9,20 +9,23 @@ import seaborn as sns
 from IPython.display import display
 
 from ._helpers import (
+    MISSING,
+    OTHER,
     _categorical_columns,
     _check_columns,
     _display_form,
+    _missing_values_as_in_pandas,
     _numeric_columns,
     _sample_note,
     _sample_rows,
     _top_counts,
+    _zero_without_sign,
 )
 
-# Names of the levels and rows that are not a feature's own values.
+# Names of the rows and columns that are not a feature's own levels
+# (OTHER and MISSING, shared with the summaries module, are in _helpers).
 ALL_ROWS = "(all rows)"
 ALL_SEGMENTS = "(all)"
-OTHER = "(other)"
-MISSING = "(missing)"
 
 
 def plot_numeric_by_target(
@@ -304,21 +307,6 @@ def target_rate_by_segment(
     return table
 
 
-def _missing_values_as_in_pandas(df: pl.DataFrame) -> pl.DataFrame:
-    """Store df's missing values as pandas would, so both packages show the same levels.
-
-    NaN becomes null, so that it counts as missing. An integer column with
-    missing values (anywhere, even in rows whose target is missing) becomes
-    floats, as pandas stores it, so that its levels read "1.0" in both
-    packages.
-    """
-    df = df.with_columns(cs.float().fill_nan(None))
-    with_missing = [
-        name for name, dtype in df.schema.items() if dtype.is_integer() and df[name].null_count() > 0
-    ]
-    return df.with_columns(pl.col(with_missing).cast(pl.Float64))
-
-
 def _check_target(df: pl.DataFrame, target: str) -> None:
     """Raise a ValueError unless target is a column of df that holds only 0/1 or True/False.
 
@@ -448,9 +436,7 @@ def _numeric_levels(column: pl.Series, n_buckets: int) -> tuple[pl.Series, list[
     rows have it. -0.0 is shown as 0.0, so the two zeros make one level.
     NaN must already be null.
     """
-    if column.dtype.is_float():
-        # -0.0 equals 0.0 but prints as "-0.0", which would split the zeros' rows.
-        column = column.replace(-0.0, 0.0)
+    column = _zero_without_sign(column)
     values = column.drop_nulls()
     if values.n_unique() <= n_buckets:
         distinct = values.unique().sort().to_list()
