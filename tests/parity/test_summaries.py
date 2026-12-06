@@ -67,3 +67,41 @@ def test_numeric_summary_parity_with_no_rows(numbers_pd, numbers_pl):
     summary = polars_eda.numeric_summary(numbers_pl.head(0))
 
     pd.testing.assert_frame_equal(summary, expected)
+
+
+# --- level_counts ------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("frame", "options"),
+    [
+        ("levels", {}),
+        ("levels", {"top_n": 2}),
+        ("passengers", {"top_n": 3}),  # a category column and an all-missing column
+        ("numbers", {}),  # null and NaN, an all-missing float column
+        ("churn", {}),  # the demo notebooks' data: dates, "" sentinels, integers with missing values
+        ("churn", {"top_n": 3, "columns": ["plan", "income", "dob", "autopay"]}),
+    ],
+)
+def test_level_counts_parity(frame, options, request):
+    expected = pandas_eda.level_counts(request.getfixturevalue(f"{frame}_pd"), **options)
+
+    table = polars_eda.level_counts(request.getfixturevalue(f"{frame}_pl"), **options)
+
+    pd.testing.assert_frame_equal(table, expected)
+
+
+def test_level_counts_parity_on_a_single_row(levels_pd, levels_pl):
+    expected = pandas_eda.level_counts(levels_pd.head(1))
+
+    table = polars_eda.level_counts(levels_pl.head(1))
+
+    pd.testing.assert_frame_equal(table, expected)
+
+
+def test_level_counts_parity_with_no_rows(levels_pd, levels_pl):
+    expected = pandas_eda.level_counts(levels_pd.head(0))
+
+    table = polars_eda.level_counts(levels_pl.head(0))
+
+    pd.testing.assert_frame_equal(table, expected)
