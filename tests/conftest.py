@@ -182,6 +182,12 @@ def gaps_pl():
     return pl.DataFrame(GAPS)
 
 
+@pytest.fixture
+def gaps_display():
+    """The top correlations of GAPS as displayed, worked by hand in data/correlations.py."""
+    return correlations.gaps_display()
+
+
 # --- distributions -----------------------------------------------------------
 
 
@@ -218,6 +224,12 @@ def by_survived():
 def by_klass():
     """The per-class table of BY_TARGET with target "klass", worked by hand in data/target.py."""
     return target.by_klass()
+
+
+@pytest.fixture
+def by_klass_display():
+    """The per-class table of BY_TARGET with target "klass" as displayed, worked by hand in data/target.py."""
+    return target.by_klass_display()
 
 
 @pytest.fixture

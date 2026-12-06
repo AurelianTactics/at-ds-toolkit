@@ -34,6 +34,16 @@ def test_plot_numeric_by_target_with_a_string_target_leaves_out_rows_where_it_is
     pd.testing.assert_frame_equal(table, by_klass)
 
 
+def test_plot_numeric_by_target_displays_the_table_rounded_to_3_decimals(
+    by_target_pd, by_klass_display, capsys
+):
+    pandas_eda.plot_numeric_by_target(by_target_pd, "klass")
+
+    out = capsys.readouterr().out
+    assert out.strip() == by_klass_display.to_string().strip()
+    assert "e+" not in out and "e-" not in out
+
+
 @pytest.mark.parametrize("target", ["mean", "median"])
 def test_plot_numeric_by_target_with_a_target_named_like_a_table_column(target):
     # Class 0 holds x 1 and 3, class 1 holds x 2 and 4.

@@ -10,6 +10,7 @@ from IPython.display import display
 from ._helpers import (
     _categorical_columns,
     _check_columns,
+    _display_form,
     _numeric_columns,
     _plot_grid,
     _sample_note,
@@ -63,11 +64,11 @@ def plot_numeric_by_target(
     table = _means_and_medians_by_class(with_target, target, columns)
     if not columns:
         print("No numeric features to plot.")
-        display(table)
+        display(_display_form(table))
         return table
     if with_target.height == 0:
         print("No rows to plot.")
-        display(table)
+        display(_display_form(table))
         return table
 
     sample = _sample_rows(with_target, max_rows)
@@ -86,7 +87,7 @@ def plot_numeric_by_target(
     if sample.height < with_target.height:
         fig.suptitle(_sample_note(sample.height, with_target.height))
     fig.tight_layout()
-    display(table)
+    display(_display_form(table))
     return table
 
 

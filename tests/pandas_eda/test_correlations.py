@@ -116,12 +116,14 @@ def test_top_correlations_with_no_rows_is_empty(ranked_pd):
     pd.testing.assert_frame_equal(summary, correlation_table([]))
 
 
-def test_top_correlations_displays_the_table(ranked_pd, capsys):
-    pandas_eda.top_correlations(ranked_pd)
+def test_top_correlations_displays_the_table_rounded_to_3_decimals(
+    gaps_pd, gaps_display, capsys
+):
+    pandas_eda.top_correlations(gaps_pd)
 
     out = capsys.readouterr().out
-    assert "column_a" in out
-    assert "neg" in out
+    assert out.strip() == gaps_display.to_string().strip()
+    assert "e+" not in out and "e-" not in out
 
 
 # --- plot_correlation_heatmap -------------------------------------------------

@@ -7,7 +7,7 @@ import polars.selectors as cs
 import seaborn as sns
 from IPython.display import display
 
-from ._helpers import _numeric_columns
+from ._helpers import _display_form, _numeric_columns
 
 
 def top_correlations(df: pl.DataFrame, n: int = 10) -> pd.DataFrame:
@@ -31,7 +31,7 @@ def top_correlations(df: pl.DataFrame, n: int = 10) -> pd.DataFrame:
     pairs = _correlation_pairs(df)
     ranked = pairs.sort_values("correlation", key=abs, ascending=False, kind="stable")
     ranked = ranked.head(n).reset_index(drop=True)
-    display(ranked)
+    display(_display_form(ranked))
     return ranked
 
 
