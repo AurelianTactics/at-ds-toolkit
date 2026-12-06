@@ -7,6 +7,10 @@ import pandas as pd
 import polars as pl
 import polars.selectors as cs
 
+# Names of the levels that are not one of a column's own values.
+OTHER = "(other)"
+MISSING = "(missing)"
+
 
 def _n_missing(column: pl.Series) -> int:
     """Count the missing values in a column: nulls, plus NaNs in float columns."""
@@ -95,6 +99,33 @@ def _top_counts(column: pl.Series, top_n: int) -> pl.DataFrame:
     # Sort by count, most first; among equal counts, by the value written as text.
     counts = counts.sort([pl.col("count"), pl.col("value").cast(pl.String)], descending=[True, False])
     return counts.head(top_n)
+
+
+def _missing_values_as_in_pandas(df: pl.DataFrame) -> pl.DataFrame:
+    """Store df's missing values as pandas would, so both packages show the same levels.
+
+    NaN becomes null, so that it counts as missing. An integer column with
+    missing values anywhere (for the target module, even only in rows whose
+    target is missing) becomes floats, as pandas stores it, so that its
+    levels read "1.0" in both packages.
+    """
+    df = df.with_columns(cs.float().fill_nan(None))
+    with_missing = [
+        name for name, dtype in df.schema.items() if dtype.is_integer() and df[name].null_count() > 0
+    ]
+    return df.with_columns(pl.col(with_missing).cast(pl.Float64))
+
+
+def _zero_without_sign(column: pl.Series) -> pl.Series:
+    """Return column with -0.0 turned into 0.0, so that every zero shows as "0.0".
+
+    -0.0 equals 0.0 but prints as "-0.0", which would split the zeros'
+    rows when values are shown as text. Columns that are not floats are
+    returned as they are.
+    """
+    if column.dtype.is_float():
+        return column.replace(-0.0, 0.0)
+    return column
 
 
 def _display_form(table: pd.DataFrame) -> pd.DataFrame:
