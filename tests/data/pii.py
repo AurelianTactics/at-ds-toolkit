@@ -26,3 +26,77 @@ CUSTOMERS = {
 MASKED_EMAIL = ["email_1", "email_2", None, "email_1", "email_3"]
 MASKED_ZIP = ["zip_1", "zip_2", "zip_1", "zip_3", "zip_2"]
 MASKED_DOB = ["dob_1", "dob_2", "dob_1", None, "dob_3"]
+
+# --- Suggestions ---------------------------------------------------------------
+# Every column not named is checked, and each one that looks like PII is
+# printed on its own line with its reasons, in column order.
+
+# A text column whose name says nothing, but whose values are emails:
+# all 3 of its non-missing values are emails, which is more than half.
+CONTACTS = {
+    "contact": ["ann@example.com", "bob@example.org", None, "cy@example.net"],
+    "plan": ["basic", "pro", "basic", "pro"],
+}
+CONTACTS_LINES = ["Not screened, may be PII: contact (values look like emails)"]
+
+# Column names that look like PII, each with the reason printed for it. The
+# name, lowercased, contains one of the PII words, or has "ip" as a whole
+# word once split on anything that is not a letter.
+PII_NAMES = [
+    ("full_name", "name contains 'name'"),
+    ("Email", "name contains 'email'"),
+    ("PHONE_NO", "name contains 'phone'"),
+    ("mobile", "name contains 'mobile'"),
+    ("ssn", "name contains 'ssn'"),
+    ("social_security", "name contains 'social'"),
+    ("dob", "name contains 'dob'"),
+    ("place_of_birth", "name contains 'birth'"),
+    ("home_address", "name contains 'address'"),
+    ("street", "name contains 'street'"),
+    ("zipcode", "name contains 'zip'"),
+    ("postal_code", "name contains 'postal'"),
+    ("passport_number", "name contains 'passport'"),
+    ("drivers_license", "name contains 'license'"),
+    ("ip", "name has the word 'ip'"),
+    ("server_IP", "name has the word 'ip'"),
+    ("ip-v4", "name has the word 'ip'"),
+]
+
+# Nothing here looks like PII: "ship" and "tip" hold the letters "ip" but
+# not the word, and no value is an email, a phone number or an SSN.
+NOTHING_TO_SUGGEST = {
+    "ship": ["Titanic", "Olympic", "Britannic"],
+    "tip": [1.5, 2.0, 0.0],
+    "plan": ["basic", "pro", None],
+}
+NOTHING_LINES = ["No other column looks like PII."]
+
+# Text columns caught by their values only, one per kind of value:
+# - "reach": phone numbers, 7 to 15 digits with an optional "+", spaces,
+#   dots, dashes or parentheses; 3 of 4 match ("call me" does not).
+# - "tax_id": US SSNs, ddd-dd-dddd; 3 of 3 match. An SSN also has the
+#   digits and dashes of a phone number, but counts as an SSN only.
+# - "notes": exactly half (2 of 4) are phone numbers, which is not more
+#   than half, so it is not flagged; "555-12" has too few digits (5) and
+#   "1234567890123456" too many (16).
+# - "account": phone-like numbers, but stored as integers, not text, so
+#   its values are never checked.
+LOOKALIKE_VALUES = {
+    "reach": ["(555) 123-4567", "+1 555.987.6543", "call me", "5551234567"],
+    "tax_id": ["123-45-6789", None, "987-65-4321", "111-22-3333"],
+    "notes": ["555-123-4567", "555-12", "+44 20 7946 0958", "1234567890123456"],
+    "account": [5551234567, 5559876543, 5550001111, 5552223333],
+}
+LOOKALIKE_VALUES_LINES = [
+    "Not screened, may be PII: reach (values look like phone numbers)",
+    "Not screened, may be PII: tax_id (values look like SSNs)",
+]
+
+# Suggested for both reasons: its name contains "email", and so do its values.
+BOTH_REASONS = {"work_email": ["ann@example.com", "bob@example.org"], "plan": ["basic", "pro"]}
+BOTH_REASONS_LINES = ["Not screened, may be PII: work_email (name contains 'email', values look like emails)"]
+
+# Only the first 1,000 non-missing values are checked: 1,000 plain words,
+# then 1,001 emails. All 2,001 have more emails than not, but the first
+# 1,000 have none, so "contact" is not flagged.
+WORDS_THEN_EMAILS = {"contact": ["hello"] * 1000 + ["ann@example.com"] * 1001}
