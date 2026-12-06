@@ -4,6 +4,7 @@ Mirrored by the polars_eda package: same topic modules, same function names,
 same arguments (see ADR 0001).
 """
 
+from .pii import screen_pii
 from .overview import overview
 from .missing import missing_summary
 from .summaries import numeric_summary, categorical_summary
@@ -12,6 +13,7 @@ from .distributions import plot_numeric_distributions, plot_categorical_distribu
 from .target import plot_numeric_by_target, target_rate_table, target_rate_by_segment
 
 __all__ = [
+    "screen_pii",
     "overview",
     "missing_summary",
     "numeric_summary",
