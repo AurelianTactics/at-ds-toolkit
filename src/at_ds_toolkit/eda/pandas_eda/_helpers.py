@@ -74,3 +74,38 @@ def _top_counts(column: pd.Series, top_n: int) -> pd.Series:
     counts = counts.sort_index(key=lambda values: values.astype(str))
     counts = counts.sort_values(ascending=False, kind="stable")
     return counts.head(top_n)
+
+
+def _display_form(table: pd.DataFrame) -> pd.DataFrame:
+    """Return a copy of table shaped to display where the index is hidden (as in Snowflake).
+
+    - Two-level column headers become one, written ``segment | statistic``
+      (for example ``female | n``).
+    - The index becomes plain columns, first: an unnamed index becomes a
+      ``column`` column, a named one keeps its names (such as ``feature`` and
+      ``level``). A plain 0..n index is left as it is.
+    - Floats are rounded to 3 decimals.
+
+    table itself is not changed.
+    """
+    shown = table.copy()
+    if shown.columns.nlevels == 2:
+        shown.columns = [f"{segment} | {statistic}" for segment, statistic in shown.columns]
+    if not _is_plain_index(shown.index):
+        if shown.index.nlevels == 1 and shown.index.name is None:
+            shown = shown.rename_axis("column")
+        shown = shown.reset_index()
+    return shown.round(3)
+
+
+def _is_plain_index(index: pd.Index) -> bool:
+    """True when index is an unnamed range that numbers the rows 0, 1, 2, ... in order.
+
+    An empty index of column names is not plain, so an empty summary still
+    displays its ``column`` column.
+    """
+    return (
+        isinstance(index, pd.RangeIndex)
+        and index.name is None
+        and index.equals(pd.RangeIndex(len(index)))
+    )

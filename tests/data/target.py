@@ -63,6 +63,22 @@ def by_klass():
     )
 
 
+def by_klass_display():
+    """The per-class table of BY_TARGET with target "klass", as displayed.
+
+    Rounded to 3 decimals: 1/3 shows as 0.333, 52/3 as 17.333, 64/3 as
+    21.333. The table keeps its plain 0..n index, so no column is added.
+    """
+    return pd.DataFrame(
+        {
+            "feature": ["survived"] * 3 + ["age"] * 3 + ["fare"] * 3,
+            "class": ["first", "second", "third"] * 3,
+            "mean": [0.333, 1.0, 0.5, 32.0, 60.0, 29.25, 17.333, NAN, 21.333],
+            "median": [0.0, 1.0, 0.5, 26.0, 60.0, 27.0, 10.0, NAN, 8.0],
+        }
+    )
+
+
 # --- target_rate_table -------------------------------------------------------
 
 # Eleven passengers. Row 10 has no target, so it is dropped before anything is

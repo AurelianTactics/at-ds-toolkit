@@ -7,6 +7,7 @@ from IPython.display import display
 from ._helpers import (
     _categorical_columns,
     _check_columns,
+    _display_form,
     _numeric_columns,
     _plot_grid,
     _top_counts,
@@ -34,6 +35,8 @@ def plot_numeric_by_target(
     Displays and returns a table with one row per feature and class, in
     feature order then sorted class order: ``feature``, ``class``, and the
     ``mean`` and ``median`` of the feature's non-missing values in that class.
+    The table is displayed rounded to 3 decimals and returned at full
+    precision; its index is a plain 0..n, so no index column is added.
 
     Rows where the target is missing are left out of the plot and the table.
     With no numeric features or no rows, prints a one-line message, draws
@@ -49,11 +52,11 @@ def plot_numeric_by_target(
     table = _means_and_medians_by_class(with_target, target, columns)
     if not columns:
         print("No numeric features to plot.")
-        display(table)
+        display(_display_form(table))
         return table
     if len(with_target) == 0:
         print("No rows to plot.")
-        display(table)
+        display(_display_form(table))
         return table
 
     # Classes become text so seaborn treats them as categories, in sorted order.
@@ -69,7 +72,7 @@ def plot_numeric_by_target(
         ax.set_xlabel(target)
         ax.set_ylabel("")
     fig.tight_layout()
-    display(table)
+    display(_display_form(table))
     return table
 
 

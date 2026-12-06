@@ -19,7 +19,7 @@ import pandas as pd  # noqa: E402
 import polars as pl  # noqa: E402
 import pytest  # noqa: E402
 
-from data import summaries, target  # noqa: E402
+from data import correlations, missing, summaries, target  # noqa: E402
 from data.correlations import GAPS, RANKED  # noqa: E402
 from data.distributions import JOBS, WIDE  # noqa: E402
 from data.missing import SENTINELS  # noqa: E402
@@ -69,6 +69,18 @@ def shown_figures(monkeypatch):
 
     monkeypatch.setattr(plt, "show", record_open_figures)
     return shown
+
+
+@pytest.fixture
+def every_column_printed():
+    """Print displayed tables whole, never cut down to fit 80 characters.
+
+    Outside IPython, display prints a table as pandas writes it, which hides
+    middle columns behind "..." when the table is wide. With this fixture
+    the printed table matches the table's to_string().
+    """
+    with pd.option_context("display.max_columns", None, "display.width", None):
+        yield
 
 
 # --- overview ----------------------------------------------------------------
@@ -121,6 +133,12 @@ def sentinels_pl():
     return pl.DataFrame(SENTINELS)
 
 
+@pytest.fixture
+def sentinels_display():
+    """The missing summary of SENTINELS as displayed, worked by hand in data/missing.py."""
+    return missing.sentinels_display()
+
+
 # --- summaries ---------------------------------------------------------------
 
 
@@ -163,6 +181,18 @@ def numbers_summary():
     return summaries.numbers_summary()
 
 
+@pytest.fixture
+def first_three_passengers_display():
+    """The categorical summary of the first three passengers as displayed, worked by hand in data/summaries.py."""
+    return summaries.first_three_passengers_display()
+
+
+@pytest.fixture
+def numbers_display():
+    """The numeric summary of NUMBERS as displayed, worked by hand in data/summaries.py."""
+    return summaries.numbers_display()
+
+
 # --- correlations ------------------------------------------------------------
 
 
@@ -184,6 +214,12 @@ def gaps_pd():
 @pytest.fixture
 def gaps_pl():
     return pl.DataFrame(GAPS)
+
+
+@pytest.fixture
+def gaps_display():
+    """The top correlations of GAPS as displayed, worked by hand in data/correlations.py."""
+    return correlations.gaps_display()
 
 
 # --- distributions -----------------------------------------------------------
@@ -232,6 +268,12 @@ def by_survived():
 def by_klass():
     """The per-class table of BY_TARGET with target "klass", worked by hand in data/target.py."""
     return target.by_klass()
+
+
+@pytest.fixture
+def by_klass_display():
+    """The per-class table of BY_TARGET with target "klass" as displayed, worked by hand in data/target.py."""
+    return target.by_klass_display()
 
 
 @pytest.fixture
