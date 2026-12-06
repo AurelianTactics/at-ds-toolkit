@@ -247,6 +247,39 @@ def rates_table():
     )
 
 
+def rates_display():
+    """The target rate table of RATES with top_n=2 and n_buckets=3, as displayed.
+
+    feature and level move from the index into the first two columns, and
+    target_rate is rounded to 3 decimals: 1/3 shows as 0.333, 2/3 as 0.667.
+    """
+    return pd.DataFrame(
+        {
+            "feature": ["(all rows)"] + ["deck"] * 4 + ["fare"] * 4 + ["sibsp"] * 3 + ["alone"] * 2,
+            "level": [
+                "(all rows)",
+                "B",
+                "C",
+                "(other)",
+                "(missing)",
+                "(1.999, 7.333]",
+                "(7.333, 12.667]",
+                "(12.667, 18.0]",
+                "(missing)",
+                "0",
+                "1",
+                "2",
+                "False",
+                "True",
+            ],
+            "n": [10, 3, 3, 2, 2, 3, 3, 3, 1, 5, 3, 2, 5, 5],
+            "pct_rows": [100.0, 30.0, 30.0, 20.0, 20.0, 30.0, 30.0, 30.0, 10.0, 50.0, 30.0, 20.0, 50.0, 50.0],
+            "n_positive": [5, 3, 1, 0, 1, 3, 2, 0, 0, 4, 0, 1, 1, 4],
+            "target_rate": [0.5, 1.0, 0.333, 0.0, 0.5, 1.0, 0.667, 0.0, 0.0, 0.8, 0.0, 0.5, 0.2, 0.8],
+        }
+    )
+
+
 # --- target_rate_by_segment --------------------------------------------------
 
 # Eleven passengers. Row 10 has no target, so it is dropped before anything is
@@ -355,4 +388,30 @@ def by_deck_table():
             ("sex", "f", 5, 0.8, 2, 1.0, 1, 1.0, 1, 0.0, 1, 1.0),
             ("sex", "m", 5, 0.2, 1, 0.0, 2, 0.5, 1, 0.0, 1, 0.0),
         ],
+    )
+
+
+def by_deck_display():
+    """SEGMENTS split by deck (2 segments, (other), (missing)), rows of sex, as displayed.
+
+    feature and level move from the index into the first two columns, each
+    two-level header becomes one written ``segment | statistic``, the
+    ``(all)`` group first, and target_rate is rounded to 3 decimals: 2/3
+    shows as 0.667.
+    """
+    return pd.DataFrame(
+        {
+            "feature": ["(all rows)", "sex", "sex"],
+            "level": ["(all rows)", "f", "m"],
+            "(all) | n": [10, 5, 5],
+            "(all) | target_rate": [0.5, 0.8, 0.2],
+            "A | n": [3, 2, 1],
+            "A | target_rate": [0.667, 1.0, 0.0],
+            "B | n": [3, 1, 2],
+            "B | target_rate": [0.667, 1.0, 0.5],
+            "(other) | n": [2, 1, 1],
+            "(other) | target_rate": [0.0, 0.0, 0.0],
+            "(missing) | n": [2, 1, 1],
+            "(missing) | target_rate": [0.5, 1.0, 0.0],
+        }
     )

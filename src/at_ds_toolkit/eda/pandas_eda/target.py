@@ -1,5 +1,6 @@
 """Features of a pandas DataFrame against a target."""
 
+import matplotlib.pyplot as plt
 import pandas as pd
 import seaborn as sns
 from IPython.display import display
@@ -11,7 +12,6 @@ from ._helpers import (
     _check_columns,
     _display_form,
     _numeric_columns,
-    _plot_grid,
     _top_counts,
     _zero_without_sign,
 )
@@ -25,14 +25,16 @@ ALL_SEGMENTS = "(all)"
 def plot_numeric_by_target(
     df: pd.DataFrame, target: str, columns: list[str] | None = None
 ) -> pd.DataFrame:
-    """Draw one violin plot per numeric feature, split by the classes of target.
+    """Draw one 8x4-inch violin plot figure per numeric feature, split by the classes of target.
 
-    Shows which features separate the classes. Each panel is titled with
-    the feature's name and has one violin per class. The target's distinct
-    values are the classes whatever its dtype, so a 0/1 integer target works
-    as it is. The target is never plotted as a feature. ``columns``
-    restricts the plot to those numeric features; by default every numeric
-    column other than the target is plotted.
+    Shows which features separate the classes. Each figure is titled with
+    the feature's name and has one violin per class, in sorted class order;
+    a feature with no values gets an empty figure titled "(all missing)".
+    The target's distinct values are the classes whatever its dtype, so a
+    0/1 integer target works as it is. The target is never plotted as a
+    feature. ``columns`` restricts the plot to those numeric features; by
+    default every numeric column other than the target is plotted. Each
+    figure is shown and closed before the next is drawn, in column order.
 
     Displays and returns a table with one row per feature and class, in
     feature order then sorted class order: ``feature``, ``class``, and the
@@ -64,8 +66,8 @@ def plot_numeric_by_target(
     # Classes become text so seaborn treats them as categories, in sorted order.
     class_names = with_target[target].astype(str)
     classes = [str(value) for value in table["class"].unique()]
-    fig, axes = _plot_grid(len(columns))
-    for ax, name in zip(axes, columns):
+    for name in columns:
+        fig, ax = plt.subplots(figsize=(8, 4))
         if with_target[name].notna().any():
             sns.violinplot(x=class_names, y=with_target[name], order=classes, ax=ax)
             ax.set_title(name)
@@ -73,7 +75,9 @@ def plot_numeric_by_target(
             ax.set_title(f"{name} (all missing)")
         ax.set_xlabel(target)
         ax.set_ylabel("")
-    fig.tight_layout()
+        fig.tight_layout()
+        plt.show()
+        plt.close(fig)
     display(_display_form(table))
     return table
 
@@ -157,7 +161,9 @@ def target_rate_table(
     - no features left once the target and datetimes are left out: only the
       ``(all rows)`` row.
 
-    Displays the table and returns it.
+    Displays the table with its index as columns (``feature`` and
+    ``level``), rounded to 3 decimals; returns it indexed, at full
+    precision.
     """
     _check_target(df, target)
     known = _rows_with_known_target(df, target)
@@ -167,7 +173,7 @@ def target_rate_table(
     table = _counts_at_each_level(known[target], feature_levels, every_row)
     table.insert(1, "pct_rows", table["n"] / len(known) * 100)
     table["target_rate"] = table["n_positive"] / table["n"]
-    display(table)
+    display(_display_form(table))
     return table
 
 
@@ -229,7 +235,11 @@ def target_rate_by_segment(
     - no features left once the target, the segment and datetimes are left
       out: only the ``(all rows)`` row, with every column group.
 
-    Displays the table and returns it.
+    Displays the table with its index as columns (``feature`` and
+    ``level``) and its two-level headers flattened to ``segment |
+    statistic`` (such as ``(all) | n`` and ``female | target_rate``),
+    rounded to 3 decimals; returns it indexed, with its two-level
+    columns, at full precision.
     """
     _check_target(df, target)
     known = _rows_with_known_target(df, target)
@@ -251,7 +261,7 @@ def target_rate_by_segment(
     table = pd.concat(
         column_groups, axis=1, keys=[ALL_SEGMENTS] + segments, names=["segment", "statistic"]
     )
-    display(table)
+    display(_display_form(table))
     return table
 
 

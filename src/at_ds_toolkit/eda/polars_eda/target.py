@@ -1,5 +1,6 @@
 """Features of a polars DataFrame against a target."""
 
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import polars as pl
@@ -15,7 +16,6 @@ from ._helpers import (
     _display_form,
     _missing_values_as_in_pandas,
     _numeric_columns,
-    _plot_grid,
     _sample_note,
     _sample_rows,
     _top_counts,
@@ -31,14 +31,16 @@ ALL_SEGMENTS = "(all)"
 def plot_numeric_by_target(
     df: pl.DataFrame, target: str, columns: list[str] | None = None, max_rows: int = 100_000
 ) -> pd.DataFrame:
-    """Draw one violin plot per numeric feature, split by the classes of target.
+    """Draw one 8x4-inch violin plot figure per numeric feature, split by the classes of target.
 
-    Shows which features separate the classes. Each panel is titled with
-    the feature's name and has one violin per class. The target's distinct
-    values are the classes whatever its dtype, so a 0/1 integer target works
-    as it is. The target is never plotted as a feature. ``columns``
-    restricts the plot to those numeric features; by default every numeric
-    column other than the target is plotted.
+    Shows which features separate the classes. Each figure is titled with
+    the feature's name and has one violin per class, in sorted class order;
+    a feature with no values gets an empty figure titled "(all missing)".
+    The target's distinct values are the classes whatever its dtype, so a
+    0/1 integer target works as it is. The target is never plotted as a
+    feature. ``columns`` restricts the plot to those numeric features; by
+    default every numeric column other than the target is plotted. Each
+    figure is shown and closed before the next is drawn, in column order.
 
     Displays and returns a pandas table with one row per feature and class,
     in feature order then sorted class order: ``feature``, ``class``, and
@@ -52,7 +54,7 @@ def plot_numeric_by_target(
 
     When more than ``max_rows`` rows have a target, the violins are drawn
     from a seeded random sample of ``max_rows`` of them (the same sample on
-    every run) and the figure title says "sample of N of M rows".
+    every run) and each figure's title ends "(sample of N of M rows)".
 
     With no numeric features or no rows, prints a one-line message, draws
     nothing, and displays and returns the empty table.
@@ -80,18 +82,21 @@ def plot_numeric_by_target(
     # Classes become text so seaborn treats them as categories, in sorted order.
     class_names = [str(value) for value in sample[target]]
     classes = [str(value) for value in table["class"].unique()]
-    fig, axes = _plot_grid(len(columns))
-    for ax, name in zip(axes, columns):
+    for name in columns:
+        fig, ax = plt.subplots(figsize=(8, 4))
         if sample[name].null_count() < sample.height:
             sns.violinplot(x=class_names, y=sample[name].to_numpy(), order=classes, ax=ax)
-            ax.set_title(name)
+            title = name
         else:
-            ax.set_title(f"{name} (all missing)")
+            title = f"{name} (all missing)"
+        if sample.height < with_target.height:
+            title = f"{title} ({_sample_note(sample.height, with_target.height)})"
+        ax.set_title(title)
         ax.set_xlabel(target)
         ax.set_ylabel("")
-    if sample.height < with_target.height:
-        fig.suptitle(_sample_note(sample.height, with_target.height))
-    fig.tight_layout()
+        fig.tight_layout()
+        plt.show()
+        plt.close(fig)
     display(_display_form(table))
     return table
 
@@ -193,7 +198,9 @@ def target_rate_table(
     - no features left once the target and datetimes are left out: only the
       ``(all rows)`` row.
 
-    Displays the table and returns it.
+    Displays the table with its index as columns (``feature`` and
+    ``level``), rounded to 3 decimals; returns it indexed, at full
+    precision.
     """
     df = _missing_values_as_in_pandas(df)
     _check_target(df, target)
@@ -204,7 +211,7 @@ def target_rate_table(
     table = _counts_at_each_level(known[target], feature_levels, every_row)
     table.insert(1, "pct_rows", table["n"] / known.height * 100)
     table["target_rate"] = table["n_positive"] / table["n"]
-    display(table)
+    display(_display_form(table))
     return table
 
 
@@ -269,7 +276,11 @@ def target_rate_by_segment(
     - no features left once the target, the segment and datetimes are left
       out: only the ``(all rows)`` row, with every column group.
 
-    Displays the table and returns it.
+    Displays the table with its index as columns (``feature`` and
+    ``level``) and its two-level headers flattened to ``segment |
+    statistic`` (such as ``(all) | n`` and ``female | target_rate``),
+    rounded to 3 decimals; returns it indexed, with its two-level
+    columns, at full precision.
     """
     df = _missing_values_as_in_pandas(df)
     _check_target(df, target)
@@ -292,7 +303,7 @@ def target_rate_by_segment(
     table = pd.concat(
         column_groups, axis=1, keys=[ALL_SEGMENTS] + segments, names=["segment", "statistic"]
     )
-    display(table)
+    display(_display_form(table))
     return table
 
 

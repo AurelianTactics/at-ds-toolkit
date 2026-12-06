@@ -1,8 +1,5 @@
 """Helpers shared by several polars_eda topic modules."""
 
-import math
-
-import matplotlib.pyplot as plt
 import pandas as pd
 import polars as pl
 import polars.selectors as cs
@@ -48,23 +45,11 @@ def _sample_rows(df: pl.DataFrame, max_rows: int) -> pl.DataFrame:
 
 
 def _sample_note(n_sampled: int, n_rows: int) -> str:
-    """The figure title for a plot drawn from a sample, e.g. 'sample of 100 of 1,000 rows'."""
-    return f"sample of {n_sampled:,} of {n_rows:,} rows"
+    """The note, put in brackets at the end of a figure's title, that the plot was drawn from a sample.
 
-
-def _plot_grid(n_panels: int) -> tuple:
-    """Make a figure with a grid of n_panels panels, at most three per row.
-
-    Returns the figure and a list of its first n_panels axes, row by row;
-    any spare panels in the last row are hidden.
+    For example 'sample of 100 of 1,000 rows'.
     """
-    n_cols = min(n_panels, 3)
-    n_rows = math.ceil(n_panels / n_cols)
-    fig, axes = plt.subplots(n_rows, n_cols, figsize=(4.5 * n_cols, 3.5 * n_rows), squeeze=False)
-    axes = list(axes.flat)
-    for ax in axes[n_panels:]:
-        ax.set_visible(False)
-    return fig, axes[:n_panels]
+    return f"sample of {n_sampled:,} of {n_rows:,} rows"
 
 
 def _cut_label(label: str) -> str:
