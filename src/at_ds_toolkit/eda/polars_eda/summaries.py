@@ -1,10 +1,21 @@
-"""Categorical and numeric summaries of a polars DataFrame, returned as pandas DataFrames."""
+"""Categorical and numeric summaries, and level counts, of a polars DataFrame, returned as pandas DataFrames."""
 
 import pandas as pd
 import polars as pl
+import polars.selectors as cs
 from IPython.display import display
 
-from ._helpers import _categorical_columns, _display_form, _numeric_columns, _top_counts
+from ._helpers import (
+    MISSING,
+    OTHER,
+    _categorical_columns,
+    _check_columns,
+    _display_form,
+    _missing_values_as_in_pandas,
+    _numeric_columns,
+    _top_counts,
+    _zero_without_sign,
+)
 
 
 def categorical_summary(df: pl.DataFrame) -> pd.DataFrame:
@@ -115,3 +126,68 @@ def _numeric_summary_columns(percentiles: list[float]) -> list[str]:
         # pandas 2 describe always adds the median; show only the requested percentiles.
         describe_names = describe_names.drop("50%")
     return list(describe_names) + ["n_zeros", "n_unique"]
+
+
+def level_counts(df: pl.DataFrame, columns: list[str] | None = None, top_n: int = 10) -> pd.DataFrame:
+    """Display and return the counts and percents of each column's levels, as a pandas DataFrame.
+
+    Every column of every dtype (categorical, numeric, datetime), in column
+    order, or only the named ``columns``, in the order given. A column that
+    is not in df raises a ValueError naming it.
+
+    A column's levels, in the order shown:
+
+    - its ``top_n`` most frequent non-missing values, most frequent first;
+      ties go to the value that sorts first as text, as in the other
+      summaries;
+    - then ``(other)``, all its other values together, if there are any;
+    - then ``(missing)``, if it has missing values, even when there are
+      fewer of them than of the top values.
+
+    Levels are text (``"3"``, ``"True"``, ``"2024-01-01 00:00:00"``), so the
+    values of different columns can share one ``level`` column; -0.0 is
+    shown as 0.0, one level with it. As in pandas, null and NaN both count
+    as missing, an integer column with missing values is shown as floats
+    (``"1.0"``), and a date is shown as a datetime at midnight
+    (``"2024-01-01 00:00:00"``), as pandas reads dates.
+
+    The table is long, one row per column and level, with a plain 0..n
+    index: ``column``, ``level``, ``n`` (the rows at the level) and ``pct``
+    (``n`` as a percent, 0 to 100, of all rows), so each column's ``pct``
+    adds up to 100. An all-missing column has one level, ``(missing)``.
+    With no rows, or no columns, the table is empty but has those columns.
+
+    Displays the table rounded to 3 decimals (no index column is added);
+    returns it at full precision.
+    """
+    if columns is None:
+        columns = df.columns
+    _check_columns(df, columns, df.columns, "")  # any column of df will do
+    # Store values as pandas would, so both packages show the same level text.
+    df = _missing_values_as_in_pandas(df).with_columns(cs.date().cast(pl.Datetime))
+    rows = []
+    for name in columns:
+        rows += _levels_of_column(name, df[name], top_n, df.height)
+    table = pd.DataFrame(rows, columns=["column", "level", "n", "pct"])
+    table = table.astype({"column": "object", "level": "object", "n": "int64", "pct": "float64"})
+    display(_display_form(table))
+    return table
+
+
+def _levels_of_column(name: str, column: pl.Series, top_n: int, n_rows: int) -> list[tuple]:
+    """One column's (column, level, n, pct) rows of the level_counts table, in level order.
+
+    name is the column's name, column its values (NaN already null) and
+    n_rows the number of rows of the whole table, which pct is a percent
+    of. See level_counts for the levels.
+    """
+    column = _zero_without_sign(column)
+    top = _top_counts(column, top_n)
+    levels = [(str(value), count) for value, count in top.iter_rows()]
+    n_missing = column.null_count()
+    n_other = column.len() - n_missing - top["count"].sum()
+    if n_other > 0:
+        levels.append((OTHER, n_other))
+    if n_missing > 0:
+        levels.append((MISSING, n_missing))
+    return [(name, level, n, n / n_rows * 100) for level, n in levels]

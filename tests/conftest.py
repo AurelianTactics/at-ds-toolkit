@@ -25,7 +25,7 @@ from data.distributions import JOBS, WIDE  # noqa: E402
 from data.missing import SENTINELS  # noqa: E402
 from data.overview import PEOPLE  # noqa: E402
 from data.pii import CUSTOMERS  # noqa: E402
-from data.summaries import NUMBERS, PASSENGERS, SIZE_ORDER, SIZES  # noqa: E402
+from data.summaries import LEVELS, NUMBERS, PASSENGERS, SIZE_ORDER, SIZES  # noqa: E402
 from data.target import AWKWARD, BY_TARGET, EMPTY_BUCKET, GAMES, NEGATIVE_ZERO, RATES, SEGMENTS  # noqa: E402
 
 CHURN_CSV = Path(__file__).parent.parent / "data" / "customer_churn.csv"
@@ -205,6 +205,34 @@ def first_three_passengers_display():
 def numbers_display():
     """The numeric summary of NUMBERS as displayed, worked by hand in data/summaries.py."""
     return summaries.numbers_display()
+
+
+@pytest.fixture
+def levels_pd():
+    return pd.DataFrame(LEVELS)
+
+
+@pytest.fixture
+def levels_pl():
+    return pl.DataFrame(LEVELS)
+
+
+@pytest.fixture
+def levels_top_2():
+    """The level counts of LEVELS with top_n=2, worked by hand in data/summaries.py."""
+    return summaries.levels_top_2()
+
+
+@pytest.fixture
+def first_three_levels_display():
+    """The level counts of the first three rows of LEVELS as displayed, worked by hand in data/summaries.py."""
+    return summaries.first_three_levels_display()
+
+
+@pytest.fixture
+def level_table():
+    """Build an expected level_counts table from (column, level, n, pct) rows."""
+    return summaries.level_table
 
 
 # --- correlations ------------------------------------------------------------

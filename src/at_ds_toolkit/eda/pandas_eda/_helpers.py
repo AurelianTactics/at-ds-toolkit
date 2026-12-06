@@ -2,6 +2,10 @@
 
 import pandas as pd
 
+# Names of the levels that are not one of a column's own values.
+OTHER = "(other)"
+MISSING = "(missing)"
+
 
 def _categorical_columns(df: pd.DataFrame) -> list[str]:
     """Name the categorical columns: string, category and boolean columns.
@@ -56,6 +60,18 @@ def _top_counts(column: pd.Series, top_n: int) -> pd.Series:
     counts = counts.sort_index(key=lambda values: values.astype(str))
     counts = counts.sort_values(ascending=False, kind="stable")
     return counts.head(top_n)
+
+
+def _zero_without_sign(column: pd.Series) -> pd.Series:
+    """Return column with -0.0 turned into 0.0, so that every zero shows as "0.0".
+
+    -0.0 equals 0.0 but prints as "-0.0", which would split the zeros'
+    rows when values are shown as text. Columns that are not floats are
+    returned as they are.
+    """
+    if pd.api.types.is_float_dtype(column):
+        return column.replace(-0.0, 0.0)
+    return column
 
 
 def _display_form(table: pd.DataFrame) -> pd.DataFrame:

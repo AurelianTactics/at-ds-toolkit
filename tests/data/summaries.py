@@ -126,3 +126,89 @@ def numbers_display():
             "n_unique": [8, 6, 1, 0],
         }
     )
+
+
+# --- level_counts ------------------------------------------------------------
+
+# Ten rows with one column per kind of level to check. With top_n=2:
+# - "colour" (string): red 4, blue 2, green 2, yellow 1, missing 1. blue and
+#   green tie and blue sorts first, so the levels are red 4 (40%), blue 2
+#   (20%), (other) 3 (green and yellow, 30%), then (missing) 1 (10%), shown
+#   though it is rarer than the top values.
+# - "score" (float): 1.5 three times; -0.0 once, then 0.0 twice, so three
+#   zeros, shown as "0.0" though -0.0 comes first; 2.25 twice; one NaN and one null, both missing.
+#   0.0 and 1.5 tie at 3 and "0.0" sorts first: 0.0 3, 1.5 3, (other) 2,
+#   (missing) 2.
+# - "visits" (int): 3 four times, 1 three times, 2 twice, 0 once:
+#   3 4, 1 3, (other) 3.
+# - "member" (bool): True 7, False 3, so no (other) and no (missing).
+# - "joined" (datetime): 1 Jan 2024 six times, 1 Feb 2024 09:30 three times,
+#   one missing; shown as text, "2024-01-01 00:00:00" and "2024-02-01 09:30:00".
+# - "notes": missing in every row, so one level, (missing) 10 (100%).
+LEVELS = {
+    "colour": ["red", "blue", "red", "green", None, "red", "blue", "green", "yellow", "red"],
+    "score": [1.5, -0.0, 0.0, 1.5, 2.25, NAN, 0.0, 1.5, None, 2.25],
+    "visits": [3, 1, 3, 2, 3, 1, 0, 3, 2, 1],
+    "member": [True, False, True, True, False, True, True, False, True, True],
+    "joined": [datetime(2024, 1, 1)] * 6 + [datetime(2024, 2, 1, 9, 30)] * 3 + [None],
+    "notes": [None] * 10,
+}
+
+
+def level_table(rows):
+    """Build a level_counts table from (column, level, n, pct) rows, with its dtypes."""
+    table = pd.DataFrame(rows, columns=["column", "level", "n", "pct"])
+    return table.astype({"column": "object", "level": "object", "n": "int64", "pct": "float64"})
+
+
+def levels_top_2():
+    """The level counts of LEVELS with top_n=2, worked by hand above (pct of 10 rows)."""
+    return level_table(
+        [
+            ("colour", "red", 4, 40.0),
+            ("colour", "blue", 2, 20.0),
+            ("colour", "(other)", 3, 30.0),
+            ("colour", "(missing)", 1, 10.0),
+            ("score", "0.0", 3, 30.0),
+            ("score", "1.5", 3, 30.0),
+            ("score", "(other)", 2, 20.0),
+            ("score", "(missing)", 2, 20.0),
+            ("visits", "3", 4, 40.0),
+            ("visits", "1", 3, 30.0),
+            ("visits", "(other)", 3, 30.0),
+            ("member", "True", 7, 70.0),
+            ("member", "False", 3, 30.0),
+            ("joined", "2024-01-01 00:00:00", 6, 60.0),
+            ("joined", "2024-02-01 09:30:00", 3, 30.0),
+            ("joined", "(missing)", 1, 10.0),
+            ("notes", "(missing)", 10, 100.0),
+        ]
+    )
+
+
+def first_three_levels_display():
+    """The level counts of the first three rows of LEVELS (default top_n), as displayed.
+
+    The index is a plain 0..n, so no index column is added, and pct is
+    rounded to 3 decimals: 2 of 3 rows is 66.667, 1 of 3 is 33.333.
+    - "colour": red, blue, red, so red 2, blue 1.
+    - "score": 1.5, -0.0, 0.0, so 0.0 2, 1.5 1.
+    - "visits": 3, 1, 3, so 3 2, 1 1.
+    - "member": True, False, True, so True 2, False 1.
+    - "joined": 1 Jan 2024 three times.
+    - "notes": all missing.
+    """
+    return pd.DataFrame(
+        {
+            "column": [
+                "colour", "colour", "score", "score", "visits", "visits",
+                "member", "member", "joined", "notes",
+            ],
+            "level": [
+                "red", "blue", "0.0", "1.5", "3", "1",
+                "True", "False", "2024-01-01 00:00:00", "(missing)",
+            ],
+            "n": [2, 1, 2, 1, 2, 1, 2, 1, 3, 3],
+            "pct": [66.667, 33.333, 66.667, 33.333, 66.667, 33.333, 66.667, 33.333, 100.0, 100.0],
+        }
+    )

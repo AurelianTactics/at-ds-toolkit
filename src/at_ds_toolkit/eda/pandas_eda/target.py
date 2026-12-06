@@ -6,18 +6,20 @@ import seaborn as sns
 from IPython.display import display
 
 from ._helpers import (
+    MISSING,
+    OTHER,
     _categorical_columns,
     _check_columns,
     _display_form,
     _numeric_columns,
     _top_counts,
+    _zero_without_sign,
 )
 
-# Names of the levels and rows that are not a feature's own values.
+# Names of the rows and columns that are not a feature's own levels
+# (OTHER and MISSING, shared with the summaries module, are in _helpers).
 ALL_ROWS = "(all rows)"
 ALL_SEGMENTS = "(all)"
-OTHER = "(other)"
-MISSING = "(missing)"
 
 
 def plot_numeric_by_target(
@@ -381,9 +383,7 @@ def _numeric_levels(column: pd.Series, n_buckets: int) -> tuple[pd.Series, list[
     with their interval text. Both in value order, then (missing) if any
     rows have it. -0.0 is shown as 0.0, so the two zeros make one level.
     """
-    if pd.api.types.is_float_dtype(column):
-        # -0.0 equals 0.0 but prints as "-0.0", which would split the zeros' rows.
-        column = column.replace(-0.0, 0.0)
+    column = _zero_without_sign(column)
     values = column.dropna()
     if values.nunique() <= n_buckets:
         order = [str(value) for value in sorted(values.unique())]

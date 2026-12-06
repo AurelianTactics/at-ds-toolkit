@@ -166,3 +166,108 @@ def test_numeric_summary_displays_column_names_as_a_column_with_whole_counts_and
     out = capsys.readouterr().out
     assert out.strip() == numbers_display.to_string().strip()
     assert "e+" not in out and "e-" not in out
+
+
+# --- level_counts ------------------------------------------------------------
+
+
+def levels_of(table, column):
+    """Read one column's (level, n, pct) rows from a level_counts table, in order."""
+    rows = table[table["column"] == column]
+    return list(zip(rows["level"], rows["n"], rows["pct"]))
+
+
+def test_level_counts_keeps_top_n_levels_then_other(levels_pd):
+    table = pandas_eda.level_counts(levels_pd, top_n=2)
+
+    assert levels_of(table, "visits") == [("3", 4, 40.0), ("1", 3, 30.0), ("(other)", 3, 30.0)]
+
+
+def test_level_counts_shows_missing_last_even_when_rarer_than_the_top_levels(levels_pd):
+    table = pandas_eda.level_counts(levels_pd, top_n=2)
+
+    assert levels_of(table, "colour")[-1] == ("(missing)", 1, 10.0)
+
+
+def test_level_counts_tie_goes_to_value_that_sorts_first(levels_pd):
+    table = pandas_eda.level_counts(levels_pd, top_n=2)
+
+    assert levels_of(table, "colour") == [
+        ("red", 4, 40.0), ("blue", 2, 20.0), ("(other)", 3, 30.0), ("(missing)", 1, 10.0)
+    ]
+
+
+def test_level_counts_shows_negative_zero_as_zero(levels_pd):
+    table = pandas_eda.level_counts(levels_pd, top_n=2)
+
+    assert levels_of(table, "score") == [
+        ("0.0", 3, 30.0), ("1.5", 3, 30.0), ("(other)", 2, 20.0), ("(missing)", 2, 20.0)
+    ]
+
+
+def test_level_counts_shows_boolean_and_datetime_levels_as_text(levels_pd):
+    table = pandas_eda.level_counts(levels_pd, top_n=2)
+
+    assert levels_of(table, "member") == [("True", 7, 70.0), ("False", 3, 30.0)]
+    assert levels_of(table, "joined") == [
+        ("2024-01-01 00:00:00", 6, 60.0), ("2024-02-01 09:30:00", 3, 30.0), ("(missing)", 1, 10.0)
+    ]
+
+
+def test_level_counts_all_missing_column_has_one_missing_level(levels_pd):
+    table = pandas_eda.level_counts(levels_pd, top_n=2)
+
+    assert levels_of(table, "notes") == [("(missing)", 10, 100.0)]
+
+
+def test_level_counts_gives_every_column_in_order_with_pcts_adding_up_to_100(
+    levels_pd, levels_top_2
+):
+    table = pandas_eda.level_counts(levels_pd, top_n=2)
+
+    pd.testing.assert_frame_equal(table, levels_top_2)
+    assert table.groupby("column")["pct"].sum().tolist() == [100.0] * 6
+
+
+def test_level_counts_shows_only_the_named_columns_in_the_order_given(levels_pd):
+    table = pandas_eda.level_counts(levels_pd, columns=["member", "visits"], top_n=2)
+
+    assert table["column"].unique().tolist() == ["member", "visits"]
+
+
+def test_level_counts_unknown_column_raises_naming_it(levels_pd):
+    with pytest.raises(ValueError, match="'colur'"):
+        pandas_eda.level_counts(levels_pd, columns=["colour", "colur"])
+
+
+def test_level_counts_with_no_rows_is_empty(levels_pd, level_table):
+    table = pandas_eda.level_counts(levels_pd.head(0))
+
+    pd.testing.assert_frame_equal(table, level_table([]))
+
+
+def test_level_counts_on_single_row(levels_pd, level_table):
+    table = pandas_eda.level_counts(levels_pd.head(1))
+
+    expected = level_table(
+        [
+            ("colour", "red", 1, 100.0),
+            ("score", "1.5", 1, 100.0),
+            ("visits", "3", 1, 100.0),
+            ("member", "True", 1, 100.0),
+            ("joined", "2024-01-01 00:00:00", 1, 100.0),
+            ("notes", "(missing)", 1, 100.0),
+        ]
+    )
+    pd.testing.assert_frame_equal(table, expected)
+
+
+def test_level_counts_displays_the_table_rounded_to_3_decimals_with_no_index_column(
+    levels_pd, first_three_levels_display, every_column_printed, capsys
+):
+    table = pandas_eda.level_counts(levels_pd.head(3))
+
+    out = capsys.readouterr().out
+    assert out.strip() == first_three_levels_display.to_string().strip()
+    assert "e+" not in out and "e-" not in out
+    assert table.loc[0, "pct"] == 2 / 3 * 100  # returned at full precision
