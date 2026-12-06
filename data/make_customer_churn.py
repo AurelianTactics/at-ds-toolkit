@@ -1,0 +1,218 @@
+"""Write the demo dataset: a synthetic, seeded, messy customer-churn CSV.
+
+Run from the repo root with ``uv run python data/make_customer_churn.py``.
+It writes ``data/customer_churn.csv`` beside this script, or the path given
+as its one argument. The seed is fixed, so every run writes the same CSV.
+This script is not part of the installed package.
+
+Every person, email and phone number is made up. Emails use the reserved
+``example`` domains and phone numbers the fictional 555-01xx range.
+
+The mess, column by column:
+
+- fake PII: ``full_name``, ``email``, ``phone`` (in three formats), ``dob``,
+  and ``contact``, a column of emails whose name gives nothing away;
+- ``income``: skewed, with -999 as a sentinel and some missing values;
+- ``tenure_months``: skewed, most customers are recent;
+- ``job_title``: hundreds of levels, many over 30 characters;
+- ``plan``: "" as a sentinel (written as a quoted empty string, so polars
+  reads it as text; pandas needs ``converters={"plan": str}``);
+- ``autopay``: True/False;
+- ``signup_date``: a date and time;
+- ``country`` and ``data_version``: constant;
+- ``account_type`` and ``is_test``: near-constant;
+- ``churned``: the 0/1 target, about one customer in four;
+- 10 duplicate rows.
+
+Missing values are written as empty fields.
+"""
+
+import csv
+import sys
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+import numpy as np
+
+SEED = 2026
+N_UNIQUE_ROWS = 4990
+N_DUPLICATE_ROWS = 10
+
+FIRST_NAMES = [
+    "Ada", "Ben", "Carla", "Dev", "Elena", "Femi", "Grace", "Hiro", "Ines", "Jamal",
+    "Kofi", "Lena", "Marco", "Nadia", "Omar", "Priya", "Quinn", "Rosa", "Sam", "Tara",
+    "Uma", "Victor", "Wen", "Ximena", "Yusuf", "Zoe", "Aaron", "Bea", "Chen", "Dana",
+]
+LAST_NAMES = [
+    "Abbott", "Banerjee", "Castillo", "Dubois", "Eriksen", "Fischer", "Gonzalez", "Haddad",
+    "Ivanova", "Jensen", "Kowalski", "Larsen", "Moreau", "Nakamura", "Okafor", "Petrov",
+    "Quintero", "Rossi", "Silva", "Tanaka", "Underwood", "Varga", "Weber", "Yilmaz", "Zhang",
+]
+EMAIL_DOMAINS = ["example.com", "example.org", "example.net"]
+CONTACT_WORDS = ["sunny", "otter", "maple", "comet", "river", "pixel", "cedar", "ember", "nova", "quartz"]
+AREA_CODES = ["212", "312", "415", "512", "617", "702", "808", "917"]
+
+SENIORITIES = ["", "Junior ", "Senior ", "Lead ", "Principal ", "Associate "]
+FIELDS = [
+    "Customer Success", "Data Engineering", "Regional Sales", "Supply Chain", "Human Resources",
+    "Financial Planning and Analysis", "Clinical Research", "Marketing Operations",
+    "Software Development", "Facilities", "Legal and Compliance", "Product Design",
+]
+ROLES = ["Manager", "Specialist", "Coordinator", "Analyst", "Director"]
+REGIONS = ["", "", "", ", North America Region", ", Europe, Middle East and Africa"]
+
+PLANS = ["basic", "standard", "premium", ""]
+PLAN_SHARES = [0.45, 0.30, 0.17, 0.08]
+
+
+def with_missing(rng: np.random.Generator, values: list, share: float) -> list:
+    """Return values with about share of them replaced by None (missing)."""
+    missing = rng.random(len(values)) < share
+    return [None if gone else value for value, gone in zip(values, missing)]
+
+
+def full_names(rng: np.random.Generator, n: int) -> tuple[list[str], list[str]]:
+    """Make n first names and n last names."""
+    firsts = [str(name) for name in rng.choice(FIRST_NAMES, n)]
+    lasts = [str(name) for name in rng.choice(LAST_NAMES, n)]
+    return firsts, lasts
+
+
+def emails(rng: np.random.Generator, firsts: list[str], lasts: list[str]) -> list[str]:
+    """Make an email from each first and last name, like ada.rossi42@example.com."""
+    numbers = rng.integers(1, 100, len(firsts))
+    domains = rng.choice(EMAIL_DOMAINS, len(firsts))
+    return [
+        f"{first.lower()}.{last.lower()}{number}@{domain}"
+        for first, last, number, domain in zip(firsts, lasts, numbers, domains)
+    ]
+
+
+def contact_emails(rng: np.random.Generator, n: int) -> list[str]:
+    """Make n emails that share nothing with the names, like otter317@example.net."""
+    words = rng.choice(CONTACT_WORDS, n)
+    numbers = rng.integers(100, 1000, n)
+    domains = rng.choice(EMAIL_DOMAINS, n)
+    return [f"{word}{number}@{domain}" for word, number, domain in zip(words, numbers, domains)]
+
+
+def phones(rng: np.random.Generator, n: int) -> list[str]:
+    """Make n fictional 555-01xx phone numbers, each in one of three formats."""
+    areas = rng.choice(AREA_CODES, n)
+    lines = rng.integers(0, 100, n)
+    formats = rng.integers(0, 3, n)
+    numbers = []
+    for area, line, form in zip(areas, lines, formats):
+        if form == 0:
+            numbers.append(f"({area}) 555-01{line:02d}")
+        elif form == 1:
+            numbers.append(f"{area}-555-01{line:02d}")
+        else:
+            numbers.append(f"+1 {area} 555 01{line:02d}")
+    return numbers
+
+
+def birth_dates(rng: np.random.Generator, n: int) -> list[str]:
+    """Make n dates of birth between 1940 and 2005, as YYYY-MM-DD."""
+    first, last = date(1940, 1, 1), date(2005, 12, 31)
+    days = rng.integers(0, (last - first).days + 1, n)
+    return [(first + timedelta(days=int(day))).isoformat() for day in days]
+
+
+def signup_times(rng: np.random.Generator, n: int) -> list[str]:
+    """Make n signup dates and times in 2019 to 2024, as YYYY-MM-DD HH:MM:SS."""
+    first = datetime(2019, 1, 1)
+    seconds = rng.integers(0, 6 * 365 * 24 * 3600, n)
+    return [(first + timedelta(seconds=int(second))).isoformat(sep=" ") for second in seconds]
+
+
+def job_titles(rng: np.random.Generator, n: int) -> list[str]:
+    """Make n job titles, a few common and a long tail, many over 30 characters."""
+    titles = [
+        f"{seniority}{field} {role}{region}"
+        for seniority in SENIORITIES
+        for field in FIELDS
+        for role in ROLES
+        for region in dict.fromkeys(REGIONS)
+    ]
+    # Zipf-like weights, in a shuffled order, so the common titles are not all alike.
+    weights = 1 / np.arange(1, len(titles) + 1)
+    weights = rng.permutation(weights)
+    return [str(title) for title in rng.choice(titles, n, p=weights / weights.sum())]
+
+
+def incomes(rng: np.random.Generator, n: int) -> list[int | None]:
+    """Make n skewed yearly incomes in whole dollars; about 4% are -999 and 3% missing."""
+    values = [int(round(value, -2)) for value in rng.lognormal(mean=10.8, sigma=0.6, size=n)]
+    sentinel = rng.random(n) < 0.04
+    values = [-999 if is_sentinel else value for value, is_sentinel in zip(values, sentinel)]
+    return with_missing(rng, values, 0.03)
+
+
+def churned(rng: np.random.Generator, tenure: np.ndarray, plans: list[str], autopay: np.ndarray) -> list[int]:
+    """Draw the 0/1 target: churn is likelier for new customers, the basic plan and no autopay."""
+    logit = (
+        -0.6
+        - 0.04 * tenure
+        + 0.8 * np.array([plan == "basic" for plan in plans])
+        - 0.7 * autopay
+    )
+    chance = 1 / (1 + np.exp(-logit))
+    return [int(value) for value in rng.random(len(tenure)) < chance]
+
+
+def customer_rows(rng: np.random.Generator, n: int) -> list[dict]:
+    """Make n customers, one dict per row, with the columns in order."""
+    firsts, lasts = full_names(rng, n)
+    tenure = np.minimum(rng.geometric(1 / 18, n) - 1, 72)
+    plans = [str(plan) for plan in rng.choice(PLANS, n, p=PLAN_SHARES)]
+    autopay = rng.random(n) < 0.6
+    columns = {
+        "full_name": with_missing(rng, [f"{first} {last}" for first, last in zip(firsts, lasts)], 0.02),
+        "email": with_missing(rng, emails(rng, firsts, lasts), 0.05),
+        "phone": with_missing(rng, phones(rng, n), 0.08),
+        "dob": with_missing(rng, birth_dates(rng, n), 0.04),
+        "contact": with_missing(rng, contact_emails(rng, n), 0.15),
+        "signup_date": signup_times(rng, n),
+        "plan": plans,
+        "autopay": [bool(value) for value in autopay],
+        "tenure_months": [int(value) for value in tenure],
+        "income": incomes(rng, n),
+        "job_title": with_missing(rng, job_titles(rng, n), 0.06),
+        "country": ["US"] * n,
+        "data_version": [2] * n,
+        "account_type": ["business" if value < 0.005 else "personal" for value in rng.random(n)],
+        "is_test": [int(value < 0.002) for value in rng.random(n)],
+        "churned": churned(rng, tenure, plans, autopay),
+    }
+    return [dict(zip(columns, values)) for values in zip(*columns.values())]
+
+
+def with_duplicates(rng: np.random.Generator, rows: list[dict], n_duplicates: int) -> list[dict]:
+    """Return rows with n_duplicates copies of random rows put back in at random places."""
+    copies = rng.choice(len(rows), n_duplicates, replace=False)
+    order = rng.permutation(np.concatenate([np.arange(len(rows)), copies]))
+    return [rows[index] for index in order]
+
+
+def write_csv(rows: list[dict], path: Path) -> None:
+    """Write rows to a CSV with \\n line endings.
+
+    Text is quoted, so "" stays apart from a missing value, which is
+    written as an empty field.
+    """
+    with path.open("w", newline="", encoding="utf-8") as file:
+        writer = csv.DictWriter(file, fieldnames=list(rows[0]), quoting=csv.QUOTE_STRINGS, lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def main() -> None:
+    path = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).parent / "customer_churn.csv"
+    rng = np.random.default_rng(SEED)
+    rows = with_duplicates(rng, customer_rows(rng, N_UNIQUE_ROWS), N_DUPLICATE_ROWS)
+    write_csv(rows, path)
+
+
+if __name__ == "__main__":
+    main()
