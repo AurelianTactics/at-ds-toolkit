@@ -1,5 +1,6 @@
 """Features of a pandas DataFrame against a target."""
 
+import matplotlib.pyplot as plt
 import pandas as pd
 import seaborn as sns
 from IPython.display import display
@@ -9,7 +10,6 @@ from ._helpers import (
     _check_columns,
     _display_form,
     _numeric_columns,
-    _plot_grid,
     _top_counts,
 )
 
@@ -23,14 +23,16 @@ MISSING = "(missing)"
 def plot_numeric_by_target(
     df: pd.DataFrame, target: str, columns: list[str] | None = None
 ) -> pd.DataFrame:
-    """Draw one violin plot per numeric feature, split by the classes of target.
+    """Draw one 8x4-inch violin plot figure per numeric feature, split by the classes of target.
 
-    Shows which features separate the classes. Each panel is titled with
-    the feature's name and has one violin per class. The target's distinct
-    values are the classes whatever its dtype, so a 0/1 integer target works
-    as it is. The target is never plotted as a feature. ``columns``
-    restricts the plot to those numeric features; by default every numeric
-    column other than the target is plotted.
+    Shows which features separate the classes. Each figure is titled with
+    the feature's name and has one violin per class, in sorted class order;
+    a feature with no values gets an empty figure titled "(all missing)".
+    The target's distinct values are the classes whatever its dtype, so a
+    0/1 integer target works as it is. The target is never plotted as a
+    feature. ``columns`` restricts the plot to those numeric features; by
+    default every numeric column other than the target is plotted. Each
+    figure is shown and closed before the next is drawn, in column order.
 
     Displays and returns a table with one row per feature and class, in
     feature order then sorted class order: ``feature``, ``class``, and the
@@ -62,8 +64,8 @@ def plot_numeric_by_target(
     # Classes become text so seaborn treats them as categories, in sorted order.
     class_names = with_target[target].astype(str)
     classes = [str(value) for value in table["class"].unique()]
-    fig, axes = _plot_grid(len(columns))
-    for ax, name in zip(axes, columns):
+    for name in columns:
+        fig, ax = plt.subplots(figsize=(8, 4))
         if with_target[name].notna().any():
             sns.violinplot(x=class_names, y=with_target[name], order=classes, ax=ax)
             ax.set_title(name)
@@ -71,7 +73,9 @@ def plot_numeric_by_target(
             ax.set_title(f"{name} (all missing)")
         ax.set_xlabel(target)
         ax.set_ylabel("")
-    fig.tight_layout()
+        fig.tight_layout()
+        plt.show()
+        plt.close(fig)
     display(_display_form(table))
     return table
 
