@@ -87,13 +87,14 @@ def test_categorical_summary_with_no_rows_is_empty(passengers_pd):
     assert list(summary.columns) == ["n_unique", "top", "top_pct"]
 
 
-def test_categorical_summary_displays_the_table_it_returns(passengers_pd, capsys):
-    summary = pandas_eda.categorical_summary(passengers_pd)
+def test_categorical_summary_displays_column_names_as_a_column_rounded_to_3_decimals(
+    passengers_pd, first_three_passengers_display, every_column_printed, capsys
+):
+    pandas_eda.categorical_summary(passengers_pd.head(3))
 
     out = capsys.readouterr().out
-    assert isinstance(summary, pd.DataFrame)
-    assert "top_pct" in out
-    assert "female" in out
+    assert out.strip() == first_three_passengers_display.to_string().strip()
+    assert "e+" not in out and "e-" not in out
 
 
 # --- numeric_summary -------------------------------------------------------
@@ -157,9 +158,11 @@ def test_numeric_summary_on_single_row(numbers_pd):
     pd.testing.assert_frame_equal(summary, expected, check_dtype=False)
 
 
-def test_numeric_summary_displays_the_table(numbers_pd, capsys):
+def test_numeric_summary_displays_column_names_as_a_column_with_whole_counts_and_3_decimals(
+    numbers_pd, numbers_display, every_column_printed, capsys
+):
     pandas_eda.numeric_summary(numbers_pd)
 
     out = capsys.readouterr().out
-    assert "n_unique" in out
-    assert "visits" in out
+    assert out.strip() == numbers_display.to_string().strip()
+    assert "e+" not in out and "e-" not in out

@@ -35,6 +35,29 @@ PASSENGERS = {
 # large) differs from alphabetical order (large, medium, small).
 # "small" and "large" tie with 3 each, "medium" has 2. Ties go to the value
 # that sorts first as text, whatever the declared order: top is "large", 37.5%.
+def first_three_passengers_display():
+    """The categorical summary of the first three rows of PASSENGERS, as displayed.
+
+    The column names move from the index into a ``column`` column, and
+    top_pct is rounded to 3 decimals: 2 of 3 rows is 66.667, 1 of 3 is 33.333.
+    - "sex": male, female, female, so 2 distinct, top "female", 2 of 3.
+    - "alone": True, False, True, so 2 distinct, top True, 2 of 3.
+    - "deck": B, missing, C, so 2 distinct; B and C tie, B sorts first, 1 of 3.
+    - "ticket": A1, A2, A3, so 3 distinct, top "A1", 1 of 3.
+    - "country": UK in all three, 100%.
+    - "cabin": all missing, so 0 distinct and no top.
+    - "klass": Third, First, Third, so 2 distinct, top "Third", 2 of 3.
+    """
+    return pd.DataFrame(
+        {
+            "column": ["sex", "alone", "deck", "ticket", "country", "cabin", "klass"],
+            "n_unique": [2, 2, 2, 3, 1, 0, 2],
+            "top": ["female", True, "B", "A1", "UK", None, "Third"],
+            "top_pct": [66.667, 66.667, 33.333, 33.333, 100.0, NAN, 66.667],
+        }
+    )
+
+
 SIZES = ["small", "large", "small", "medium", "large", "small", "large", "medium"]
 SIZE_ORDER = ["small", "medium", "large"]
 
@@ -78,3 +101,28 @@ def numbers_summary():
     }
     columns = ["count", "mean", "std", "min", "25%", "50%", "75%", "max", "n_zeros", "n_unique"]
     return pd.DataFrame.from_dict(rows, orient="index", columns=columns)
+
+
+def numbers_display():
+    """The numeric summary of NUMBERS as displayed, worked by hand.
+
+    The column names move from the index into a ``column`` column, count is
+    a whole number, and floats are rounded to 3 decimals: visits' std,
+    sqrt(82 / 9) = 3.01846..., shows as 3.018, and price's,
+    sqrt(65 / 7) = 3.04725..., as 3.047.
+    """
+    return pd.DataFrame(
+        {
+            "column": ["visits", "price", "constant", "unrecorded"],
+            "count": [10, 8, 10, 0],
+            "mean": [3.0, 3.25, 7.0, NAN],
+            "std": [3.018, 3.047, 0.0, NAN],
+            "min": [0.0, 0.0, 7.0, NAN],
+            "25%": [0.25, 1.125, 7.0, NAN],
+            "50%": [2.5, 2.5, 7.0, NAN],
+            "75%": [4.75, 5.0, 7.0, NAN],
+            "max": [9.0, 8.5, 7.0, NAN],
+            "n_zeros": [3, 2, 0, 0],
+            "n_unique": [8, 6, 1, 0],
+        }
+    )

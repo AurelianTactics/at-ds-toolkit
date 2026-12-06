@@ -35,6 +35,16 @@ def test_plot_numeric_by_target_with_a_string_target_leaves_out_rows_where_it_is
     pd.testing.assert_frame_equal(table, by_klass)
 
 
+def test_plot_numeric_by_target_displays_the_table_rounded_to_3_decimals(
+    by_target_pl, by_klass_display, capsys
+):
+    polars_eda.plot_numeric_by_target(by_target_pl, "klass")
+
+    out = capsys.readouterr().out
+    assert out.strip() == by_klass_display.to_string().strip()
+    assert "e+" not in out and "e-" not in out
+
+
 @pytest.mark.parametrize("target", ["mean", "median"])
 def test_plot_numeric_by_target_with_a_target_named_like_a_table_column(target):
     # Class 0 holds x 1 and 3, class 1 holds x 2 and 4.
@@ -149,11 +159,15 @@ def test_target_rate_table_shows_each_level_of_each_feature(rates_pl, rates_tabl
     pd.testing.assert_frame_equal(table, rates_table)
 
 
-def test_target_rate_table_displays_the_table_it_returns(rates_pl, capsys):
-    polars_eda.target_rate_table(rates_pl, "survived")
+def test_target_rate_table_displays_feature_and_level_as_columns_rounded_to_3_decimals(
+    rates_pl, rates_display, rates_table, capsys, every_column_printed
+):
+    table = polars_eda.target_rate_table(rates_pl, "survived", top_n=2, n_buckets=3)
 
     out = capsys.readouterr().out
-    assert "target_rate" in out and "(all rows)" in out
+    assert out.strip() == rates_display.to_string().strip()
+    assert "e+" not in out and "e-" not in out
+    pd.testing.assert_frame_equal(table, rates_table)
 
 
 def test_target_rate_table_with_columns_shows_only_those_features_in_that_order(
@@ -366,11 +380,17 @@ def test_target_rate_by_segment_splits_by_a_categorical_segment(segments_pl, by_
     pd.testing.assert_frame_equal(table, by_sex_table)
 
 
-def test_target_rate_by_segment_displays_the_table_it_returns(segments_pl, capsys):
-    polars_eda.target_rate_by_segment(segments_pl, "y", "sex")
+def test_target_rate_by_segment_displays_feature_and_level_as_columns_and_flattened_headers(
+    segments_pl, by_deck_display, by_deck_table, capsys, every_column_printed
+):
+    table = polars_eda.target_rate_by_segment(
+        segments_pl, "y", "deck", columns=["sex"], n_segments=2
+    )
 
     out = capsys.readouterr().out
-    assert "target_rate" in out and "(all)" in out and "(all rows)" in out
+    assert out.strip() == by_deck_display.to_string().strip()
+    assert "e+" not in out and "e-" not in out
+    pd.testing.assert_frame_equal(table, by_deck_table)
 
 
 def test_target_rate_by_segment_splits_by_the_buckets_of_a_numeric_segment(

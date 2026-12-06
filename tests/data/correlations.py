@@ -1,5 +1,7 @@
 """Hand-built data for the correlation tests."""
 
+import pandas as pd
+
 NAN = float("nan")
 
 # Five rows whose Pearson correlations come out as round numbers.
@@ -33,3 +35,18 @@ GAPS = {
     "y": [2, 1, 4, 3, None, 6],
     "z": [None, 5, 4, 3, 2, 1],
 }
+
+
+def gaps_display():
+    """The top correlations of GAPS as displayed: correlations rounded to 3 decimals.
+
+    The table keeps its plain 0..n index, so no column is added.
+    -9.5 / sqrt(13 * 8.75) = -0.89073... shows as -0.891.
+    """
+    return pd.DataFrame(
+        {
+            "column_a": ["x", "y", "x"],
+            "column_b": ["z", "z", "y"],
+            "correlation": [-1.0, -0.891, 0.6],
+        }
+    )

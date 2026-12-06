@@ -3,6 +3,7 @@
 import math
 
 import matplotlib.pyplot as plt
+import pandas as pd
 import polars as pl
 import polars.selectors as cs
 
@@ -94,3 +95,41 @@ def _top_counts(column: pl.Series, top_n: int) -> pl.DataFrame:
     # Sort by count, most first; among equal counts, by the value written as text.
     counts = counts.sort([pl.col("count"), pl.col("value").cast(pl.String)], descending=[True, False])
     return counts.head(top_n)
+
+
+def _display_form(table: pd.DataFrame) -> pd.DataFrame:
+    """Return a copy of a pandas table shaped to display where the index is hidden (as in Snowflake).
+
+    The polars summaries are pandas tables, so this is the pandas module's
+    helper, unchanged:
+
+    - Two-level column headers become one, written ``segment | statistic``
+      (for example ``female | n``).
+    - The index becomes plain columns, first: an unnamed index becomes a
+      ``column`` column, a named one keeps its names (such as ``feature`` and
+      ``level``). A plain 0..n index is left as it is.
+    - Floats are rounded to 3 decimals.
+
+    table itself is not changed.
+    """
+    shown = table.copy()
+    if shown.columns.nlevels == 2:
+        shown.columns = [f"{segment} | {statistic}" for segment, statistic in shown.columns]
+    if not _is_plain_index(shown.index):
+        if shown.index.nlevels == 1 and shown.index.name is None:
+            shown = shown.rename_axis("column")
+        shown = shown.reset_index()
+    return shown.round(3)
+
+
+def _is_plain_index(index: pd.Index) -> bool:
+    """True when index is an unnamed range that numbers the rows 0, 1, 2, ... in order.
+
+    An empty index of column names is not plain, so an empty summary still
+    displays its ``column`` column.
+    """
+    return (
+        isinstance(index, pd.RangeIndex)
+        and index.name is None
+        and index.equals(pd.RangeIndex(len(index)))
+    )
