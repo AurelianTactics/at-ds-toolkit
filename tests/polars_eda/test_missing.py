@@ -31,11 +31,14 @@ def test_missing_summary_counts_null_and_nan_in_a_float_column():
     pd.testing.assert_frame_equal(summary, missing_table([("x", 2, 50.0)]))
 
 
-def test_missing_summary_displays_the_table_it_returns(people_pl, capsys):
-    summary = polars_eda.missing_summary(people_pl)
+def test_missing_summary_displays_column_names_as_a_column_rounded_to_3_decimals(
+    sentinels_pl, sentinels_display, capsys
+):
+    polars_eda.missing_summary(sentinels_pl, na_values=[-999, ""])
 
     out = capsys.readouterr().out
-    assert out.strip() == summary.to_string().strip()
+    assert out.strip() == sentinels_display.to_string().strip()
+    assert "e+" not in out and "e-" not in out
 
 
 def test_missing_summary_counts_sentinels_of_mixed_types(sentinels_pl):

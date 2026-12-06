@@ -4,7 +4,7 @@ import pandas as pd
 import polars as pl
 from IPython.display import display
 
-from ._helpers import _n_missing
+from ._helpers import _display_form, _n_missing
 
 
 def missing_summary(df: pl.DataFrame, na_values: list | None = None) -> pd.DataFrame:
@@ -32,7 +32,7 @@ def missing_summary(df: pl.DataFrame, na_values: list | None = None) -> pd.DataF
     summary = pd.DataFrame({"n_missing": n_missing, "pct_missing": 100 * n_missing / df.height})
     summary = summary[summary["n_missing"] > 0]
     summary = summary.sort_values("n_missing", ascending=False, kind="stable")
-    display(summary)
+    display(_display_form(summary))
     return summary
 
 

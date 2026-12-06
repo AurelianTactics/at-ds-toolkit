@@ -4,7 +4,7 @@ import pandas as pd
 import polars as pl
 from IPython.display import display
 
-from ._helpers import _categorical_columns, _numeric_columns, _top_counts
+from ._helpers import _categorical_columns, _display_form, _numeric_columns, _top_counts
 
 
 def categorical_summary(df: pl.DataFrame) -> pd.DataFrame:
@@ -40,7 +40,7 @@ def categorical_summary(df: pl.DataFrame) -> pd.DataFrame:
     summary = pd.DataFrame(
         {"n_unique": n_unique, "top": top, "top_pct": top_pct}, index=names
     ).astype({"n_unique": "int64", "top": "object", "top_pct": "float64"})
-    display(summary)
+    display(_display_form(summary))
     return summary
 
 
@@ -71,7 +71,7 @@ def numeric_summary(df: pl.DataFrame, percentiles: list[float] | None = None) ->
         rows = {name: _numeric_statistics(df[name], percentiles) for name in names}
         summary = pd.DataFrame.from_dict(rows, orient="index", dtype="float64")
         summary = summary.astype({"n_zeros": "int64", "n_unique": "int64"})
-    display(summary)
+    display(_display_form(summary).astype({"count": "int64"}))
     return summary
 
 

@@ -19,7 +19,7 @@ import pandas as pd  # noqa: E402
 import polars as pl  # noqa: E402
 import pytest  # noqa: E402
 
-from data import summaries, target  # noqa: E402
+from data import correlations, missing, summaries, target  # noqa: E402
 from data.correlations import GAPS, RANKED  # noqa: E402
 from data.distributions import WIDE  # noqa: E402
 from data.missing import SENTINELS  # noqa: E402
@@ -35,6 +35,18 @@ def close_figures():
     """Close every figure after each test so figures do not pile up."""
     yield
     plt.close("all")
+
+
+@pytest.fixture
+def every_column_printed():
+    """Print displayed tables whole, never cut down to fit 80 characters.
+
+    Outside IPython, display prints a table as pandas writes it, which hides
+    middle columns behind "..." when the table is wide. With this fixture
+    the printed table matches the table's to_string().
+    """
+    with pd.option_context("display.max_columns", None, "display.width", None):
+        yield
 
 
 # --- overview ----------------------------------------------------------------
@@ -87,6 +99,12 @@ def sentinels_pl():
     return pl.DataFrame(SENTINELS)
 
 
+@pytest.fixture
+def sentinels_display():
+    """The missing summary of SENTINELS as displayed, worked by hand in data/missing.py."""
+    return missing.sentinels_display()
+
+
 # --- summaries ---------------------------------------------------------------
 
 
@@ -127,6 +145,18 @@ def numbers_pl():
 def numbers_summary():
     """The numeric summary of NUMBERS, worked by hand in data/summaries.py."""
     return summaries.numbers_summary()
+
+
+@pytest.fixture
+def first_three_passengers_display():
+    """The categorical summary of the first three passengers as displayed, worked by hand in data/summaries.py."""
+    return summaries.first_three_passengers_display()
+
+
+@pytest.fixture
+def numbers_display():
+    """The numeric summary of NUMBERS as displayed, worked by hand in data/summaries.py."""
+    return summaries.numbers_display()
 
 
 # --- correlations ------------------------------------------------------------

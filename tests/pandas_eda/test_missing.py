@@ -22,11 +22,14 @@ def test_missing_summary_lists_columns_with_missing_values_worst_first(people_pd
     pd.testing.assert_frame_equal(summary, expected)
 
 
-def test_missing_summary_displays_the_table_it_returns(people_pd, capsys):
-    summary = pandas_eda.missing_summary(people_pd)
+def test_missing_summary_displays_column_names_as_a_column_rounded_to_3_decimals(
+    sentinels_pd, sentinels_display, capsys
+):
+    pandas_eda.missing_summary(sentinels_pd, na_values=[-999, ""])
 
     out = capsys.readouterr().out
-    assert out.strip() == summary.to_string().strip()
+    assert out.strip() == sentinels_display.to_string().strip()
+    assert "e+" not in out and "e-" not in out
 
 
 def test_missing_summary_counts_sentinels_of_mixed_types(sentinels_pd):
