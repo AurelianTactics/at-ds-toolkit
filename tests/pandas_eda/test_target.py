@@ -142,11 +142,15 @@ def test_target_rate_table_shows_each_level_of_each_feature(rates_pd, rates_tabl
     pd.testing.assert_frame_equal(table, rates_table)
 
 
-def test_target_rate_table_displays_the_table_it_returns(rates_pd, capsys):
-    pandas_eda.target_rate_table(rates_pd, "survived")
+def test_target_rate_table_displays_feature_and_level_as_columns_rounded_to_3_decimals(
+    rates_pd, rates_display, rates_table, capsys, every_column_printed
+):
+    table = pandas_eda.target_rate_table(rates_pd, "survived", top_n=2, n_buckets=3)
 
     out = capsys.readouterr().out
-    assert "target_rate" in out and "(all rows)" in out
+    assert out.strip() == rates_display.to_string().strip()
+    assert "e+" not in out and "e-" not in out
+    pd.testing.assert_frame_equal(table, rates_table)
 
 
 def test_target_rate_table_with_columns_shows_only_those_features_in_that_order(
@@ -340,11 +344,17 @@ def test_target_rate_by_segment_splits_by_a_categorical_segment(segments_pd, by_
     pd.testing.assert_frame_equal(table, by_sex_table)
 
 
-def test_target_rate_by_segment_displays_the_table_it_returns(segments_pd, capsys):
-    pandas_eda.target_rate_by_segment(segments_pd, "y", "sex")
+def test_target_rate_by_segment_displays_feature_and_level_as_columns_and_flattened_headers(
+    segments_pd, by_deck_display, by_deck_table, capsys, every_column_printed
+):
+    table = pandas_eda.target_rate_by_segment(
+        segments_pd, "y", "deck", columns=["sex"], n_segments=2
+    )
 
     out = capsys.readouterr().out
-    assert "target_rate" in out and "(all)" in out and "(all rows)" in out
+    assert out.strip() == by_deck_display.to_string().strip()
+    assert "e+" not in out and "e-" not in out
+    pd.testing.assert_frame_equal(table, by_deck_table)
 
 
 def test_target_rate_by_segment_splits_by_the_buckets_of_a_numeric_segment(
