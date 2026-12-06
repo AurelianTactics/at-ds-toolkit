@@ -7,15 +7,7 @@ import pytest
 from at_ds_toolkit.eda import pandas_eda
 
 
-def drawn_panels():
-    """The visible panels (axes) of the current figure, in drawing order."""
-    return [ax for ax in plt.gcf().axes if ax.get_visible()]
-
-
-def panel_titles():
-    return [ax.get_title() for ax in drawn_panels()]
-
-
+@pytest.mark.usefixtures("shown_figures")
 def test_plot_numeric_by_target_returns_mean_and_median_per_integer_class(
     by_target_pd, by_survived
 ):
@@ -24,6 +16,7 @@ def test_plot_numeric_by_target_returns_mean_and_median_per_integer_class(
     pd.testing.assert_frame_equal(table, by_survived)
 
 
+@pytest.mark.usefixtures("shown_figures")
 def test_plot_numeric_by_target_with_a_string_target_leaves_out_rows_where_it_is_missing(
     by_target_pd, by_klass
 ):
@@ -34,6 +27,7 @@ def test_plot_numeric_by_target_with_a_string_target_leaves_out_rows_where_it_is
     pd.testing.assert_frame_equal(table, by_klass)
 
 
+@pytest.mark.usefixtures("shown_figures")
 def test_plot_numeric_by_target_displays_the_table_rounded_to_3_decimals(
     by_target_pd, by_klass_display, capsys
 ):
@@ -44,6 +38,7 @@ def test_plot_numeric_by_target_displays_the_table_rounded_to_3_decimals(
     assert "e+" not in out and "e-" not in out
 
 
+@pytest.mark.usefixtures("shown_figures")
 @pytest.mark.parametrize("target", ["mean", "median"])
 def test_plot_numeric_by_target_with_a_target_named_like_a_table_column(target):
     # Class 0 holds x 1 and 3, class 1 holds x 2 and 4.
@@ -57,28 +52,29 @@ def test_plot_numeric_by_target_with_a_target_named_like_a_table_column(target):
     pd.testing.assert_frame_equal(table, expected)
 
 
-def test_plot_numeric_by_target_draws_one_violin_panel_per_feature_never_the_target(
-    by_target_pd,
+def test_plot_numeric_by_target_shows_one_8_by_4_inch_figure_per_feature_never_the_target(
+    by_target_pd, shown_figures
 ):
     pandas_eda.plot_numeric_by_target(by_target_pd, "survived")
 
-    assert panel_titles() == ["age", "fare"]
-    assert [label.get_text() for label in drawn_panels()[0].get_xticklabels()] == ["0", "1"]
+    assert [figure["titles"] for figure in shown_figures] == [["age"], ["fare"]]
+    assert [figure["xticklabels"] for figure in shown_figures] == [["0", "1"], ["0", "1"]]
+    assert [figure["size"] for figure in shown_figures] == [(8.0, 4.0), (8.0, 4.0)]
+    assert plt.get_fignums() == []
 
 
-def test_plot_numeric_by_target_draws_no_class_for_a_missing_target(by_target_pd):
+def test_plot_numeric_by_target_draws_no_class_for_a_missing_target(by_target_pd, shown_figures):
     pandas_eda.plot_numeric_by_target(by_target_pd, "klass")
 
-    labels = [label.get_text() for label in drawn_panels()[0].get_xticklabels()]
-    assert labels == ["first", "second", "third"]
+    assert shown_figures[0]["xticklabels"] == ["first", "second", "third"]
 
 
 def test_plot_numeric_by_target_restricts_plot_and_table_to_named_columns(
-    by_target_pd, by_survived
+    by_target_pd, by_survived, shown_figures
 ):
     table = pandas_eda.plot_numeric_by_target(by_target_pd, "survived", columns=["fare"])
 
-    assert panel_titles() == ["fare"]
+    assert [figure["titles"] for figure in shown_figures] == [["fare"]]
     expected = by_survived[by_survived["feature"] == "fare"].reset_index(drop=True)
     pd.testing.assert_frame_equal(table, expected)
 
@@ -100,7 +96,7 @@ def test_plot_numeric_by_target_names_a_column_it_cannot_use(
 
 
 def test_plot_numeric_by_target_with_no_numeric_features_displays_the_empty_table_and_draws_nothing(
-    by_target_pd, capsys
+    by_target_pd, capsys, shown_figures
 ):
     pandas_eda.plot_numeric_by_target(by_target_pd[["survived", "klass", "name"]], "survived")
 
@@ -108,10 +104,11 @@ def test_plot_numeric_by_target_with_no_numeric_features_displays_the_empty_tabl
     assert out.startswith("No numeric features to plot.\n")
     assert "Columns: [feature, class, mean, median]" in out
     assert plt.get_fignums() == []
+    assert shown_figures == []
 
 
 def test_plot_numeric_by_target_with_no_rows_displays_the_empty_table_and_draws_nothing(
-    by_target_pd, capsys
+    by_target_pd, capsys, shown_figures
 ):
     pandas_eda.plot_numeric_by_target(by_target_pd.head(0), "survived")
 
@@ -119,14 +116,16 @@ def test_plot_numeric_by_target_with_no_rows_displays_the_empty_table_and_draws_
     assert out.startswith("No rows to plot.\n")
     assert "Columns: [feature, class, mean, median]" in out
     assert plt.get_fignums() == []
+    assert shown_figures == []
 
 
-def test_plot_numeric_by_target_on_an_all_missing_feature(by_target_pd):
+def test_plot_numeric_by_target_on_an_all_missing_feature(by_target_pd, shown_figures):
     df = by_target_pd.assign(unrecorded=float("nan"))
 
     table = pandas_eda.plot_numeric_by_target(df, "survived", columns=["unrecorded"])
 
-    assert panel_titles() == ["unrecorded (all missing)"]
+    assert [figure["titles"] for figure in shown_figures] == [["unrecorded (all missing)"]]
+    assert [figure["size"] for figure in shown_figures] == [(8.0, 4.0)]
     assert table["mean"].isna().all() and table["median"].isna().all()
 
 
