@@ -6,7 +6,13 @@ Every public EDA function, grouped by topic module. Each one is in both packages
 from at_ds_toolkit.eda import pandas_eda as eda   # or: polars_eda as eda
 ```
 
-The polars versions return their summaries as pandas DataFrames. For the rules and the steps for adding a function, see the [EDA index](index.md).
+The polars versions return their summaries as pandas DataFrames; the one exception is `screen_pii`, which returns the screened dataset as a polars DataFrame. For the rules and the steps for adding a function, see the [EDA index](index.md).
+
+## `pii`
+
+| Function | What it shows and returns |
+| --- | --- |
+| `screen_pii(df, columns, method="mask")` | Returns a copy of `df` with the PII columns named in `columns` masked or cleared; `df` itself is not changed. Run it first, before anything is shown. `method="mask"` turns each distinct non-missing value into `<column>_<k>`, k counting from 1 in order of first appearance (a repeated value keeps its stand-in), keeps missing values missing, and makes the column text whatever its dtype. `method="clear"` makes every value of the column missing and keeps the column. An unknown column or any other `method` raises `ValueError`. Shows nothing. The polars version returns a polars DataFrame, to pass to the other polars functions. |
 
 **Display form.** Snowflake's table widget does not show a DataFrame's index. So a function below that shows its table "in display form" shows it with its index turned into plain columns, first (an index of column names becomes a `column` column, a named index keeps its names, such as `feature` and `level`; a plain 0..n index is left alone), with two-level column headers flattened to `segment | statistic` (such as `female | n`), and with every float rounded to 3 decimals. The table it returns is unchanged: it keeps its index and full precision.
 

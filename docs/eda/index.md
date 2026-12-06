@@ -12,7 +12,7 @@ What each function shows and returns, and which topic module it lives in: [the f
 - **pandas is the reference.** The owner knows pandas well and polars little, so the pandas version is the one that gets read and checked first.
 - **Where pandas and polars differ, make the polars version behave like pandas** if that is simple (for example, NaN counts as missing).
 - **The mirror rule** ([ADR 0001](../adr/0001-mirrored-pandas-and-polars-packages.md)): every EDA function is written twice, in plain pandas and in plain polars, with the same name and arguments, in the topic module of the same name. Parity tests, not shared code, keep the two in agreement. The rule covers EDA only; other areas default to pandas only.
-- **polars summaries are returned as pandas DataFrames**, so results read the same whichever library is used.
+- **polars summaries are returned as pandas DataFrames**, so results read the same whichever library is used. The one exception is `screen_pii`: the polars version returns a polars DataFrame, because it returns the dataset itself, screened, to be passed to every other polars function ([ADR 0001](../adr/0001-mirrored-pandas-and-polars-packages.md)).
 - **Pins move together only when Snowflake upgrades its runtime**, with the test suite re-run on the new versions ([ADR 0002](../adr/0002-pin-to-snowflake-container-runtime.md)).
 
 Use the vocabulary in [`GLOSSARY.md`](../../GLOSSARY.md). Keep each function short and plain, with a docstring that says what is shown and what is returned (see [`CLAUDE.md`](../../CLAUDE.md)).
@@ -43,9 +43,10 @@ The CSV is committed. To rebuild it, run `uv run python data/make_customer_churn
 src/at_ds_toolkit/eda/pandas_eda/       EDA package for pandas
     __init__.py                         imports the public functions, lists them in __all__
     _helpers.py                         private helpers shared by several topic modules
-    overview.py                         topic modules, in this order:
-    missing.py                            overview, missing, summaries,
-    summaries.py                          correlations, distributions, target
+    pii.py                              topic modules, in this order:
+    overview.py                           pii, overview, missing, summaries,
+    missing.py                            correlations, distributions, target
+    summaries.py
     correlations.py
     distributions.py
     target.py
@@ -66,7 +67,7 @@ data/make_customer_churn.py             the seeded script that writes it (not pa
 
 notebooks/eda/pandas_demo.ipynb         every pandas function run on the customer-churn data
 notebooks/eda/polars_demo.ipynb         every polars function run on the customer-churn data
-notebooks/eda/pandas_blank.ipynb        load your own data, name the target and segment, Run all
+notebooks/eda/pandas_blank.ipynb        load your own data, name its PII columns, target and segment, Run all
 notebooks/eda/polars_blank.ipynb        the same for polars
 ```
 

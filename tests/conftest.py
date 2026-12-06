@@ -24,6 +24,7 @@ from data.correlations import GAPS, RANKED  # noqa: E402
 from data.distributions import JOBS, WIDE  # noqa: E402
 from data.missing import SENTINELS  # noqa: E402
 from data.overview import PEOPLE  # noqa: E402
+from data.pii import CUSTOMERS  # noqa: E402
 from data.summaries import NUMBERS, PASSENGERS, SIZE_ORDER, SIZES  # noqa: E402
 from data.target import AWKWARD, BY_TARGET, EMPTY_BUCKET, GAMES, NEGATIVE_ZERO, RATES, SEGMENTS  # noqa: E402
 
@@ -81,6 +82,19 @@ def every_column_printed():
     """
     with pd.option_context("display.max_columns", None, "display.width", None):
         yield
+
+
+# --- pii ---------------------------------------------------------------------
+
+
+@pytest.fixture
+def customers_pd():
+    return pd.DataFrame(CUSTOMERS)
+
+
+@pytest.fixture
+def customers_pl():
+    return pl.DataFrame(CUSTOMERS)
 
 
 # --- overview ----------------------------------------------------------------
