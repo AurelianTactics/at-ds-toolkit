@@ -46,7 +46,7 @@ def shown_figures(monkeypatch):
     - ``titles``: the title of each of its visible panels;
     - ``size``: its (width, height) in inches;
     - ``xticklabels`` and ``yticklabels``: the tick label texts of its
-      visible panels, left to right and bottom to top;
+      visible panels, in tick order (top to bottom for a horizontal bar plot);
     - ``panels``: its visible panels (axes), to read bars and histograms from.
 
     A figure left open is recorded again at the next plt.show() call.
