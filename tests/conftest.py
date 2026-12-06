@@ -27,7 +27,7 @@ from data.overview import PEOPLE  # noqa: E402
 from data.summaries import NUMBERS, PASSENGERS, SIZE_ORDER, SIZES  # noqa: E402
 from data.target import AWKWARD, BY_TARGET, EMPTY_BUCKET, GAMES, NEGATIVE_ZERO, RATES, SEGMENTS  # noqa: E402
 
-TITANIC_CSV = Path(__file__).parent.parent / "data" / "titanic.csv"
+CHURN_CSV = Path(__file__).parent.parent / "data" / "customer_churn.csv"
 
 
 @pytest.fixture(autouse=True)
@@ -289,15 +289,18 @@ def awkward_pl():
 
 
 @pytest.fixture
-def titanic_pd():
-    """Titanic, read from the repo's CSV, as the demo notebooks read it."""
-    return pd.read_csv(TITANIC_CSV)
+def churn_pd():
+    """The demo customer-churn data, read from the repo's CSV as the demo notebooks read it.
+
+    ``converters`` keeps plan's "" sentinels as text; pandas would make them missing.
+    """
+    return pd.read_csv(CHURN_CSV, converters={"plan": str}, parse_dates=["dob", "signup_date"])
 
 
 @pytest.fixture
-def titanic_pl():
-    """Titanic, read from the repo's CSV, as the demo notebooks read it."""
-    return pl.read_csv(TITANIC_CSV)
+def churn_pl():
+    """The demo customer-churn data, read from the repo's CSV as the demo notebooks read it."""
+    return pl.read_csv(CHURN_CSV, try_parse_dates=True)
 
 
 @pytest.fixture
