@@ -20,7 +20,8 @@ def categorical_summary(df: pd.DataFrame) -> pd.DataFrame:
     For an all-missing column, ``n_unique`` is 0 and ``top`` and ``top_pct``
     are missing. With no categorical columns, or no rows, the table is empty.
 
-    Displays the table and returns it.
+    Displays the table with its index as columns (a ``column`` column),
+    rounded to 3 decimals; returns it indexed, at full precision.
     """
     columns = _categorical_columns(df) if len(df) > 0 else []
     names, n_unique, top, top_pct = [], [], [], []
@@ -57,6 +58,10 @@ def numeric_summary(df: pd.DataFrame, percentiles: list[float] | None = None) ->
 
     With no numeric columns, or no rows, the table is empty but has the
     usual columns.
+
+    Displays the table with its index as columns (a ``column`` column),
+    rounded to 3 decimals and with ``count`` as a whole number; returns it
+    indexed, at full precision.
     """
     if percentiles is None:
         percentiles = [0.25, 0.5, 0.75]

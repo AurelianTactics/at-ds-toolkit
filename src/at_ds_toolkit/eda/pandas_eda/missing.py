@@ -20,8 +20,10 @@ def missing_summary(df: pd.DataFrame, na_values: list | None = None) -> pd.DataF
     against every column except boolean columns, where sentinels are never
     applied; ``df`` itself is not changed.
 
-    Displays the table and returns it. When nothing is missing, or ``df``
-    has no rows, the table is empty but has the same columns.
+    Displays the table with its index as columns (a ``column`` column),
+    rounded to 3 decimals; returns it indexed, at full precision. When
+    nothing is missing, or ``df`` has no rows, the table is empty but has
+    the same columns.
     """
     if na_values is not None:
         df = _sentinels_to_missing(df, na_values)

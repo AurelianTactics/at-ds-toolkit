@@ -41,6 +41,8 @@ def plot_numeric_by_target(
     in feature order then sorted class order: ``feature``, ``class``, and
     the ``mean`` and ``median`` of the feature's non-missing values in that
     class. The table is computed in polars on all rows, never on a sample.
+    It is displayed rounded to 3 decimals and returned at full precision;
+    its index is a plain 0..n, so no index column is added.
 
     Rows where the target is missing are left out of the plot and the table.
     As in pandas, null and NaN both count as missing.

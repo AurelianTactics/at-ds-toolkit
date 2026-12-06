@@ -22,9 +22,11 @@ def missing_summary(df: pl.DataFrame, na_values: list | None = None) -> pd.DataF
     against string and categorical columns. Sentinels are never applied to
     boolean columns. ``df`` itself is not changed.
 
-    Displays the table and returns it as a pandas DataFrame, shaped like
-    the pandas module's result. When nothing is missing, or ``df`` has no
-    rows, the table is empty but has the same columns.
+    Displays the table with its index as columns (a ``column`` column),
+    rounded to 3 decimals; returns it indexed, at full precision, as a
+    pandas DataFrame shaped like the pandas module's result. When nothing
+    is missing, or ``df`` has no rows, the table is empty but has the same
+    columns.
     """
     if na_values is not None:
         df = _sentinels_to_missing(df, na_values)

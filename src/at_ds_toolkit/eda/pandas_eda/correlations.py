@@ -23,7 +23,8 @@ def top_correlations(df: pd.DataFrame, n: int = 10) -> pd.DataFrame:
     correlation is undefined, are left out. With fewer than two usable
     numeric columns the table is empty but has the usual columns.
 
-    Displays the table and returns it.
+    Displays the table rounded to 3 decimals; returns it at full precision.
+    Its index is a plain 0..n, so no index column is added.
     """
     pairs = _correlation_pairs(df)
     ranked = pairs.sort_values("correlation", key=abs, ascending=False, kind="stable")
