@@ -31,6 +31,12 @@ Pick the topic module the function belongs to (see the layout below), here calle
 
 A helper used by one topic module stays in that module. A helper used by several goes in the package's private `_helpers` module.
 
+## Demo data
+
+The demo notebooks run on `data/customer_churn.csv`: 5,000 synthetic customers with `churned` (0/1) as the target. It is messy on purpose: fake PII (`full_name`, `email`, `phone`, `dob`, and `contact`, a column of emails), a skewed `income` with a `-999` sentinel, `tenure_months`, a `job_title` with many long levels, `plan` with `""` sentinels, a boolean `autopay`, constant and near-constant columns, a `signup_date` datetime and duplicate rows. Every person in it is made up.
+
+The CSV is committed. To rebuild it, run `uv run python data/make_customer_churn.py`; it is seeded, so it writes the same CSV every time. pandas reads `""` as missing, so the pandas demo reads the CSV with `converters={"plan": str}` to keep `plan`'s sentinels.
+
 ## Layout
 
 ```
@@ -50,13 +56,16 @@ tests/polars_eda/test_<topic>.py        tests for the polars package, one file p
 tests/parity/test_<topic>.py            parity tests, one file per topic module (none for distributions: plots only)
 tests/parity/test_public_functions.py   both packages' __all__ match, and list every public function
 tests/test_notebooks.py                 every public function is called in all four notebooks
+tests/test_demo_data.py                 the demo CSV is rebuilt exactly by its script, and holds its mess
 tests/data/<topic>.py                   hand-built test data with hand-worked expectations
-tests/conftest.py                       turns the test data into pandas and polars fixtures
+tests/conftest.py                       turns the test data into pandas and polars fixtures,
+                                          and reads the demo CSV as the demo notebooks do
 
-data/titanic.csv                        Titanic, read by the demo notebooks
+data/customer_churn.csv                 synthetic, messy customer-churn data, read by the demo notebooks
+data/make_customer_churn.py             the seeded script that writes it (not part of the package)
 
-notebooks/eda/pandas_titanic.ipynb      every pandas function run on Titanic
-notebooks/eda/polars_titanic.ipynb      every polars function run on Titanic
+notebooks/eda/pandas_demo.ipynb         every pandas function run on the customer-churn data
+notebooks/eda/polars_demo.ipynb         every polars function run on the customer-churn data
 notebooks/eda/pandas_blank.ipynb        load your own data, name the target and segment, Run all
 notebooks/eda/polars_blank.ipynb        the same for polars
 ```
