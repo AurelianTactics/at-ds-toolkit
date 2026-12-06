@@ -10,4 +10,5 @@ The mirror rule covers EDA only. Future areas of the toolkit (each a package bes
 
 - Every new EDA function is added to both packages, in the topic module of the same name, and to both packages' `__all__`, with a parity test.
 - The polars functions return their summaries as pandas DataFrames, and follow pandas behaviour where the two libraries differ (for example, NaN counts as missing).
+- The polars `screen_pii` returns a polars DataFrame, not pandas: it returns the dataset itself, screened, which is then passed to every other polars function.
 - Two polars plot functions, `plot_numeric_distributions` and `plot_numeric_by_target`, take one extra argument, `max_rows`, because they sample large data before plotting.

@@ -52,7 +52,7 @@ One value of the target. A binary target has two classes, and the one being coun
 _Avoid_: Level (of the target), label value
 
 **Level**:
-One group of a feature's rows: a distinct value of a categorical feature, or one bucket of a numeric feature.
+One group of a column's rows: a distinct value of the column, one bucket of a numeric column, or the rest of its values taken together.
 _Avoid_: Category, value, bin
 
 **Bucket**:
@@ -66,6 +66,20 @@ _Avoid_: Target score, hit rate, conversion
 **Segment**:
 One level of the feature that a table is split by, so that each other feature can be compared across it.
 _Avoid_: Split, slice, group
+
+### Privacy
+
+**PII column**:
+A column whose values could identify a person, such as a name, email, phone number or date of birth. Only the owner decides that a column is one.
+_Avoid_: Sensitive column, personal column
+
+**Mask**:
+To replace each distinct value of a column with a stand-in that hides it, while keeping which rows share a value and which are missing.
+_Avoid_: Anonymize, obfuscate, redact, hash
+
+**Clear**:
+To make every value of a column missing, while keeping the column itself.
+_Avoid_: Null out, blank, wipe
 
 ### Quality
 
