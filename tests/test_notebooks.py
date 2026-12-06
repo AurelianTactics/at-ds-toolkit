@@ -16,8 +16,8 @@ from at_ds_toolkit.eda import pandas_eda, polars_eda
 NOTEBOOKS_DIR = Path(__file__).parent.parent / "notebooks" / "eda"
 
 NOTEBOOKS = [
-    ("pandas_titanic.ipynb", pandas_eda),
-    ("polars_titanic.ipynb", polars_eda),
+    ("pandas_demo.ipynb", pandas_eda),
+    ("polars_demo.ipynb", polars_eda),
     ("pandas_blank.ipynb", pandas_eda),
     ("polars_blank.ipynb", polars_eda),
 ]
