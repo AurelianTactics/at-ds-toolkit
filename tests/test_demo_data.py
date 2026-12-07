@@ -14,6 +14,11 @@ from pathlib import Path
 import pandas as pd
 import polars as pl
 
+from at_ds_toolkit.eda import pandas_eda, polars_eda
+from at_ds_toolkit.eda.pandas_eda.pii import EMAIL as PII_EMAIL
+from at_ds_toolkit.eda.pandas_eda.pii import PHONE as PII_PHONE
+from at_ds_toolkit.eda.pandas_eda.pii import SSN as PII_SSN
+
 DATA_DIR = Path(__file__).parent.parent / "data"
 CHURN_CSV = DATA_DIR / "customer_churn.csv"
 GENERATOR = DATA_DIR / "make_customer_churn.py"
@@ -106,3 +111,77 @@ def test_autopay_is_boolean_and_churned_is_0_or_1(churn_pd, churn_pl):
 
 def test_some_rows_are_duplicates(churn_pd):
     assert churn_pd.duplicated().sum() > 0
+
+
+def test_customer_id_has_duplicate_keys_beyond_those_of_the_duplicate_rows(churn_pd):
+    duplicate_rows = churn_pd[churn_pd.duplicated()]
+    distinct_rows = churn_pd.drop_duplicates()
+
+    assert churn_pd["customer_id"].isna().sum() == 0
+    # Every duplicate row repeats its key, and some different customers share a key too.
+    assert duplicate_rows["customer_id"].isin(distinct_rows["customer_id"]).all()
+    assert distinct_rows["customer_id"].duplicated().sum() > 0
+
+
+def shared_form(level):
+    """The level lowercased, each run of characters other than letters and digits made one space, then stripped."""
+    return re.sub(r"[^a-z0-9]+", " ", level.lower()).strip()
+
+
+def test_referral_source_has_levels_that_differ_only_by_case_spacing_or_punctuation(churn_pd):
+    levels = set(churn_pd["referral_source"].dropna())
+
+    assert churn_pd["referral_source"].isna().sum() > 0
+    assert len({shared_form(level) for level in levels}) < len(levels)
+    # Each kind of difference is there: case, a space at the end, and a dash or underscore for a space.
+    assert {"Friend", "FRIEND"} <= levels
+    assert {"Podcast", "Podcast "} <= levels
+    assert {"Web Search", "web-search", "web_search"} <= levels
+
+
+def test_no_referral_source_level_would_be_taken_for_a_pii_column_name(churn_pd, capsys):
+    # A level becomes a column name in a cross table, so screen_pii must not suggest it.
+    for level in churn_pd["referral_source"].dropna().unique():
+        pandas_eda.screen_pii(pd.DataFrame({level: [1]}), [])
+
+        assert capsys.readouterr().out == "No other column looks like PII.\n"
+
+
+def test_support_note_has_missing_values_and_the_none_sentinel(churn_pd):
+    notes = churn_pd["support_note"]
+
+    assert 0.25 < notes.isna().mean() < 0.35
+    assert (notes == "none").sum() > 0
+
+
+def test_support_note_is_read_the_same_by_pandas_and_polars(churn_pd, churn_pl):
+    from_pandas = [None if pd.isna(note) else note for note in churn_pd["support_note"]]
+
+    assert from_pandas == churn_pl["support_note"].to_list()
+
+
+def test_support_note_matches_none_of_screen_pii_value_patterns(churn_pd):
+    for note in churn_pd["support_note"].dropna():
+        for pattern in (PII_EMAIL, PII_SSN, PII_PHONE):
+            assert re.fullmatch(pattern, note) is None
+
+
+def test_support_note_complains_more_often_for_churned_customers(churn_pd):
+    notes = churn_pd["support_note"]
+    written = notes.notna() & (notes != "none")
+    complains = notes.str.contains("price|outage|cancel", na=False)
+
+    churned_share = complains[written & (churn_pd["churned"] == 1)].mean()
+    other_share = complains[written & (churn_pd["churned"] == 0)].mean()
+
+    assert churned_share > 2 * other_share
+
+
+def test_screen_pii_suggests_no_column_once_the_demo_pii_columns_are_named(churn_pd, churn_pl, capsys):
+    # The demo notebooks name these five; no other column, the newest included, looks like PII.
+    pii_columns = ["full_name", "email", "phone", "dob", "contact"]
+
+    pandas_eda.screen_pii(churn_pd, pii_columns)
+    polars_eda.screen_pii(churn_pl, pii_columns)
+
+    assert capsys.readouterr().out == "No other column looks like PII.\n" * 2
