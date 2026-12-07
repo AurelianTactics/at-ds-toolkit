@@ -26,3 +26,8 @@ Entries for the other topic modules are still to be written.
 
 - [`top_correlations`](correlations.md#top_correlations): what Pearson correlation measures, and the links it misses.
 - [`plot_correlation_heatmap`](correlations.md#plot_correlation_heatmap): reading every pair of numeric columns at once.
+
+## [`distributions`](distributions.md)
+
+- [`plot_numeric_distributions`](distributions.md#plot_numeric_distributions): reading a histogram's shape: tails, spikes and peaks.
+- [`plot_categorical_distributions`](distributions.md#plot_categorical_distributions): reading the most frequent levels, and what the bars leave out.
