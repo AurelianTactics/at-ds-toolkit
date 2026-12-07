@@ -343,6 +343,20 @@ def _target_features(df: pd.DataFrame, target: str, columns: list[str] | None) -
     return list(columns)
 
 
+def _numeric_features(df: pd.DataFrame, target: str, columns: list[str] | None) -> list[str]:
+    """Name the numeric features to show against target.
+
+    By default, every numeric column other than target, in column order.
+    With ``columns``, those columns, in the order given, after checking
+    each is a numeric feature.
+    """
+    features = [name for name in _numeric_columns(df) if name != target]
+    if columns is None:
+        return features
+    _check_columns(df, columns, features, "numeric feature")
+    return list(columns)
+
+
 def _level_counts(target: pd.Series, row_levels: pd.Series, order: list[str]) -> pd.DataFrame:
     """Count the rows (n) and positive-class rows (n_positive) at each level.
 

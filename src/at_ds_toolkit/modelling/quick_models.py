@@ -14,10 +14,10 @@ from sklearn.tree import DecisionTreeClassifier
 from ..eda.pandas_eda._helpers import (
     MISSING,
     _categorical_levels,
-    _check_columns,
     _check_target,
     _display_form,
     _numeric_columns,
+    _numeric_features,
     _rows_with_known_target,
     _target_features,
 )
@@ -30,18 +30,6 @@ def _check_both_classes(known: pd.DataFrame, target: str) -> None:
     """
     if known[target].nunique() < 2:
         raise ValueError(f"Target {target!r} has a single class: a model needs both classes.")
-
-
-def _numeric_features(df: pd.DataFrame, target: str, columns: list[str] | None) -> list[str]:
-    """Name the numeric features: every numeric column other than target, in column order.
-
-    With ``columns``, those columns, after checking each is a numeric feature.
-    """
-    features = [name for name in _numeric_columns(df) if name != target]
-    if columns is None:
-        return features
-    _check_columns(df, columns, features, "numeric feature")
-    return list(columns)
 
 
 def _best_split(known: pd.DataFrame, target: str, name: str, min_rows_pct: float) -> list:
