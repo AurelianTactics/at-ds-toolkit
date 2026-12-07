@@ -72,6 +72,10 @@ _Avoid_: Continuous column, number column
 How far two numeric columns rise and fall together, from -1 to 1.
 _Avoid_: Relationship, dependence
 
+**Association**:
+How strongly two columns of any kind go together, from 0 to 1, with no direction. Measured as Cramér's V of the cross table of their levels.
+_Avoid_: Link, strength of relationship
+
 **Categorical column**:
 A column of strings, categories, or booleans.
 _Avoid_: Discrete column, object column

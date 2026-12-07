@@ -1,4 +1,4 @@
-"""Correlations between the numeric columns of a polars DataFrame: a table and a heatmap."""
+"""Correlations between the numeric columns, and associations between all columns, of a polars DataFrame."""
 
 import matplotlib.pyplot as plt
 import pandas as pd
@@ -8,7 +8,16 @@ from IPython.display import display
 from scipy.cluster.hierarchy import leaves_list, linkage
 from scipy.spatial.distance import squareform
 
-from ._helpers import _correlation_pairs, _display_form
+from ._helpers import (
+    _categorical_and_numeric_columns,
+    _column_levels,
+    _correlation_pairs,
+    _cramers_v,
+    _display_form,
+    _missing_values_as_in_pandas,
+    _pair_counts,
+    _show_and_close,
+)
 
 
 def top_correlations(df: pl.DataFrame, n: int = 10, method: str = "pearson") -> pd.DataFrame:
@@ -102,4 +111,102 @@ def _clustered_order(pairs: pd.DataFrame, names: list[str]) -> list[str]:
         distance.loc[name, name] = 0.0
     tree = linkage(squareform(distance.to_numpy()), method="average")
     return [names[i] for i in leaves_list(tree)]
+
+
+def top_associations(
+    df: pl.DataFrame, n: int = 10, top_n: int = 10, n_buckets: int = 10
+) -> pd.DataFrame:
+    """Display and return the most strongly associated pairs of categorical and numeric columns.
+
+    Up to ``n`` rows with ``column_a``, ``column_b`` and ``cramers_v``,
+    strongest first (ties keep dataset order). Each pair appears once, with
+    ``column_a`` the column that comes first in ``df``.
+
+    The association of a pair is the plain Cramér's V (no bias correction,
+    as in ``rank_features``) of the cross table of the two columns' levels,
+    from 0 (no association) to 1, counted in polars on all rows. The levels
+    follow the rules of ``cross_table`` with the same ``top_n`` and
+    ``n_buckets``: a categorical column's ``top_n`` most frequent values,
+    then ``(other)``; a numeric column's values, or its ``n_buckets``
+    equal-frequency buckets; then ``(missing)`` (null and NaN both count as
+    missing, as in pandas). So ``cross_table(df, column_a, column_b,
+    percent=None)`` shows the counts behind each value. Every categorical
+    and numeric column takes part; date columns are left out. A column with
+    a single level scores 0 with every other column. With fewer than two
+    such columns the table is empty but has the usual columns.
+
+    Displays the table rounded to 3 decimals; returns it at full precision,
+    as a pandas DataFrame. Its index is a plain 0..n, so no index column is
+    added.
+    """
+    pairs = _association_pairs(df, top_n, n_buckets)
+    ranked = pairs.sort_values("cramers_v", ascending=False, kind="stable")
+    ranked = ranked.head(n).reset_index(drop=True)
+    display(_display_form(ranked))
+    return ranked
+
+
+def plot_association_heatmap(
+    df: pl.DataFrame, top_n: int = 10, n_buckets: int = 10, cluster: bool = True
+) -> None:
+    """Draw a heatmap of the associations between categorical and numeric columns, each pair once.
+
+    Shows the lower triangle only, annotated, on a fixed colour scale from 0
+    to 1, titled "Association (Cramér's V)". The values are the ones
+    ``top_associations`` ranks with the same ``top_n`` and ``n_buckets``,
+    counted in polars on all rows: every categorical and numeric column
+    takes part, date columns are left out. With fewer than two such
+    columns, prints a one-line message and draws nothing.
+
+    With ``cluster=True`` the columns are ordered as in
+    ``plot_correlation_heatmap``, so that columns that go together sit side
+    by side: scipy's hierarchical clustering with average linkage, on 1
+    minus the association. With ``cluster=False`` they are in dataset order.
+    The values drawn are the same either way.
+
+    Shows the figure, then closes it. Returns nothing.
+    """
+    pairs = _association_pairs(df, top_n, n_buckets)
+    if pairs.empty:
+        print("Fewer than two categorical or numeric columns: no association to plot.")
+        return
+    names = _categorical_and_numeric_columns(df)
+    if cluster:
+        names = _clustered_order(pairs, names)
+    position = {name: i for i, name in enumerate(names)}
+    # As in plot_correlation_heatmap: each pair's cell sits below the
+    # diagonal, in the row of whichever of its two columns comes later.
+    matrix = pd.DataFrame(float("nan"), index=names[1:], columns=names[:-1])
+    for column_a, column_b, cramers_v in pairs.itertuples(index=False):
+        first, last = sorted([column_a, column_b], key=position.get)
+        matrix.loc[last, first] = cramers_v
+
+    # Grows with the number of columns, so the annotations stay readable.
+    side = max(6, 0.5 * len(names))
+    fig, ax = plt.subplots(figsize=(side + 2, side))
+    sns.heatmap(matrix, vmin=0, vmax=1, cmap="Blues", annot=True, fmt=".2f", ax=ax)
+    ax.set_title("Association (Cramér's V)")
+    _show_and_close(fig)
+
+
+def _association_pairs(df: pl.DataFrame, top_n: int, n_buckets: int) -> pd.DataFrame:
+    """The Cramér's V of each pair of categorical and numeric columns, in dataset order.
+
+    One row per pair (``column_a`` before ``column_b`` in ``df``), from the
+    counts of the pair's levels as ``cross_table`` makes them. Returned as
+    a pandas DataFrame.
+    """
+    # Store missing values as pandas would, so both packages form the same levels.
+    df = _missing_values_as_in_pandas(df)
+    names = _categorical_and_numeric_columns(df)
+    levels = {name: _column_levels(df, name, top_n, n_buckets) for name in names}
+    rows = []
+    for i, column_a in enumerate(names):
+        for column_b in names[i + 1 :]:
+            a_levels, a_order = levels[column_a]
+            b_levels, b_order = levels[column_b]
+            counts = _pair_counts(a_levels, b_levels, a_order, b_order)
+            rows.append((column_a, column_b, _cramers_v(counts)))
+    pairs = pd.DataFrame(rows, columns=["column_a", "column_b", "cramers_v"])
+    return pairs.astype({"cramers_v": "float64"})
 

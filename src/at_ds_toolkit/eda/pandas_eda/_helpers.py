@@ -150,6 +150,20 @@ def _zero_without_sign(column: pd.Series) -> pd.Series:
     return column
 
 
+def _pair_counts(
+    row_levels: pd.Series, column_levels: pd.Series, row_order: list[str], column_order: list[str]
+) -> pd.DataFrame:
+    """Count the rows at each pair of levels: one row per level of row_order, one column per level of column_order.
+
+    row_levels and column_levels hold each row's level of the two columns,
+    with the same index. A pair of levels with no rows gets 0.
+    """
+    counts = row_levels.groupby([row_levels, column_levels]).size().unstack(fill_value=0)
+    counts = counts.reindex(index=row_order, columns=column_order, fill_value=0)
+    counts.columns.name = None
+    return counts.astype("int64")
+
+
 def _display_form(table: pd.DataFrame) -> pd.DataFrame:
     """Return a copy of table shaped to display where the index is hidden (as in Snowflake).
 
