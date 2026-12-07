@@ -155,3 +155,40 @@ DOWNCAST = {
     # Every value missing: no strings, so left alone.
     "blank": [None] * 10,
 }
+
+# Every public function that returns a table, called as the demo notebooks
+# call it on no_text_df, the demo data without its text column. Downcasting
+# must give the same table. Each call is (function name, arguments, keyword
+# arguments), the data coming first.
+TABLE_CALLS_ON_THE_DEMO_DATA = [
+    ("duplicate_keys", (["customer_id"],), {}),
+    ("guess_column_kinds", (), {}),
+    ("missing_summary", (), {}),
+    ("missing_summary", (), {"na_values": [-999, ""]}),
+    ("top_missing_together", (), {"na_values": [-999, ""]}),
+    ("numeric_summary", (), {}),
+    ("categorical_summary", (), {}),
+    ("level_counts", (), {}),
+    ("level_counts", (), {"columns": ["plan", "job_title", "income"], "top_n": 3}),
+    ("similar_levels", (), {}),
+    ("cross_table", ("plan", "referral_source"), {}),
+    ("cross_table", ("income", "account_type"), {"percent": None, "n_buckets": 4}),
+    ("top_correlations", (), {}),
+    ("plot_counts_over_time", ("signup_date",), {}),
+    ("plot_counts_over_time", ("signup_date",), {"period": "quarter", "segment": "plan"}),
+    ("plot_target_rate_over_time", ("churned", "signup_date"), {}),
+    ("target_summary", ("churned",), {}),
+    ("plot_numeric_by_target", ("churned",), {}),
+    ("rank_features", ("churned",), {}),
+    ("target_rate_table", ("churned",), {}),
+    ("woe_table", ("churned",), {}),
+    ("target_rate_by_segment", ("churned", "plan"), {}),
+]
+
+# The public functions that return a table but are not called on downcast
+# data, with the reason. The text topic module's functions are left out too:
+# they run on the text columns, which the notebooks never downcast.
+NOT_CALLED_ON_DOWNCAST_DATA = {
+    "screen_pii": "runs before downcast, and returns the dataset itself",
+    "downcast": "makes the downcast data",
+}

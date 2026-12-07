@@ -19,6 +19,8 @@ import pandas as pd  # noqa: E402
 import polars as pl  # noqa: E402
 import pytest  # noqa: E402
 
+from at_ds_toolkit.eda import pandas_eda, polars_eda  # noqa: E402
+
 from data import correlations, dates, missing, summaries, target, text  # noqa: E402
 from data.correlations import GAPS, RANKED  # noqa: E402
 from data.dates import CHURN_WORDS, CHURNS, NO_SIGNUPS, SIGNUP_TEXT, SIGNUP_TIMES, SIGNUPS  # noqa: E402
@@ -676,6 +678,23 @@ def churn_pd():
 def churn_pl():
     """The demo customer-churn data, read from the repo's CSV as the demo notebooks read it."""
     return pl.read_csv(CHURN_CSV, try_parse_dates=True)
+
+
+# The demo notebooks' PII columns and text column.
+CHURN_PII_COLUMNS = ["full_name", "email", "phone", "dob", "contact"]
+CHURN_TEXT_COLUMNS = ["support_note"]
+
+
+@pytest.fixture
+def churn_no_text_pd(churn_pd):
+    """The demo data as the demo notebooks make no_text_df: PII masked, the text column dropped."""
+    return pandas_eda.screen_pii(churn_pd, CHURN_PII_COLUMNS).drop(columns=CHURN_TEXT_COLUMNS)
+
+
+@pytest.fixture
+def churn_no_text_pl(churn_pl):
+    """The demo data as the demo notebooks make no_text_df: PII masked, the text column dropped."""
+    return polars_eda.screen_pii(churn_pl, CHURN_PII_COLUMNS).drop(CHURN_TEXT_COLUMNS)
 
 
 @pytest.fixture
