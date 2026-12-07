@@ -54,6 +54,15 @@ ENTRY_HEADING = re.compile(r"^## `(\w+)`$")
 INDEX_LINE = re.compile(r"^- \[`(\w+)`\]\(([^)\s]+)\)")
 MARKDOWN_LINK = re.compile(r"\]\(([^)\s]+)\)")
 
+# Every page of each set but its index, whatever its name, so that a page
+# with no topic module of that name is checked too.
+TOPIC_PAGES = [
+    page
+    for page_set in PAGE_SETS
+    for page in sorted((EDA_DOCS_DIR / page_set).glob("*.md"))
+    if page.name != "index.md"
+]
+
 # The pages whose links are checked: the documentation index and every EDA docs page.
 LINKED_PAGES = [DOCS_DIR / "index.md", *sorted(EDA_DOCS_DIR.rglob("*.md"))]
 
@@ -153,14 +162,17 @@ def test_public_function_has_one_entry_on_its_topic_page(page_set, function_name
     assert entry_names(topic_page).count(function_name) == 1, f"{function_name}: not one entry"
 
 
-@pytest.mark.parametrize("page_set", PAGE_SETS)
-@pytest.mark.parametrize("topic", TOPIC_MODULES)
-def test_every_entry_on_a_topic_page_is_a_public_function_of_that_topic_module(page_set, topic):
-    names = entry_names(EDA_DOCS_DIR / page_set / f"{topic}.md")
+@pytest.mark.parametrize(
+    "page", TOPIC_PAGES, ids=[page.relative_to(EDA_DOCS_DIR).as_posix() for page in TOPIC_PAGES]
+)
+def test_every_entry_on_a_topic_page_is_a_public_function_of_that_topic_module(page):
+    stray = [
+        name
+        for name in entry_names(page)
+        if name not in pandas_eda.__all__ or topic_module(name) != page.stem
+    ]
 
-    stray = [name for name in names if name not in pandas_eda.__all__ or topic_module(name) != topic]
-
-    assert stray == []
+    assert stray == [], f"{page.name}: entries for functions not in topic module {page.stem}"
 
 
 @pytest.mark.parametrize("page_set", PAGE_SETS)
