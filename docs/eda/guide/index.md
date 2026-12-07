@@ -26,3 +26,11 @@ Entries for the other topic modules are still to be written.
 
 - [`top_correlations`](correlations.md#top_correlations): what Pearson correlation measures, and the links it misses.
 - [`plot_correlation_heatmap`](correlations.md#plot_correlation_heatmap): reading every pair of numeric columns at once.
+
+## [`target`](target.md)
+
+- [`plot_numeric_by_target`](target.md#plot_numeric_by_target): comparing the classes' violins, one numeric feature at a time.
+- [`target_rate_table`](target.md#target_rate_table): reading each level's target rate against the baseline and beside its `n`.
+- [`target_rate_by_segment`](target.md#target_rate_by_segment): spotting features that work together, segment by segment.
+- [`plot_target_rate_by_segment`](target.md#plot_target_rate_by_segment): reading the heatmap's colours against the baseline.
+- [`rank_features`](target.md#rank_features): what Cramér's V and AUC measure, and when a strong score is suspect.
