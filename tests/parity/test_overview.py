@@ -68,6 +68,8 @@ def test_overview_parity(frame, request, capsys):
         ("empty", ["name"], {}),
         ("single_row", ["name", "survived"], {}),
         ("churn", ["customer_id"], {}),  # the demo notebooks' key
+        ("signups", ["signed_up"], {}),  # a key of dates (polars Date), one missing
+        ("churn", ["customer_id", "signup_date"], {}),  # a key with dates and times (polars Datetime)
     ],
 )
 def test_duplicate_keys_parity(frame, columns, options, request, capsys):

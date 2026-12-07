@@ -2,6 +2,7 @@
 
 import pandas as pd
 import polars as pl
+import polars.selectors as cs
 from IPython.display import display
 
 from ._helpers import _check_columns_exist, _display_form, _missing_values_as_in_pandas, _n_missing
@@ -50,7 +51,8 @@ def duplicate_keys(df: pl.DataFrame, columns: list[str], top_n: int = 10) -> pd.
     first; ties go to the key that sorts first as text, column by column.
     At most ``top_n`` rows; the printed counts cover every duplicate key.
     With no duplicate keys the table is empty but has its columns. As in
-    pandas, an integer key column with missing values is shown as floats.
+    pandas, an integer key column with missing values is shown as floats,
+    and a date key column as nanosecond datetimes (``datetime64[ns]``).
 
     Displays the table (no index column is added) and returns it.
     """
@@ -65,7 +67,8 @@ def duplicate_keys(df: pl.DataFrame, columns: list[str], top_n: int = 10) -> pd.
         [pl.col("n_rows")] + [pl.col(name).cast(pl.String) for name in columns],
         descending=[True] + [False] * len(columns),
     )
-    top = duplicates.head(top_n)
+    # pandas holds dates, with or without times, as nanosecond datetimes.
+    top = duplicates.head(top_n).with_columns((cs.date() | cs.datetime()).cast(pl.Datetime("ns")))
     table = pd.DataFrame({name: top[name].to_numpy() for name in top.columns})
     print(
         f"Rows that share their key with another row: {duplicates['n_rows'].sum()}"
