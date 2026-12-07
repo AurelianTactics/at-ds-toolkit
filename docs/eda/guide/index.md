@@ -1,0 +1,62 @@
+# EDA reading guide
+
+How to read what each public EDA function shows, so that running it also teaches what it measures. The [function catalogue](../functions/index.md) says exactly what each function shows and returns; the guide leaves that to the catalogue and says how to read it.
+
+Each function has one entry, on the page of its topic module, in four parts:
+
+- **What it is**: what the function measures or draws, and the question it answers.
+- **What to look for**: what in the result deserves attention, what it would mean, and which function to run next.
+- **Traps**: the ways the result can mislead.
+- **Read more**: Wikipedia first, then the documentation of the library the function calls; or `No further reading.`
+
+A link to the function's catalogue entry closes the four parts. Anything after it is the owner's own notes. Examples come from the customer-churn demo data (see [the EDA index](../index.md#demo-data)).
+
+## [`pii`](pii.md)
+
+- [`screen_pii`](pii.md#screen_pii): hiding the PII columns, and the PII the screen cannot find.
+
+## [`overview`](overview.md)
+
+- [`overview`](overview.md#overview): reading the first look at a dataset, and what it cannot see.
+- [`duplicate_keys`](overview.md#duplicate_keys): telling repeated rows from different rows that share a key.
+
+## [`missing`](missing.md)
+
+- [`missing_summary`](missing.md#missing_summary): finding sentinels, and why missing values are rarely random.
+
+## [`summaries`](summaries.md)
+
+- [`numeric_summary`](summaries.md#numeric_summary): spotting sentinels, constant columns and skew in the statistics.
+- [`categorical_summary`](summaries.md#categorical_summary): spotting constant columns, keys and too many levels.
+- [`level_counts`](summaries.md#level_counts): reading what each column really holds, and what `(other)` hides.
+- [`cross_table`](summaries.md#cross_table): what a cell means for each choice of `percent`.
+- [`similar_levels`](summaries.md#similar_levels): finding one level written several ways, and the spellings it misses.
+
+## [`correlations`](correlations.md)
+
+- [`top_correlations`](correlations.md#top_correlations): what Pearson correlation measures, and the links it misses.
+- [`plot_correlation_heatmap`](correlations.md#plot_correlation_heatmap): reading every pair of numeric columns at once.
+
+## [`distributions`](distributions.md)
+
+- [`plot_numeric_distributions`](distributions.md#plot_numeric_distributions): reading a histogram's shape: tails, spikes and peaks.
+- [`plot_categorical_distributions`](distributions.md#plot_categorical_distributions): reading the most frequent levels, and what the bars leave out.
+
+## [`dates`](dates.md)
+
+- [`plot_counts_over_time`](dates.md#plot_counts_over_time): reading gaps, spikes and trends, and how the period changes them.
+
+## [`target`](target.md)
+
+- [`plot_numeric_by_target`](target.md#plot_numeric_by_target): comparing the classes' violins, one numeric feature at a time.
+- [`target_rate_table`](target.md#target_rate_table): reading each level's target rate against the baseline and beside its `n`.
+- [`target_rate_by_segment`](target.md#target_rate_by_segment): spotting features that work together, segment by segment.
+- [`plot_target_rate_by_segment`](target.md#plot_target_rate_by_segment): reading the heatmap's colours against the baseline.
+- [`rank_features`](target.md#rank_features): what Cramér's V and AUC measure, and when a strong score is suspect.
+
+## [`text`](text.md)
+
+- [`text_length_summary`](text.md#text_length_summary): finding sentinels, templates and defaults from how long values are.
+- [`top_ngrams`](text.md#top_ngrams): what the text says most often.
+- [`top_tfidf`](text.md#top_tfidf): how a TF-IDF weight differs from a count, and when to read it.
+- [`nmf_topics`](text.md#nmf_topics): what a topic is, and naming it from its n-grams.
