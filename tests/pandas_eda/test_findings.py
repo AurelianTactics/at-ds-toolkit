@@ -1,8 +1,10 @@
 """Tests for findings in pandas_eda."""
 
 import pandas as pd
+import pytest
 
 from at_ds_toolkit.eda import pandas_eda
+from data.findings import TARGET_CHECKS_SKIPPED
 
 
 # --- possible leakage --------------------------------------------------------
@@ -82,6 +84,37 @@ def test_findings_with_a_target_of_one_class_finds_no_level_far_from_baseline(fa
     table = pandas_eda.findings(far_levels_pd.assign(churned=0), "churned")
 
     assert "level far from baseline" not in table["check"].tolist()
+
+
+# --- the target --------------------------------------------------------------
+
+
+def test_findings_with_no_target_prints_that_the_target_checks_were_skipped(leakage_pd, capsys):
+    table = pandas_eda.findings(leakage_pd)
+
+    assert capsys.readouterr().out == f"{TARGET_CHECKS_SKIPPED}\nNo findings.\n"
+    assert table.empty
+
+
+def test_findings_with_a_target_prints_no_skipped_line(leakage_pd, capsys):
+    pandas_eda.findings(leakage_pd[["churned", "near_score"]], "churned")
+
+    assert capsys.readouterr().out == "No findings.\n"
+
+
+def test_findings_with_a_target_that_is_not_binary_raises_the_error_of_target_rate_table(
+    nothing_to_find_pd,
+):
+    with pytest.raises(ValueError, match="Target 'id' must hold only 0/1 integers or True/False."):
+        pandas_eda.findings(nothing_to_find_pd, "id")
+
+
+def test_findings_with_a_target_does_not_change_the_data(far_levels_pd):
+    before = far_levels_pd.copy()
+
+    pandas_eda.findings(far_levels_pd, "churned")
+
+    pd.testing.assert_frame_equal(far_levels_pd, before)
 
 
 # --- constant ----------------------------------------------------------------
@@ -175,14 +208,14 @@ def test_findings_with_nothing_found_prints_so_and_returns_an_empty_table(
 ):
     table = pandas_eda.findings(nothing_to_find_pd)
 
-    assert capsys.readouterr().out == "No findings.\n"
+    assert capsys.readouterr().out == f"{TARGET_CHECKS_SKIPPED}\nNo findings.\n"
     pd.testing.assert_frame_equal(table, findings_table([]))
 
 
 def test_findings_with_no_rows_finds_nothing(empty_pd, findings_table, capsys):
     table = pandas_eda.findings(empty_pd)
 
-    assert capsys.readouterr().out == "No findings.\n"
+    assert capsys.readouterr().out == f"{TARGET_CHECKS_SKIPPED}\nNo findings.\n"
     pd.testing.assert_frame_equal(table, findings_table([]))
 
 
@@ -209,7 +242,7 @@ def test_findings_displays_the_whole_table_with_no_index_column_added(
 
     # Each detail is shown whole, never cut short with "...".
     with pd.option_context("display.max_colwidth", None):
-        assert capsys.readouterr().out.strip() == table.to_string().strip()
+        assert capsys.readouterr().out.strip() == f"{TARGET_CHECKS_SKIPPED}\n{table.to_string()}".strip()
 
 
 # --- the demo data -----------------------------------------------------------

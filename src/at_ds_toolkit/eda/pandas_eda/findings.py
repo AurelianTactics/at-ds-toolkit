@@ -40,6 +40,18 @@ def findings(
     Each check is a fixed rule. Its rows come in the order of the checks
     below, then in column order:
 
+    - ``possible leakage`` (with a target only): a feature's ``auc`` is
+      ``leakage_auc`` or more, or 1 - ``leakage_auc`` or less, or its
+      ``cramers_v`` is ``leakage_cramers_v`` or more, each as rank_features
+      computes it. The detail gives each score that set it off.
+    - ``level far from baseline`` (with a target only): a feature has a
+      level of target_rate_table, formed with ``top_n`` and ``n_buckets``
+      (``(other)`` and ``(missing)`` included), of ``min_level_rows`` rows
+      or more whose target rate is ``level_ratio`` times the baseline or
+      more, or the baseline divided by ``level_ratio`` or less. One finding
+      per feature: the detail names the level farthest from the baseline,
+      with its target rate, the baseline and its rows, and says how many
+      more levels qualify.
     - ``constant``: the column has a single distinct non-missing value.
     - ``near constant``: the column's most frequent value fills
       ``near_constant_pct`` percent of all rows or more. A constant column is
@@ -63,13 +75,21 @@ def findings(
     percent of all rows), with numbers rounded to 3 decimals and percents to
     1, so that it is the same text as the polars module's.
 
+    ``target`` follows the rules of target_rate_table: a binary 0/1 or
+    True/False column (anything else raises its ValueError), rows with a
+    missing target left out of the target checks, and the target never
+    reported as a feature. With no target, the two target checks are
+    skipped and one printed line says so.
+
     Displays the table whole, every detail uncut, or prints ``No findings.``
     when it is empty; returns it either way. df itself is not changed.
     """
     if sentinels is None:
         sentinels = DEFAULT_SENTINELS
     rows = []
-    if target is not None:
+    if target is None:
+        print("No target given, so the possible leakage and level far from baseline checks were skipped.")
+    else:
         _check_target(df, target)
         known = _rows_with_known_target(df, target)
         features = _target_features(df, target, None)

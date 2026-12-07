@@ -12,6 +12,10 @@ def findings_table(rows):
     return pd.DataFrame(rows, columns=["column", "check", "detail"], dtype="object")
 
 
+# The line printed, before the table, when findings is given no target.
+TARGET_CHECKS_SKIPPED = "No target given, so the possible leakage and level far from baseline checks were skipped."
+
+
 # --- possible leakage --------------------------------------------------------
 
 # Twenty rows, target "churned": 0 in the first 10 rows, 1 in the last 10.
