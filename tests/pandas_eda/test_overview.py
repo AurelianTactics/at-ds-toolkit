@@ -248,6 +248,14 @@ def test_downcast_keeps_64_bits_when_a_value_does_not_fit_in_32(downcast_pd):
     assert result["too_big"].dtype == "int64"
 
 
+def test_downcast_stores_a_nullable_integer_column_that_fits_as_32_bit(nullable_integers_pd):
+    result = pandas_eda.downcast(nullable_integers_pd)
+
+    assert result["fits"].dtype == "Int32"
+    assert result["fits"].tolist() == [1, 2, 3, 4, 5, 6, 7, 8, 9, pd.NA]
+    assert result["too_big"].dtype == "Int64"
+
+
 def test_downcast_stores_strings_as_a_category_at_half_distinct_values(downcast_pd):
     result = pandas_eda.downcast(downcast_pd)
 

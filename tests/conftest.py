@@ -32,7 +32,7 @@ from data.findings import DUPLICATE_COLUMNS, MISSING_TOGETHER, SIMILAR_LEVELS, S
 from data.findings import CONSTANT_DATES, FAR_LEVELS, LEAKAGE  # noqa: E402
 from data.missing import SENTINELS, TOGETHER  # noqa: E402
 from data.overview import CODES, KEY_WITH_A_GAP, KINDS, ORDERS, PEOPLE, SPACED  # noqa: E402
-from data.overview import DOWNCAST  # noqa: E402
+from data.overview import DOWNCAST, NULLABLE_INTEGERS  # noqa: E402
 from data.pii import (  # noqa: E402
     ALL_MISSING,
     BOTH_REASONS,
@@ -308,6 +308,18 @@ def downcast_pd():
 def downcast_pl():
     """DOWNCAST, with "joined" a polars Date column, "small" Int8 and "blank" of polars' Null dtype."""
     return pl.DataFrame(DOWNCAST, schema_overrides={"small": pl.Int8})
+
+
+@pytest.fixture
+def nullable_integers_pd():
+    """NULLABLE_INTEGERS, as pandas' nullable Int64 columns."""
+    return pd.DataFrame(NULLABLE_INTEGERS).astype("Int64")
+
+
+@pytest.fixture
+def nullable_integers_pl():
+    """NULLABLE_INTEGERS, as polars Int64 columns with a null."""
+    return pl.DataFrame(NULLABLE_INTEGERS)
 
 
 # --- findings ----------------------------------------------------------------

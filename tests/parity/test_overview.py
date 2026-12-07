@@ -145,6 +145,7 @@ def polars_missing_rows_and_values(column: pl.Series) -> tuple[list[bool], list]
     [
         ("downcast", {}),  # one column per rule, each side of each threshold
         ("downcast", {"max_distinct_pct": 60}),
+        ("nullable_integers", {}),  # pandas' nullable Int64, polars Int64 with a null
         ("people", {}),  # a null and a NaN, a boolean, an all-missing column
         ("empty", {}),
         ("single_row", {}),

@@ -64,10 +64,10 @@ Returns a copy of `df`, downcast: stored in smaller dtypes that hold exactly the
 
 | Column | Becomes | When |
 | --- | --- | --- |
-| a 64-bit integer column | 32-bit | every value fits (from -2,147,483,648 to 2,147,483,647) |
+| a 64-bit integer column | 32-bit | every non-missing value fits (from -2,147,483,648 to 2,147,483,647) |
 | a string column | a category | its distinct values number at most `max_distinct_pct` percent of its non-missing rows |
 
-Floats, booleans, dates, smaller integers and every other column are left alone. A string column is one whose non-missing values are all strings; a column with no non-missing value is not one. An integer column with missing values is stored by pandas as floats, so it is left alone. Changes nothing in `df`.
+Floats, booleans, dates, smaller integers and every other column are left alone. A string column is one whose non-missing values are all strings; a column with no non-missing value is not one. An integer column with missing values is stored by pandas as floats, so it is left alone, unless it is pandas' nullable `Int64`, which becomes `Int32` and keeps its missing values. Changes nothing in `df`.
 
 Prints one line and shows no table, e.g. `Downcast 15 of 24 columns: 4 integer to 32-bit, 11 string to category. Memory: 4.4 MB before, 1.7 MB after.` The memory counts every string, as `overview` does.
 
