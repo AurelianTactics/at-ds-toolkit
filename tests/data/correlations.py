@@ -1,4 +1,6 @@
-"""Hand-built data for the correlation tests."""
+"""Hand-built data for the correlation and association tests."""
+
+from datetime import datetime
 
 import pandas as pd
 
@@ -102,4 +104,61 @@ SIDE_BY_SIDE = {
     "a": [1, 2, 3, 4, 5, 6],
     "zigzag": [2, 1, 2, 1, 2, 1],
     "c": [1, 2, 3, 4, 6, 5],
+}
+
+
+# --- associations ----------------------------------------------------------------
+# The association of a pair is the plain Cramér's V of the cross table of
+# the two columns' levels: chi-square is the sum over the cells of
+# (observed - expected)^2 / expected, with expected = row total * column
+# total / rows, and V = sqrt(chi-square / (rows * (k - 1))), k the smaller
+# number of levels.
+
+# Four rows. "copy" is a copy of "a", so a, copy is 1: each of the 4 cells
+# is 2 or 0 against an expected 1, so chi-square is 4 and
+# V = sqrt(4 / (4 * 1)) = 1.
+# "num" (numeric, 2 distinct values, so each value is a level) against a:
+#   x: 1 -> 1, 2 -> 1;  y: 1 -> 2, 2 -> 0.
+#   Row totals 2 and 2, column totals 3 and 1, so expected is 1.5 and 0.5
+#   in each row. chi-square = 2 * (0.5^2 / 1.5 + 0.5^2 / 0.5) = 4 / 3, and
+#   V = sqrt((4 / 3) / 4) = sqrt(1 / 3), about 0.577. copy, num is the same.
+# "constant" has a single level, so it scores 0 with every column.
+# "signed_up" is a date column, so it is left out.
+# Ranked: (a, copy) 1; then (a, num) and (copy, num), tied, in dataset
+# order; then the three pairs with constant, 0, in dataset order.
+ASSOCIATED = {
+    "a": ["x", "x", "y", "y"],
+    "copy": ["x", "x", "y", "y"],
+    "signed_up": [datetime(2024, 1, 1), datetime(2024, 2, 1), datetime(2024, 3, 1), datetime(2024, 4, 1)],
+    "num": [1, 2, 1, 1],
+    "constant": ["k", "k", "k", "k"],
+}
+
+# Six rows, checked against cross_table(df, "city", "age", percent=None,
+# top_n=1, n_buckets=2). city's one top level is Oslo; Rome and Lima are
+# (other); the last row is (missing). age has 6 distinct values, more than
+# 2, so it is cut into 2 equal-frequency buckets at its median, 35:
+# 10, 20, 30 in the low bucket and 40, 50, 60 in the high one.
+#              low  high  total
+#   Oslo         2     1      3     (10, 20 | 40)
+#   (other)      1     1      2     (Rome 30 | Lima 50)
+#   (missing)    0     1      1     (60)
+#   total        3     3      6
+# Expected: Oslo 1.5 and 1.5, (other) 1 and 1, (missing) 0.5 and 0.5.
+# chi-square = 2 * 0.5^2 / 1.5 + 0 + 2 * 0.5^2 / 0.5 = 1/3 + 1 = 4/3,
+# k = 2, so V = sqrt((4/3) / 6) = sqrt(2) / 3, about 0.471.
+BUCKETED = {
+    "city": ["Oslo", "Oslo", "Oslo", "Rome", "Lima", None],
+    "age": [10, 20, 40, 30, 50, 60],
+}
+BUCKETED_COUNTS = [[2, 1], [1, 1], [0, 1]]
+
+# "a" and "c" go together (c is a copy of a, so 1), with "unrelated"
+# between them in dataset order. unrelated against a (or c): each level of
+# a has one p and one q, so every cell is 1 against an expected 1, and V is
+# 0. Clustered, a and c sit side by side.
+APART = {
+    "a": ["x", "x", "y", "y"],
+    "unrelated": ["p", "q", "p", "q"],
+    "c": ["x", "x", "y", "y"],
 }

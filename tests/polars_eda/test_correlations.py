@@ -1,4 +1,6 @@
-"""Tests for top_correlations and plot_correlation_heatmap in polars_eda."""
+"""Tests for the correlation and association functions in polars_eda."""
+
+from datetime import date
 
 import matplotlib.pyplot as plt
 import pandas as pd
@@ -277,3 +279,155 @@ def test_plot_correlation_heatmap_with_one_numeric_column_prints_a_message(capsy
     polars_eda.plot_correlation_heatmap(df)
 
     assert len(capsys.readouterr().out.strip().splitlines()) == 1
+
+
+# --- top_associations ---------------------------------------------------------
+
+
+def association_table(rows):
+    """The expected top_associations table: one (column_a, column_b, cramers_v) per row."""
+    table = pd.DataFrame(rows, columns=["column_a", "column_b", "cramers_v"])
+    return table.astype({"cramers_v": "float64"})
+
+
+def test_top_associations_ranks_every_pair_strongest_first_ties_in_dataset_order(associated_pl):
+    summary = polars_eda.top_associations(associated_pl)
+
+    third = (1 / 3) ** 0.5
+    expected = association_table(
+        [
+            ("a", "copy", 1.0),
+            ("a", "num", third),
+            ("copy", "num", third),
+            ("a", "constant", 0.0),
+            ("copy", "constant", 0.0),
+            ("num", "constant", 0.0),
+        ]
+    )
+    pd.testing.assert_frame_equal(summary, expected)
+
+
+def test_top_associations_is_cramers_v_of_the_pairs_cross_table(bucketed_pl, bucketed_counts):
+    counts = polars_eda.cross_table(bucketed_pl, "city", "age", percent=None, top_n=1, n_buckets=2)
+
+    summary = polars_eda.top_associations(bucketed_pl, top_n=1, n_buckets=2)
+
+    # The cross table's counts (see data/correlations.py), (other) and (missing) included ...
+    assert list(counts.index) == ["Oslo", "(other)", "(missing)"]
+    assert counts.drop(columns="n").to_numpy().tolist() == bucketed_counts
+    # ... give chi-square 4/3 over 6 rows: V = sqrt((4/3) / 6) = sqrt(2) / 3.
+    pd.testing.assert_frame_equal(summary, association_table([("city", "age", 2**0.5 / 3)]))
+
+
+def test_top_associations_counts_nan_as_missing():
+    # num's NaN is a (missing) level, as in pandas: against a, x has 1.0 and
+    # (missing), y has 1.0 twice, which scores sqrt(1/3) as in ASSOCIATED.
+    df = pl.DataFrame({"a": ["x", "x", "y", "y"], "num": [1.0, float("nan"), 1.0, 1.0]})
+
+    summary = polars_eda.top_associations(df)
+
+    pd.testing.assert_frame_equal(summary, association_table([("a", "num", (1 / 3) ** 0.5)]))
+
+
+def test_top_associations_n_smaller_than_the_number_of_pairs_keeps_the_strongest(associated_pl):
+    summary = polars_eda.top_associations(associated_pl, n=2)
+
+    expected = association_table([("a", "copy", 1.0), ("a", "num", (1 / 3) ** 0.5)])
+    pd.testing.assert_frame_equal(summary, expected)
+
+
+def test_top_associations_an_all_missing_column_scores_0():
+    df = pl.DataFrame({"a": ["x", "x", "y", "y"], "gone": [None, None, None, None]})
+
+    summary = polars_eda.top_associations(df)
+
+    pd.testing.assert_frame_equal(summary, association_table([("a", "gone", 0.0)]))
+
+
+@pytest.mark.parametrize(
+    "columns",
+    [
+        {"a": ["x", "y"]},
+        {"a": ["x", "y"], "when": [date(2024, 1, 1), date(2024, 2, 1)]},
+    ],
+    ids=["one column", "the other column a date"],
+)
+def test_top_associations_with_fewer_than_two_usable_columns_is_empty(columns):
+    summary = polars_eda.top_associations(pl.DataFrame(columns))
+
+    pd.testing.assert_frame_equal(summary, association_table([]))
+
+
+def test_top_associations_with_no_rows_scores_every_pair_0(associated_pl):
+    summary = polars_eda.top_associations(associated_pl.head(0))
+
+    assert summary["cramers_v"].tolist() == [0.0] * 6
+
+
+def test_top_associations_displays_the_table_rounded_to_3_decimals(associated_pl, capsys):
+    polars_eda.top_associations(associated_pl, n=2)
+
+    expected = pd.DataFrame({"column_a": ["a", "a"], "column_b": ["copy", "num"], "cramers_v": [1.0, 0.577]})
+    assert capsys.readouterr().out.strip() == expected.to_string().strip()
+
+
+# --- plot_association_heatmap -------------------------------------------------
+
+
+@pytest.mark.parametrize("cluster", [True, False])
+@pytest.mark.parametrize("frame", ["associated_pl", "bucketed_pl", "people_pl", "churn_pl"])
+def test_plot_association_heatmap_draws_and_returns_nothing(frame, cluster, request, shown_figures):
+    df = request.getfixturevalue(frame)
+
+    assert polars_eda.plot_association_heatmap(df, cluster=cluster) is None
+
+
+def test_plot_association_heatmap_shows_one_figure_and_closes_it(associated_pl, shown_figures):
+    polars_eda.plot_association_heatmap(associated_pl)
+
+    assert len(shown_figures) == 1
+    # The heatmap, then its colour bar.
+    assert shown_figures[0]["titles"][0] == "Association (Cramér's V)"
+    assert plt.get_fignums() == []
+
+
+def test_plot_association_heatmap_draws_each_pair_once_on_a_fixed_0_to_1_scale(
+    associated_pl, shown_figures, shown_heatmap
+):
+    polars_eda.plot_association_heatmap(associated_pl, cluster=False)
+
+    order, values = shown_heatmap(shown_figures[0])
+    # The values of top_associations: 1, sqrt(1/3) twice and 0 three times.
+    assert order == ["a", "copy", "num", "constant"]
+    assert values == ["0.00", "0.00", "0.00", "0.58", "0.58", "1.00"]
+    assert shown_figures[0]["panels"][0].collections[0].get_clim() == (0, 1)
+
+
+def test_plot_association_heatmap_puts_columns_that_go_together_side_by_side(
+    apart_pl, shown_figures, shown_heatmap
+):
+    polars_eda.plot_association_heatmap(apart_pl)
+
+    order, _ = shown_heatmap(shown_figures[0])
+    assert sorted(order) == ["a", "c", "unrelated"]
+    assert abs(order.index("a") - order.index("c")) == 1
+
+
+def test_plot_association_heatmap_without_cluster_keeps_dataset_order(
+    apart_pl, shown_figures, shown_heatmap
+):
+    polars_eda.plot_association_heatmap(apart_pl, cluster=False)
+
+    order, _ = shown_heatmap(shown_figures[0])
+    assert order == ["a", "unrelated", "c"]
+
+
+def test_plot_association_heatmap_with_fewer_than_two_columns_prints_a_message(
+    shown_figures, capsys
+):
+    df = pl.DataFrame({"a": ["x", "y"], "when": [date(2024, 1, 1), date(2024, 2, 1)]})
+
+    polars_eda.plot_association_heatmap(df)
+
+    assert len(capsys.readouterr().out.strip().splitlines()) == 1
+    assert shown_figures == []

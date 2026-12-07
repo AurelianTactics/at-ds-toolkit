@@ -21,6 +21,7 @@ import pytest  # noqa: E402
 
 from data import correlations, dates, findings, missing, summaries, target, text  # noqa: E402
 from data.correlations import CURVED, GAPS, RANK_GAPS, RANKED, SIDE_BY_SIDE, TIES  # noqa: E402
+from data.correlations import APART, ASSOCIATED, BUCKETED, BUCKETED_COUNTS  # noqa: E402
 from data.dates import CHURN_WORDS, CHURNS, NO_SIGNUPS, SIGNUP_TEXT, SIGNUP_TIMES, SIGNUPS  # noqa: E402
 from data.distributions import JOBS, WIDE  # noqa: E402
 from data.findings import CONSTANT, FEW_DISTINCT, MOSTLY_MISSING, NEAR_CONSTANT  # noqa: E402
@@ -780,6 +781,61 @@ def heatmap_order():
 def heatmap_values():
     """The annotated values of the correlation heatmap just drawn, sorted."""
     return lambda: sorted(text.get_text() for text in plt.gcf().axes[0].texts)
+
+
+@pytest.fixture
+def associated_pd():
+    return pd.DataFrame(ASSOCIATED)
+
+
+@pytest.fixture
+def associated_pl():
+    return pl.DataFrame(ASSOCIATED)
+
+
+@pytest.fixture
+def bucketed_pd():
+    return pd.DataFrame(BUCKETED)
+
+
+@pytest.fixture
+def bucketed_pl():
+    return pl.DataFrame(BUCKETED)
+
+
+@pytest.fixture
+def bucketed_counts():
+    """The cross table counts of BUCKETED's city and age, worked by hand in data/correlations.py."""
+    return BUCKETED_COUNTS
+
+
+@pytest.fixture
+def apart_pd():
+    return pd.DataFrame(APART)
+
+
+@pytest.fixture
+def apart_pl():
+    return pl.DataFrame(APART)
+
+
+@pytest.fixture
+def shown_heatmap():
+    """Read the column order and the annotated values of a shown lower-triangle heatmap.
+
+    Takes one figure recorded by ``shown_figures``. The heatmap's columns
+    are the order without its last column, and its rows the order without
+    its first. Returns (order, sorted annotated values).
+    """
+
+    def read(figure):
+        ax = figure["panels"][0]
+        columns = [label.get_text() for label in ax.get_xticklabels()]
+        rows = [label.get_text() for label in ax.get_yticklabels()]
+        assert rows[:-1] == columns[1:]
+        return columns + rows[-1:], sorted(text.get_text() for text in ax.texts)
+
+    return read
 
 
 # --- distributions -----------------------------------------------------------

@@ -15,6 +15,7 @@ from ._helpers import (
     _display_form,
     _missing_values_as_in_pandas,
     _numeric_columns,
+    _pair_counts,
     _similar_levels_of_column,
     _top_counts,
     _zero_without_sign,
@@ -310,24 +311,6 @@ def cross_table(
     table = pd.concat([n.to_frame(), cells.fillna(0)], axis=1)
     display(_display_form(table))
     return table
-
-
-def _pair_counts(
-    row_levels: pl.Series, column_levels: pl.Series, row_order: list[str], column_order: list[str]
-) -> pd.DataFrame:
-    """Count the rows at each pair of levels: one row per level of row_order, one column per level of column_order.
-
-    row_levels and column_levels hold each row's level of the two columns,
-    in the same row order. Counted in polars; returned as a pandas
-    DataFrame. A pair of levels with no rows gets 0.
-    """
-    pairs = pl.DataFrame({"row": row_levels, "column": column_levels})
-    counted = pairs.group_by("row", "column").len()
-    pair_index = pd.MultiIndex.from_arrays([counted["row"].to_list(), counted["column"].to_list()])
-    counts = pd.Series(counted["len"].to_numpy(), index=pair_index).unstack(fill_value=0)
-    counts = counts.reindex(index=row_order, columns=column_order, fill_value=0)
-    counts.columns.name = None
-    return counts.astype("int64")
 
 
 def similar_levels(df: pl.DataFrame, columns: list[str] | None = None) -> pd.DataFrame:
