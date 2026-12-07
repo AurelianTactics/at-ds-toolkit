@@ -22,6 +22,16 @@ _Avoid_: Info, description
 A table of two columns' levels against each other, with one cell per pair of levels.
 _Avoid_: Crosstab, contingency table, pivot
 
+### Findings
+
+**Finding**:
+Something of note about a column, or about a pair of columns, that a check found, for the owner to look at first.
+_Avoid_: Flag, alert, warning, issue
+
+**Check**:
+A fixed rule that looks for one kind of finding and gives the same findings for the same data.
+_Avoid_: Test, validation, rule
+
 ### Data
 
 **Missing**:
@@ -42,6 +52,10 @@ _Avoid_: ID, identifier, primary key
 **Duplicate key**:
 A value of a key that more than one row has.
 
+**Kind**:
+What a column is taken to be: numeric, categorical, date, text or key. Each column has one kind, guessed from its dtype and values unless the caller says.
+_Avoid_: Type, semantic type, role
+
 **Numeric column**:
 A column of integers or floats.
 _Avoid_: Continuous column, number column
@@ -51,7 +65,7 @@ A column of strings, categories, or booleans.
 _Avoid_: Discrete column, object column
 
 **Text column**:
-A column of strings that holds free-form writing, such as a note or a narrative. Only the caller says that a column is one; to anything not told so, it is a categorical column.
+A column of strings that holds free-form writing, such as a note or a narrative. Which columns are text columns is guessed from their values, unless the caller says. To anything not told that a column is one, it is a categorical column.
 _Avoid_: Free-text column, narrative column, document column
 
 **Date column**:
@@ -86,6 +100,14 @@ _Avoid_: Bin, band, interval
 The share of a group's rows whose target is the positive class.
 _Avoid_: Target score, hit rate, conversion
 
+**Weight of evidence (WoE)**:
+A score for one level of a feature: the log of the level's share of the positive class's rows over its share of the other class's rows. Above 0, the level leans towards the positive class.
+_Avoid_: Evidence weight, log odds
+
+**Information value (IV)**:
+A score for a whole feature: how far apart its levels' shares of the two classes are, summed over the levels. The higher it is, the better the feature separates the classes.
+_Avoid_: Info value, predictive power
+
 **Segment**:
 One level of the feature that a table is split by, so that each other feature can be compared across it.
 _Avoid_: Split, slice, group
@@ -113,6 +135,12 @@ _Avoid_: Anonymize, obfuscate, redact, hash
 **Clear**:
 To make every value of a column missing, while keeping the column itself.
 _Avoid_: Null out, blank, wipe
+
+### Memory
+
+**Downcast**:
+To store a column in a smaller dtype that holds exactly the same values.
+_Avoid_: Shrink, compress, reduce
 
 ### Quality
 

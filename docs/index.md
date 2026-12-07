@@ -12,6 +12,7 @@ Start here, then read only the part your task needs.
 - [`docs/adr/`](adr/): decisions with lasting consequences.
   - [0001](adr/0001-mirrored-pandas-and-polars-packages.md): mirrored pandas and polars packages, no shared abstraction.
   - [0002](adr/0002-pin-to-snowflake-container-runtime.md): Python and packages pinned to the Snowflake Container Runtime.
+  - [0003](adr/0003-column-kinds-are-guessed-in-one-place.md): column kinds are guessed in one place, and the caller overrules.
 - [`docs/agents/`](agents/): how agents work in this repo.
   - [Issue tracker](agents/issue-tracker.md): issues and specs are GitHub issues, managed with `gh`.
   - [Triage labels](agents/triage-labels.md): the five triage labels.
