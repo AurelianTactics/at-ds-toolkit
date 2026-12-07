@@ -28,11 +28,12 @@ Each topic module has one page, with one entry per function: its signature, then
 ## [`missing`](missing.md)
 
 - [`missing_summary`](missing.md#missing_summary): the count and percent of missing values of each column, sentinels included.
+- [`top_missing_together`](missing.md#top_missing_together): the pairs of columns most often missing in the same rows.
 
 ## [`summaries`](summaries.md)
 
-- [`numeric_summary`](summaries.md#numeric_summary): the `describe` statistics of each numeric column, with zeros and distinct values.
-- [`categorical_summary`](summaries.md#categorical_summary): the distinct values and most frequent value of each categorical column.
+- [`numeric_summary`](summaries.md#numeric_summary): the `describe` statistics of each numeric column, with zeros, distinct values, skew and outliers.
+- [`categorical_summary`](summaries.md#categorical_summary): the distinct values, most frequent value and rare levels of each categorical column.
 - [`level_counts`](summaries.md#level_counts): the counts of each column's most frequent levels.
 - [`cross_table`](summaries.md#cross_table): the cross table of two columns, as percents or counts.
 - [`similar_levels`](summaries.md#similar_levels): the levels of a categorical column that are the same thing written differently.
@@ -53,6 +54,7 @@ Each topic module has one page, with one entry per function: its signature, then
 
 ## [`target`](target.md)
 
+- [`target_summary`](target.md#target_summary): the rows of each class of the target, and the baseline target rate.
 - [`plot_numeric_by_target`](target.md#plot_numeric_by_target): a violin plot of each numeric feature per class of the target, and its mean and median per class.
 - [`target_rate_table`](target.md#target_rate_table): the target rate of each level of each feature.
 - [`target_rate_by_segment`](target.md#target_rate_by_segment): the target rate table, split by the levels of a segment.

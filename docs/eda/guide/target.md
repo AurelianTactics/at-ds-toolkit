@@ -2,6 +2,31 @@
 
 Part of the [reading guide](index.md), which explains the four parts of an entry.
 
+## `target_summary`
+
+**What it is**
+
+Counts the rows of each class of the target, and of `(missing)` when the target is missing in some rows, and prints the baseline: the target rate of all rows with a known target. It answers "how balanced is the target, and what rate is every other target rate read against?"
+
+**What to look for**
+
+- The baseline. In the demo data it is 0.232: 1,159 of 5,000 customers churned. Every target rate in the rest of the notebook is read against it, as the `(all rows)` row of `target_rate_table`.
+- How uneven the classes are. The rarer the positive class, the lower the baseline, and a level's rate is then judged by how many times the baseline it is, not by how far from 0.5 it is: with a baseline of 0.05, a level at 0.15 is three times as likely to be positive, though most of its rows are still not.
+- A `(missing)` row: those rows are left out of every target function, so check how many there are and whether they could differ from the rest.
+
+**Traps**
+
+- An uneven target makes every later target rate rest on few positive rows: a level of 100 rows at a baseline of 0.05 holds about 5 of them, so its rate swings by chance. Read each rate beside its `n`.
+- A target with a single class has a baseline of 0 or 1, and every later target rate equals it: nothing can be learnt about the target from these data.
+- The baseline is a share of these rows. If the rows were sampled, or filtered, it may not be the share in the population they come from.
+
+**Read more**
+
+- [Wikipedia: Base rate](https://en.wikipedia.org/wiki/Base_rate)
+- [Wikipedia: Base rate fallacy](https://en.wikipedia.org/wiki/Base_rate_fallacy)
+
+What it shows and returns: [`target_summary` in the function catalogue](../functions/target.md#target_summary).
+
 ## `plot_numeric_by_target`
 
 **What it is**

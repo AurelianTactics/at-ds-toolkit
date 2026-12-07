@@ -2,6 +2,7 @@
 
 import pandas as pd
 import polars as pl
+import pytest
 
 from at_ds_toolkit.eda import polars_eda
 
@@ -85,3 +86,84 @@ def test_missing_summary_on_empty_dataframe_is_empty(empty_pl):
 
     assert summary.empty
     assert list(summary.columns) == ["n_missing", "pct_missing"]
+
+
+TOGETHER_COLUMNS = ["column_a", "column_b", "correlation", "n_both_missing"]
+
+
+def test_top_missing_together_ranks_pairs_strongest_first_counting_sentinels(
+    together_pl, together_with_sentinels
+):
+    table = polars_eda.top_missing_together(together_pl, na_values=[-999])
+
+    pd.testing.assert_frame_equal(table, together_with_sentinels)
+
+
+def test_top_missing_together_gives_exactly_1_for_columns_missing_in_the_same_rows(together_pl):
+    table = polars_eda.top_missing_together(together_pl, na_values=[-999])
+
+    assert table.loc[0, "correlation"] == 1.0
+
+
+def test_top_missing_together_counts_null_and_nan_in_a_float_column():
+    df = pl.DataFrame({"x": [1.0, None, float("nan"), 4.0], "y": [None, 2.0, 3.0, 4.0]})
+
+    table = polars_eda.top_missing_together(df)
+
+    # x is missing in rows 1 and 2, y in row 0: (4*0 - 2*1) / sqrt(2*2*1*3) = -1/sqrt(3).
+    assert table["n_both_missing"].tolist() == [0]
+    assert table.loc[0, "correlation"] == pytest.approx(-(3**-0.5))
+
+
+def test_top_missing_together_without_na_values_leaves_out_a_column_only_sentinels_make_missing(
+    together_pl, together_without_sentinels
+):
+    table = polars_eda.top_missing_together(together_pl)
+
+    pd.testing.assert_frame_equal(table, together_without_sentinels)
+
+
+def test_top_missing_together_keeps_the_n_strongest_pairs(together_pl, together_with_sentinels):
+    table = polars_eda.top_missing_together(together_pl, n=2, na_values=[-999])
+
+    pd.testing.assert_frame_equal(table, together_with_sentinels.head(2))
+
+
+def test_top_missing_together_displays_no_index_column_rounded_to_3_decimals(
+    together_pl, together_without_sentinels, capsys
+):
+    polars_eda.top_missing_together(together_pl)
+
+    out = capsys.readouterr().out
+    assert out.strip() == together_without_sentinels.round(3).to_string().strip()
+    assert "-0.707" in out
+
+
+def test_top_missing_together_with_one_column_left_is_empty(together_pl):
+    table = polars_eda.top_missing_together(together_pl.select("id", "region", "flag", "gone"))
+
+    assert isinstance(table, pd.DataFrame)
+    assert table.empty
+    assert list(table.columns) == TOGETHER_COLUMNS
+
+
+def test_top_missing_together_on_empty_dataframe_is_empty(empty_pl):
+    table = polars_eda.top_missing_together(empty_pl)
+
+    assert table.empty
+    assert list(table.columns) == TOGETHER_COLUMNS
+
+
+def test_top_missing_together_does_not_modify_the_input(together_pl):
+    before = together_pl.clone()
+
+    polars_eda.top_missing_together(together_pl, na_values=[-999])
+
+    assert together_pl.equals(before)
+
+
+def test_top_missing_together_finds_device_os_and_app_version_in_the_demo_data(churn_pl):
+    table = polars_eda.top_missing_together(churn_pl)
+
+    assert table.loc[0, ["column_a", "column_b"]].tolist() == ["device_os", "app_version"]
+    assert table.loc[0, "correlation"] == 1.0

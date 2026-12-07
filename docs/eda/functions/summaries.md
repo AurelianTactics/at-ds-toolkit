@@ -8,17 +8,17 @@ Part of the [function catalogue](index.md), which states the rules these entries
 numeric_summary(df, percentiles=None)
 ```
 
-Shows (in display form, starting with a `column` column, with `count` as a whole number) and returns one row per numeric column (integer or float), indexed by column name: the `describe` statistics with the chosen percentiles (fractions, default `[0.25, 0.5, 0.75]`), plus `n_zeros` and `n_unique`.
+Shows (in display form, starting with a `column` column, with `count` as a whole number) and returns one row per numeric column (integer or float), indexed by column name: the `describe` statistics with the chosen percentiles (fractions, default `[0.25, 0.5, 0.75]`), plus `n_zeros` and `n_unique`, then `skew` (the sample skewness as pandas computes it; 0 for a constant column, missing with fewer than three values) and `n_outliers` (the outliers: values more than 1.5 times the interquartile range below the first quartile or above the third, with quartiles by linear interpolation, as a box plot marks them).
 
 How to read it: [`numeric_summary` in the reading guide](../guide/summaries.md#numeric_summary).
 
 ## `categorical_summary`
 
 ```python
-categorical_summary(df)
+categorical_summary(df, rare_pct=1)
 ```
 
-Shows (in display form, starting with a `column` column) and returns one row per categorical column (string, category, boolean), indexed by column name: `n_unique` distinct non-missing values, the most frequent value `top` (ties go to the value that sorts first as text, whatever the declared order of the categories) and `top_pct`, its percent of all rows.
+Shows (in display form, starting with a `column` column) and returns one row per categorical column (string, category, boolean), indexed by column name: `n_unique` distinct non-missing values, the most frequent value `top` (ties go to the value that sorts first as text, whatever the declared order of the categories) and `top_pct`, its percent of all rows, then `n_rare`, the number of rare levels: distinct non-missing values each held by less than `rare_pct` percent of all rows.
 
 How to read it: [`categorical_summary` in the reading guide](../guide/summaries.md#categorical_summary).
 

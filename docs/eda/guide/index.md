@@ -27,11 +27,12 @@ A link to the function's catalogue entry closes the four parts. Anything after i
 ## [`missing`](missing.md)
 
 - [`missing_summary`](missing.md#missing_summary): finding sentinels, and why missing values are rarely random.
+- [`top_missing_together`](missing.md#top_missing_together): finding columns missing for the same reason, such as a failed join.
 
 ## [`summaries`](summaries.md)
 
-- [`numeric_summary`](summaries.md#numeric_summary): spotting sentinels, constant columns and skew in the statistics.
-- [`categorical_summary`](summaries.md#categorical_summary): spotting constant columns, keys and too many levels.
+- [`numeric_summary`](summaries.md#numeric_summary): spotting sentinels, constant columns, long tails and outliers in the statistics.
+- [`categorical_summary`](summaries.md#categorical_summary): spotting constant columns, keys, too many levels and long lists of rare levels.
 - [`level_counts`](summaries.md#level_counts): reading what each column really holds, and what `(other)` hides.
 - [`cross_table`](summaries.md#cross_table): what a cell means for each choice of `percent`.
 - [`similar_levels`](summaries.md#similar_levels): finding one level written several ways, and the spellings it misses.
@@ -52,6 +53,7 @@ A link to the function's catalogue entry closes the four parts. Anything after i
 
 ## [`target`](target.md)
 
+- [`target_summary`](target.md#target_summary): reading the baseline, and what an uneven target means for every later target rate.
 - [`plot_numeric_by_target`](target.md#plot_numeric_by_target): comparing the classes' violins, one numeric feature at a time.
 - [`target_rate_table`](target.md#target_rate_table): reading each level's target rate against the baseline and beside its `n`.
 - [`target_rate_by_segment`](target.md#target_rate_by_segment): spotting features that work together, segment by segment.
