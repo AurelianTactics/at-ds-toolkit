@@ -14,3 +14,4 @@ A link to the function's catalogue entry closes the four parts. Anything after i
 ## [`quick_models`](quick_models.md)
 
 - [`best_single_splits`](quick_models.md#best_single_splits): where each numeric feature turns, and why the sharpest cut is not the only one.
+- [`top_feature_pairs`](quick_models.md#top_feature_pairs): which features work together, and why a pair's gain is not all working together.

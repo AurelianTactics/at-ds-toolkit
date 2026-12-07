@@ -33,3 +33,40 @@ For each numeric feature, the one threshold that best separates the classes, fou
 - [scikit-learn: `DecisionTreeClassifier`](https://scikit-learn.org/stable/modules/generated/sklearn.tree.DecisionTreeClassifier.html)
 
 What it shows and returns: [`best_single_splits` in the function catalogue](../functions/quick_models.md#best_single_splits).
+
+## `top_feature_pairs`
+
+**What it is**
+
+A scan for interactions. Two features interact when together they say more about the target than either says alone: in the demo data, a discount keeps web customers and loses store customers, and a bundle does the opposite, so neither `channel` nor `offer` says much alone, and the two together say a lot. `rank_features` and the target rate tables look at one feature at a time and miss this; `target_rate_by_segment` shows it, but only for a pair the owner picks.
+
+So the function fits one small decision tree (at most 3 splits deep) on each feature alone and on every pair of features, and scores each tree by its AUC: the chance that a customer of the positive class, picked at random, gets a higher score than one of the other class, where 0.5 is a coin toss and 1 is perfect. Each tree is fitted on 70% of the rows and scored on the other 30%, the held-out rows, which it has never seen, so a tree cannot score well by memorising rows. A pair's `auc_gain` is how much its tree beats the better of its two features' trees alone. It answers "which features work together, including ones that say little alone?", without reading hundreds of trees.
+
+**What to look for**
+
+- The top pair, and how far it leads. In the demo data `channel` and `offer` lead by far: their tree's `auc` is 0.757, alone 0.531 and 0.489, a gain of 0.226, where the next pairs gain about 0.05.
+- A pair whose `auc_a` and `auc_b` are both near 0.5 and whose `auc` is well above: two features that say little alone and a lot together, as `channel` and `offer`. These are the pairs the scan is for.
+- A pair with one strong feature and a small gain, such as `autopay` and `tenure_months` (gain 0.051): mostly two features that each say something, adding up.
+- The same pair twice, such as `tenure_months` and `tenure_years` each paired with `autopay`: two features that carry the same information. Read them as one.
+- Then draw the pair: `plot_target_rate_by_segment(df, target, feature_a, columns=[feature_b])` shows the target rate in each cell of the two features, and `target_rate_by_segment` gives the numbers.
+- To see the best pairs outright, sort the returned table by `auc`.
+
+**Traps**
+
+- A pair's gain mixes working together with simply adding up. Two features that each say a little, and nothing more together, still gain: their tree uses both. Only a pair whose features are weak alone and strong together is plainly an interaction; read the cells with `plot_target_rate_by_segment` before believing one.
+- A pair that only works together is missed when the cut to `max_features` applies. Above 50 features (by default) only those with the highest AUC alone are paired, and the features that say little alone, the very ones an interaction can hide in, are the first left out. The printed line says how many. Raise `max_features`, or name fewer `columns`, so that every pair is scanned; the scan's time grows with the square of the features.
+- A small gain on few held-out rows may be chance. With 1,500 held-out rows, as in the demo data, a gain of 0.01 to 0.02 is within the noise; with a few hundred, much larger gains are. Try another `seed`: a real pair stays near the top.
+- A tree on one feature can score below 0.5 on the held-out rows (`offer` scores 0.489 in the demo data): it found a pattern in the fitting rows that is not there in the others. That counts against nothing; it is a feature that says nothing alone.
+- `max_depth` (3 by default) keeps each tree small enough to be a two-way picture. Deeper trees can find finer patterns but fit noise in one feature alone too. The 1% leaf rule stops a tree carving out a handful of rows; it is fixed.
+- A categorical feature enters as its `n_levels` most frequent levels, `(other)` and `(missing)`. A pattern in rare levels is folded into `(other)`; raise `n_levels` to see it.
+- The AUCs are those of small quick trees, a rough guide to how features work together, not an estimate of what a tuned model would reach.
+
+**Read more**
+
+- [Wikipedia: Interaction (statistics)](https://en.wikipedia.org/wiki/Interaction_(statistics))
+- [Wikipedia: Receiver operating characteristic](https://en.wikipedia.org/wiki/Receiver_operating_characteristic), whose area under the curve is the AUC.
+- [Wikipedia: Training, validation, and test data sets](https://en.wikipedia.org/wiki/Training,_validation,_and_test_data_sets), on held-out rows.
+- [scikit-learn: Decision trees](https://scikit-learn.org/stable/modules/tree.html)
+- [scikit-learn: `DecisionTreeClassifier`](https://scikit-learn.org/stable/modules/generated/sklearn.tree.DecisionTreeClassifier.html)
+
+What it shows and returns: [`top_feature_pairs` in the function catalogue](../functions/quick_models.md#top_feature_pairs).

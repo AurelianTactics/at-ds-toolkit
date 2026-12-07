@@ -156,6 +156,10 @@ _Avoid_: Theme, cluster
 A small model fitted to describe the data, and thrown away, not kept to make predictions.
 _Avoid_: Baseline model, toy model, prototype model
 
+**Interaction**:
+Two features that together say more about the target than either says alone.
+_Avoid_: Synergy, feature cross, combined effect
+
 ### Privacy
 
 **PII column**:
