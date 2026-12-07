@@ -163,9 +163,10 @@ def top_tfidf(
     - ``ngram``: the n-gram, its words joined by spaces
     - ``tfidf_mean``: the mean over the column's non-missing rows of
       scikit-learn's default TF-IDF weight (``TfidfVectorizer``): the
-      n-gram's count in the row times ln((1 + rows) / (1 + rows with the
-      n-gram)) + 1, with each row's weights scaled to a length of 1. A row
-      without the n-gram counts as 0.
+      n-gram's count in the row times
+      (ln((1 + rows) / (1 + rows with the n-gram)) + 1); then each row's
+      weights are scaled to a length of 1 (divided by the square root of
+      their sum of squares). A row without the n-gram counts as 0.
 
     Per text column, in the order given, its ``top_n`` n-grams by
     ``tfidf_mean``, highest first; ties go to the n-gram that sorts first as
@@ -193,6 +194,9 @@ def top_tfidf(
     table = _long_table(tables, {"column": "object", "ngram": "object", "tfidf_mean": "float64"})
     display(_display_form(table))
     return table
+
+
+_TOPIC_DTYPES = {"column": "object", "topic": "int64", "ngrams": "object", "n_rows": "int64", "pct_rows": "float64"}
 
 
 def nmf_topics(
@@ -251,9 +255,6 @@ def nmf_topics(
     table = _long_table(tables, _TOPIC_DTYPES)
     display(_display_form(table))
     return table
-
-
-_TOPIC_DTYPES = {"column": "object", "topic": "int64", "ngrams": "object", "n_rows": "int64", "pct_rows": "float64"}
 
 
 def _column_topics(
