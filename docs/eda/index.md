@@ -13,6 +13,7 @@ What each function shows and returns, and which topic module it lives in: [the f
 - **Where pandas and polars differ, make the polars version behave like pandas** if that is simple (for example, NaN counts as missing).
 - **The mirror rule** ([ADR 0001](../adr/0001-mirrored-pandas-and-polars-packages.md)): every EDA function is written twice, in plain pandas and in plain polars, with the same name and arguments, in the topic module of the same name. Parity tests, not shared code, keep the two in agreement. The rule covers EDA only; other areas default to pandas only.
 - **polars summaries are returned as pandas DataFrames**, so results read the same whichever library is used. The one exception is `screen_pii`: the polars version returns a polars DataFrame, because it returns the dataset itself, screened, to be passed to every other polars function ([ADR 0001](../adr/0001-mirrored-pandas-and-polars-packages.md)).
+- **Text columns are named by the caller.** A text column is never found by guesswork: every function of the `text` topic module takes the text columns in `columns`, and a named column that is not in the data, or does not hold strings, raises a ValueError. To anything else a text column is a categorical column, so the notebooks leave the text columns out of every other section.
 - **Pins move together only when Snowflake upgrades its runtime**, with the test suite re-run on the new versions ([ADR 0002](../adr/0002-pin-to-snowflake-container-runtime.md)).
 
 Use the vocabulary in [`GLOSSARY.md`](../../GLOSSARY.md). Keep each function short and plain, with a docstring that says what is shown and what is returned (see [`CLAUDE.md`](../../CLAUDE.md)).
@@ -47,11 +48,12 @@ src/at_ds_toolkit/eda/pandas_eda/       EDA package for pandas
     _helpers.py                         private helpers shared by several topic modules
     pii.py                              topic modules, in this order:
     overview.py                           pii, overview, missing, summaries,
-    missing.py                            correlations, distributions, target
-    summaries.py
+    missing.py                            correlations, distributions, target,
+    summaries.py                          text
     correlations.py
     distributions.py
     target.py
+    text.py
 src/at_ds_toolkit/eda/polars_eda/       the same package for polars, with the same files
 
 tests/pandas_eda/test_<topic>.py        tests for the pandas package, one file per topic module
