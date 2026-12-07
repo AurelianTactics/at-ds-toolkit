@@ -1,15 +1,19 @@
-"""Every public EDA function is called in each of the four EDA notebooks.
+"""Every public EDA and modelling function is called in each of the four EDA notebooks.
 
 The notebooks are read as JSON and never run. A function counts as called
 when a code cell calls it as ``eda.<name>(...)``, the notebooks' import alias
-for their library's package. Calls inside comments or strings do not count.
+for their library's package, or ``modelling.<name>(...)`` for the modelling
+package. Calls inside comments or strings do not count.
 
 Each notebook's settings cell leaves ``text_columns``, ``key_columns`` and
 ``date_column`` as None, so the guess of ``guess_column_kinds`` is used, and
 the polars notebooks set ``max_rows`` once and pass it to every function that
 samples. ``screen_pii`` and ``guess_column_kinds`` run on ``data_df``, the
 whole screened dataset, the text section on ``data_df`` too, with its text
-columns, and every other section on ``no_text_df``, the dataset without them.
+columns, and every other EDA section on ``no_text_df``, the dataset without
+them. The last section, Quick models, runs on ``model_df``: the dataset
+without its text, key and date columns, a pandas sample in the polars
+notebooks.
 The settings cell sets ``downcast = True``, and ``no_text_df`` is downcast as
 it is made, only when that setting is True.
 """
@@ -21,6 +25,7 @@ from pathlib import Path
 
 import pytest
 
+from at_ds_toolkit import modelling
 from at_ds_toolkit.eda import pandas_eda, polars_eda
 
 NOTEBOOKS_DIR = Path(__file__).parent.parent / "notebooks" / "eda"
@@ -60,16 +65,26 @@ def code_cell_nodes(notebook_path: Path) -> list[ast.AST]:
     return [node for tree in code_cell_trees(notebook_path) for node in ast.walk(tree)]
 
 
-def eda_calls(notebook_path: Path) -> list[ast.Call]:
-    """The calls of the form ``eda.<name>(...)`` in the notebook's code cells, in order."""
+def package_calls(notebook_path: Path, alias: str) -> list[ast.Call]:
+    """The calls of the form ``<alias>.<name>(...)`` in the notebook's code cells, in order."""
     return [
         node
         for node in code_cell_nodes(notebook_path)
         if isinstance(node, ast.Call)
         and isinstance(node.func, ast.Attribute)
         and isinstance(node.func.value, ast.Name)
-        and node.func.value.id == "eda"
+        and node.func.value.id == alias
     ]
+
+
+def eda_calls(notebook_path: Path) -> list[ast.Call]:
+    """The calls of the form ``eda.<name>(...)`` in the notebook's code cells, in order."""
+    return package_calls(notebook_path, "eda")
+
+
+def modelling_calls(notebook_path: Path) -> list[ast.Call]:
+    """The calls of the form ``modelling.<name>(...)`` in the notebook's code cells, in order."""
+    return package_calls(notebook_path, "modelling")
 
 
 def called_eda_functions(notebook_path: Path) -> set[str]:
@@ -110,6 +125,26 @@ def test_notebook_calls_every_public_function(notebook_name, package):
     not_called = sorted(set(package.__all__) - called)
 
     assert not_called == []
+
+
+@pytest.mark.parametrize("notebook_name", [name for name, _ in NOTEBOOKS])
+def test_notebook_calls_every_public_modelling_function(notebook_name):
+    called = {call.func.attr for call in modelling_calls(NOTEBOOKS_DIR / notebook_name)}
+
+    not_called = sorted(set(modelling.__all__) - called)
+
+    assert not_called == []
+
+
+@pytest.mark.parametrize("notebook_name", [name for name, _ in NOTEBOOKS])
+def test_each_modelling_call_runs_on_model_df(notebook_name):
+    wrong = [
+        ast.unparse(call)
+        for call in modelling_calls(NOTEBOOKS_DIR / notebook_name)
+        if ast.unparse(call.args[0]) != "model_df"
+    ]
+
+    assert wrong == []
 
 
 @pytest.mark.parametrize("notebook_name", [name for name, _ in NOTEBOOKS])
