@@ -72,11 +72,12 @@ def test_demo_data_has_every_listed_column(churn_pd):
     assert set(listed) <= set(churn_pd.columns)
 
 
-def test_the_three_newest_columns_come_last_in_order(churn_pd, churn_pl):
-    newest = ["customer_id", "referral_source", "support_note"]
+def test_the_columns_added_later_come_last_in_the_order_they_were_added(churn_pd, churn_pl):
+    # Three from the second generator, then those EDA v5 added from the third.
+    added = ["customer_id", "referral_source", "support_note", "exit_survey_score"]
 
-    assert list(churn_pd.columns[-3:]) == newest
-    assert churn_pl.columns[-3:] == newest
+    assert list(churn_pd.columns[-len(added):]) == added
+    assert churn_pl.columns[-len(added):] == added
 
 
 def test_income_uses_minus_999_as_a_sentinel(churn_pd, churn_pl):
@@ -201,3 +202,20 @@ def test_screen_pii_suggests_no_column_once_the_demo_pii_columns_are_named(churn
     polars_eda.screen_pii(churn_pl, pii_columns)
 
     assert capsys.readouterr().out == "No other column looks like PII.\n" * 2
+
+
+def test_exit_survey_score_is_1_to_5_for_churned_customers_and_missing_for_the_rest(churn_pd, churn_pl):
+    scores = churn_pd["exit_survey_score"]
+    has_churned = churn_pd["churned"] == 1
+
+    assert scores.notna().equals(has_churned)
+    assert set(scores.dropna()) == {1, 2, 3, 4, 5}
+    assert churn_pl.schema["exit_survey_score"] == pl.Int64
+
+
+def test_exit_survey_score_is_mostly_missing_and_leaks_the_target(churn_pd):
+    ranked = pandas_eda.rank_features(churn_pd, "churned", columns=["exit_survey_score"])
+
+    assert churn_pd["exit_survey_score"].isna().mean() > 0.5
+    # Its (missing) level holds every customer who stayed, so its levels tell the classes apart.
+    assert ranked.loc[0, "cramers_v"] > 0.9
