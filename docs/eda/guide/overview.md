@@ -52,3 +52,32 @@ Checks a key: the column, or columns taken together, meant to identify each row 
 No further reading.
 
 What it shows and returns: [`duplicate_keys` in the function catalogue](../functions/overview.md#duplicate_keys).
+
+## `guess_column_kinds`
+
+**What it is**
+
+A guess of each column's kind: numeric, categorical, date, text or key, with the reason for it. It is the one place where kinds are guessed ([ADR 0003](../../adr/0003-column-kinds-are-guessed-in-one-place.md)): the notebooks use it for the text columns, the key and the date column unless you name them, and every other function still treats a column by its dtype. It answers "what does each column look like it is, and why?"
+
+**What to look for**
+
+- Every `text`, `key` and `date` row, since the notebook acts on them: text columns get the text section and are left out of the others, each key is checked by `duplicate_keys`, and the first date column gets the dates section. In the demo data that is `support_note` (its notes average 10.8 words), `customer_id` (99.7% of rows hold a distinct value; the rest are its duplicate keys) and `signup_date`.
+- A column you know to be a key that is not guessed as one: fewer than 95% of its rows hold a distinct value, so it has many duplicate keys or missing values. Name it in `key_columns` and read `duplicate_keys`.
+- A numeric column that is really a set of codes, such as a 0/1 flag or a region number: it is guessed numeric by its dtype. The guess cannot change the data; turn it into strings yourself if you want it treated as categorical.
+- A `reason` close to its threshold: a nudge to the data would change the kind.
+
+**Traps**
+
+- The thresholds are rules of thumb. Raising `min_words` makes fewer columns text; lowering it lets short labels in. Lowering `min_distinct_pct` finds keys with more duplicate keys, but also near-unique columns that are not keys, such as a masked email (94.1% distinct in the demo data, just under 95%).
+- A categorical column with long levels, such as `job_title`, can look like text: its titles average 6.3 words, so it stays categorical at 8, but lower `min_words` to 6 and it becomes a text column and leaves every other section. Look at `level_counts`: text has few repeated values, a categorical column has a short list of levels that repeat.
+- Dates stored as text are not a date column: only a date dtype is. Parse them when you load the data.
+- A key made of several columns is never guessed, and a guessed key is always one column: name a key of several columns in `key_columns`.
+- PII columns are guessed on their stand-ins after the screen, so a masked name or email is guessed as what its stand-ins look like. Only you decide which columns are PII.
+- An integer key with a missing value is read by pandas as floats, so it is guessed numeric, not a key.
+
+**Read more**
+
+- [Wikipedia: Statistical data type](https://en.wikipedia.org/wiki/Statistical_data_type), on the kinds a column of data can be.
+- [pandas: `api.types.infer_dtype`](https://pandas.pydata.org/docs/reference/api/pandas.api.types.infer_dtype.html), which tells a column of strings from a column of mixed values.
+
+What it shows and returns: [`guess_column_kinds` in the function catalogue](../functions/overview.md#guess_column_kinds).

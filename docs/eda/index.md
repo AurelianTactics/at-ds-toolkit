@@ -16,7 +16,7 @@ How to read what a function shows (what it is, what to look for, how it can misl
 - **The mirror rule** ([ADR 0001](../adr/0001-mirrored-pandas-and-polars-packages.md)): every EDA function is written twice, in plain pandas and in plain polars, with the same name and arguments, in the topic module of the same name. Parity tests, not shared code, keep the two in agreement. The rule covers EDA only; other areas default to pandas only.
 - **polars summaries are returned as pandas DataFrames**, so results read the same whichever library is used. The one exception is `screen_pii`: the polars version returns a polars DataFrame, because it returns the dataset itself, screened, to be passed to every other polars function ([ADR 0001](../adr/0001-mirrored-pandas-and-polars-packages.md)).
 - **Five polars functions take `max_rows=100_000`**, their one extra argument ([ADR 0001](../adr/0001-mirrored-pandas-and-polars-packages.md)): `plot_numeric_distributions` and `plot_numeric_by_target` plot, `top_ngrams` and `top_tfidf` count, and `nmf_topics` finds topics, from a seeded random sample of larger data, and say "(sample of N of M rows)". Every other polars function uses all rows.
-- **Text columns are named by the caller.** A text column is never found by guesswork: every function of the `text` topic module takes the text columns in `columns`, and a named column that is not in the data, or does not hold strings, raises a ValueError. To anything else a text column is a categorical column, so the notebooks leave the text columns out of every other section.
+- **Column kinds are guessed in one place, and the caller overrules** ([ADR 0003](../adr/0003-column-kinds-are-guessed-in-one-place.md)). Only `guess_column_kinds` guesses a column's kind (numeric, categorical, date, text or key), and the notebooks use its guess for the text columns, the key and the date column unless the owner names them: None means "use the guess", and a list, even an empty one, means "use exactly this". No other function guesses: each takes its columns as arguments and treats a column by its dtype. Every function of the `text` topic module takes the text columns in `columns`, and a named column that is not in the data, or does not hold strings, raises a ValueError. To anything else a text column is a categorical column, so the notebooks leave the text columns out of every other section. A guess never changes the data, PII columns are never guessed (the owner names them for `screen_pii`), and a key of several columns is never guessed.
 - **Pins move together only when Snowflake upgrades its runtime**, with the test suite re-run on the new versions ([ADR 0002](../adr/0002-pin-to-snowflake-container-runtime.md)).
 
 Use the vocabulary in [`GLOSSARY.md`](../../GLOSSARY.md). Keep each function short and plain, with a docstring that says what is shown and what is returned (see [`CLAUDE.md`](../../CLAUDE.md)).
@@ -73,8 +73,9 @@ tests/pandas_eda/test_<topic>.py        tests for the pandas package, one file p
 tests/polars_eda/test_<topic>.py        tests for the polars package, one file per topic module
 tests/parity/test_<topic>.py            parity tests, one file per topic module (none for distributions: plots only)
 tests/parity/test_public_functions.py   both packages' __all__ match, and list every public function
-tests/test_notebooks.py                 every public function is called in all four notebooks,
-                                          which name their text columns and leave them out
+tests/test_notebooks.py                 every public function is called in all four notebooks, whose
+                                          settings cell names the settings, and each call runs on the
+                                          dataset of its section
 tests/test_docs.py                      every public function has one entry on its topic page and one
                                           line in the index, in both the catalogue and the guide; each
                                           guide entry has its four parts; and the docs' links lead to files
@@ -88,7 +89,7 @@ data/make_customer_churn.py             the seeded script that writes it (not pa
 
 notebooks/eda/pandas_demo.ipynb         every pandas function run on the customer-churn data
 notebooks/eda/polars_demo.ipynb         every polars function run on the customer-churn data
-notebooks/eda/pandas_blank.ipynb        load your own data, name its PII columns, target, segment and text columns, Run all
+notebooks/eda/pandas_blank.ipynb        load your own data, name its PII columns, target and segment, Run all
 notebooks/eda/polars_blank.ipynb        the same for polars
 
 docs/eda/index.md                       this page
@@ -100,4 +101,4 @@ docs/eda/guide/index.md                 the reading guide: what it is for, the f
 docs/eda/guide/<topic>.md               one page per topic module: how to read each function's result
 ```
 
-Each notebook has one section per topic module, in the order above. The settings cell names the text columns in `text_columns` (`support_note` in the demos, `[]` in the blank notebooks). After the PII screen, `no_text_df` is the data without them, and every section but the text section runs on it, so a text column is not summarised or plotted as a categorical column. The settings cell also names the date column for the dates section in `date_column` (`signup_date` in the demos, None in the blank notebooks, where the dates cell then skips itself). It names the key in `key_columns` (`["customer_id"]` in the demos, None in the blank notebooks, where the `duplicate_keys` cell then skips itself).
+Each notebook has one section per topic module, in the order above. The settings cell holds `text_columns`, `key_columns` and `date_column`, each None in all four notebooks, so the guess is used; the polars notebooks' settings cell also sets `max_rows = 100_000` and passes it to each of the five functions that sample (a single call can still be given its own `max_rows`). After the PII screen, the overview section runs `guess_column_kinds` on the screened data, `data_df`; then one cell fills each of the three settings still None from the guess, and prints what is used and whether it was guessed or named. A list, even an empty one, is used exactly as given. Each guessed key is checked by `duplicate_keys` on its own, and a named key as named; with no key the cell prints one line and skips. The first guessed date column, in column order, is used for the dates section, and any others are printed; with no date column the dates cell of the blank notebooks skips itself. In the demos the guess gives `support_note`, `customer_id` and `signup_date`. Then `no_text_df` is the data without the text columns, and every section but the text section runs on it, so a text column is not summarised or plotted as a categorical column.

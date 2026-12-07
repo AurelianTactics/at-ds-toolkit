@@ -20,6 +20,7 @@ Each topic module has one page, with one entry per function: its signature, then
 
 - [`overview`](overview.md#overview): the dataset's size, dtypes, non-missing counts, memory use and duplicate rows.
 - [`duplicate_keys`](overview.md#duplicate_keys): the key values that more than one row has.
+- [`guess_column_kinds`](overview.md#guess_column_kinds): one kind per column (numeric, categorical, date, text or key), with the reason for it.
 
 ## [`missing`](missing.md)
 

@@ -19,6 +19,7 @@ A link to the function's catalogue entry closes the four parts. Anything after i
 
 - [`overview`](overview.md#overview): reading the first look at a dataset, and what it cannot see.
 - [`duplicate_keys`](overview.md#duplicate_keys): telling repeated rows from different rows that share a key.
+- [`guess_column_kinds`](overview.md#guess_column_kinds): checking each guessed kind, and when to overrule one.
 
 ## [`missing`](missing.md)
 
