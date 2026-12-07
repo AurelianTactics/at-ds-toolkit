@@ -258,3 +258,27 @@ def test_demo_notebook_shows_channel_and_offer_together(notebook_name):
     ]
 
     assert "eda.target_rate_by_segment(no_text_df, target, 'channel', columns=['offer'])" in calls
+
+
+@pytest.mark.parametrize("notebook_name", ["pandas_demo.ipynb", "polars_demo.ipynb"])
+def test_demo_notebook_runs_quick_importance_with_and_without_the_leaked_column(notebook_name):
+    # Once with exit_survey_score, to show the leakage line, and once on
+    # every other feature.
+    notebook_path = NOTEBOOKS_DIR / notebook_name
+    calls = [
+        ast.unparse(call)
+        for call in modelling_calls(notebook_path)
+        if call.func.attr == "quick_importance"
+    ]
+    assignments = [
+        ast.unparse(node) for node in code_cell_nodes(notebook_path) if isinstance(node, ast.Assign)
+    ]
+
+    assert calls == [
+        "modelling.quick_importance(model_df, target)",
+        "modelling.quick_importance(model_df, target, columns=features)",
+    ]
+    assert (
+        "features = [name for name in model_df.columns if name not in [target, 'exit_survey_score']]"
+        in assignments
+    )
