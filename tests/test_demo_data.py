@@ -6,6 +6,7 @@ check that the script rebuilds the committed CSV exactly, and that the CSV,
 read as the demo notebooks read it, holds the mess the toolkit is built for.
 """
 
+import hashlib
 import re
 import subprocess
 import sys
@@ -25,6 +26,13 @@ GENERATOR = DATA_DIR / "make_customer_churn.py"
 
 EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[a-z]+")
 
+# One CSV field as written: quoted (a "" inside is one quote) or not.
+FIELD = r'(?:"(?:[^"]|"")*"|[^,"]*)'
+# The first 19 fields of a line: the columns the CSV had before EDA v5 added six.
+FIRST_19_FIELDS = re.compile(rf"{FIELD}(?:,{FIELD}){{18}}")
+# The SHA-256 of the committed CSV's text before EDA v5, when it had those 19 columns only.
+FIRST_19_COLUMNS_SHA256 = "11d6c5714e09f489e4d921a7b2e523e615aca253e257bddde089ca79a695f6c5"
+
 
 def make_csv(path):
     """Run the generator script, writing its CSV to path, and return the CSV's text."""
@@ -39,6 +47,14 @@ def test_generator_rebuilds_the_committed_csv(tmp_path):
     assert first == second
     # read_text turns \r\n into \n, so a checkout with Windows line endings matches too.
     assert first == CHURN_CSV.read_text(encoding="utf-8")
+
+
+def test_the_first_19_columns_are_as_they_were_before_eda_v5():
+    # Each line cut to its first 19 fields, as written, quotes and all, so "" stays apart from missing.
+    lines = CHURN_CSV.read_text(encoding="utf-8").splitlines()
+    first_19 = "\n".join(FIRST_19_FIELDS.match(line).group(0) for line in lines)
+
+    assert hashlib.sha256(first_19.encode("utf-8")).hexdigest() == FIRST_19_COLUMNS_SHA256
 
 
 def test_demo_data_has_exactly_5000_rows(churn_pd, churn_pl):
