@@ -8,7 +8,7 @@ from IPython.display import display
 from ._helpers import _display_form, _numeric_columns
 
 
-def top_correlations(df: pd.DataFrame, n: int = 10) -> pd.DataFrame:
+def top_correlations(df: pd.DataFrame, n: int = 10, method: str = "pearson") -> pd.DataFrame:
     """Display and return the most strongly correlated pairs of numeric columns.
 
     Up to ``n`` rows with ``column_a``, ``column_b`` and ``correlation``,
@@ -17,8 +17,12 @@ def top_correlations(df: pd.DataFrame, n: int = 10) -> pd.DataFrame:
     Each pair appears once, with ``column_a`` the column that comes first
     in ``df``.
 
-    Correlation is Pearson, computed for each pair from the rows where both
-    values are present. Numeric columns are integer or float columns
+    ``method`` is ``"pearson"`` (how close the pair is to a straight line)
+    or ``"spearman"`` (the Pearson correlation of the ranks, ties sharing
+    their average rank, so a pair that rises steadily but not in a straight
+    line scores 1). Any other method raises a ValueError. Either is computed
+    for each pair from the rows where both values are present; Spearman
+    ranks within those rows. Numeric columns are integer or float columns
     (booleans are not numeric). Constant columns, and pairs whose
     correlation is undefined, are left out. With fewer than two usable
     numeric columns the table is empty but has the usual columns.
@@ -26,7 +30,7 @@ def top_correlations(df: pd.DataFrame, n: int = 10) -> pd.DataFrame:
     Displays the table rounded to 3 decimals; returns it at full precision.
     Its index is a plain 0..n, so no index column is added.
     """
-    pairs = _correlation_pairs(df)
+    pairs = _correlation_pairs(df, method)
     ranked = pairs.sort_values("correlation", key=abs, ascending=False, kind="stable")
     ranked = ranked.head(n).reset_index(drop=True)
     display(_display_form(ranked))
@@ -44,7 +48,7 @@ def plot_correlation_heatmap(df: pd.DataFrame) -> None:
 
     Returns nothing.
     """
-    pairs = _correlation_pairs(df)
+    pairs = _correlation_pairs(df, "pearson")
     if pairs.empty:
         print("No pair of numeric columns has a correlation to plot.")
         return
@@ -61,14 +65,18 @@ def plot_correlation_heatmap(df: pd.DataFrame) -> None:
     plt.title("Pearson correlation")
 
 
-def _correlation_pairs(df: pd.DataFrame) -> pd.DataFrame:
-    """The Pearson correlation of each pair of numeric columns, in dataset order.
+def _correlation_pairs(df: pd.DataFrame, method: str) -> pd.DataFrame:
+    """The correlation of each pair of numeric columns, in dataset order.
 
+    ``method`` is "pearson" or "spearman"; any other raises a ValueError.
     One row per pair (``column_a`` before ``column_b`` in ``df``), from the
-    rows where both values are present. Pairs whose correlation is
+    rows where both values are present (pandas ranks within them for
+    Spearman). Pairs whose correlation is
     undefined (NaN), including every pair with a constant column, are left out.
     """
-    matrix = df[_numeric_columns(df)].corr()
+    if method not in ("pearson", "spearman"):
+        raise ValueError(f"method must be 'pearson' or 'spearman', not {method!r}.")
+    matrix = df[_numeric_columns(df)].corr(method=method)
     names = list(matrix.columns)
     rows = []
     for i, column_a in enumerate(names):

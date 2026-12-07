@@ -20,7 +20,7 @@ import polars as pl  # noqa: E402
 import pytest  # noqa: E402
 
 from data import correlations, dates, missing, summaries, target, text  # noqa: E402
-from data.correlations import GAPS, RANKED  # noqa: E402
+from data.correlations import CURVED, GAPS, RANK_GAPS, RANKED, TIES  # noqa: E402
 from data.dates import NO_SIGNUPS, SIGNUP_TEXT, SIGNUP_TIMES, SIGNUPS  # noqa: E402
 from data.distributions import JOBS, WIDE  # noqa: E402
 from data.missing import SENTINELS  # noqa: E402
@@ -457,6 +457,36 @@ def gaps_pl():
 def gaps_display():
     """The top correlations of GAPS as displayed, worked by hand in data/correlations.py."""
     return correlations.gaps_display()
+
+
+@pytest.fixture
+def curved_pd():
+    return pd.DataFrame(CURVED)
+
+
+@pytest.fixture
+def curved_pl():
+    return pl.DataFrame(CURVED)
+
+
+@pytest.fixture
+def ties_pd():
+    return pd.DataFrame(TIES)
+
+
+@pytest.fixture
+def ties_pl():
+    return pl.DataFrame(TIES)
+
+
+@pytest.fixture
+def rank_gaps_pd():
+    return pd.DataFrame(RANK_GAPS)
+
+
+@pytest.fixture
+def rank_gaps_pl():
+    return pl.DataFrame(RANK_GAPS)
 
 
 # --- distributions -----------------------------------------------------------

@@ -126,6 +126,56 @@ def test_top_correlations_displays_the_table_rounded_to_3_decimals(
     assert "e+" not in out and "e-" not in out
 
 
+# --- top_correlations with method="spearman" ----------------------------------
+
+
+def test_top_correlations_spearman_is_1_for_a_curved_but_steadily_rising_pair(curved_pd):
+    summary = pandas_eda.top_correlations(curved_pd, method="spearman")
+
+    pd.testing.assert_frame_equal(summary, correlation_table([("x", "cube", 1.0)]))
+
+
+def test_top_correlations_pearson_is_below_1_for_a_curved_pair(curved_pd):
+    summary = pandas_eda.top_correlations(curved_pd, method="pearson")
+
+    expected = correlation_table([("x", "cube", 304 / (10 * 10390) ** 0.5)])
+    pd.testing.assert_frame_equal(summary, expected)
+
+
+def test_top_correlations_spearman_gives_tied_values_their_average_rank(ties_pd):
+    summary = pandas_eda.top_correlations(ties_pd, method="spearman")
+
+    pd.testing.assert_frame_equal(summary, correlation_table([("x", "tied", 3 / 10**0.5)]))
+
+
+def test_top_correlations_spearman_ranks_within_the_rows_where_both_values_are_present(
+    rank_gaps_pd,
+):
+    summary = pandas_eda.top_correlations(rank_gaps_pd, method="spearman")
+
+    pd.testing.assert_frame_equal(summary, correlation_table([("a", "b", 1.0)]))
+
+
+def test_top_correlations_spearman_equals_pearson_on_columns_that_are_already_ranks(ranked_pd):
+    summary = pandas_eda.top_correlations(ranked_pd, method="spearman")
+
+    expected = correlation_table([("x", "neg", -0.9), ("pos", "neg", -0.7), ("x", "pos", 0.6)])
+    pd.testing.assert_frame_equal(summary, expected)
+
+
+def test_top_correlations_spearman_leaves_out_a_constant_column():
+    df = pd.DataFrame({"x": [1, 2, 3, 4], "constant": [5, 5, 5, 5], "y": [1, 4, 9, 16]})
+
+    summary = pandas_eda.top_correlations(df, method="spearman")
+
+    pd.testing.assert_frame_equal(summary, correlation_table([("x", "y", 1.0)]))
+
+
+def test_top_correlations_with_an_unknown_method_raises_naming_it(ranked_pd):
+    with pytest.raises(ValueError, match="kendall"):
+        pandas_eda.top_correlations(ranked_pd, method="kendall")
+
+
 # --- plot_correlation_heatmap -------------------------------------------------
 
 

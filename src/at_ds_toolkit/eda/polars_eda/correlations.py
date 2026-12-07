@@ -10,7 +10,7 @@ from IPython.display import display
 from ._helpers import _display_form, _numeric_columns
 
 
-def top_correlations(df: pl.DataFrame, n: int = 10) -> pd.DataFrame:
+def top_correlations(df: pl.DataFrame, n: int = 10, method: str = "pearson") -> pd.DataFrame:
     """Display and return the most strongly correlated pairs of numeric columns.
 
     Up to ``n`` rows with ``column_a``, ``column_b`` and ``correlation``,
@@ -19,9 +19,13 @@ def top_correlations(df: pl.DataFrame, n: int = 10) -> pd.DataFrame:
     Each pair appears once, with ``column_a`` the column that comes first
     in ``df``.
 
-    Correlation is Pearson, computed in polars on all rows, for each pair
-    from the rows where both values are present (null and NaN both count as
-    missing, as in pandas). Numeric columns are integer or float columns
+    ``method`` is ``"pearson"`` (how close the pair is to a straight line)
+    or ``"spearman"`` (the Pearson correlation of the ranks, ties sharing
+    their average rank, so a pair that rises steadily but not in a straight
+    line scores 1). Any other method raises a ValueError. Either is computed
+    in polars on all rows, for each pair from the rows where both values are
+    present (null and NaN both count as missing, as in pandas); Spearman
+    ranks within those rows, as pandas does. Numeric columns are integer or float columns
     (booleans are not numeric). Constant columns, and pairs whose
     correlation is undefined, are left out. With fewer than two usable
     numeric columns the table is empty but has the usual columns.
@@ -30,7 +34,7 @@ def top_correlations(df: pl.DataFrame, n: int = 10) -> pd.DataFrame:
     as a pandas DataFrame. Its index is a plain 0..n, so no index column is
     added.
     """
-    pairs = _correlation_pairs(df)
+    pairs = _correlation_pairs(df, method)
     ranked = pairs.sort_values("correlation", key=abs, ascending=False, kind="stable")
     ranked = ranked.head(n).reset_index(drop=True)
     display(_display_form(ranked))
@@ -49,7 +53,7 @@ def plot_correlation_heatmap(df: pl.DataFrame) -> None:
 
     Returns nothing.
     """
-    pairs = _correlation_pairs(df)
+    pairs = _correlation_pairs(df, "pearson")
     if pairs.empty:
         print("No pair of numeric columns has a correlation to plot.")
         return
@@ -66,23 +70,31 @@ def plot_correlation_heatmap(df: pl.DataFrame) -> None:
     plt.title("Pearson correlation")
 
 
-def _correlation_pairs(df: pl.DataFrame) -> pd.DataFrame:
-    """The Pearson correlation of each pair of numeric columns, in dataset order.
+def _correlation_pairs(df: pl.DataFrame, method: str) -> pd.DataFrame:
+    """The correlation of each pair of numeric columns, in dataset order.
 
+    ``method`` is "pearson" or "spearman"; any other raises a ValueError.
     Computed in polars on all rows. One row per pair (``column_a`` before
     ``column_b`` in ``df``), from the rows where both values are present:
     ``pl.corr`` skips rows with a null, so NaN is turned into null first.
+    For Spearman, the pair's rows with a null are dropped and each column is
+    ranked within the rest, ties sharing their average rank, as pandas does.
     Pairs whose correlation is undefined (NaN, or None when no rows
     overlap), including every pair with a constant column, are left out.
     Returned as a pandas DataFrame.
     """
+    if method not in ("pearson", "spearman"):
+        raise ValueError(f"method must be 'pearson' or 'spearman', not {method!r}.")
     names = _numeric_columns(df)
     # Turn NaN into missing (null) so polars matches pandas.
     numeric = df.select(names).with_columns(cs.float().fill_nan(None))
     rows = []
     for i, column_a in enumerate(names):
         for column_b in names[i + 1 :]:
-            correlation = numeric.select(pl.corr(column_a, column_b)).item()
+            pair = numeric.select(column_a, column_b)
+            if method == "spearman":
+                pair = pair.drop_nulls().with_columns(pl.all().rank("average"))
+            correlation = pair.select(pl.corr(column_a, column_b)).item()
             if not pd.isna(correlation):
                 rows.append((column_a, column_b, correlation))
     table = pd.DataFrame(rows, columns=["column_a", "column_b", "correlation"])
