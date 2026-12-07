@@ -14,6 +14,8 @@ Shows (in display form: rounded, with no index column added) and returns a table
 
 The polars version takes `max_rows=100_000`: larger data is plotted from a seeded random sample, and each figure's title says "(sample of N of M rows)", but the table is always computed on all rows.
 
+How to read it: [`plot_numeric_by_target` in the reading guide](../guide/target.md#plot_numeric_by_target).
+
 ## `target_rate_table`
 
 ```python
@@ -26,6 +28,8 @@ A categorical feature's levels are its `top_n` most frequent values, then `(othe
 
 Rows with a missing target are left out; any other target raises `ValueError`.
 
+How to read it: [`target_rate_table` in the reading guide](../guide/target.md#target_rate_table).
+
 ## `target_rate_by_segment`
 
 ```python
@@ -37,6 +41,8 @@ Shows (in display form, starting with `feature` and `level` columns, then flatte
 The segments are the levels of `segment` (categorical or numeric), formed by the same rules with `n_segments` in place of `top_n` and `n_buckets`. A level with no rows in a segment shows `n` 0 and a missing `target_rate`.
 
 A `segment` that is the target, is not a column, is a date column or is named in `columns` raises `ValueError`.
+
+How to read it: [`target_rate_by_segment` in the reading guide](../guide/target.md#target_rate_by_segment).
 
 ## `plot_target_rate_by_segment`
 
@@ -52,6 +58,8 @@ Each figure is 8 inches wide, taller with more levels, titled with the feature's
 
 The polars version draws from all rows; it takes no `max_rows`.
 
+How to read it: [`plot_target_rate_by_segment` in the reading guide](../guide/target.md#plot_target_rate_by_segment).
+
 ## `rank_features`
 
 ```python
@@ -65,3 +73,5 @@ Shows (in display form: rounded, with no index column added) and returns every f
 `auc`, for numeric features only, is the chance that a positive-class row has a higher value than an other-class row, ties counting half, from the rows where the feature is present: above 0.5 when higher values go with the positive class. It is missing for a categorical feature and when either class has no rows with a value.
 
 Tells you which target rate tables to read first.
+
+How to read it: [`rank_features` in the reading guide](../guide/target.md#rank_features).
