@@ -4,6 +4,7 @@ import pandas as pd
 import pytest
 
 from at_ds_toolkit.eda import pandas_eda
+from data.summaries import PASSENGERS_RARE_AT_25, TAILS_OUTLIERS, TAILS_SKEW
 
 
 # --- categorical_summary ---
@@ -70,21 +71,42 @@ def test_categorical_summary_has_one_row_per_categorical_column_only(passengers_
     summary = pandas_eda.categorical_summary(passengers_pd)
 
     assert list(summary.index) == ["sex", "alone", "deck", "ticket", "country", "cabin", "klass"]
-    assert list(summary.columns) == ["n_unique", "top", "top_pct"]
+    assert list(summary.columns) == ["n_unique", "top", "top_pct", "n_rare"]
 
 
 def test_categorical_summary_with_no_categorical_columns_is_empty(passengers_pd):
     summary = pandas_eda.categorical_summary(passengers_pd[["age", "fare", "boarded"]])
 
     assert len(summary) == 0
-    assert list(summary.columns) == ["n_unique", "top", "top_pct"]
+    assert list(summary.columns) == ["n_unique", "top", "top_pct", "n_rare"]
 
 
 def test_categorical_summary_with_no_rows_is_empty(passengers_pd):
     summary = pandas_eda.categorical_summary(passengers_pd.head(0))
 
     assert len(summary) == 0
-    assert list(summary.columns) == ["n_unique", "top", "top_pct"]
+    assert list(summary.columns) == ["n_unique", "top", "top_pct", "n_rare"]
+
+
+def test_categorical_summary_counts_levels_held_by_less_than_rare_pct_of_rows(rare_pd):
+    summary = pandas_eda.categorical_summary(rare_pd)
+
+    assert summary.loc["source", "n_rare"] == 2
+    assert summary.loc["plan", "n_rare"] == 0
+
+
+def test_categorical_summary_n_rare_with_a_chosen_rare_pct(passengers_pd):
+    summary = pandas_eda.categorical_summary(passengers_pd, rare_pct=25)
+
+    assert summary["n_rare"].to_dict() == PASSENGERS_RARE_AT_25
+
+
+def test_categorical_summary_n_rare_leaves_out_unused_categories(similar_pd):
+    # plan: Basic 6, Pro 4, then basic, pro. and Plus 1 each, of 14 rows;
+    # the category BASIC is never used. Under 10% means 1 row: 3 levels.
+    summary = pandas_eda.categorical_summary(similar_pd, rare_pct=10)
+
+    assert summary.loc["plan", "n_rare"] == 3
 
 
 def test_categorical_summary_displays_column_names_as_a_column_rounded_to_3_decimals(
@@ -118,7 +140,7 @@ def test_numeric_summary_shows_only_the_requested_percentiles(numbers_pd):
     summary = pandas_eda.numeric_summary(numbers_pd, percentiles=[0.01, 0.99])
 
     assert list(summary.columns) == [
-        "count", "mean", "std", "min", "1%", "99%", "max", "n_zeros", "n_unique"
+        "count", "mean", "std", "min", "1%", "99%", "max", "n_zeros", "n_unique", "skew", "n_outliers"
     ]
     # visits sorted 0 0 0 1 2 3 4 5 6 9: 99% at position 8.91 -> 6 + 0.91 * 3.
     assert summary.loc["visits", "1%"] == pytest.approx(0.0)
@@ -147,15 +169,31 @@ def test_numeric_summary_on_single_row(numbers_pd):
     nan = float("nan")
     expected = pd.DataFrame.from_dict(
         {
-            "visits": [1, 0, nan, 0, 0, 0, 0, 0, 1, 1],
-            "price": [1, 1.5, nan, 1.5, 1.5, 1.5, 1.5, 1.5, 0, 1],
-            "constant": [1, 7, nan, 7, 7, 7, 7, 7, 0, 1],
-            "unrecorded": [0, nan, nan, nan, nan, nan, nan, nan, 0, 0],
+            "visits": [1, 0, nan, 0, 0, 0, 0, 0, 1, 1, nan, 0],
+            "price": [1, 1.5, nan, 1.5, 1.5, 1.5, 1.5, 1.5, 0, 1, nan, 0],
+            "constant": [1, 7, nan, 7, 7, 7, 7, 7, 0, 1, nan, 0],
+            "unrecorded": [0, nan, nan, nan, nan, nan, nan, nan, 0, 0, nan, 0],
         },
         orient="index",
-        columns=["count", "mean", "std", "min", "25%", "50%", "75%", "max", "n_zeros", "n_unique"],
+        columns=[
+            "count", "mean", "std", "min", "25%", "50%", "75%", "max", "n_zeros", "n_unique", "skew", "n_outliers"
+        ],
     )
     pd.testing.assert_frame_equal(summary, expected, check_dtype=False)
+
+
+@pytest.mark.parametrize("column", list(TAILS_SKEW))
+def test_numeric_summary_skew_is_the_sample_skewness(tails_pd, column):
+    summary = pandas_eda.numeric_summary(tails_pd)
+
+    assert summary.loc[column, "skew"] == pytest.approx(TAILS_SKEW[column], nan_ok=True)
+
+
+@pytest.mark.parametrize("column", list(TAILS_OUTLIERS))
+def test_numeric_summary_counts_values_beyond_one_and_a_half_interquartile_ranges(tails_pd, column):
+    summary = pandas_eda.numeric_summary(tails_pd)
+
+    assert summary.loc[column, "n_outliers"] == TAILS_OUTLIERS[column]
 
 
 def test_numeric_summary_displays_column_names_as_a_column_with_whole_counts_and_3_decimals(

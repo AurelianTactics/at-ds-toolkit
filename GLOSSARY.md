@@ -42,6 +42,10 @@ _Avoid_: NA, null, empty, blank
 A real-looking value that a dataset uses to stand for missing, such as -999 or an empty string.
 _Avoid_: Placeholder, magic value
 
+**Outlier**:
+A value of a numeric column far outside the middle half of its values: more than 1.5 times the interquartile range below the first quartile or above the third. An outlier is not always an error; a skewed column has many.
+_Avoid_: Anomaly, extreme value
+
 **Duplicate row**:
 A row that matches an earlier row in every column.
 
@@ -91,6 +95,10 @@ _Avoid_: Level (of the target), label value
 **Level**:
 One group of a column's rows: a distinct value of the column, one bucket of a numeric column, or the rest of its values taken together.
 _Avoid_: Category, value, bin
+
+**Rare level**:
+A level held by less than a chosen share of rows (1% unless the caller says).
+_Avoid_: Small level, minor category
 
 **Bucket**:
 A range of values of a numeric column, used to treat it as a set of levels.

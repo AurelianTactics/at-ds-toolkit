@@ -6,7 +6,7 @@ Part of the [reading guide](index.md), which explains the four parts of an entry
 
 **What it is**
 
-The usual statistics of each numeric column [summary statistics]: how many values it has, their mean and spread [standard deviation], the minimum, percentiles and maximum, then how many are zero and how many are distinct. It answers "what range does each number take, and is it plausible?"
+The usual statistics of each numeric column [summary statistics]: how many values it has, their mean and spread [standard deviation], the minimum, percentiles and maximum, then how many are zero and how many are distinct, how lopsided the values are [skewness] and how many are outliers, far outside the middle half of the values [Tukey's fences]. It answers "what range does each number take, and is it plausible?"
 
 **What to look for**
 
@@ -14,17 +14,24 @@ The usual statistics of each numeric column [summary statistics]: how many value
 - A `count` below the row count: missing values.
 - An `n_unique` of 1: a constant column, such as `data_version`.
 - A mean far from the median (`50%`): a skewed column, such as `income`. `plot_numeric_distributions` shows its shape.
+- A `skew` far from 0 (beyond 1 either way, as a rule of thumb): a long tail, of large values above 0 and of small ones below. `income` (2.03) and `tenure_months` (1.42) have long tails of large values.
+- Many `n_outliers`: a long tail, or a sentinel at the end of the range. `income`'s 243 hold its `-999`s at the bottom and its long tail at the top.
 - The mean of a 0/1 column is its share of ones: `churned`'s 0.232 is the target rate of all rows.
 
 **Traps**
 
 - A sentinel counts as a real value: `income`'s `-999`s set its minimum and pull its mean down.
 - A few extreme values swing the mean and standard deviation; the median and percentiles hold.
+- The outlier rule marks many values of a skewed column that are not errors: `tenure_months`' 247 outliers are real tenures in its long tail. Read `n_outliers` beside `skew`.
+- When most values are one value, the interquartile range is 0 and every other value is an outlier: `churned` (0/1) has 1,159, its ones.
+- 1.5 interquartile ranges is a rule of thumb: a larger multiple would mark fewer values, a smaller one more.
 
 **Read more**
 
 - [Wikipedia: Summary statistics](https://en.wikipedia.org/wiki/Summary_statistics)
 - [Wikipedia: Percentile](https://en.wikipedia.org/wiki/Percentile)
+- [Wikipedia: Skewness](https://en.wikipedia.org/wiki/Skewness)
+- [Wikipedia: Outlier, Tukey's fences](https://en.wikipedia.org/wiki/Outlier#Tukey's_fences)
 - [pandas: `DataFrame.describe`](https://pandas.pydata.org/docs/reference/api/pandas.DataFrame.describe.html), whose statistics both versions give.
 
 What it shows and returns: [`numeric_summary` in the function catalogue](../functions/summaries.md#numeric_summary).
@@ -33,7 +40,7 @@ What it shows and returns: [`numeric_summary` in the function catalogue](../func
 
 **What it is**
 
-For each categorical column: how many distinct values it has, its most frequent value [the mode], and that value's percent of all rows. It answers "how many levels does each column have, and does one of them dominate?"
+For each categorical column: how many distinct values it has, its most frequent value [the mode], that value's percent of all rows, and how many of its levels are rare, each held by less than `rare_pct` percent of rows (1% by default). It answers "how many levels does each column have, and does one of them dominate?"
 
 **What to look for**
 
@@ -41,12 +48,14 @@ For each categorical column: how many distinct values it has, its most frequent 
 - A `top_pct` near 100: a nearly constant column, such as `account_type` (99.34% `personal`). Who are the few other rows?
 - An `n_unique` near the row count: a key or a PII column, not a feature, such as `customer_id` (4,984).
 - More levels than the column should have: `referral_source` has 21, which `similar_levels` shows are 5 written several ways. `job_title` has 787; `level_counts` shows how the rows spread over them.
+- A large `n_rare`: a long list of small levels. 774 of `job_title`'s 787 levels each hold under 1% of rows. In a key or PII column, such as `customer_id`, every level is rare.
 
 **Traps**
 
 - `top_pct` is a percent of all rows, missing values included.
 - On a tie, `top` is the value that sorts first as text, so another value may be as frequent.
 - A sentinel is a value like any other: `plan`'s `""` is one of its 4 distinct values.
+- With fewer than 100 rows no level holds under 1% of them, so `n_rare` is 0 at the default: raise `rare_pct` on small data. 1% is a rule of thumb; a larger `rare_pct` counts more levels as rare.
 
 **Read more**
 
