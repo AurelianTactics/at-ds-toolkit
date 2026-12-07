@@ -22,7 +22,7 @@ plot_correlation_heatmap(df, method="pearson", cluster=True)
 
 Draws the correlations that `top_correlations` gives for the same `method` as an annotated lower-triangle heatmap on a fixed -1 to 1 scale, titled `Pearson correlation` or `Spearman correlation`. Any other `method` raises `ValueError`.
 
-With `cluster=True` the columns are ordered by scipy's hierarchical clustering with average linkage on 1 minus the absolute correlation (an undefined pair counts as no correlation), so columns that go together sit side by side. With `cluster=False` they are in dataset order. The values drawn are the same either way. Returns nothing.
+With `cluster=True` the columns are ordered by scipy's hierarchical clustering with average linkage on 1 minus the absolute correlation (an undefined pair counts as no correlation), so columns that go together sit side by side. With `cluster=False` they are in dataset order. The values drawn are the same either way. Shows the figure, then closes it. Returns nothing.
 
 How to read it: [`plot_correlation_heatmap` in the reading guide](../guide/correlations.md#plot_correlation_heatmap).
 

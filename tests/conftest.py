@@ -838,30 +838,6 @@ def side_by_side_pl():
 
 
 @pytest.fixture
-def heatmap_order():
-    """The column order of the correlation heatmap just drawn.
-
-    The heatmap shows the lower triangle: its columns are the order without
-    its last column, and its rows the order without its first.
-    """
-
-    def drawn_order():
-        ax = plt.gcf().axes[0]
-        columns = [label.get_text() for label in ax.get_xticklabels()]
-        rows = [label.get_text() for label in ax.get_yticklabels()]
-        assert rows[:-1] == columns[1:]
-        return columns + rows[-1:]
-
-    return drawn_order
-
-
-@pytest.fixture
-def heatmap_values():
-    """The annotated values of the correlation heatmap just drawn, sorted."""
-    return lambda: sorted(text.get_text() for text in plt.gcf().axes[0].texts)
-
-
-@pytest.fixture
 def associated_pd():
     return pd.DataFrame(ASSOCIATED)
 
