@@ -3,7 +3,10 @@
 import pandas as pd
 from IPython.display import display
 
-from ._helpers import _top_counts
+from ._helpers import _categorical_columns, _numeric_columns, _top_counts
+
+# The sentinels looked for when the caller names none.
+DEFAULT_SENTINELS = [-999, 9999, "", "NA", "null", "none", "?", "unknown"]
 
 
 def findings(
@@ -24,9 +27,12 @@ def findings(
     Displays the table whole, or prints ``No findings.`` when it is empty;
     returns it either way. df itself is not changed.
     """
+    if sentinels is None:
+        sentinels = DEFAULT_SENTINELS
     rows = _constant(df)
     rows += _near_constant(df, near_constant_pct)
     rows += _mostly_missing(df, mostly_missing_pct)
+    rows += _possible_sentinels(df, sentinels)
     table = pd.DataFrame(rows, columns=["column", "check", "detail"], dtype="object")
     display(table)
     return table
@@ -68,6 +74,35 @@ def _mostly_missing(df: pd.DataFrame, mostly_missing_pct: float) -> list[tuple]:
         n_missing = int(df[name].isna().sum())
         if len(df) > 0 and 100 * n_missing / len(df) >= mostly_missing_pct:
             rows.append((name, "mostly missing", f"missing {_rows_text(n_missing, len(df))}"))
+    return rows
+
+
+def _possible_sentinels(df: pd.DataFrame, sentinels: list) -> list[tuple]:
+    """The possible sentinel findings: one per value of a column that matches a sentinel.
+
+    A number sentinel is looked for in numeric columns, and counts only when
+    it is the column's smallest or largest value. A text sentinel is looked
+    for in categorical columns that are not boolean, with both sides
+    stripped of spaces at the ends and lowercased. Each matching value is
+    shown as written, most rows first (ties go to the value that sorts first
+    as text), in column order.
+    """
+    numbers = [value for value in sentinels if isinstance(value, (int, float)) and not isinstance(value, bool)]
+    texts = [value.strip().lower() for value in sentinels if isinstance(value, str)]
+    numeric = _numeric_columns(df)
+    categorical = _categorical_columns(df)
+    rows = []
+    for name in df.columns:
+        values = df[name].dropna()
+        if name in numeric:
+            ends = [end for end in [values.min(), values.max()] if end in numbers]
+            found = values[values.isin(ends)]
+        elif name in categorical and not pd.api.types.is_bool_dtype(df[name]):
+            found = values[values.astype(str).str.strip().str.lower().isin(texts)]
+        else:
+            continue
+        for value, n in _top_counts(found, len(found)).items():
+            rows.append((name, "possible sentinel", f"value {_value_text(value)} {_rows_text(n, len(df))}"))
     return rows
 
 

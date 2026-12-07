@@ -23,7 +23,7 @@ from data import correlations, dates, findings, missing, summaries, target, text
 from data.correlations import GAPS, RANKED  # noqa: E402
 from data.dates import NO_SIGNUPS, SIGNUP_TEXT, SIGNUP_TIMES, SIGNUPS  # noqa: E402
 from data.distributions import JOBS, WIDE  # noqa: E402
-from data.findings import CONSTANT, MOSTLY_MISSING, NEAR_CONSTANT  # noqa: E402
+from data.findings import CONSTANT, MOSTLY_MISSING, NEAR_CONSTANT, PLANTED_SENTINELS  # noqa: E402
 from data.missing import SENTINELS  # noqa: E402
 from data.overview import CODES, ORDERS, PEOPLE  # noqa: E402
 from data.pii import (  # noqa: E402
@@ -307,6 +307,24 @@ def mostly_missing_pl():
 def mostly_missing_found():
     """The findings of MOSTLY_MISSING, worked by hand in data/findings.py."""
     return findings.mostly_missing_found()
+
+
+@pytest.fixture
+def planted_sentinels_pd():
+    """PLANTED_SENTINELS, with "status" a category column."""
+    return pd.DataFrame(PLANTED_SENTINELS).astype({"status": "category"})
+
+
+@pytest.fixture
+def planted_sentinels_pl():
+    """PLANTED_SENTINELS, with "status" a Categorical column."""
+    return pl.DataFrame(PLANTED_SENTINELS).with_columns(pl.col("status").cast(pl.Categorical))
+
+
+@pytest.fixture
+def planted_sentinels_found():
+    """The findings of PLANTED_SENTINELS, worked by hand in data/findings.py."""
+    return findings.planted_sentinels_found()
 
 
 @pytest.fixture

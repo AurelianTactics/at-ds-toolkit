@@ -6,6 +6,9 @@ from IPython.display import display
 
 from ._helpers import _missing_values_as_in_pandas, _top_counts
 
+# The sentinels looked for when the caller names none.
+DEFAULT_SENTINELS = [-999, 9999, "", "NA", "null", "none", "?", "unknown"]
+
 
 def findings(
     df: pl.DataFrame,
@@ -29,10 +32,13 @@ def findings(
     Displays the table whole, or prints ``No findings.`` when it is empty;
     returns it either way, as a pandas DataFrame. df itself is not changed.
     """
+    if sentinels is None:
+        sentinels = DEFAULT_SENTINELS
     df = _missing_values_as_in_pandas(df)
     rows = _constant(df)
     rows += _near_constant(df, near_constant_pct)
     rows += _mostly_missing(df, mostly_missing_pct)
+    rows += _possible_sentinels(df, sentinels)
     table = pd.DataFrame(rows, columns=["column", "check", "detail"], dtype="object")
     display(table)
     return table
@@ -77,6 +83,33 @@ def _mostly_missing(df: pl.DataFrame, mostly_missing_pct: float) -> list[tuple]:
         n_missing = df[name].null_count()
         if df.height > 0 and 100 * n_missing / df.height >= mostly_missing_pct:
             rows.append((name, "mostly missing", f"missing {_rows_text(n_missing, df.height)}"))
+    return rows
+
+
+def _possible_sentinels(df: pl.DataFrame, sentinels: list) -> list[tuple]:
+    """The possible sentinel findings: one per value of a column that matches a sentinel.
+
+    A number sentinel is looked for in numeric columns, and counts only when
+    it is the column's smallest or largest value. A text sentinel is looked
+    for in string and category columns, with both sides stripped of spaces
+    at the ends and lowercased. Each matching value is shown as written,
+    most rows first (ties go to the value that sorts first as text), in
+    column order. df's NaNs must already be null.
+    """
+    numbers = [value for value in sentinels if isinstance(value, (int, float)) and not isinstance(value, bool)]
+    texts = [value.strip().lower() for value in sentinels if isinstance(value, str)]
+    rows = []
+    for name, dtype in df.schema.items():
+        values = df[name].drop_nulls()
+        if dtype.is_integer() or dtype.is_float():
+            ends = [end for end in [values.min(), values.max()] if end is not None and end in numbers]
+            found = values.filter(values.is_in(ends))
+        elif dtype == pl.String or dtype == pl.Categorical or dtype == pl.Enum:
+            found = values.filter(values.cast(pl.String).str.strip_chars().str.to_lowercase().is_in(texts))
+        else:
+            continue
+        for value, n in _top_counts(found, found.len()).iter_rows():
+            rows.append((name, "possible sentinel", f"value {_value_text(value)} {_rows_text(n, df.height)}"))
     return rows
 
 

@@ -51,3 +51,21 @@ def test_findings_mostly_missing_pct_moves_the_threshold(mostly_missing_pl):
 
     assert table["column"].tolist() == ["referrer", "notes", "weight"]
     assert table["detail"].iloc[1] == "missing in 4 of 10 rows (40.0%)"
+
+
+# --- possible sentinel -------------------------------------------------------
+
+
+def test_findings_names_a_sentinel_at_the_end_of_a_numeric_range_or_in_a_categorical_column(
+    planted_sentinels_pl, planted_sentinels_found
+):
+    table = polars_eda.findings(planted_sentinels_pl)
+
+    pd.testing.assert_frame_equal(table, planted_sentinels_found)
+
+
+def test_findings_sentinels_replace_the_default_list(planted_sentinels_pl, findings_table):
+    table = polars_eda.findings(planted_sentinels_pl, sentinels=[0, " N/A"])
+
+    expected = findings_table([("plan", "possible sentinel", "value 'n/a' in 1 of 12 rows (8.3%)")])
+    pd.testing.assert_frame_equal(table, expected)

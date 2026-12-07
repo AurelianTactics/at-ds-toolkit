@@ -90,3 +90,40 @@ def mostly_missing_found():
             ("weight", "mostly missing", "missing in 6 of 10 rows (60.0%)"),
         ]
     )
+
+
+# --- possible sentinel -------------------------------------------------------
+
+# Twelve rows, checked against the default sentinels: -999, 9999, "", "NA",
+# "null", "none", "?" and "unknown". Each numeric column has more than 10
+# distinct values, so none has few distinct values.
+# - "income" (int): -999 in 2 rows, its smallest value: found, 2 of 12 rows, 16.7%.
+# - "balance" (int): -999 in 1 row, but -2000 is smaller and 90 is the
+#   largest: a near miss.
+# - "code" (float): 9999.0 in 1 row, its largest value, with a NaN: found,
+#   1 of 12 rows, 8.3%.
+# - "plan" (string): "Unknown " in 2 rows, "" in 1 and " None" in 1 match
+#   once stripped and lowercased; "n/a" is a near miss. Most rows first, then
+#   by the value as text ("" before " None").
+# - "status" (a category column): "?" in 1 row.
+PLANTED_SENTINELS = {
+    "income": [-999, -999, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000],
+    "balance": [-2000, -999, 0, 10, 20, 30, 40, 50, 60, 70, 80, 90],
+    "code": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 9999.0, float("nan")],
+    "plan": ["basic"] * 7 + ["Unknown ", "Unknown ", " None", "", "n/a"],
+    "status": ["active"] * 11 + ["?"],
+}
+
+
+def planted_sentinels_found():
+    """The findings of PLANTED_SENTINELS, worked by hand above."""
+    return findings_table(
+        [
+            ("income", "possible sentinel", "value -999 in 2 of 12 rows (16.7%)"),
+            ("code", "possible sentinel", "value 9999.0 in 1 of 12 rows (8.3%)"),
+            ("plan", "possible sentinel", "value 'Unknown ' in 2 of 12 rows (16.7%)"),
+            ("plan", "possible sentinel", "value '' in 1 of 12 rows (8.3%)"),
+            ("plan", "possible sentinel", "value ' None' in 1 of 12 rows (8.3%)"),
+            ("status", "possible sentinel", "value '?' in 1 of 12 rows (8.3%)"),
+        ]
+    )
