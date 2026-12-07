@@ -25,7 +25,7 @@ from data.dates import CHURN_WORDS, CHURNS, NO_SIGNUPS, SIGNUP_TEXT, SIGNUP_TIME
 from data.distributions import JOBS, WIDE  # noqa: E402
 from data.findings import CONSTANT, FEW_DISTINCT, MOSTLY_MISSING, NEAR_CONSTANT  # noqa: E402
 from data.findings import ALL_MISSING_COLUMN, NOTHING_TO_FIND, PLANTED_SENTINELS  # noqa: E402
-from data.findings import DUPLICATE_COLUMNS, SIMILAR_LEVELS, STRONG_CORRELATION  # noqa: E402
+from data.findings import DUPLICATE_COLUMNS, MISSING_TOGETHER, SIMILAR_LEVELS, STRONG_CORRELATION  # noqa: E402
 from data.missing import SENTINELS, TOGETHER  # noqa: E402
 from data.overview import CODES, KEY_WITH_A_GAP, KINDS, ORDERS, PEOPLE, SPACED  # noqa: E402
 from data.pii import (  # noqa: E402
@@ -450,6 +450,22 @@ def strong_correlation_pl():
 def strong_correlation_found():
     """The findings of STRONG_CORRELATION, worked by hand in data/findings.py."""
     return findings.strong_correlation_found()
+
+
+@pytest.fixture
+def missing_together_pd():
+    return pd.DataFrame(MISSING_TOGETHER)
+
+
+@pytest.fixture
+def missing_together_pl():
+    return pl.DataFrame(MISSING_TOGETHER)
+
+
+@pytest.fixture
+def missing_together_found():
+    """The findings of MISSING_TOGETHER, worked by hand in data/findings.py."""
+    return findings.missing_together_found()
 
 
 @pytest.fixture

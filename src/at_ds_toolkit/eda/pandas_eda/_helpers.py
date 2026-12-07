@@ -1,5 +1,7 @@
 """Helpers shared by several pandas_eda topic modules."""
 
+import math
+
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
@@ -103,6 +105,45 @@ def _similar_levels_of_column(column: pd.Series) -> list[tuple]:
         (column.name, form, level, n)
         for form, level, n in zip(levels["shared_form"], levels["level"], levels["n"])
     ]
+
+
+def _missing_pairs(df: pd.DataFrame) -> pd.DataFrame:
+    """The correlation of the missing rows of each pair of columns, in dataset order.
+
+    One row per pair (``column_a`` before ``column_b`` in ``df``):
+    ``correlation``, the Pearson correlation of the two columns'
+    missing-or-not values over all rows, and ``n_both_missing``. Missing
+    means null, NaN or NaT. Columns with no missing values, or with every
+    value missing, are left out.
+    """
+    is_missing = df.isna()
+    n_rows = len(df)
+    n_missing = is_missing.sum()
+    names = [name for name in df.columns if 0 < n_missing[name] < n_rows]
+    rows = []
+    for i, column_a in enumerate(names):
+        for column_b in names[i + 1 :]:
+            n_both = int((is_missing[column_a] & is_missing[column_b]).sum())
+            correlation = _missing_correlation(
+                n_rows, int(n_missing[column_a]), int(n_missing[column_b]), n_both
+            )
+            rows.append((column_a, column_b, correlation, n_both))
+    pairs = pd.DataFrame(rows, columns=["column_a", "column_b", "correlation", "n_both_missing"])
+    return pairs.astype({"correlation": "float64", "n_both_missing": "int64"})
+
+
+def _missing_correlation(n_rows: int, n_a: int, n_b: int, n_both: int) -> float:
+    """The Pearson correlation of two missing-or-not columns, from their counts.
+
+    For two columns of 0s and 1s, Pearson's formula comes down to
+    (n_rows * n_both - n_a * n_b) / sqrt(n_a * (n_rows - n_a) * n_b * (n_rows - n_b)),
+    where n_a and n_b count each column's missing values and n_both the
+    rows where both are missing. Working from whole-number counts gives the
+    same value in both packages, so pairs that tie stay tied, and two
+    columns missing in exactly the same rows give exactly 1.
+    """
+    spread = math.sqrt(n_a * (n_rows - n_a) * n_b * (n_rows - n_b))
+    return (n_rows * n_both - n_a * n_b) / spread
 
 
 def _column_levels(

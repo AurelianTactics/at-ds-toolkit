@@ -133,6 +133,28 @@ def test_findings_min_correlation_moves_the_threshold(strong_correlation_pl):
     assert table["column"].tolist() == ["x", "x", "x", "up"]
 
 
+# --- missing together --------------------------------------------------------
+
+
+def test_findings_names_a_pair_of_columns_whose_missing_rows_match_at_0_9_or_more_positive_only(
+    missing_together_pl, missing_together_found
+):
+    table = polars_eda.findings(missing_together_pl)
+
+    pd.testing.assert_frame_equal(table, missing_together_found)
+
+
+def test_findings_min_missing_together_moves_the_threshold(missing_together_pl):
+    table = polars_eda.findings(missing_together_pl, min_missing_together=0.85)
+
+    together = table[table["check"] == "missing together"]
+    assert together["column"].tolist() == ["device", "device", "version"]
+    assert together["detail"].tolist()[1:] == [
+        "correlation 0.866 with 'screen', both missing in 4 of 20 rows (20.0%)",
+        "correlation 0.866 with 'screen', both missing in 4 of 20 rows (20.0%)",
+    ]
+
+
 # --- the table ---------------------------------------------------------------
 
 
@@ -192,7 +214,15 @@ def test_findings_on_the_demo_data_finds_its_planted_mess(churn_pl):
         ("is_test", "near constant"),
         ("exit_survey_score", "mostly missing"),
         ("exit_survey_score", "few distinct values"),
+        ("referral_source", "similar levels"),
+        ("tenure_months", "strong correlation"),
+        ("device_os", "missing together"),
     } <= found
+    pairs = table[table["check"].isin(["strong correlation", "missing together"])]
+    assert pairs["detail"].tolist() == [
+        "correlation 1.0 with 'tenure_years'",
+        "correlation 1.0 with 'app_version', both missing in 1,008 of 5,000 rows (20.2%)",
+    ]
     sentinels = table[table["check"] == "possible sentinel"]
     income = sentinels[sentinels["column"] == "income"]
     assert "value -999.0 in 195 of 5,000 rows (3.9%)" in income["detail"].tolist()

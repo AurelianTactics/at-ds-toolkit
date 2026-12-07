@@ -7,6 +7,7 @@ from IPython.display import display
 from ._helpers import (
     _categorical_columns,
     _correlation_pairs,
+    _missing_pairs,
     _missing_values_as_in_pandas,
     _numeric_columns,
     _similar_levels_of_column,
@@ -24,6 +25,7 @@ def findings(
     sentinels: list | None = None,
     max_distinct: int = 10,
     min_correlation: float = 0.9,
+    min_missing_together: float = 0.9,
 ) -> pd.DataFrame:
     """Display and return the findings of a dataset: one row per finding, for the owner to look at first.
 
@@ -58,6 +60,11 @@ def findings(
       correlation of ``min_correlation`` or more, either sign, as
       ``top_correlations`` computes it. The row names the first column of
       the pair; the detail names the second and gives the correlation.
+    - ``missing together``: a pair of columns whose missing rows have a
+      correlation of ``min_missing_together`` or more (positive only), as
+      ``top_missing_together`` computes it. The row names the first column
+      of the pair; the detail names the second and gives the correlation
+      and the rows where both are missing.
 
     The table is long, with a plain 0..n index: ``column``, ``check`` and
     ``detail``, the numbers behind the finding (the value, its rows, its
@@ -80,6 +87,7 @@ def findings(
     rows += _similar_levels(df)
     rows += _duplicate_columns(df)
     rows += _strong_correlations(df, min_correlation)
+    rows += _missing_together(df, min_missing_together)
     table = pd.DataFrame(rows, columns=["column", "check", "detail"], dtype="object")
     if table.empty:
         print("No findings.")
@@ -228,6 +236,25 @@ def _strong_correlations(df: pl.DataFrame, min_correlation: float) -> list[tuple
         if abs(correlation) >= min_correlation:
             detail = f"correlation {_value_text(correlation)} with {column_b!r}"
             rows.append((column_a, "strong correlation", detail))
+    return rows
+
+
+def _missing_together(df: pl.DataFrame, min_missing_together: float) -> list[tuple]:
+    """The missing together findings: pairs of columns whose missing rows correlate at min_missing_together or more.
+
+    Positive only: a pair where one column is filled when the other is not
+    is left out. The correlation is that of top_missing_together, over all
+    rows. Pairs come in dataset order, by their first column, then their
+    second.
+    """
+    rows = []
+    for column_a, column_b, correlation, n_both in _missing_pairs(df).itertuples(index=False):
+        if correlation >= min_missing_together:
+            detail = (
+                f"correlation {_value_text(correlation)} with {column_b!r}, "
+                f"both missing {_rows_text(n_both, len(df))}"
+            )
+            rows.append((column_a, "missing together", detail))
     return rows
 
 

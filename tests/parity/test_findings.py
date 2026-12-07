@@ -45,6 +45,8 @@ def test_with_pandas_lines_rewrites_the_polars_line():
         ("duplicate_columns", {}),  # an integer and a float, strings, booleans and dates
         ("strong_correlation", {}),
         ("strong_correlation", {"min_correlation": 0.85}),
+        ("missing_together", {}),
+        ("missing_together", {"min_missing_together": 0.85}),
         ("nothing_to_find", {}),
         ("all_missing_column", {}),
         ("empty", {}),

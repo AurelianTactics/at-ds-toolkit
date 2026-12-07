@@ -319,3 +319,39 @@ def strong_correlation_found():
             ("x", "strong correlation", "correlation -0.912 with 'down'"),
         ]
     )
+
+
+# --- missing together --------------------------------------------------------
+
+# Twenty rows. For two columns missing in n_a and n_b rows, both in n_both,
+# the correlation of their missing rows is
+# (20 * n_both - n_a * n_b) / sqrt(n_a * (20 - n_a) * n_b * (20 - n_b)).
+# - "device": missing in rows 0 to 3 (4 rows).
+# - "version": missing in the same 4 rows: (80 - 16) / 64 = 1.0 with
+#   "device", both missing in 4 of 20 rows (20.0%): found.
+# - "screen": missing in rows 0 to 4 (5 rows): (80 - 20) / sqrt(4800) =
+#   0.866 with "device" and with "version": a near miss (found with
+#   min_missing_together=0.85).
+# - "survey": present in rows 0 to 3 only, missing in the other 16: -1.0
+#   with "device" and with "version", a strong negative: a near miss, as
+#   only a positive value counts. It is mostly missing (16 of 20 rows, 80.0%).
+MISSING_TOGETHER = {
+    "device": [None] * 4 + ["ios", "android"] * 8,
+    "version": [None] * 4 + ["v1", "v2"] * 8,
+    "screen": [None] * 5 + ["small", "large", "medium"] * 5,
+    "survey": ["yes", "no", "yes", "no"] + [None] * 16,
+}
+
+
+def missing_together_found():
+    """The findings of MISSING_TOGETHER, worked by hand above."""
+    return findings_table(
+        [
+            ("survey", "mostly missing", "missing in 16 of 20 rows (80.0%)"),
+            (
+                "device",
+                "missing together",
+                "correlation 1.0 with 'version', both missing in 4 of 20 rows (20.0%)",
+            ),
+        ]
+    )
