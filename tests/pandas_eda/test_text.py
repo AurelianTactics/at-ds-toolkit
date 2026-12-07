@@ -39,6 +39,13 @@ def test_text_length_summary_column_of_strings_and_other_values_raises():
         pandas_eda.text_length_summary(df, ["note"])
 
 
+def test_text_length_summary_column_of_categories_raises():
+    df = pd.DataFrame({"note": pd.Categorical(["late", "lost"])})
+
+    with pytest.raises(ValueError, match="'note' is not a text column"):
+        pandas_eda.text_length_summary(df, ["note"])
+
+
 def test_text_length_summary_displays_column_names_as_a_column_rounded_to_3_decimals(
     notes_pd, notes_lengths_display, every_column_printed, capsys
 ):
