@@ -19,7 +19,7 @@ import pandas as pd  # noqa: E402
 import polars as pl  # noqa: E402
 import pytest  # noqa: E402
 
-from data import correlations, missing, summaries, target  # noqa: E402
+from data import correlations, missing, summaries, target, text  # noqa: E402
 from data.correlations import GAPS, RANKED  # noqa: E402
 from data.distributions import JOBS, WIDE  # noqa: E402
 from data.missing import SENTINELS  # noqa: E402
@@ -38,6 +38,7 @@ from data.pii import (  # noqa: E402
 )
 from data.summaries import LEVELS, NUMBERS, PASSENGERS, SIZE_ORDER, SIZES  # noqa: E402
 from data.target import AWKWARD, BY_TARGET, EMPTY_BUCKET, GAMES, NEGATIVE_ZERO, RATES, SEGMENTS  # noqa: E402
+from data.text import NOTES  # noqa: E402
 
 CHURN_CSV = Path(__file__).parent.parent / "data" / "customer_churn.csv"
 
@@ -544,3 +545,34 @@ def by_deck_display():
 def segment_table():
     """Build an expected target rate by segment table from segment names and hand-worked rows."""
     return target.segment_table
+
+
+# --- text --------------------------------------------------------------------
+
+
+@pytest.fixture
+def notes_pd():
+    return pd.DataFrame(NOTES)
+
+
+@pytest.fixture
+def notes_pl():
+    return pl.DataFrame(NOTES)
+
+
+@pytest.fixture
+def notes_lengths():
+    """The text length summary of NOTES' "note", "tag" and "reply", worked by hand in data/text.py."""
+    return text.notes_lengths()
+
+
+@pytest.fixture
+def notes_lengths_display():
+    """The text length summary of NOTES' "note", "tag" and "reply" as displayed, worked by hand in data/text.py."""
+    return text.notes_lengths_display()
+
+
+@pytest.fixture
+def length_table():
+    """Build an expected text_length_summary table from {column name: [n, n_unique, chars_min, ...]}."""
+    return text.length_table
