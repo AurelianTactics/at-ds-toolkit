@@ -7,7 +7,7 @@ from IPython.display import display
 from scipy.cluster.hierarchy import leaves_list, linkage
 from scipy.spatial.distance import squareform
 
-from ._helpers import _display_form, _numeric_columns
+from ._helpers import _correlation_pairs, _display_form
 
 
 def top_correlations(df: pd.DataFrame, n: int = 10, method: str = "pearson") -> pd.DataFrame:
@@ -99,25 +99,3 @@ def _clustered_order(pairs: pd.DataFrame, names: list[str]) -> list[str]:
     tree = linkage(squareform(distance.to_numpy()), method="average")
     return [names[i] for i in leaves_list(tree)]
 
-
-def _correlation_pairs(df: pd.DataFrame, method: str) -> pd.DataFrame:
-    """The correlation of each pair of numeric columns, in dataset order.
-
-    ``method`` is "pearson" or "spearman"; any other raises a ValueError.
-    One row per pair (``column_a`` before ``column_b`` in ``df``), from the
-    rows where both values are present (pandas ranks within them for
-    Spearman). Pairs whose correlation is
-    undefined (NaN), including every pair with a constant column, are left out.
-    """
-    if method not in ("pearson", "spearman"):
-        raise ValueError(f"method must be 'pearson' or 'spearman', not {method!r}.")
-    matrix = df[_numeric_columns(df)].corr(method=method)
-    names = list(matrix.columns)
-    rows = []
-    for i, column_a in enumerate(names):
-        for column_b in names[i + 1 :]:
-            correlation = matrix.loc[column_a, column_b]
-            if not pd.isna(correlation):
-                rows.append((column_a, column_b, correlation))
-    pairs = pd.DataFrame(rows, columns=["column_a", "column_b", "correlation"])
-    return pairs.astype({"correlation": "float64"})

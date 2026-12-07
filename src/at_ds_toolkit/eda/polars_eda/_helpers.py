@@ -10,6 +10,10 @@ import polars.selectors as cs
 OTHER = "(other)"
 MISSING = "(missing)"
 
+# The polars code of each period of the dates functions. polars starts a
+# "1w" week on Monday.
+PERIOD_CODES = {"day": "1d", "week": "1w", "month": "1mo", "quarter": "1q", "year": "1y"}
+
 
 def _n_missing(column: pl.Series) -> int:
     """Count the missing values in a column: nulls, plus NaNs in float columns."""
@@ -297,3 +301,173 @@ def _is_plain_index(index: pd.Index) -> bool:
         and index.name is None
         and index.equals(pd.RangeIndex(len(index)))
     )
+
+
+def _cramers_v(counts) -> float:
+    """Cramér's V of a table of counts, the levels of one column against the levels of another.
+
+    counts holds the rows at each pair of levels: one row per level of the
+    first column, one column per level of the second (a pandas DataFrame or
+    a 2-D numpy array, as in the pandas module). Levels with no rows are
+    left out first. Chi-square is the sum of (observed - expected)^2 /
+    expected, where expected is the row's total times the column's total
+    over all rows. V = sqrt(chi-square / (rows * (k - 1))), where k is the
+    smaller of the numbers of levels on the two sides, with no bias
+    correction. Returns a float from 0 to 1; fewer than two levels left on
+    either side scores 0.
+    """
+    observed = np.asarray(counts)
+    observed = observed[observed.sum(axis=1) > 0][:, observed.sum(axis=0) > 0]
+    if min(observed.shape) < 2:
+        return 0.0
+    row_totals = observed.sum(axis=1)
+    column_totals = observed.sum(axis=0)
+    n_rows = observed.sum()
+    expected = np.outer(row_totals, column_totals) / n_rows
+    chi_square = ((observed - expected) ** 2 / expected).sum()
+    return float(np.sqrt(chi_square / (n_rows * (min(observed.shape) - 1))))
+
+
+def _check_target(df: pl.DataFrame, target: str) -> None:
+    """Raise a ValueError unless target is a column of df that holds only 0/1 or True/False.
+
+    Missing values aside: the target must be boolean, or integers or floats
+    that are all 0 or 1. The error names the target. NaN must already be
+    null (see _missing_values_as_in_pandas).
+    """
+    _check_columns_exist(df, [target])
+    values = df[target].drop_nulls()
+    if values.dtype.is_integer() or values.dtype.is_float():
+        binary = ((values == 0) | (values == 1)).all()
+    else:
+        binary = values.dtype in (pl.Boolean, pl.Null)
+    if not binary:
+        raise ValueError(f"Target {target!r} must hold only 0/1 integers or True/False.")
+
+
+def _rows_with_known_target(df: pl.DataFrame, target: str) -> pl.DataFrame:
+    """Return the rows of df where target is known, with target as 0/1 integers.
+
+    So the target's sum counts the positive class. Check the target with
+    _check_target first.
+    """
+    known = df.filter(pl.col(target).is_not_null())
+    return known.with_columns(pl.col(target).cast(pl.Int64))
+
+
+def _categorical_and_numeric_columns(df: pl.DataFrame) -> list[str]:
+    """Name the columns that can be features or a segment, in column order.
+
+    These are the categorical and numeric columns; datetimes are left out.
+    """
+    usable = _categorical_columns(df) + _numeric_columns(df)
+    return [name for name in df.columns if name in usable]
+
+
+def _target_features(df: pl.DataFrame, target: str, columns: list[str] | None) -> list[str]:
+    """Name the features to show against target.
+
+    By default, every categorical and numeric column other than target, in
+    column order; datetime columns are never features. With ``columns``,
+    those features, after checking each is one of them.
+    """
+    features = [name for name in _categorical_and_numeric_columns(df) if name != target]
+    if columns is None:
+        return features
+    _check_columns(df, columns, features, "categorical or numeric feature")
+    return list(columns)
+
+
+def _level_counts(target: pl.Series, row_levels: pl.Series, order: list[str]) -> pd.DataFrame:
+    """Count the rows (n) and positive-class rows (n_positive) at each level.
+
+    target holds 0/1 integers and row_levels each row's level, in the same
+    row order. Counted in polars; returned as a pandas DataFrame with one
+    row per level of order, in that order. A level with no rows gets 0.
+    """
+    rows = pl.DataFrame({"level": row_levels, "target": target})
+    counts = rows.group_by("level").agg(n=pl.len(), n_positive=pl.col("target").sum())
+    levels = pl.DataFrame({"level": order}, schema={"level": pl.String})
+    counts = levels.join(counts, on="level", how="left", maintain_order="left").fill_null(0)
+    return pd.DataFrame(
+        {"n": counts["n"].to_numpy(), "n_positive": counts["n_positive"].to_numpy()},
+        index=pd.Index(order, name="level"),
+    ).astype("int64")
+
+
+def _check_period(period: str) -> None:
+    """Raise a ValueError unless period is one of the periods of PERIOD_CODES.
+
+    These are day, week, month, quarter and year. The error names the
+    period and lists the ones allowed.
+    """
+    if period not in PERIOD_CODES:
+        raise ValueError(f"Period {period!r} is not one of {', '.join(PERIOD_CODES)}.")
+
+
+def _check_date_column(df: pl.DataFrame, column: str) -> None:
+    """Raise a ValueError unless column is a column of df that holds dates (Date or Datetime).
+
+    Text that looks like dates is never guessed at: the error says to parse
+    it first.
+    """
+    _check_columns_exist(df, [column])
+    dtype = df.schema[column]
+    if not (dtype == pl.Date or dtype == pl.Datetime):
+        raise ValueError(
+            f"Column {column!r} is not a date column; parse it into dates first, "
+            "such as with str.to_date."
+        )
+
+
+def _counts_per_period(dates: pl.Series, period_code: str, groups: pl.Series, order: list[str]) -> pd.DataFrame:
+    """Count the rows of each group in each period of dates, in polars.
+
+    dates holds no missing values; groups holds each row's group, in the
+    same row order, and order lists the groups. Returns a pandas DataFrame
+    with one row per period from the first to the last, indexed by its first
+    day (``period``), and one column per group of order; a period or group
+    with no rows gets 0.
+    """
+    # A date's period starts on the first day of its period (Monday for a week).
+    starts = dates.cast(pl.Date).dt.truncate(period_code)
+    all_starts = pl.date_range(starts.min(), starts.max(), interval=period_code, eager=True)
+    rows = pl.DataFrame({"period": starts, "group": groups})
+    counts = {}
+    for group in order:
+        in_group = rows.filter(pl.col("group") == group)["period"].value_counts()
+        in_group = all_starts.to_frame("period").join(in_group, on="period", how="left", maintain_order="left")
+        counts[group] = in_group["count"].fill_null(0).to_numpy()
+    index = pd.DatetimeIndex(pd.to_datetime(all_starts.to_list()), name="period")
+    return pd.DataFrame(counts, index=index).astype("int64")
+
+
+def _correlation_pairs(df: pl.DataFrame, method: str = "pearson") -> pd.DataFrame:
+    """The correlation of each pair of numeric columns, in dataset order.
+
+    ``method`` is "pearson" or "spearman"; any other raises a ValueError.
+    Computed in polars on all rows. One row per pair (``column_a`` before
+    ``column_b`` in ``df``), from the rows where both values are present:
+    ``pl.corr`` skips rows with a null, so NaN is turned into null first.
+    For Spearman, the pair's rows with a null are dropped and each column is
+    ranked within the rest, ties sharing their average rank, as pandas does.
+    Pairs whose correlation is undefined (NaN, or None when no rows
+    overlap), including every pair with a constant column, are left out.
+    Returned as a pandas DataFrame.
+    """
+    if method not in ("pearson", "spearman"):
+        raise ValueError(f"method must be 'pearson' or 'spearman', not {method!r}.")
+    names = _numeric_columns(df)
+    # Turn NaN into missing (null) so polars matches pandas.
+    numeric = df.select(names).with_columns(cs.float().fill_nan(None))
+    rows = []
+    for i, column_a in enumerate(names):
+        for column_b in names[i + 1 :]:
+            pair = numeric.select(column_a, column_b)
+            if method == "spearman":
+                pair = pair.drop_nulls().with_columns(pl.all().rank("average"))
+            correlation = pair.select(pl.corr(column_a, column_b)).item()
+            if not pd.isna(correlation):
+                rows.append((column_a, column_b, correlation))
+    table = pd.DataFrame(rows, columns=["column_a", "column_b", "correlation"])
+    return table.astype({"correlation": "float64"})
