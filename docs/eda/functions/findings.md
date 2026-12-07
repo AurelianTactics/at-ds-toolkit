@@ -5,11 +5,14 @@ Part of the [function catalogue](index.md), which states the rules these entries
 ## `findings`
 
 ```python
-findings(df, near_constant_pct=99, mostly_missing_pct=50, sentinels=None, max_distinct=10)
+findings(df, target=None, leakage_auc=0.95, leakage_cramers_v=0.9, min_level_rows=100, level_ratio=2,
+         top_n=10, n_buckets=10, near_constant_pct=99, mostly_missing_pct=50, sentinels=None, max_distinct=10)
 ```
 
 Shows (in display form, with no index column added, every `detail` whole) and returns one long table of findings with a plain 0..n index: `column`, `check` and `detail`. Rows come in the order of the checks below, then in column order:
 
+- `possible leakage` (with a `target` only): a feature's `auc` is `leakage_auc` or more, or 1 - `leakage_auc` or less, or its `cramers_v` is `leakage_cramers_v` or more, each scored as [`rank_features`](target.md#rank_features) scores it. The `detail` gives each score that set it off, with its threshold, such as `cramers_v 1.0 (0.9 or more)`.
+- `level far from baseline` (with a `target` only): a feature has a level of [`target_rate_table`](target.md#target_rate_table), formed with `top_n` and `n_buckets` (`(other)` and `(missing)` included), of `min_level_rows` rows or more whose target rate is `level_ratio` times the baseline or more, or the baseline divided by `level_ratio` or less. One row per feature: the `detail` names the far level farthest from the baseline as a ratio (its rate over the baseline, or the baseline over its rate, whichever is larger, so a rate of 0 is the farthest; the first in level order on a tie), with its target rate, the baseline and its rows, and says how many more levels qualify, such as `level '(missing)' has a target rate of 0.0 against a baseline of 0.232, in 3,841 of 5,000 rows (76.8%); 4 more levels qualify`. A target with a single class has no far level.
 - `constant`: the column has a single distinct non-missing value.
 - `near constant`: the column's most frequent value fills `near_constant_pct` percent of all rows or more (ties go to the value that sorts first as text). A constant column is not reported here as well.
 - `mostly missing`: `mostly_missing_pct` percent of the column's rows or more are missing (null or NaN).
@@ -17,6 +20,8 @@ Shows (in display form, with no index column added, every `detail` whole) and re
 - `few distinct values`: a numeric column has 3 to `max_distinct` distinct values. The `detail` gives the line of code, in the package's own library, that would treat it as a categorical column.
 
 Each `detail` gives the numbers behind the finding (the value, its rows, its percent of all rows), such as `value -999.0 in 195 of 5,000 rows (3.9%)`, with numbers rounded to 3 decimals and percents to 1, so the text is the same in both packages; only the line of code differs.
+
+`target` follows the rules of [`target_rate_table`](target.md#target_rate_table): a binary 0/1 or True/False column, or a ValueError naming it; rows with a missing target are left out of the two target checks, and the target is never reported as a feature. With no `target`, the two target checks are skipped and a line printed before the table says so.
 
 When nothing is found it prints `No findings.` and returns the empty table. Only reports: `df` is not changed.
 
