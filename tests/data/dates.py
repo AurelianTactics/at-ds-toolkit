@@ -116,3 +116,103 @@ def signups_by_month_and_plan():
 def no_rows_table():
     """The empty counts table without a segment: column n, no periods."""
     return counts_table([], [])
+
+
+# --- plot_target_rate_over_time ----------------------------------------------
+
+# Nine customers, "churned" the target. "signed_up" is missing in row 4 and
+# "churned" in rows 5 and 8, so six rows are plotted: 0 1 2 3 6 7, three of
+# them churned. Nothing falls in February. Over the seven rows with a known
+# target (row 4 too, which has no date), four churned: the baseline is 4/7.
+CHURNS = {
+    "signed_up": [
+        date(2024, 1, 1),  # Monday, churned
+        date(2024, 1, 3),  # Wednesday
+        date(2024, 1, 7),  # Sunday
+        date(2024, 1, 8),  # Monday, churned
+        None,  # churned, no date
+        date(2024, 1, 8),  # no target
+        date(2024, 3, 30),  # Saturday, churned
+        date(2024, 4, 2),  # Tuesday
+        date(2024, 4, 2),  # no target
+    ],
+    "churned": [1, 0, 0, 1, 1, None, 1, 0, None],
+    "plan": ["basic", "pro", "basic", "pro", "pro", "basic", "gold", "pro", "basic"],
+}
+
+# CHURNS' target as text, which is not a binary target.
+CHURN_WORDS = {"signed_up": [date(2024, 1, 1), date(2024, 1, 3)], "churned": ["yes", "no"]}
+
+
+def rates_table(period_starts: list[str], n: list[int], n_positive: list[int]) -> pd.DataFrame:
+    """Build an expected target rate over time table, indexed by period.
+
+    n and n_positive as given; target_rate is n_positive / n, missing where n is 0.
+    """
+    table = pd.DataFrame(
+        {"n": n, "n_positive": n_positive},
+        index=pd.DatetimeIndex(period_starts, name="period"),
+    ).astype("int64")
+    rates = [positive / rows if rows > 0 else float("nan") for positive, rows in zip(n_positive, n)]
+    table["target_rate"] = pd.Series(rates, index=table.index, dtype="float64")
+    return table
+
+
+def churns_by_day_first_four():
+    """The first four rows of CHURNS by day.
+
+    Jan 1 (churned), 3, 7 and 8 (churned) have one row each; Jan 2, 4, 5
+    and 6 have none, so their target rate is missing.
+    """
+    days = [f"2024-01-0{day}" for day in range(1, 9)]
+    return rates_table(days, [1, 0, 1, 0, 0, 0, 1, 1], [1, 0, 0, 0, 0, 0, 0, 1])
+
+
+def churns_by_week():
+    """CHURNS by week, weeks starting on Monday, rows 4, 5 and 8 left out.
+
+    - week of Jan 1 (Mon Jan 1 to Sun Jan 7): rows 0 (churned), 1, 2 -> n 3, n_positive 1
+    - week of Jan 8: row 3 (churned) -> 1, 1 (row 5 has no target)
+    - weeks of Jan 15 to Mar 18: none -> 0, 0, target rate missing
+    - week of Mar 25: row 6 (churned), Sat Mar 30 -> 1, 1
+    - week of Apr 1: row 7, Tue Apr 2 -> 1, 0 (row 8 has no target)
+    """
+    weeks = [
+        "2024-01-01", "2024-01-08", "2024-01-15", "2024-01-22", "2024-01-29",
+        "2024-02-05", "2024-02-12", "2024-02-19", "2024-02-26",
+        "2024-03-04", "2024-03-11", "2024-03-18", "2024-03-25", "2024-04-01",
+    ]  # fmt: skip
+    return rates_table(
+        weeks,
+        [3, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1],
+        [1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0],
+    )
+
+
+def churns_by_month():
+    """CHURNS by month.
+
+    January rows 0-3 (two churned) -> 4, 2; February none -> 0, 0, target
+    rate missing; March row 6 (churned) -> 1, 1; April row 7 -> 1, 0.
+    """
+    return rates_table(["2024-01-01", "2024-02-01", "2024-03-01", "2024-04-01"], [4, 0, 1, 1], [2, 0, 1, 0])
+
+
+def churns_by_quarter():
+    """CHURNS by quarter: Q1 rows 0-3 and 6 (three churned) -> 5, 3; Q2 row 7 -> 1, 0."""
+    return rates_table(["2024-01-01", "2024-04-01"], [5, 1], [3, 0])
+
+
+def churns_by_year():
+    """CHURNS by year: the six plotted rows, three churned, all in 2024."""
+    return rates_table(["2024-01-01"], [6], [3])
+
+
+def churns_first_three_by_month():
+    """The first three rows of CHURNS by month: one period, January, rows 0 (churned), 1, 2 -> 3, 1."""
+    return rates_table(["2024-01-01"], [3], [1])
+
+
+def no_rates_table():
+    """The empty target rate over time table: n, n_positive and target_rate, no periods."""
+    return rates_table([], [], [])

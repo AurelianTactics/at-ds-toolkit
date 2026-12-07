@@ -48,6 +48,7 @@ Each topic module has one page, with one entry per function: its signature, then
 ## [`dates`](dates.md)
 
 - [`plot_counts_over_time`](dates.md#plot_counts_over_time): the number of rows in each period of a date column, as a line plot and a table.
+- [`plot_target_rate_over_time`](dates.md#plot_target_rate_over_time): the target rate and the rows in each period of a date column, as a line over the baseline, bars, and a table.
 
 ## [`target`](target.md)
 

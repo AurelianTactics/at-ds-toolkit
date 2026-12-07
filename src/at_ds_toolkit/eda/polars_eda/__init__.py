@@ -13,7 +13,7 @@ from .summaries import cross_table
 from .summaries import similar_levels
 from .correlations import top_correlations, plot_correlation_heatmap
 from .distributions import plot_numeric_distributions, plot_categorical_distributions
-from .dates import plot_counts_over_time
+from .dates import plot_counts_over_time, plot_target_rate_over_time
 from .target import target_summary
 from .target import (
     plot_numeric_by_target,
@@ -42,6 +42,7 @@ __all__ = [
     "plot_numeric_distributions",
     "plot_categorical_distributions",
     "plot_counts_over_time",
+    "plot_target_rate_over_time",
     "target_summary",
     "plot_numeric_by_target",
     "target_rate_table",
