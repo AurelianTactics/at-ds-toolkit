@@ -136,11 +136,12 @@ def planted_sentinels_found():
 # --- nothing to find, and an all-missing column --------------------------------
 
 # Twelve rows in which no check finds anything: every column has 12
-# distinct values, none missing, and none is a sentinel.
+# distinct values, none missing, and none is a sentinel. "x" is shuffled so
+# that it is not a strong correlation with "id" (0.140).
 NOTHING_TO_FIND = {
     "id": list(range(1, 13)),
     "name": ["Ann", "Bob", "Cy", "Di", "Ed", "Flo", "Gus", "Hal", "Ivy", "Jo", "Kai", "Lu"],
-    "x": [0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5, 8.5, 9.5, 10.5, 11.5],
+    "x": [6.5, 0.5, 9.5, 3.5, 11.5, 2.5, 7.5, 1.5, 10.5, 5.5, 4.5, 8.5],
 }
 
 # Four rows.
@@ -173,12 +174,13 @@ def all_missing_column_found():
 #   values, found at the default max_distinct=10 (not with max_distinct=9).
 # - "binary" (int): 0 and 1, only 2 distinct values: a near miss.
 # - "count" (int): 0 to 10, with 0 twice: 11 distinct values, a near miss.
+#   Shuffled so that it is not a strong correlation with "stars" (0.121).
 # - "grade" (string): 3 distinct values, but not numeric.
 FEW_DISTINCT = {
     "rating": [1, 2, 3] * 4,
     "stars": [0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0, float("nan"), float("nan")],
     "binary": [0, 1] * 6,
-    "count": list(range(11)) + [0],
+    "count": [3, 8, 0, 5, 10, 1, 7, 2, 9, 4, 6, 0],
     "grade": ["a", "b", "c"] * 4,
 }
 
@@ -253,6 +255,8 @@ def similar_levels_found():
 # - "flag" (boolean): True and False, six times each.
 # - "flag_number" (int): 1 and 0 in the same rows. Python takes True for 1,
 #   but a boolean is categorical and an integer numeric: a near miss.
+# "amount" and "amount_float" are also a strong correlation (1.0), found by
+# that check after the duplicates.
 # - "signed_up" (dates): twelve days of January 2024.
 # - "signed_up_copy" (dates): the same: found.
 DUPLICATE_COLUMNS = {
@@ -275,5 +279,43 @@ def duplicate_columns_found():
             ("amount_float", "duplicate column", "same values and missing rows as 'amount'"),
             ("city_copy", "duplicate column", "same values and missing rows as 'city'"),
             ("signed_up_copy", "duplicate column", "same values and missing rows as 'signed_up'"),
+            ("amount", "strong correlation", "correlation 1.0 with 'amount_float'"),
+        ]
+    )
+
+
+# --- strong correlation ------------------------------------------------------
+
+# Twelve rows, each numeric column with 12 distinct values. Two patterns
+# that sum to 0 and are uncorrelated with "x" and with each other:
+# e = 1, -1, -1, 1 three times (its squares sum to 12) and
+# f = 1, -1, -1, 1, -2, 2, 2, -2, 1, -1, -1, 1 (its squares sum to 24).
+# The squares of "x" about its mean sum to 143, so for a column
+# a * x + b * pattern the correlation with "x" is
+# a * sqrt(143) / sqrt(a**2 * 143 + b**2 * (sum of the pattern's squares)).
+# - "x": 1 to 12.
+# - "up": 10 * x + 11 * e. sqrt(14300 / (14300 + 1452)) = 0.953 with "x": found.
+# - "noisy": x + 1.25 * f. sqrt(143 / (143 + 37.5)) = 0.890 with "x": a near
+#   miss (found with min_correlation=0.85).
+# - "down": -10 * x + 11 * f. -sqrt(14300 / (14300 + 2904)) = -0.912 with
+#   "x": found, as the sign does not count.
+# The other pairs, from the same sums: "up" with "noisy" 1430 /
+# sqrt(15752 * 180.5) = 0.848; "up" with "down" -14300 / sqrt(15752 * 17204)
+# = -0.869 (found with min_correlation=0.85); "noisy" with "down" -1100 /
+# sqrt(180.5 * 17204) = -0.624.
+STRONG_CORRELATION = {
+    "x": list(range(1, 13)),
+    "up": [21, 9, 19, 51, 61, 49, 59, 91, 101, 89, 99, 131],
+    "noisy": [2.25, 0.75, 1.75, 5.25, 2.5, 8.5, 9.5, 5.5, 10.25, 8.75, 9.75, 13.25],
+    "down": [1, -31, -41, -29, -72, -38, -48, -102, -79, -111, -121, -109],
+}
+
+
+def strong_correlation_found():
+    """The findings of STRONG_CORRELATION, worked by hand above."""
+    return findings_table(
+        [
+            ("x", "strong correlation", "correlation 0.953 with 'up'"),
+            ("x", "strong correlation", "correlation -0.912 with 'down'"),
         ]
     )

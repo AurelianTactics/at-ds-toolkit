@@ -110,6 +110,29 @@ def test_findings_names_a_column_with_the_same_values_and_missing_rows_as_an_ear
     pd.testing.assert_frame_equal(table, duplicate_columns_found)
 
 
+# --- strong correlation ------------------------------------------------------
+
+
+def test_findings_names_a_pair_of_numeric_columns_correlated_at_0_9_or_more_either_sign(
+    strong_correlation_pd, strong_correlation_found
+):
+    table = pandas_eda.findings(strong_correlation_pd)
+
+    pd.testing.assert_frame_equal(table, strong_correlation_found)
+
+
+def test_findings_min_correlation_moves_the_threshold(strong_correlation_pd):
+    table = pandas_eda.findings(strong_correlation_pd, min_correlation=0.85)
+
+    assert table["detail"].tolist() == [
+        "correlation 0.953 with 'up'",
+        "correlation 0.89 with 'noisy'",
+        "correlation -0.912 with 'down'",
+        "correlation -0.869 with 'down'",
+    ]
+    assert table["column"].tolist() == ["x", "x", "x", "up"]
+
+
 # --- the table ---------------------------------------------------------------
 
 

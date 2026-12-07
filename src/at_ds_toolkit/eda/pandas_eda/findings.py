@@ -3,7 +3,13 @@
 import pandas as pd
 from IPython.display import display
 
-from ._helpers import _categorical_columns, _numeric_columns, _similar_levels_of_column, _top_counts
+from ._helpers import (
+    _categorical_columns,
+    _correlation_pairs,
+    _numeric_columns,
+    _similar_levels_of_column,
+    _top_counts,
+)
 
 # The sentinels looked for when the caller names none.
 DEFAULT_SENTINELS = [-999, 9999, "", "NA", "null", "none", "?", "unknown"]
@@ -15,6 +21,7 @@ def findings(
     mostly_missing_pct: float = 50,
     sentinels: list | None = None,
     max_distinct: int = 10,
+    min_correlation: float = 0.9,
 ) -> pd.DataFrame:
     """Display and return the findings of a dataset: one row per finding, for the owner to look at first.
 
@@ -45,6 +52,10 @@ def findings(
       missing in the same rows, as an earlier column of the same kind
       (numeric, categorical or date). The detail names the first such
       earlier column. A column with every value missing is left out.
+    - ``strong correlation``: a pair of numeric columns has a Pearson
+      correlation of ``min_correlation`` or more, either sign, as
+      ``top_correlations`` computes it. The row names the first column of
+      the pair; the detail names the second and gives the correlation.
 
     The table is long, with a plain 0..n index: ``column``, ``check`` and
     ``detail``, the numbers behind the finding (the value, its rows, its
@@ -63,6 +74,7 @@ def findings(
     rows += _few_distinct_values(df, max_distinct)
     rows += _similar_levels(df)
     rows += _duplicate_columns(df)
+    rows += _strong_correlations(df, min_correlation)
     table = pd.DataFrame(rows, columns=["column", "check", "detail"], dtype="object")
     if table.empty:
         print("No findings.")
@@ -199,6 +211,21 @@ def _same_values(a: pd.Series, b: pd.Series) -> bool:
     """True when a and b are missing in the same rows and hold equal values in the others."""
     missing = a.isna()
     return missing.equals(b.isna()) and a[~missing].tolist() == b[~missing].tolist()
+
+
+def _strong_correlations(df: pd.DataFrame, min_correlation: float) -> list[tuple]:
+    """The strong correlation findings: pairs of numeric columns correlated at min_correlation or more, either sign.
+
+    Pearson, from the rows where both values are present, as
+    top_correlations computes it. Pairs come in dataset order, by their
+    first column, then their second.
+    """
+    rows = []
+    for column_a, column_b, correlation in _correlation_pairs(df).itertuples(index=False):
+        if abs(correlation) >= min_correlation:
+            detail = f"correlation {_value_text(correlation)} with {column_b!r}"
+            rows.append((column_a, "strong correlation", detail))
+    return rows
 
 
 def _value_text(value) -> str:
