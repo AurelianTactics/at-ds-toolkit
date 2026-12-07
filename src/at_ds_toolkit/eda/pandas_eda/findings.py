@@ -1,9 +1,21 @@
 """Findings of a pandas DataFrame: what deserves attention first."""
 
+import numpy as np
 import pandas as pd
 from IPython.display import display
 
-from ._helpers import _categorical_columns, _numeric_columns, _top_counts
+from ._helpers import (
+    _auc,
+    _categorical_columns,
+    _check_target,
+    _column_levels,
+    _cramers_v,
+    _level_counts,
+    _numeric_columns,
+    _rows_with_known_target,
+    _target_features,
+    _top_counts,
+)
 
 # The sentinels looked for when the caller names none.
 DEFAULT_SENTINELS = [-999, 9999, "", "NA", "null", "none", "?", "unknown"]
@@ -11,6 +23,11 @@ DEFAULT_SENTINELS = [-999, 9999, "", "NA", "null", "none", "?", "unknown"]
 
 def findings(
     df: pd.DataFrame,
+    target: str | None = None,
+    leakage_auc: float = 0.95,
+    leakage_cramers_v: float = 0.9,
+    top_n: int = 10,
+    n_buckets: int = 10,
     near_constant_pct: float = 99,
     mostly_missing_pct: float = 50,
     sentinels: list | None = None,
@@ -49,7 +66,13 @@ def findings(
     """
     if sentinels is None:
         sentinels = DEFAULT_SENTINELS
-    rows = _constant(df)
+    rows = []
+    if target is not None:
+        _check_target(df, target)
+        known = _rows_with_known_target(df, target)
+        features = _target_features(df, target, None)
+        rows += _possible_leakage(known, target, features, leakage_auc, leakage_cramers_v, top_n, n_buckets)
+    rows += _constant(df)
     rows += _near_constant(df, near_constant_pct)
     rows += _mostly_missing(df, mostly_missing_pct)
     rows += _possible_sentinels(df, sentinels)
@@ -62,6 +85,45 @@ def findings(
         with pd.option_context("display.max_colwidth", None):
             display(table)
     return table
+
+
+def _possible_leakage(
+    known: pd.DataFrame,
+    target: str,
+    features: list[str],
+    leakage_auc: float,
+    leakage_cramers_v: float,
+    top_n: int,
+    n_buckets: int,
+) -> list[tuple]:
+    """The possible leakage findings: features whose rank_features scores are too good, in column order.
+
+    known holds the rows with a known target, as 0/1 integers. A feature is
+    found when its auc is leakage_auc or more, or 1 - leakage_auc or less,
+    or its cramers_v is leakage_cramers_v or more, each score computed as
+    rank_features computes it, on the levels formed with top_n and
+    n_buckets. The detail gives each score that set it off and its
+    threshold.
+    """
+    numeric = _numeric_columns(known)
+    rows = []
+    for name in features:
+        row_levels, order = _column_levels(known, name, top_n, n_buckets)
+        counts = _level_counts(known[target], row_levels, order)
+        # The levels against the two classes: positive rows, then other-class rows.
+        by_class = np.column_stack([counts["n_positive"], counts["n"] - counts["n_positive"]])
+        cramers_v = _cramers_v(by_class)
+        auc = _auc(known[target], known[name]) if name in numeric else float("nan")
+        scores = []
+        if auc >= leakage_auc:
+            scores.append(f"auc {_value_text(auc)} ({_value_text(leakage_auc)} or more)")
+        if auc <= 1 - leakage_auc:
+            scores.append(f"auc {_value_text(auc)} ({_value_text(1 - leakage_auc)} or less)")
+        if cramers_v >= leakage_cramers_v:
+            scores.append(f"cramers_v {_value_text(cramers_v)} ({_value_text(leakage_cramers_v)} or more)")
+        if scores:
+            rows.append((name, "possible leakage", "; ".join(scores)))
+    return rows
 
 
 def _constant(df: pd.DataFrame) -> list[tuple]:

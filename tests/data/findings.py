@@ -12,6 +12,47 @@ def findings_table(rows):
     return pd.DataFrame(rows, columns=["column", "check", "detail"], dtype="object")
 
 
+# --- possible leakage --------------------------------------------------------
+
+# Twenty rows, target "churned": 0 in the first 10 rows, 1 in the last 10.
+# No level has 100 rows, so no level is far from the baseline.
+# Each numeric feature holds 1 to 20 once each. Its auc is the share of the
+# 100 (churned, not churned) pairs where the churned row's value is higher;
+# its 20 values make 10 buckets of 2 rows, 8 of them of one class only and 2
+# mixed, so its cramers_v is sqrt(8 / 10) = 0.894, just under 0.9.
+# - "score": not churned 1 to 9 and 14; churned 10 to 13 and 15 to 20. 14
+#   is higher than 4 churned values, so auc = 96 / 100 = 0.96: found.
+# - "near_score": not churned 1 to 9 and 16, above 6 churned values:
+#   auc 0.94, a near miss.
+# - "risk": the mirror of score, churned 1 to 9 and 14: auc 0.04, found.
+# - "near_risk": churned 1 to 9 and 16: auc 0.06, a near miss.
+# - "channel": "store" in the 10 rows not churned and 1 churned row, "web"
+#   in the other 9 churned rows. Two levels against two classes, so its
+#   cramers_v is the phi of the 2x2 table: (10 * 9 - 0 * 1) / sqrt(11 * 9 *
+#   10 * 10) = 90 / 99.499 = 0.905: found.
+# Within each class the features' values come in different orders, so no
+# two columns correlate at 0.9 or more.
+LEAKAGE = {
+    "churned": [0] * 10 + [1] * 10,
+    "score": [1, 2, 3, 4, 5, 6, 7, 8, 9, 14] + [10, 11, 12, 13, 15, 16, 17, 18, 19, 20],
+    "near_score": [16, 9, 8, 7, 6, 5, 4, 3, 2, 1] + [20, 19, 18, 17, 15, 14, 13, 12, 11, 10],
+    "risk": [15, 10, 16, 11, 17, 12, 18, 13, 19, 20] + [5, 1, 6, 2, 7, 3, 8, 4, 9, 14],
+    "near_risk": [20, 10, 19, 11, 18, 12, 17, 13, 15, 14] + [9, 16, 8, 1, 7, 2, 6, 3, 5, 4],
+    "channel": ["store"] * 10 + ["store"] + ["web"] * 9,
+}
+
+
+def leakage_found():
+    """The findings of LEAKAGE, worked by hand above."""
+    return findings_table(
+        [
+            ("score", "possible leakage", "auc 0.96 (0.95 or more)"),
+            ("risk", "possible leakage", "auc 0.04 (0.05 or less)"),
+            ("channel", "possible leakage", "cramers_v 0.905 (0.9 or more)"),
+        ]
+    )
+
+
 # --- constant ----------------------------------------------------------------
 
 # Ten rows.

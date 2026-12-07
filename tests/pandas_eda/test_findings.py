@@ -5,6 +5,35 @@ import pandas as pd
 from at_ds_toolkit.eda import pandas_eda
 
 
+# --- possible leakage --------------------------------------------------------
+
+
+def test_findings_names_a_feature_whose_auc_or_cramers_v_is_too_good_possible_leakage(
+    leakage_pd, leakage_found
+):
+    table = pandas_eda.findings(leakage_pd, "churned")
+
+    pd.testing.assert_frame_equal(table, leakage_found)
+
+
+def test_findings_leakage_auc_moves_both_auc_thresholds(leakage_pd):
+    table = pandas_eda.findings(leakage_pd, "churned", leakage_auc=0.93)
+
+    assert table["column"].tolist() == ["score", "near_score", "risk", "near_risk", "channel"]
+    assert table["detail"].tolist()[1] == "auc 0.94 (0.93 or more)"
+    assert table["detail"].tolist()[3] == "auc 0.06 (0.07 or less)"
+
+
+def test_findings_leakage_cramers_v_moves_the_threshold_and_the_detail_gives_every_score_set_off(
+    leakage_pd,
+):
+    table = pandas_eda.findings(leakage_pd, "churned", leakage_cramers_v=0.89)
+
+    assert table["column"].tolist() == ["score", "near_score", "risk", "near_risk", "channel"]
+    assert table["detail"].tolist()[0] == "auc 0.96 (0.95 or more); cramers_v 0.894 (0.89 or more)"
+    assert table["detail"].tolist()[1] == "cramers_v 0.894 (0.89 or more)"
+
+
 # --- constant ----------------------------------------------------------------
 
 

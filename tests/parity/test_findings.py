@@ -32,6 +32,8 @@ def test_with_pandas_lines_rewrites_the_polars_line():
 @pytest.mark.parametrize(
     ("frame", "options"),
     [
+        ("leakage", {"target": "churned"}),
+        ("leakage", {"target": "churned", "leakage_auc": 0.93, "leakage_cramers_v": 0.89}),
         ("constant", {}),
         ("near_constant", {}),
         ("near_constant", {"near_constant_pct": 98}),
