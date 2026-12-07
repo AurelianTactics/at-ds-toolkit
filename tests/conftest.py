@@ -21,7 +21,7 @@ import pytest  # noqa: E402
 
 from data import correlations, dates, missing, summaries, target, text  # noqa: E402
 from data.correlations import GAPS, RANKED  # noqa: E402
-from data.dates import NO_SIGNUPS, SIGNUP_TEXT, SIGNUP_TIMES, SIGNUPS  # noqa: E402
+from data.dates import CHURN_WORDS, CHURNS, NO_SIGNUPS, SIGNUP_TEXT, SIGNUP_TIMES, SIGNUPS  # noqa: E402
 from data.distributions import JOBS, WIDE  # noqa: E402
 from data.missing import SENTINELS  # noqa: E402
 from data.overview import CODES, ORDERS, PEOPLE  # noqa: E402
@@ -764,6 +764,57 @@ def signups_by_month_and_plan():
 def no_rows_counts_table():
     """The empty counts table without a segment, worked by hand in data/dates.py."""
     return dates.no_rows_table()
+
+
+@pytest.fixture
+def churns_pd():
+    """CHURNS, with signed_up as pandas datetimes at midnight; churned is 0.0/1.0 floats with NaN."""
+    return pd.DataFrame(CHURNS).astype({"signed_up": "datetime64[ns]"})
+
+
+@pytest.fixture
+def churns_pl():
+    """CHURNS, with signed_up a polars Date column; churned is integers with nulls."""
+    return pl.DataFrame(CHURNS)
+
+
+@pytest.fixture
+def churn_words_pd():
+    return pd.DataFrame(CHURN_WORDS).astype({"signed_up": "datetime64[ns]"})
+
+
+@pytest.fixture
+def churn_words_pl():
+    return pl.DataFrame(CHURN_WORDS)
+
+
+@pytest.fixture
+def rates_by_period():
+    """The target rates of CHURNS for each period, worked by hand in data/dates.py."""
+    return {
+        "week": dates.churns_by_week(),
+        "month": dates.churns_by_month(),
+        "quarter": dates.churns_by_quarter(),
+        "year": dates.churns_by_year(),
+    }
+
+
+@pytest.fixture
+def churns_by_day_first_four():
+    """The first four rows of CHURNS by day, worked by hand in data/dates.py."""
+    return dates.churns_by_day_first_four()
+
+
+@pytest.fixture
+def churns_first_three_by_month():
+    """The first three rows of CHURNS by month, a single period, worked by hand in data/dates.py."""
+    return dates.churns_first_three_by_month()
+
+
+@pytest.fixture
+def no_rates_table():
+    """The empty target rate over time table, worked by hand in data/dates.py."""
+    return dates.no_rates_table()
 
 
 # --- text --------------------------------------------------------------------
