@@ -15,6 +15,7 @@ from pathlib import Path
 import pandas as pd
 import polars as pl
 
+from at_ds_toolkit import modelling
 from at_ds_toolkit.eda import pandas_eda, polars_eda
 from at_ds_toolkit.eda.pandas_eda.pii import EMAIL as PII_EMAIL
 from at_ds_toolkit.eda.pandas_eda.pii import PHONE as PII_PHONE
@@ -274,3 +275,12 @@ def test_channel_and_offer_say_a_lot_together(churn_pd):
     # A discount on the web or a bundle in the store keeps customers; the other two cells lose them.
     assert max(low) < min(high)
     assert rates.max() - rates.min() >= 0.30
+
+
+def test_channel_and_offer_are_the_top_feature_pair(churn_pd):
+    # As the demo notebooks run it: without the text column and the key.
+    model_df = churn_pd.drop(columns=["support_note", "customer_id"])
+
+    table = modelling.top_feature_pairs(model_df, "churned")
+
+    assert table.loc[0, ["feature_a", "feature_b"]].tolist() == ["channel", "offer"]

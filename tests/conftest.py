@@ -1432,3 +1432,9 @@ def splits():
 @pytest.fixture
 def sliver_pd():
     return pd.DataFrame(SLIVER)
+
+
+@pytest.fixture
+def planted_pair_pd():
+    """1,000 seeded rows where colour and size predict churned only together."""
+    return pd.DataFrame(quick_models.planted_pair())

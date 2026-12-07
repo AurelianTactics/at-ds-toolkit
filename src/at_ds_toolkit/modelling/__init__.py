@@ -5,8 +5,9 @@ pass these functions a pandas sample. Uses the pandas EDA package's rules
 for targets, levels and display form, so both areas agree.
 """
 
-from .quick_models import best_single_splits
+from .quick_models import best_single_splits, top_feature_pairs
 
 __all__ = [
     "best_single_splits",
+    "top_feature_pairs",
 ]
