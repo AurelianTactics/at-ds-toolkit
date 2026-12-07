@@ -6,21 +6,21 @@ Part of the [reading guide](index.md), which explains the four parts of an entry
 
 **What it is**
 
-Draws a histogram of each numeric column: its values grouped into ranges, with a bar for the number of rows in each range. It shows where the values lie, which are common and which are rare. It answers "what shape does each numeric column have?"
+Draws a histogram of each numeric column: its values grouped into ranges, with a bar for the number of rows in each. It answers "what shape does each numeric column have, and where do its values lie?"
 
 **What to look for**
 
-- A long tail to one side (skew): a few rows far beyond the rest. Half of `income` is below 47,100, yet it runs out to about 393,000. Its mean then sits far from its median, as `numeric_summary` shows.
-- A spike at one value, apart from the rest: often a sentinel or a default. `income`'s `-999`s are a bar of 195 rows at the far left. Confirm the value with `level_counts`, then name it in `missing_summary`'s `na_values`.
-- A pile-up at the highest or lowest value: a cap or a floor. `tenure_months` has 88 rows at its highest value, 72.
-- More than one peak: the rows may mix groups that differ. `plot_numeric_by_target` shows whether the classes of the target sit in different peaks.
+- A long tail to one side (skew). Half of `income` is below 47,100, yet it runs out to about 393,000, so its mean sits well above its median in `numeric_summary`.
+- A spike at one value, apart from the rest: often a sentinel. `income`'s `-999`s are a bar of 195 rows at the far left; name it in `missing_summary`'s `na_values`.
+- A pile-up at the highest or lowest value: a cap or a floor. `tenure_months` has 88 rows at 72, its highest value.
+- More than one peak: rows from groups that differ. `plot_numeric_by_target` shows whether the classes sit in different peaks.
 
 **Traps**
 
-- The width of the bars shapes the picture: a narrow spike can merge into its neighbours, and noise can look like a peak. Check a value with `level_counts`.
-- Missing values are left out, so the plot says nothing about how many there are; `missing_summary` does.
-- A 0/1 column such as `churned` is drawn as two bars, and a constant one such as `data_version` as one; `level_counts` reads them better.
-- The polars version draws a random sample of large data, and says so in each title: a rare value or a thin tail can be missed. The catalogue gives the detail.
+- The width of the bars shapes the picture: a narrow spike can merge into its neighbours. `level_counts` gives exact counts.
+- Missing values are left out; `missing_summary` counts them.
+- A 0/1 column such as `churned` is drawn as two bars; `level_counts` reads it better.
+- The polars version draws a sample of large data, said in each title, so a rare value can be missed. The catalogue gives the detail.
 
 **Read more**
 

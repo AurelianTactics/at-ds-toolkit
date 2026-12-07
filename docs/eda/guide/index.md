@@ -31,3 +31,7 @@ Entries for the other topic modules are still to be written.
 
 - [`plot_numeric_distributions`](distributions.md#plot_numeric_distributions): reading a histogram's shape: tails, spikes and peaks.
 - [`plot_categorical_distributions`](distributions.md#plot_categorical_distributions): reading the most frequent levels, and what the bars leave out.
+
+## [`dates`](dates.md)
+
+- [`plot_counts_over_time`](dates.md#plot_counts_over_time): reading gaps, spikes and trends, and how the period changes them.
