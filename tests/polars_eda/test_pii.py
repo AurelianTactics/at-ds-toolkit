@@ -68,6 +68,14 @@ def test_screen_pii_clear_makes_every_value_missing_and_keeps_the_column(custome
     assert screened.select(["email", "zip", "dob"]).null_count().row(0) == (5, 5, 5)
 
 
+@pytest.mark.parametrize("method", ["mask", "clear"])
+def test_screen_pii_screens_a_column_named_twice_as_if_named_once(customers_pl, method):
+    twice = polars_eda.screen_pii(customers_pl, ["email", "email"], method=method)
+    once = polars_eda.screen_pii(customers_pl, ["email"], method=method)
+
+    assert_frame_equal(twice, once)
+
+
 def test_screen_pii_raises_on_an_unknown_column(customers_pl):
     with pytest.raises(ValueError, match="'mail'"):
         polars_eda.screen_pii(customers_pl, ["email", "mail"])

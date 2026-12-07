@@ -52,6 +52,14 @@ def test_screen_pii_clear_makes_every_value_missing_and_keeps_the_column(custome
     assert screened[["email", "zip", "dob"]].isna().all().all()
 
 
+@pytest.mark.parametrize("method", ["mask", "clear"])
+def test_screen_pii_screens_a_column_named_twice_as_if_named_once(customers_pd, method):
+    twice = pandas_eda.screen_pii(customers_pd, ["email", "email"], method=method)
+    once = pandas_eda.screen_pii(customers_pd, ["email"], method=method)
+
+    pd.testing.assert_frame_equal(twice, once)
+
+
 def test_screen_pii_raises_on_an_unknown_column(customers_pd):
     with pytest.raises(ValueError, match="'mail'"):
         pandas_eda.screen_pii(customers_pd, ["email", "mail"])

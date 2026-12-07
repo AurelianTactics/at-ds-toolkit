@@ -32,6 +32,16 @@ def test_screen_pii_parity_on_customers(customers_pd, customers_pl, method):
 
 
 @pytest.mark.parametrize("method", ["mask", "clear"])
+def test_screen_pii_parity_on_a_column_named_twice(customers_pd, customers_pl, method):
+    columns = ["email", "zip", "email"]
+
+    pd.testing.assert_frame_equal(
+        as_pandas_text(polars_eda.screen_pii(customers_pl, columns, method=method), ["email", "zip"]),
+        pandas_eda.screen_pii(customers_pd, columns, method=method)[["email", "zip"]],
+    )
+
+
+@pytest.mark.parametrize("method", ["mask", "clear"])
 def test_screen_pii_parity_on_the_demo_data(churn_pd, churn_pl, method):
     pd.testing.assert_frame_equal(
         as_pandas_text(polars_eda.screen_pii(churn_pl, CHURN_PII, method=method), CHURN_PII),

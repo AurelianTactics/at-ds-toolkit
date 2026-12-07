@@ -32,7 +32,8 @@ def screen_pii(df: pl.DataFrame, columns: list[str], method: str = "mask") -> pl
       column keeps its name.
 
     Only the owner decides which columns are PII; the other columns are
-    returned as they are. ``df`` itself is not changed.
+    returned as they are. A column named twice is screened once. ``df``
+    itself is not changed.
 
     It also prints the other columns (those not in ``columns``) that look
     like PII, one line each with its reasons, in column order, for the
@@ -54,6 +55,8 @@ def screen_pii(df: pl.DataFrame, columns: list[str], method: str = "mask") -> pl
     for name in columns:
         if name not in df.columns:
             raise ValueError(f"Column {name!r} is not in the DataFrame.")
+    # A column named twice is screened once, as in pandas (with_columns refuses a name twice).
+    columns = list(dict.fromkeys(columns))
 
     if method == "mask":
         screened = df.with_columns([_mask(df[name]) for name in columns])
