@@ -34,8 +34,8 @@ A link to the function's catalogue entry closes the four parts. Anything after i
 
 ## [`correlations`](correlations.md)
 
-- [`top_correlations`](correlations.md#top_correlations): what Pearson correlation measures, and the links it misses.
-- [`plot_correlation_heatmap`](correlations.md#plot_correlation_heatmap): reading every pair of numeric columns at once.
+- [`top_correlations`](correlations.md#top_correlations): what Pearson and Spearman correlation measure, when to read which, and the links both miss.
+- [`plot_correlation_heatmap`](correlations.md#plot_correlation_heatmap): reading every pair of numeric columns at once, with columns that go together side by side.
 
 ## [`distributions`](distributions.md)
 
