@@ -1,6 +1,7 @@
 """Helpers shared by several polars_eda topic modules."""
 
 import matplotlib.pyplot as plt
+import numpy as np
 import pandas as pd
 import polars as pl
 import polars.selectors as cs
@@ -101,6 +102,136 @@ def _top_counts(column: pl.Series, top_n: int) -> pl.DataFrame:
     # Sort by count, most first; among equal counts, by the value written as text.
     counts = counts.sort([pl.col("count"), pl.col("value").cast(pl.String)], descending=[True, False])
     return counts.head(top_n)
+
+
+def _column_levels(
+    df: pl.DataFrame, name: str, top_n: int, n_buckets: int
+) -> tuple[pl.Series, list[str]]:
+    """Each row's level of column name, and the column's levels in the order to show them.
+
+    These are the level rules that every table of levels follows (such as
+    target_rate_table). A numeric column's levels come from
+    _numeric_levels, with at most n_buckets buckets; any other column's from
+    _categorical_levels, with its top_n most frequent values. Every level
+    is text. df must have been through _missing_values_as_in_pandas (NaN
+    already null, integers with nulls already floats), so the levels match
+    pandas. Returns a String Series with one level per row of df, and the
+    list of levels.
+    """
+    if name in _numeric_columns(df):
+        return _numeric_levels(df[name], n_buckets)
+    return _categorical_levels(df[name], top_n)
+
+
+def _categorical_levels(column: pl.Series, top_n: int) -> tuple[pl.Series, list[str]]:
+    """Each row's level of a categorical column, and its levels in order.
+
+    The levels are the top_n most frequent values, most frequent first
+    (ties go to the value that sorts first as text), then (other) for all
+    the other values and (missing), each only if any rows have it. Every
+    level is the value written as text.
+    """
+    top = _top_counts(column, top_n)["value"].to_list()
+    labels = [str(value) for value in top]
+    row_levels = column.to_frame("value").select(
+        pl.when(pl.col("value").is_null())
+        .then(pl.lit(MISSING))
+        .otherwise(pl.col("value").replace_strict(top, labels, default=OTHER, return_dtype=pl.String))
+    ).to_series()
+    order = labels + [level for level in [OTHER, MISSING] if (row_levels == level).any()]
+    return row_levels, order
+
+
+def _numeric_levels(column: pl.Series, n_buckets: int) -> tuple[pl.Series, list[str]]:
+    """Each row's level of a numeric column, and its levels in order.
+
+    With n_buckets or fewer distinct values, each value is a level;
+    otherwise the levels are pd.qcut's equal-frequency buckets
+    (``duplicates="drop"``), labelled with their interval text, such as
+    ``(22.0, 28.0]``. A bucket may hold no rows when many values tie. Both
+    in value order, then (missing) if any rows have it. -0.0 is shown as
+    0.0, so the two zeros make one level. NaN must already be null.
+    """
+    column = _zero_without_sign(column)
+    values = column.drop_nulls()
+    if values.n_unique() <= n_buckets:
+        distinct = values.unique().sort().to_list()
+        order = [str(value) for value in distinct]
+        row_levels = column.replace_strict(distinct, order, default=None, return_dtype=pl.String)
+    else:
+        edges = _bucket_edges(values, n_buckets)
+        order = _bucket_labels(edges)
+        # As in pd.qcut, a value goes in the first bucket whose upper edge is
+        # at or above it; the inner edges are enough, since every value lies
+        # between the first edge and the last.
+        inner_edges = pl.Series(edges[1:-1], dtype=pl.Float64)
+        bucket = inner_edges.search_sorted(column.cast(pl.Float64), side="left")
+        row_levels = pl.Series(order, dtype=pl.String).gather(bucket)
+        row_levels = pl.select(pl.when(column.is_not_null()).then(row_levels)).to_series()
+    row_levels = row_levels.fill_null(MISSING)
+    if column.null_count() > 0:
+        order.append(MISSING)
+    return row_levels, order
+
+
+# _bucket_edges, _bucket_labels, _label_precision and _round_edge copy how
+# pd.qcut makes and labels its buckets, so the levels match pandas exactly.
+# They mirror pandas/core/reshape/tile.py (pandas 2.3): qcut's quantiles, then
+# _format_labels, _infer_precision and _round_frac.
+
+
+def _bucket_edges(values: pl.Series, n_buckets: int) -> list[float]:
+    """The edges of the equal-frequency buckets that pd.qcut makes of values, in order.
+
+    pd.qcut takes the 0, 1/n_buckets, ..., 1 quantiles of the values with
+    linear interpolation, and drops repeated edges. Its quantiles come from
+    numpy's percentile, called on percents; this makes the same call, so the
+    edges match pandas to the last bit. (polars' own quantile can differ in
+    the last bit, which moves a value that sits on an edge to the next bucket.)
+    """
+    percents = np.linspace(0, 1, n_buckets + 1) * 100
+    edges = np.percentile(values.to_numpy(), percents, method="linear")
+    return list(dict.fromkeys(edges.tolist()))
+
+
+def _bucket_labels(edges: list[float]) -> list[str]:
+    """Label the buckets between edges with pandas' interval text, as pd.qcut does.
+
+    The edges are rounded (see _label_precision and _round_edge), then the
+    first is lowered by one unit in its last digit, so that the smallest
+    value is inside the first bucket: edges 2, 7.3333, 18 give
+    '(1.999, 7.333]' and '(7.333, 18.0]'. (pandas' _format_labels)
+    """
+    precision = _label_precision(edges)
+    rounded = [_round_edge(edge, precision) for edge in edges]
+    rounded[0] = rounded[0] - 10 ** (-precision)
+    return [f"({left}, {right}]" for left, right in zip(rounded[:-1], rounded[1:])]
+
+
+def _label_precision(edges: list[float]) -> int:
+    """The fewest digits, from 3 to 19, that keep the rounded edges apart; 3 if none does.
+
+    (pandas' _infer_precision)
+    """
+    for precision in range(3, 20):
+        if len({_round_edge(edge, precision) for edge in edges}) == len(edges):
+            return precision
+    return 3
+
+
+def _round_edge(edge: float, precision: int) -> float:
+    """Round a bucket edge for its label, with numpy's rounding. (pandas' _round_frac)
+
+    An edge of 1 or more in size keeps precision decimals; a smaller one
+    keeps precision significant digits. 0, inf and NaN are left as they are.
+    """
+    if edge == 0 or not np.isfinite(edge):
+        return edge
+    if abs(edge) >= 1:
+        return np.around(edge, precision)
+    # The decimals that keep precision significant digits: 0.0123 with precision 3 keeps 4.
+    digits = -int(np.floor(np.log10(abs(edge)))) - 1 + precision
+    return np.around(edge, digits)
 
 
 def _missing_values_as_in_pandas(df: pl.DataFrame) -> pl.DataFrame:
