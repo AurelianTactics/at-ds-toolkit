@@ -131,3 +131,23 @@ def test_findings_displays_the_whole_table_with_no_index_column_added(
     # Each detail is shown whole, never cut short with "...".
     with pd.option_context("display.max_colwidth", None):
         assert capsys.readouterr().out.strip() == table.to_string().strip()
+
+
+# --- the demo data -----------------------------------------------------------
+
+
+def test_findings_on_the_demo_data_finds_its_planted_mess(churn_pl):
+    table = polars_eda.findings(churn_pl)
+
+    found = set(zip(table["column"], table["check"]))
+    assert {
+        ("country", "constant"),
+        ("data_version", "constant"),
+        ("account_type", "near constant"),
+        ("is_test", "near constant"),
+        ("exit_survey_score", "mostly missing"),
+        ("exit_survey_score", "few distinct values"),
+    } <= found
+    sentinels = table[table["check"] == "possible sentinel"]
+    income = sentinels[sentinels["column"] == "income"]
+    assert "value -999.0 in 195 of 5,000 rows (3.9%)" in income["detail"].tolist()
