@@ -33,3 +33,21 @@ def test_findings_near_constant_pct_moves_the_threshold(near_constant_pd):
     near_constant = table[table["check"] == "near constant"]
     assert near_constant["column"].tolist() == ["plan", "region", "is_test"]
     assert near_constant["detail"].iloc[1] == "most frequent value 'north', in 98 of 100 rows (98.0%)"
+
+
+# --- mostly missing ----------------------------------------------------------
+
+
+def test_findings_names_a_column_missing_in_half_of_its_rows_or_more_mostly_missing(
+    mostly_missing_pd, mostly_missing_found
+):
+    table = pandas_eda.findings(mostly_missing_pd)
+
+    pd.testing.assert_frame_equal(table, mostly_missing_found)
+
+
+def test_findings_mostly_missing_pct_moves_the_threshold(mostly_missing_pd):
+    table = pandas_eda.findings(mostly_missing_pd, mostly_missing_pct=40)
+
+    assert table["column"].tolist() == ["referrer", "notes", "weight"]
+    assert table["detail"].iloc[1] == "missing in 4 of 10 rows (40.0%)"

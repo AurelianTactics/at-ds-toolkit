@@ -26,6 +26,7 @@ def findings(
     """
     rows = _constant(df)
     rows += _near_constant(df, near_constant_pct)
+    rows += _mostly_missing(df, mostly_missing_pct)
     table = pd.DataFrame(rows, columns=["column", "check", "detail"], dtype="object")
     display(table)
     return table
@@ -57,6 +58,16 @@ def _near_constant(df: pd.DataFrame, near_constant_pct: float) -> list[tuple]:
             continue
         detail = f"most frequent value {_value_text(top.index[0])}, {_rows_text(top.iloc[0], len(df))}"
         rows.append((name, "near constant", detail))
+    return rows
+
+
+def _mostly_missing(df: pd.DataFrame, mostly_missing_pct: float) -> list[tuple]:
+    """The mostly missing findings: columns missing in mostly_missing_pct percent of rows or more."""
+    rows = []
+    for name in df.columns:
+        n_missing = int(df[name].isna().sum())
+        if len(df) > 0 and 100 * n_missing / len(df) >= mostly_missing_pct:
+            rows.append((name, "mostly missing", f"missing {_rows_text(n_missing, len(df))}"))
     return rows
 
 

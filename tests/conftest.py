@@ -23,7 +23,7 @@ from data import correlations, dates, findings, missing, summaries, target, text
 from data.correlations import GAPS, RANKED  # noqa: E402
 from data.dates import NO_SIGNUPS, SIGNUP_TEXT, SIGNUP_TIMES, SIGNUPS  # noqa: E402
 from data.distributions import JOBS, WIDE  # noqa: E402
-from data.findings import CONSTANT, NEAR_CONSTANT  # noqa: E402
+from data.findings import CONSTANT, MOSTLY_MISSING, NEAR_CONSTANT  # noqa: E402
 from data.missing import SENTINELS  # noqa: E402
 from data.overview import CODES, ORDERS, PEOPLE  # noqa: E402
 from data.pii import (  # noqa: E402
@@ -291,6 +291,22 @@ def near_constant_pl():
 def near_constant_found():
     """The findings of NEAR_CONSTANT, worked by hand in data/findings.py."""
     return findings.near_constant_found()
+
+
+@pytest.fixture
+def mostly_missing_pd():
+    return pd.DataFrame(MOSTLY_MISSING)
+
+
+@pytest.fixture
+def mostly_missing_pl():
+    return pl.DataFrame(MOSTLY_MISSING)
+
+
+@pytest.fixture
+def mostly_missing_found():
+    """The findings of MOSTLY_MISSING, worked by hand in data/findings.py."""
+    return findings.mostly_missing_found()
 
 
 @pytest.fixture

@@ -64,3 +64,29 @@ def near_constant_found():
             ("is_test", "near constant", "most frequent value False, in 99 of 100 rows (99.0%)"),
         ]
     )
+
+
+# --- mostly missing ----------------------------------------------------------
+
+# Ten rows.
+# - "referrer": missing in 5 rows: 50.0%, mostly missing at the default
+#   mostly_missing_pct=50.
+# - "notes": missing in 4 rows: 40.0%, a near miss (found with
+#   mostly_missing_pct=40).
+# - "weight" (float): NaN in 6 rows, which counts as missing: 60.0%. Two
+#   distinct values, so it has too few for the few distinct values check.
+MOSTLY_MISSING = {
+    "referrer": ["a", "b", "c", "d", "e"] + [None] * 5,
+    "notes": ["u", "v", "w", "x", "y", "z"] + [None] * 4,
+    "weight": [float("nan")] * 6 + [1.5, 1.5, 2.5, 2.5],
+}
+
+
+def mostly_missing_found():
+    """The findings of MOSTLY_MISSING, worked by hand above."""
+    return findings_table(
+        [
+            ("referrer", "mostly missing", "missing in 5 of 10 rows (50.0%)"),
+            ("weight", "mostly missing", "missing in 6 of 10 rows (60.0%)"),
+        ]
+    )
