@@ -13,6 +13,7 @@ from ._helpers import (
     OTHER,
     _categorical_columns,
     _check_columns,
+    _check_columns_exist,
     _display_form,
     _missing_values_as_in_pandas,
     _numeric_columns,
@@ -60,7 +61,7 @@ def plot_numeric_by_target(
     With no numeric features or no rows, prints a one-line message, draws
     nothing, and displays and returns the empty table.
     """
-    _check_columns(df, [target], df.columns, "target")
+    _check_columns_exist(df, [target])
     features = [name for name in _numeric_columns(df) if name != target]
     if columns is None:
         columns = features
@@ -311,7 +312,7 @@ def _check_target(df: pl.DataFrame, target: str) -> None:
     that are all 0 or 1. The error names the target. NaN must already be
     null (see _missing_values_as_in_pandas).
     """
-    _check_columns(df, [target], df.columns, "target")
+    _check_columns_exist(df, [target])
     values = df[target].drop_nulls()
     if values.dtype.is_integer() or values.dtype.is_float():
         binary = ((values == 0) | (values == 1)).all()

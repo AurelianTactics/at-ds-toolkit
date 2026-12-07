@@ -10,6 +10,7 @@ from ._helpers import (
     OTHER,
     _categorical_columns,
     _check_columns,
+    _check_columns_exist,
     _display_form,
     _numeric_columns,
     _show_and_close,
@@ -47,7 +48,7 @@ def plot_numeric_by_target(
     With no numeric features or no rows, prints a one-line message, draws
     nothing, and displays and returns the empty table.
     """
-    _check_columns(df, [target], list(df.columns), "target")
+    _check_columns_exist(df, [target])
     features = [name for name in _numeric_columns(df) if name != target]
     if columns is None:
         columns = features
@@ -270,7 +271,7 @@ def _check_target(df: pd.DataFrame, target: str) -> None:
     Missing values aside. 0.0/1.0 floats, which pandas makes of 0/1
     integers with missing values, count too. The error names the target.
     """
-    _check_columns(df, [target], list(df.columns), "target")
+    _check_columns_exist(df, [target])
     if not df[target].dropna().isin([0, 1]).all():
         raise ValueError(f"Target {target!r} must hold only 0/1 integers or True/False.")
 

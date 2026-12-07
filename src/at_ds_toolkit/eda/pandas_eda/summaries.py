@@ -7,7 +7,7 @@ from ._helpers import (
     MISSING,
     OTHER,
     _categorical_columns,
-    _check_columns,
+    _check_columns_exist,
     _display_form,
     _numeric_columns,
     _top_counts,
@@ -131,7 +131,7 @@ def level_counts(df: pd.DataFrame, columns: list[str] | None = None, top_n: int 
     """
     if columns is None:
         columns = list(df.columns)
-    _check_columns(df, columns, list(df.columns), "")  # any column of df will do
+    _check_columns_exist(df, columns)
     rows = []
     for name in columns:
         rows += _levels_of_column(name, df[name], top_n, len(df))

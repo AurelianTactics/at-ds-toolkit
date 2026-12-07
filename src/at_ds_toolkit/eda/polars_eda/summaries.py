@@ -9,7 +9,7 @@ from ._helpers import (
     MISSING,
     OTHER,
     _categorical_columns,
-    _check_columns,
+    _check_columns_exist,
     _display_form,
     _missing_values_as_in_pandas,
     _numeric_columns,
@@ -162,7 +162,7 @@ def level_counts(df: pl.DataFrame, columns: list[str] | None = None, top_n: int 
     """
     if columns is None:
         columns = df.columns
-    _check_columns(df, columns, df.columns, "")  # any column of df will do
+    _check_columns_exist(df, columns)
     # Store values as pandas would, so both packages show the same level text.
     df = _missing_values_as_in_pandas(df).with_columns(cs.date().cast(pl.Datetime))
     rows = []

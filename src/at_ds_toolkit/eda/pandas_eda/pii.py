@@ -4,6 +4,8 @@ import re
 
 import pandas as pd
 
+from ._helpers import _check_columns_exist
+
 # A column name that contains one of these words (case ignored) looks like PII.
 PII_WORDS = [
     "name", "email", "phone", "mobile", "ssn", "social", "dob", "birth",
@@ -49,9 +51,7 @@ def screen_pii(df: pd.DataFrame, columns: list[str], method: str = "mask") -> pd
     """
     if method not in ("mask", "clear"):
         raise ValueError(f"method must be 'mask' or 'clear', not {method!r}.")
-    for name in columns:
-        if name not in df.columns:
-            raise ValueError(f"Column {name!r} is not in the DataFrame.")
+    _check_columns_exist(df, columns)
 
     screened = df.copy()
     for name in columns:
