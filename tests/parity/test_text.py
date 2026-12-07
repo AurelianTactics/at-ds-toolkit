@@ -9,7 +9,7 @@ import polars as pl
 import pytest
 
 from at_ds_toolkit.eda import pandas_eda, polars_eda
-from data.text import REVIEWS
+from data.text import REVIEWS, TOPICS, many_notes
 
 
 # --- text_length_summary -----------------------------------------------------
@@ -105,6 +105,46 @@ def test_top_tfidf_parity_on_the_demo_data_prints_nothing_about_sampling(churn_p
     expected = pandas_eda.top_tfidf(churn_pd, ["support_note"], n=n)
 
     table = polars_eda.top_tfidf(churn_pl, ["support_note"], n=n)
+
+    pd.testing.assert_frame_equal(table, expected)
+    assert "sample" not in capsys.readouterr().out
+
+
+# --- nmf_topics --------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        {"n_topics": 2},
+        {"n_topics": 3},
+        {"n_topics": 2, "n": 2},
+        {"n_topics": 2, "top_n": 1},
+        {"n_topics": 2, "stop_words": None},
+    ],
+)
+def test_nmf_topics_parity_on_topics(arguments):
+    expected = pandas_eda.nmf_topics(pd.DataFrame(TOPICS), ["note"], **arguments)
+
+    table = polars_eda.nmf_topics(pl.DataFrame(TOPICS), ["note"], **arguments)
+
+    pd.testing.assert_frame_equal(table, expected)
+
+
+def test_nmf_topics_parity_at_max_rows():
+    expected = pandas_eda.nmf_topics(pd.DataFrame(many_notes(100)), ["note"], n_topics=5)
+
+    table = polars_eda.nmf_topics(pl.DataFrame(many_notes(100)), ["note"], n_topics=5, max_rows=100)
+
+    pd.testing.assert_frame_equal(table, expected)
+
+
+@pytest.mark.parametrize("n", [1, 2])
+def test_nmf_topics_parity_on_the_demo_data_prints_nothing_about_sampling(churn_pd, churn_pl, n, capsys):
+    # 5,000 rows, under max_rows: polars uses every row, as pandas does.
+    expected = pandas_eda.nmf_topics(churn_pd, ["support_note"], n=n)
+
+    table = polars_eda.nmf_topics(churn_pl, ["support_note"], n=n)
 
     pd.testing.assert_frame_equal(table, expected)
     assert "sample" not in capsys.readouterr().out
