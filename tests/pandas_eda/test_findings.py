@@ -88,6 +88,73 @@ def test_findings_max_distinct_moves_the_threshold(few_distinct_pd):
     assert table["column"].tolist() == ["rating"]
 
 
+# --- similar levels ----------------------------------------------------------
+
+
+def test_findings_names_a_categorical_column_with_similar_levels_and_counts_its_groups(
+    similar_levels_pd, similar_levels_found
+):
+    table = pandas_eda.findings(similar_levels_pd)
+
+    pd.testing.assert_frame_equal(table, similar_levels_found)
+
+
+# --- duplicate column --------------------------------------------------------
+
+
+def test_findings_names_a_column_with_the_same_values_and_missing_rows_as_an_earlier_one_of_its_kind(
+    duplicate_columns_pd, duplicate_columns_found
+):
+    table = pandas_eda.findings(duplicate_columns_pd)
+
+    pd.testing.assert_frame_equal(table, duplicate_columns_found)
+
+
+# --- strong correlation ------------------------------------------------------
+
+
+def test_findings_names_a_pair_of_numeric_columns_correlated_at_0_9_or_more_either_sign(
+    strong_correlation_pd, strong_correlation_found
+):
+    table = pandas_eda.findings(strong_correlation_pd)
+
+    pd.testing.assert_frame_equal(table, strong_correlation_found)
+
+
+def test_findings_min_correlation_moves_the_threshold(strong_correlation_pd):
+    table = pandas_eda.findings(strong_correlation_pd, min_correlation=0.85)
+
+    assert table["detail"].tolist() == [
+        "correlation 0.953 with 'up'",
+        "correlation 0.89 with 'noisy'",
+        "correlation -0.912 with 'down'",
+        "correlation -0.869 with 'down'",
+    ]
+    assert table["column"].tolist() == ["x", "x", "x", "up"]
+
+
+# --- missing together --------------------------------------------------------
+
+
+def test_findings_names_a_pair_of_columns_whose_missing_rows_match_at_0_9_or_more_positive_only(
+    missing_together_pd, missing_together_found
+):
+    table = pandas_eda.findings(missing_together_pd)
+
+    pd.testing.assert_frame_equal(table, missing_together_found)
+
+
+def test_findings_min_missing_together_moves_the_threshold(missing_together_pd):
+    table = pandas_eda.findings(missing_together_pd, min_missing_together=0.85)
+
+    together = table[table["check"] == "missing together"]
+    assert together["column"].tolist() == ["device", "device", "version"]
+    assert together["detail"].tolist()[1:] == [
+        "correlation 0.866 with 'screen', both missing in 4 of 20 rows (20.0%)",
+        "correlation 0.866 with 'screen', both missing in 4 of 20 rows (20.0%)",
+    ]
+
+
 # --- the table ---------------------------------------------------------------
 
 
@@ -147,7 +214,15 @@ def test_findings_on_the_demo_data_finds_its_planted_mess(churn_pd):
         ("is_test", "near constant"),
         ("exit_survey_score", "mostly missing"),
         ("exit_survey_score", "few distinct values"),
+        ("referral_source", "similar levels"),
+        ("tenure_months", "strong correlation"),
+        ("device_os", "missing together"),
     } <= found
+    pairs = table[table["check"].isin(["strong correlation", "missing together"])]
+    assert pairs["detail"].tolist() == [
+        "correlation 1.0 with 'tenure_years'",
+        "correlation 1.0 with 'app_version', both missing in 1,008 of 5,000 rows (20.2%)",
+    ]
     sentinels = table[table["check"] == "possible sentinel"]
     income = sentinels[sentinels["column"] == "income"]
     assert "value -999.0 in 195 of 5,000 rows (3.9%)" in income["detail"].tolist()

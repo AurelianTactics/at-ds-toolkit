@@ -53,6 +53,10 @@ _Avoid_: Anomaly, extreme value
 **Duplicate row**:
 A row that matches an earlier row in every column.
 
+**Duplicate column**:
+A column that holds the same values, and is missing in the same rows, as an earlier column of the same kind.
+_Avoid_: Copied column, redundant column
+
 **Key**:
 A column, or several columns taken together, meant to identify each row.
 _Avoid_: ID, identifier, primary key

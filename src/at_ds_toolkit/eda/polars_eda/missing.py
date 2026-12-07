@@ -1,12 +1,10 @@
 """Missing values of a polars DataFrame: per column, and pairs of columns missing together."""
 
-import math
-
 import pandas as pd
 import polars as pl
 from IPython.display import display
 
-from ._helpers import _display_form, _n_missing
+from ._helpers import _display_form, _missing_pairs, _n_missing
 
 
 def missing_summary(df: pl.DataFrame, na_values: list | None = None) -> pd.DataFrame:
@@ -67,43 +65,11 @@ def top_missing_together(
     """
     if na_values is not None:
         df = _sentinels_to_missing(df, na_values)
-    n_rows = df.height
-    is_missing = {name: _is_missing(df[name]) for name in df.columns}
-    n_missing = {name: int(is_missing[name].sum()) for name in df.columns}
-    names = [name for name in df.columns if 0 < n_missing[name] < n_rows]
-    rows = []
-    for i, column_a in enumerate(names):
-        for column_b in names[i + 1 :]:
-            n_both = int((is_missing[column_a] & is_missing[column_b]).sum())
-            correlation = _missing_correlation(n_rows, n_missing[column_a], n_missing[column_b], n_both)
-            rows.append((column_a, column_b, correlation, n_both))
-    pairs = pd.DataFrame(rows, columns=["column_a", "column_b", "correlation", "n_both_missing"])
-    pairs = pairs.astype({"correlation": "float64", "n_both_missing": "int64"})
+    pairs = _missing_pairs(df)
     ranked = pairs.sort_values("correlation", key=abs, ascending=False, kind="stable")
     ranked = ranked.head(n).reset_index(drop=True)
     display(_display_form(ranked))
     return ranked
-
-
-def _is_missing(column: pl.Series) -> pl.Series:
-    """True where a value is missing: null, or NaN in a float column (as in pandas)."""
-    if column.dtype.is_float():
-        return column.is_null() | column.is_nan()
-    return column.is_null()
-
-
-def _missing_correlation(n_rows: int, n_a: int, n_b: int, n_both: int) -> float:
-    """The Pearson correlation of two missing-or-not columns, from their counts.
-
-    For two columns of 0s and 1s, Pearson's formula comes down to
-    (n_rows * n_both - n_a * n_b) / sqrt(n_a * (n_rows - n_a) * n_b * (n_rows - n_b)),
-    where n_a and n_b count each column's missing values and n_both the
-    rows where both are missing. Working from whole-number counts gives the
-    same value in both packages, so pairs that tie stay tied, and two
-    columns missing in exactly the same rows give exactly 1.
-    """
-    spread = math.sqrt(n_a * (n_rows - n_a) * n_b * (n_rows - n_b))
-    return (n_rows * n_both - n_a * n_b) / spread
 
 
 def _sentinels_to_missing(df: pl.DataFrame, na_values: list) -> pl.DataFrame:

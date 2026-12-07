@@ -28,6 +28,7 @@ from data.dates import CHURN_WORDS, CHURNS, NO_SIGNUPS, SIGNUP_TEXT, SIGNUP_TIME
 from data.distributions import JOBS, WIDE  # noqa: E402
 from data.findings import CONSTANT, FEW_DISTINCT, MOSTLY_MISSING, NEAR_CONSTANT  # noqa: E402
 from data.findings import ALL_MISSING_COLUMN, NOTHING_TO_FIND, PLANTED_SENTINELS  # noqa: E402
+from data.findings import DUPLICATE_COLUMNS, MISSING_TOGETHER, SIMILAR_LEVELS, STRONG_CORRELATION  # noqa: E402
 from data.missing import SENTINELS, TOGETHER  # noqa: E402
 from data.overview import CODES, KEY_WITH_A_GAP, KINDS, ORDERS, PEOPLE, SPACED  # noqa: E402
 from data.overview import DOWNCAST  # noqa: E402
@@ -417,6 +418,70 @@ def few_distinct_pl():
 def few_distinct_found():
     """Build the findings of FEW_DISTINCT for "pandas" or "polars", worked by hand in data/findings.py."""
     return findings.few_distinct_found
+
+
+@pytest.fixture
+def similar_levels_pd():
+    return pd.DataFrame(SIMILAR_LEVELS)
+
+
+@pytest.fixture
+def similar_levels_pl():
+    return pl.DataFrame(SIMILAR_LEVELS)
+
+
+@pytest.fixture
+def similar_levels_found():
+    """The findings of SIMILAR_LEVELS, worked by hand in data/findings.py."""
+    return findings.similar_levels_found()
+
+
+@pytest.fixture
+def duplicate_columns_pd():
+    return pd.DataFrame(DUPLICATE_COLUMNS)
+
+
+@pytest.fixture
+def duplicate_columns_pl():
+    return pl.DataFrame(DUPLICATE_COLUMNS)
+
+
+@pytest.fixture
+def duplicate_columns_found():
+    """The findings of DUPLICATE_COLUMNS, worked by hand in data/findings.py."""
+    return findings.duplicate_columns_found()
+
+
+@pytest.fixture
+def strong_correlation_pd():
+    return pd.DataFrame(STRONG_CORRELATION)
+
+
+@pytest.fixture
+def strong_correlation_pl():
+    return pl.DataFrame(STRONG_CORRELATION)
+
+
+@pytest.fixture
+def strong_correlation_found():
+    """The findings of STRONG_CORRELATION, worked by hand in data/findings.py."""
+    return findings.strong_correlation_found()
+
+
+@pytest.fixture
+def missing_together_pd():
+    return pd.DataFrame(MISSING_TOGETHER)
+
+
+@pytest.fixture
+def missing_together_pl():
+    return pl.DataFrame(MISSING_TOGETHER)
+
+
+@pytest.fixture
+def missing_together_found():
+    """The findings of MISSING_TOGETHER, worked by hand in data/findings.py."""
+    return findings.missing_together_found()
 
 
 @pytest.fixture

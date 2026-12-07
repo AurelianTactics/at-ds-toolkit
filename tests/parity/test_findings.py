@@ -41,6 +41,12 @@ def test_with_pandas_lines_rewrites_the_polars_line():
         ("planted_sentinels", {"sentinels": [0, " N/A"]}),
         ("few_distinct", {}),
         ("few_distinct", {"max_distinct": 9}),
+        ("similar_levels", {}),
+        ("duplicate_columns", {}),  # an integer and a float, strings, booleans and dates
+        ("strong_correlation", {}),
+        ("strong_correlation", {"min_correlation": 0.85}),
+        ("missing_together", {}),
+        ("missing_together", {"min_missing_together": 0.85}),
         ("nothing_to_find", {}),
         ("all_missing_column", {}),
         ("empty", {}),

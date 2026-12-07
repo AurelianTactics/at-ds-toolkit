@@ -1,5 +1,7 @@
 """Helpers shared by several pandas_eda topic modules."""
 
+import math
+
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
@@ -79,6 +81,69 @@ def _top_counts(column: pd.Series, top_n: int) -> pd.Series:
     counts = counts.sort_index(key=lambda values: values.astype(str))
     counts = counts.sort_values(ascending=False, kind="stable")
     return counts.head(top_n)
+
+
+def _similar_levels_of_column(column: pd.Series) -> list[tuple]:
+    """One column's (column, shared_form, level, n) rows of the similar_levels table, in order.
+
+    The rows are named by column.name. See similar_levels for the shared
+    form, which levels are kept and their order.
+    """
+    counts = column.dropna().astype(object).map(str).value_counts()
+    levels = pd.DataFrame({"level": counts.index, "n": counts.to_numpy()})
+    # Lowercase, make each run of non-letters and non-digits ([\W_]) one space, strip the ends.
+    levels["shared_form"] = (
+        levels["level"].str.lower().str.replace(r"[\W_]+", " ", regex=True).str.strip(" ")
+    )
+    by_form = levels.groupby("shared_form")
+    levels["n_levels"] = by_form["level"].transform("size")
+    levels["group_n"] = by_form["n"].transform("sum")
+    levels = levels[levels["n_levels"] > 1].sort_values(
+        ["group_n", "shared_form", "n", "level"], ascending=[False, True, False, True]
+    )
+    return [
+        (column.name, form, level, n)
+        for form, level, n in zip(levels["shared_form"], levels["level"], levels["n"])
+    ]
+
+
+def _missing_pairs(df: pd.DataFrame) -> pd.DataFrame:
+    """The correlation of the missing rows of each pair of columns, in dataset order.
+
+    One row per pair (``column_a`` before ``column_b`` in ``df``):
+    ``correlation``, the Pearson correlation of the two columns'
+    missing-or-not values over all rows, and ``n_both_missing``. Missing
+    means null, NaN or NaT. Columns with no missing values, or with every
+    value missing, are left out.
+    """
+    is_missing = df.isna()
+    n_rows = len(df)
+    n_missing = is_missing.sum()
+    names = [name for name in df.columns if 0 < n_missing[name] < n_rows]
+    rows = []
+    for i, column_a in enumerate(names):
+        for column_b in names[i + 1 :]:
+            n_both = int((is_missing[column_a] & is_missing[column_b]).sum())
+            correlation = _missing_correlation(
+                n_rows, int(n_missing[column_a]), int(n_missing[column_b]), n_both
+            )
+            rows.append((column_a, column_b, correlation, n_both))
+    pairs = pd.DataFrame(rows, columns=["column_a", "column_b", "correlation", "n_both_missing"])
+    return pairs.astype({"correlation": "float64", "n_both_missing": "int64"})
+
+
+def _missing_correlation(n_rows: int, n_a: int, n_b: int, n_both: int) -> float:
+    """The Pearson correlation of two missing-or-not columns, from their counts.
+
+    For two columns of 0s and 1s, Pearson's formula comes down to
+    (n_rows * n_both - n_a * n_b) / sqrt(n_a * (n_rows - n_a) * n_b * (n_rows - n_b)),
+    where n_a and n_b count each column's missing values and n_both the
+    rows where both are missing. Working from whole-number counts gives the
+    same value in both packages, so pairs that tie stay tied, and two
+    columns missing in exactly the same rows give exactly 1.
+    """
+    spread = math.sqrt(n_a * (n_rows - n_a) * n_b * (n_rows - n_b))
+    return (n_rows * n_both - n_a * n_b) / spread
 
 
 def _column_levels(
