@@ -1,5 +1,6 @@
 """Helpers shared by several pandas_eda topic modules."""
 
+import matplotlib.pyplot as plt
 import pandas as pd
 
 # Names of the levels that are not one of a column's own values.
@@ -31,6 +32,13 @@ def _cut_label(label: str) -> str:
     if len(label) > 30:
         return label[:29] + "…"
     return label
+
+
+def _show_and_close(fig) -> None:
+    """Fit a figure's panels to it, show it, then close it, so the next figure starts afresh."""
+    fig.tight_layout()
+    plt.show()
+    plt.close(fig)
 
 
 def _check_columns(df: pd.DataFrame, columns: list[str], allowed: list[str], kind: str) -> None:

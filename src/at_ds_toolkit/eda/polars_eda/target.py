@@ -16,9 +16,10 @@ from ._helpers import (
     _display_form,
     _missing_values_as_in_pandas,
     _numeric_columns,
-    _sample_note,
     _sample_rows,
+    _show_and_close,
     _top_counts,
+    _with_sample_note,
     _zero_without_sign,
 )
 
@@ -89,14 +90,10 @@ def plot_numeric_by_target(
             title = name
         else:
             title = f"{name} (all missing)"
-        if sample.height < with_target.height:
-            title = f"{title} ({_sample_note(sample.height, with_target.height)})"
-        ax.set_title(title)
+        ax.set_title(_with_sample_note(title, sample.height, with_target.height))
         ax.set_xlabel(target)
         ax.set_ylabel("")
-        fig.tight_layout()
-        plt.show()
-        plt.close(fig)
+        _show_and_close(fig)
     display(_display_form(table))
     return table
 

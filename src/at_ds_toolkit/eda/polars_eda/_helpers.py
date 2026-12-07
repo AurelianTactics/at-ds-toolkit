@@ -1,5 +1,6 @@
 """Helpers shared by several polars_eda topic modules."""
 
+import matplotlib.pyplot as plt
 import pandas as pd
 import polars as pl
 import polars.selectors as cs
@@ -44,12 +45,15 @@ def _sample_rows(df: pl.DataFrame, max_rows: int) -> pl.DataFrame:
     return df.sample(n=max_rows, seed=0)
 
 
-def _sample_note(n_sampled: int, n_rows: int) -> str:
-    """The note, put in brackets at the end of a figure's title, that the plot was drawn from a sample.
+def _with_sample_note(title: str, n_sampled: int, n_rows: int) -> str:
+    """Return a figure's title, with a note in brackets at the end when the plot was drawn from a sample.
 
-    For example 'sample of 100 of 1,000 rows'.
+    For example 'income (sample of 100 of 1,000 rows)'. When all n_rows
+    were plotted (n_sampled equals n_rows), the title is returned as it is.
     """
-    return f"sample of {n_sampled:,} of {n_rows:,} rows"
+    if n_sampled < n_rows:
+        return f"{title} (sample of {n_sampled:,} of {n_rows:,} rows)"
+    return title
 
 
 def _cut_label(label: str) -> str:
@@ -57,6 +61,13 @@ def _cut_label(label: str) -> str:
     if len(label) > 30:
         return label[:29] + "…"
     return label
+
+
+def _show_and_close(fig) -> None:
+    """Fit a figure's panels to it, show it, then close it, so the next figure starts afresh."""
+    fig.tight_layout()
+    plt.show()
+    plt.close(fig)
 
 
 def _check_columns(df: pl.DataFrame, columns: list[str], allowed: list[str], kind: str) -> None:

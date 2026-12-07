@@ -12,6 +12,7 @@ from ._helpers import (
     _check_columns,
     _display_form,
     _numeric_columns,
+    _show_and_close,
     _top_counts,
     _zero_without_sign,
 )
@@ -75,9 +76,7 @@ def plot_numeric_by_target(
             ax.set_title(f"{name} (all missing)")
         ax.set_xlabel(target)
         ax.set_ylabel("")
-        fig.tight_layout()
-        plt.show()
-        plt.close(fig)
+        _show_and_close(fig)
     display(_display_form(table))
     return table
 
