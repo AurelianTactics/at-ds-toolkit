@@ -16,6 +16,8 @@ Words are the pieces between spaces, so several spaces in a row add no words. A 
 
 The polars version is plain polars on all rows.
 
+How to read it: [`text_length_summary` in the reading guide](../guide/text.md#text_length_summary).
+
 ## `top_ngrams`
 
 ```python
@@ -30,6 +32,8 @@ Per text column, in the order given, its `top_n` n-grams by `n`, most first; tie
 
 The polars version takes `max_rows=100_000`: larger data is reduced to a seeded random sample of rows, and `(sample of N of M rows)` is printed.
 
+How to read it: [`top_ngrams` in the reading guide](../guide/text.md#top_ngrams).
+
 ## `top_tfidf`
 
 ```python
@@ -41,6 +45,8 @@ Shows (rounded, with no index column added) and returns the n-grams of each text
 One long table with a plain 0..n index: `column`, `ngram`, `tfidf_mean`. N-grams, stop words, `top_n`, ties and text columns with no words left as in `top_ngrams`; highest first.
 
 The polars version takes `max_rows=100_000`, as `top_ngrams` does.
+
+How to read it: [`top_tfidf` in the reading guide](../guide/text.md#top_tfidf).
 
 ## `nmf_topics`
 
@@ -57,3 +63,5 @@ N-grams and stop words as in `top_ngrams`.
 A text column with fewer non-missing rows, or fewer n-grams left, than `n_topics` raises `ValueError` naming it.
 
 The polars version takes `max_rows=100_000`, as `top_ngrams` does.
+
+How to read it: [`nmf_topics` in the reading guide](../guide/text.md#nmf_topics).

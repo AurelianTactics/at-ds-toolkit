@@ -26,3 +26,10 @@ Entries for the other topic modules are still to be written.
 
 - [`top_correlations`](correlations.md#top_correlations): what Pearson correlation measures, and the links it misses.
 - [`plot_correlation_heatmap`](correlations.md#plot_correlation_heatmap): reading every pair of numeric columns at once.
+
+## [`text`](text.md)
+
+- [`text_length_summary`](text.md#text_length_summary): finding sentinels, templates and defaults from how long values are.
+- [`top_ngrams`](text.md#top_ngrams): what the text says most often.
+- [`top_tfidf`](text.md#top_tfidf): how a TF-IDF weight differs from a count, and when to read it.
+- [`nmf_topics`](text.md#nmf_topics): what a topic is, and naming it from its n-grams.
