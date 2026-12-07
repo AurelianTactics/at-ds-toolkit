@@ -76,6 +76,63 @@ def _top_counts(column: pd.Series, top_n: int) -> pd.Series:
     return counts.head(top_n)
 
 
+def _column_levels(
+    df: pd.DataFrame, name: str, top_n: int, n_buckets: int
+) -> tuple[pd.Series, list[str]]:
+    """Each row's level of column name, and the column's levels in the order to show them.
+
+    These are the level rules that every table of levels follows (such as
+    target_rate_table). A numeric column's levels come from
+    _numeric_levels, with at most n_buckets buckets; any other column's from
+    _categorical_levels, with its top_n most frequent values. Every level
+    is text. Returns a Series of levels with df's index, and the list of
+    levels.
+    """
+    if name in _numeric_columns(df):
+        return _numeric_levels(df[name], n_buckets)
+    return _categorical_levels(df[name], top_n)
+
+
+def _categorical_levels(column: pd.Series, top_n: int) -> tuple[pd.Series, list[str]]:
+    """Each row's level of a categorical column, and its levels in order.
+
+    The levels are the top_n most frequent values, most frequent first
+    (ties go to the value that sorts first as text), then (other) for all
+    the other values and (missing), each only if any rows have it. Every
+    level is the value written as text.
+    """
+    top = [str(value) for value in _top_counts(column, top_n).index]
+    as_text = column.astype(object).map(str)
+    row_levels = as_text.where(as_text.isin(top), OTHER).where(column.notna(), MISSING)
+    order = top + [level for level in [OTHER, MISSING] if (row_levels == level).any()]
+    return row_levels, order
+
+
+def _numeric_levels(column: pd.Series, n_buckets: int) -> tuple[pd.Series, list[str]]:
+    """Each row's level of a numeric column, and its levels in order.
+
+    With n_buckets or fewer distinct values, each value is a level;
+    otherwise the levels are pd.qcut's equal-frequency buckets
+    (``duplicates="drop"``), labelled with their interval text, such as
+    ``(22.0, 28.0]``. A bucket may hold no rows when many values tie. Both
+    in value order, then (missing) if any rows have it. -0.0 is shown as
+    0.0, so the two zeros make one level.
+    """
+    column = _zero_without_sign(column)
+    values = column.dropna()
+    if values.nunique() <= n_buckets:
+        order = [str(value) for value in sorted(values.unique())]
+        row_levels = column.astype(object).map(str)
+    else:
+        buckets = pd.qcut(column, q=n_buckets, duplicates="drop")
+        order = [str(bucket) for bucket in buckets.cat.categories]
+        row_levels = buckets.astype(object).map(str)
+    row_levels = row_levels.where(column.notna(), MISSING)
+    if column.isna().any():
+        order.append(MISSING)
+    return row_levels, order
+
+
 def _zero_without_sign(column: pd.Series) -> pd.Series:
     """Return column with -0.0 turned into 0.0, so that every zero shows as "0.0".
 

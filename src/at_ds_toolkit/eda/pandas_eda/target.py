@@ -6,20 +6,17 @@ import seaborn as sns
 from IPython.display import display
 
 from ._helpers import (
-    MISSING,
-    OTHER,
     _categorical_columns,
     _check_columns,
     _check_columns_exist,
+    _column_levels,
     _display_form,
     _numeric_columns,
     _show_and_close,
-    _top_counts,
-    _zero_without_sign,
 )
 
 # Names of the rows and columns that are not a feature's own levels
-# (OTHER and MISSING, shared with the summaries module, are in _helpers).
+# (OTHER and MISSING, shared with other topic modules, are in _helpers).
 ALL_ROWS = "(all rows)"
 ALL_SEGMENTS = "(all)"
 
@@ -251,7 +248,7 @@ def target_rate_by_segment(
     features = [name for name in _target_features(df, target, columns) if name != segment]
 
     feature_levels = _feature_levels(known, features, top_n, n_buckets)
-    segment_levels, segments = _levels(known, segment, n_segments, n_segments)
+    segment_levels, segments = _column_levels(known, segment, n_segments, n_segments)
     every_row = pd.Series(True, index=known.index)
     all_counts = _counts_at_each_level(known[target], feature_levels, every_row)
     column_groups = [_n_and_target_rate(all_counts)]
@@ -313,14 +310,14 @@ def _target_features(df: pd.DataFrame, target: str, columns: list[str] | None) -
 def _feature_levels(
     known: pd.DataFrame, features: list[str], top_n: int, n_buckets: int
 ) -> dict[str, tuple[pd.Series, list[str]]]:
-    """Map (all rows), then each feature, to its (row_levels, order), as made by _levels.
+    """Map (all rows), then each feature, to its (row_levels, order), as made by _column_levels.
 
     (all rows) is the baseline: one level, (all rows), holding every row of
     known.
     """
     feature_levels = {ALL_ROWS: (pd.Series(ALL_ROWS, index=known.index), [ALL_ROWS])}
     for name in features:
-        feature_levels[name] = _levels(known, name, top_n, n_buckets)
+        feature_levels[name] = _column_levels(known, name, top_n, n_buckets)
     return feature_levels
 
 
@@ -347,55 +344,6 @@ def _n_and_target_rate(counts: pd.DataFrame) -> pd.DataFrame:
     A level with no rows gets a missing rate (0 / 0).
     """
     return pd.DataFrame({"n": counts["n"], "target_rate": counts["n_positive"] / counts["n"]})
-
-
-def _levels(df: pd.DataFrame, name: str, top_n: int, n_buckets: int) -> tuple[pd.Series, list[str]]:
-    """Each row's level of feature name, and the feature's levels in the order to show them.
-
-    A numeric feature is cut into at most n_buckets levels, a categorical
-    one keeps its top_n most frequent values (see target_rate_table). Every
-    level is text. Returns a Series of levels with df's index, and the list
-    of levels.
-    """
-    if name in _numeric_columns(df):
-        return _numeric_levels(df[name], n_buckets)
-    return _categorical_levels(df[name], top_n)
-
-
-def _categorical_levels(column: pd.Series, top_n: int) -> tuple[pd.Series, list[str]]:
-    """Each row's level of a categorical column, and its levels in order.
-
-    The levels are the top_n most frequent values, most frequent first,
-    then (other) and (missing) if any rows have them.
-    """
-    top = [str(value) for value in _top_counts(column, top_n).index]
-    as_text = column.astype(object).map(str)
-    row_levels = as_text.where(as_text.isin(top), OTHER).where(column.notna(), MISSING)
-    order = top + [level for level in [OTHER, MISSING] if (row_levels == level).any()]
-    return row_levels, order
-
-
-def _numeric_levels(column: pd.Series, n_buckets: int) -> tuple[pd.Series, list[str]]:
-    """Each row's level of a numeric column, and its levels in order.
-
-    With n_buckets or fewer distinct values, each value is a level;
-    otherwise the levels are pd.qcut's equal-frequency buckets, labelled
-    with their interval text. Both in value order, then (missing) if any
-    rows have it. -0.0 is shown as 0.0, so the two zeros make one level.
-    """
-    column = _zero_without_sign(column)
-    values = column.dropna()
-    if values.nunique() <= n_buckets:
-        order = [str(value) for value in sorted(values.unique())]
-        row_levels = column.astype(object).map(str)
-    else:
-        buckets = pd.qcut(column, q=n_buckets, duplicates="drop")
-        order = [str(bucket) for bucket in buckets.cat.categories]
-        row_levels = buckets.astype(object).map(str)
-    row_levels = row_levels.where(column.notna(), MISSING)
-    if column.isna().any():
-        order.append(MISSING)
-    return row_levels, order
 
 
 def _level_counts(target: pd.Series, row_levels: pd.Series, order: list[str]) -> pd.DataFrame:
