@@ -13,12 +13,14 @@ from .summaries import cross_table
 from .summaries import similar_levels
 from .correlations import top_correlations, plot_correlation_heatmap
 from .distributions import plot_numeric_distributions, plot_categorical_distributions
+from .dates import plot_counts_over_time
 from .target import (
     plot_numeric_by_target,
     plot_target_rate_by_segment,
     target_rate_table,
     target_rate_by_segment,
 )
+from .text import text_length_summary
 
 __all__ = [
     "screen_pii",
@@ -34,8 +36,10 @@ __all__ = [
     "plot_correlation_heatmap",
     "plot_numeric_distributions",
     "plot_categorical_distributions",
+    "plot_counts_over_time",
     "plot_numeric_by_target",
     "target_rate_table",
     "target_rate_by_segment",
     "plot_target_rate_by_segment",
+    "text_length_summary",
 ]
