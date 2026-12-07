@@ -29,7 +29,7 @@ from data.distributions import JOBS, WIDE  # noqa: E402
 from data.findings import CONSTANT, FEW_DISTINCT, MOSTLY_MISSING, NEAR_CONSTANT  # noqa: E402
 from data.findings import ALL_MISSING_COLUMN, NOTHING_TO_FIND, PLANTED_SENTINELS  # noqa: E402
 from data.findings import DUPLICATE_COLUMNS, MISSING_TOGETHER, SIMILAR_LEVELS, STRONG_CORRELATION  # noqa: E402
-from data.findings import FAR_LEVELS, LEAKAGE  # noqa: E402
+from data.findings import CONSTANT_DATES, FAR_LEVELS, LEAKAGE  # noqa: E402
 from data.missing import SENTINELS, TOGETHER  # noqa: E402
 from data.overview import CODES, KEY_WITH_A_GAP, KINDS, ORDERS, PEOPLE, SPACED  # noqa: E402
 from data.overview import DOWNCAST  # noqa: E402
@@ -375,6 +375,24 @@ def near_constant_pl():
 def near_constant_found():
     """The findings of NEAR_CONSTANT, worked by hand in data/findings.py."""
     return findings.near_constant_found()
+
+
+@pytest.fixture
+def constant_dates_pd():
+    """CONSTANT_DATES, as pandas datetimes (pandas has no date dtype)."""
+    return pd.DataFrame(CONSTANT_DATES).astype("datetime64[ns]")
+
+
+@pytest.fixture
+def constant_dates_pl():
+    """CONSTANT_DATES, with "signed_up" and "renewed" polars Date columns."""
+    return pl.DataFrame(CONSTANT_DATES, schema_overrides={"signed_up": pl.Date, "renewed": pl.Date})
+
+
+@pytest.fixture
+def constant_dates_found():
+    """The findings of CONSTANT_DATES, worked by hand in data/findings.py."""
+    return findings.constant_dates_found()
 
 
 @pytest.fixture

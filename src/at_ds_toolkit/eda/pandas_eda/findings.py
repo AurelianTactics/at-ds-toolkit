@@ -1,5 +1,7 @@
 """Findings of a pandas DataFrame: what deserves attention first."""
 
+from datetime import datetime, time
+
 import numpy as np
 import pandas as pd
 from IPython.display import display
@@ -396,13 +398,17 @@ def _missing_together(df: pd.DataFrame, min_missing_together: float) -> list[tup
 def _value_text(value) -> str:
     """Write a value for a detail: text in quotes, a float rounded to 3 decimals, anything else as str.
 
-    The quotes show a sentinel such as "" or " none". The text is the same
-    in both packages.
+    The quotes show a sentinel such as "" or " none". A date at midnight is
+    written as its day, such as 2024-01-01, since pandas holds a date as a
+    datetime at midnight and polars as a date. The text is the same in both
+    packages.
     """
     if isinstance(value, str):
         return repr(value)
     if isinstance(value, float):
         return str(round(float(value), 3))
+    if isinstance(value, datetime) and value.time() == time(0):
+        return str(value.date())
     return str(value)
 
 
