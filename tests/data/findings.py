@@ -1,0 +1,210 @@
+"""Hand-built data for the findings tests, one frame per check.
+
+Each frame plants a case the check must find and a near miss it must not,
+and is built so that no other check finds anything in it, unless said.
+"""
+
+import pandas as pd
+
+
+def findings_table(rows):
+    """Build a findings table from (column, check, detail) rows, with its dtypes and a plain 0..n index."""
+    return pd.DataFrame(rows, columns=["column", "check", "detail"], dtype="object")
+
+
+# --- constant ----------------------------------------------------------------
+
+# Ten rows.
+# - "country": "US" in 8 rows, missing in 2. One distinct non-missing value,
+#   so constant: 8 of 10 rows, 80.0%.
+# - "currency": "USD" in 9 rows, "usd" in 1. Two distinct values: a near miss.
+# - "version": 2 in every row. Constant: 10 of 10 rows, 100.0%.
+CONSTANT = {
+    "country": ["US"] * 8 + [None] * 2,
+    "currency": ["USD"] * 9 + ["usd"],
+    "version": [2] * 10,
+}
+
+
+def constant_found():
+    """The findings of CONSTANT, worked by hand above."""
+    return findings_table(
+        [
+            ("country", "constant", "only value 'US', in 8 of 10 rows (80.0%)"),
+            ("version", "constant", "only value 2, in 10 of 10 rows (100.0%)"),
+        ]
+    )
+
+
+# --- near constant -----------------------------------------------------------
+
+# A hundred rows.
+# - "plan": "basic" in 99 rows, "pro" in 1. Its most frequent value fills
+#   99.0% of the rows: near constant at the default near_constant_pct=99.
+# - "region": "north" in 98 rows, "south" in 2: 98.0%, a near miss (found
+#   with near_constant_pct=98).
+# - "is_test" (boolean): False in 99 rows, True in 1: near constant.
+# - "score": 1.5 in 99 rows, missing in 1. Constant, so not near constant
+#   as well, though 1.5 fills 99.0% of the rows.
+# The constant finding comes first, then the near constant ones, in column order.
+NEAR_CONSTANT = {
+    "plan": ["basic"] * 99 + ["pro"],
+    "region": ["north"] * 98 + ["south"] * 2,
+    "is_test": [False] * 99 + [True],
+    "score": [1.5] * 99 + [None],
+}
+
+
+def near_constant_found():
+    """The findings of NEAR_CONSTANT, worked by hand above."""
+    return findings_table(
+        [
+            ("score", "constant", "only value 1.5, in 99 of 100 rows (99.0%)"),
+            ("plan", "near constant", "most frequent value 'basic', in 99 of 100 rows (99.0%)"),
+            ("is_test", "near constant", "most frequent value False, in 99 of 100 rows (99.0%)"),
+        ]
+    )
+
+
+# --- mostly missing ----------------------------------------------------------
+
+# Ten rows.
+# - "referrer": missing in 5 rows: 50.0%, mostly missing at the default
+#   mostly_missing_pct=50.
+# - "notes": missing in 4 rows: 40.0%, a near miss (found with
+#   mostly_missing_pct=40).
+# - "weight" (float): NaN in 6 rows, which counts as missing: 60.0%. Two
+#   distinct values, so it has too few for the few distinct values check.
+MOSTLY_MISSING = {
+    "referrer": ["a", "b", "c", "d", "e"] + [None] * 5,
+    "notes": ["u", "v", "w", "x", "y", "z"] + [None] * 4,
+    "weight": [float("nan")] * 6 + [1.5, 1.5, 2.5, 2.5],
+}
+
+
+def mostly_missing_found():
+    """The findings of MOSTLY_MISSING, worked by hand above."""
+    return findings_table(
+        [
+            ("referrer", "mostly missing", "missing in 5 of 10 rows (50.0%)"),
+            ("weight", "mostly missing", "missing in 6 of 10 rows (60.0%)"),
+        ]
+    )
+
+
+# --- possible sentinel -------------------------------------------------------
+
+# Twelve rows, checked against the default sentinels: -999, 9999, "", "NA",
+# "null", "none", "?" and "unknown". Each numeric column has more than 10
+# distinct values, so none has few distinct values.
+# - "income" (int): -999 in 2 rows, its smallest value: found, 2 of 12 rows, 16.7%.
+# - "balance" (int): -999 in 1 row, but -2000 is smaller and 90 is the
+#   largest: a near miss.
+# - "code" (float): 9999.0 in 1 row, its largest value, with a NaN: found,
+#   1 of 12 rows, 8.3%.
+# - "plan" (string): "Unknown " in 2 rows, "" in 1 and " None" in 1 match
+#   once stripped and lowercased; "n/a" is a near miss. Most rows first, then
+#   by the value as text ("" before " None").
+# - "status" (a category column): "?" in 1 row.
+PLANTED_SENTINELS = {
+    "income": [-999, -999, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000],
+    "balance": [-2000, -999, 0, 10, 20, 30, 40, 50, 60, 70, 80, 90],
+    "code": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 9999.0, float("nan")],
+    "plan": ["basic"] * 7 + ["Unknown ", "Unknown ", " None", "", "n/a"],
+    "status": ["active"] * 11 + ["?"],
+}
+
+
+def planted_sentinels_found():
+    """The findings of PLANTED_SENTINELS, worked by hand above."""
+    return findings_table(
+        [
+            ("income", "possible sentinel", "value -999 in 2 of 12 rows (16.7%)"),
+            ("code", "possible sentinel", "value 9999.0 in 1 of 12 rows (8.3%)"),
+            ("plan", "possible sentinel", "value 'Unknown ' in 2 of 12 rows (16.7%)"),
+            ("plan", "possible sentinel", "value '' in 1 of 12 rows (8.3%)"),
+            ("plan", "possible sentinel", "value ' None' in 1 of 12 rows (8.3%)"),
+            ("status", "possible sentinel", "value '?' in 1 of 12 rows (8.3%)"),
+        ]
+    )
+
+
+# --- nothing to find, and an all-missing column --------------------------------
+
+# Twelve rows in which no check finds anything: every column has 12
+# distinct values, none missing, and none is a sentinel.
+NOTHING_TO_FIND = {
+    "id": list(range(1, 13)),
+    "name": ["Ann", "Bob", "Cy", "Di", "Ed", "Flo", "Gus", "Hal", "Ivy", "Jo", "Kai", "Lu"],
+    "x": [0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5, 8.5, 9.5, 10.5, 11.5],
+}
+
+# Four rows.
+# - "a": missing in every row (no particular type). It has no distinct
+#   value, so it is not constant: mostly missing only, 4 of 4 rows, 100.0%.
+# - "b" (float): NaN in every row, the same.
+# - "c": four distinct strings, nothing to find.
+ALL_MISSING_COLUMN = {
+    "a": [None] * 4,
+    "b": [float("nan")] * 4,
+    "c": ["w", "x", "y", "z"],
+}
+
+
+def all_missing_column_found():
+    """The findings of ALL_MISSING_COLUMN, worked by hand above."""
+    return findings_table(
+        [
+            ("a", "mostly missing", "missing in 4 of 4 rows (100.0%)"),
+            ("b", "mostly missing", "missing in 4 of 4 rows (100.0%)"),
+        ]
+    )
+
+
+# --- few distinct values -----------------------------------------------------
+
+# Twelve rows.
+# - "rating" (int): 1, 2 and 3, four times each: 3 distinct values, found.
+# - "stars" (float): 0.5 to 5.0 in steps of 0.5, with 2 NaNs: 10 distinct
+#   values, found at the default max_distinct=10 (not with max_distinct=9).
+# - "binary" (int): 0 and 1, only 2 distinct values: a near miss.
+# - "count" (int): 0 to 10, with 0 twice: 11 distinct values, a near miss.
+# - "grade" (string): 3 distinct values, but not numeric.
+FEW_DISTINCT = {
+    "rating": [1, 2, 3] * 4,
+    "stars": [0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0, float("nan"), float("nan")],
+    "binary": [0, 1] * 6,
+    "count": list(range(11)) + [0],
+    "grade": ["a", "b", "c"] * 4,
+}
+
+# The line of code in the detail is written for each package's library.
+CATEGORICAL_LINES = {
+    "pandas": {
+        "rating": 'df["rating"] = df["rating"].astype("category")',
+        "stars": 'df["stars"] = df["stars"].astype("category")',
+    },
+    "polars": {
+        "rating": 'df = df.with_columns(pl.col("rating").cast(pl.String))',
+        "stars": 'df = df.with_columns(pl.col("stars").cast(pl.String))',
+    },
+}
+
+
+def few_distinct_found(library):
+    """The findings of FEW_DISTINCT for library ("pandas" or "polars"), worked by hand above."""
+    lines = CATEGORICAL_LINES[library]
+    return findings_table(
+        [
+            (
+                "rating",
+                "few distinct values",
+                f"3 distinct values; to treat it as a categorical column: {lines['rating']}",
+            ),
+            (
+                "stars",
+                "few distinct values",
+                f"10 distinct values; to treat it as a categorical column: {lines['stars']}",
+            ),
+        ]
+    )

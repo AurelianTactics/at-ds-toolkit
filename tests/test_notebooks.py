@@ -196,3 +196,17 @@ def test_no_text_df_is_downcast_as_it_is_made_only_when_the_setting_is_true(note
     assert statements[0].startswith("no_text_df = data_df.drop(")
     assert statements[1] == "if downcast:\n    no_text_df = eda.downcast(no_text_df)"
     assert len(downcast_calls) == 1
+
+
+@pytest.mark.parametrize("notebook_name", ["pandas_demo.ipynb", "polars_demo.ipynb"])
+@pytest.mark.parametrize("function", ["top_correlations", "plot_correlation_heatmap"])
+def test_demo_notebook_calls_the_correlation_functions_with_spearman_too(notebook_name, function):
+    methods = [
+        ast.unparse(keyword.value)
+        for call in eda_calls(NOTEBOOKS_DIR / notebook_name)
+        if call.func.attr == function
+        for keyword in call.keywords
+        if keyword.arg == "method"
+    ]
+
+    assert "'spearman'" in methods

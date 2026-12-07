@@ -50,3 +50,56 @@ def gaps_display():
             "correlation": [-1.0, -0.891, 0.6],
         }
     )
+
+
+# --- Spearman ----------------------------------------------------------------
+# Spearman is the Pearson correlation of the ranks, ties sharing their
+# average rank, ranked within the rows where both values are present.
+
+# "cube" is x cubed: it rises at every step, but not in a straight line.
+# Its ranks are x's ranks, so Spearman is 1.
+# Pearson is not 1: x deviates from 3 by -2 -1 0 1 2 (squares sum to 10),
+# cube from 45 by -44 -37 -18 19 80 (squares sum to 10390); the products
+# sum to 88 + 37 + 0 + 19 + 160 = 304, so 304 / sqrt(10 * 10390), about 0.943.
+CURVED = {
+    "x": [1, 2, 3, 4, 5],
+    "cube": [1, 8, 27, 64, 125],
+}
+
+# "tied" has two pairs of ties, which share their average rank:
+# 1 1 2 3 3 ranks as 1.5 1.5 3 4.5 4.5, deviating from 3 by
+# -1.5 -1.5 0 1.5 1.5 (squares sum to 9). x's ranks deviate by -2 -1 0 1 2
+# (squares sum to 10). The products sum to 3 + 1.5 + 0 + 1.5 + 3 = 9,
+# so 9 / sqrt(9 * 10) = 3 / sqrt(10), about 0.949.
+TIES = {
+    "x": [1, 2, 3, 4, 5],
+    "tied": [1, 1, 2, 3, 3],
+}
+
+# "a" is missing in row 5 (a NaN in polars too) and "b" in row 2 (a null
+# in polars). The pair uses rows 0, 1, 3 and 4: there a is 1 2 4 5 and b is
+# 10 20 30 50, both ranking as 1 2 3 4, so Spearman is 1.
+# Ranking each column on all of its own values first would give a the
+# ranks 1 2 4 5 and b the ranks 1 2 3 4 in those rows, and not 1.
+RANK_GAPS = {
+    "a": [1.0, 2.0, 3.0, 4.0, 5.0, NAN],
+    "b": [10, 20, None, 30, 50, 60],
+}
+
+
+# --- heatmap order -------------------------------------------------------------
+
+# "a" and "c" go together, with "zigzag" between them in dataset order.
+# a deviates from 3.5 by -2.5 -1.5 -0.5 0.5 1.5 2.5 (squares sum to 17.5)
+# and c by -2.5 -1.5 -0.5 0.5 2.5 1.5 (the same, last two swapped). The
+# products sum to 6.25 + 2.25 + 0.25 + 0.25 + 3.75 + 3.75 = 16.5, so a, c
+# is 16.5 / 17.5, about 0.943. zigzag deviates from 1.5 by
+# 0.5 -0.5 0.5 -0.5 0.5 -0.5 (squares sum to 1.5): with a the products sum
+# to -1.5, so -1.5 / sqrt(17.5 * 1.5), about -0.293; with c they sum to
+# -0.5, so about -0.098. Ordered by 1 minus the absolute correlation, a and
+# c are closest and sit side by side; zigzag goes at one end.
+SIDE_BY_SIDE = {
+    "a": [1, 2, 3, 4, 5, 6],
+    "zigzag": [2, 1, 2, 1, 2, 1],
+    "c": [1, 2, 3, 4, 6, 5],
+}

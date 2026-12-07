@@ -163,6 +163,7 @@ DOWNCAST = {
 TABLE_CALLS_ON_THE_DEMO_DATA = [
     ("duplicate_keys", (["customer_id"],), {}),
     ("guess_column_kinds", (), {}),
+    ("findings", (), {}),
     ("missing_summary", (), {}),
     ("missing_summary", (), {"na_values": [-999, ""]}),
     ("top_missing_together", (), {"na_values": [-999, ""]}),
@@ -174,6 +175,7 @@ TABLE_CALLS_ON_THE_DEMO_DATA = [
     ("cross_table", ("plan", "referral_source"), {}),
     ("cross_table", ("income", "account_type"), {"percent": None, "n_buckets": 4}),
     ("top_correlations", (), {}),
+    ("top_correlations", (), {"method": "spearman"}),
     ("plot_counts_over_time", ("signup_date",), {}),
     ("plot_counts_over_time", ("signup_date",), {"period": "quarter", "segment": "plan"}),
     ("plot_target_rate_over_time", ("churned", "signup_date"), {}),

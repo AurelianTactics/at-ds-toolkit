@@ -32,6 +32,10 @@ _Avoid_: Flag, alert, warning, issue
 A fixed rule that looks for one kind of finding and gives the same findings for the same data.
 _Avoid_: Test, validation, rule
 
+**Constant column**:
+A column with a single distinct non-missing value.
+_Avoid_: Single-valued column, zero-variance column
+
 ### Data
 
 **Missing**:
@@ -63,6 +67,10 @@ _Avoid_: Type, semantic type, role
 **Numeric column**:
 A column of integers or floats.
 _Avoid_: Continuous column, number column
+
+**Correlation**:
+How far two numeric columns rise and fall together, from -1 to 1.
+_Avoid_: Relationship, dependence
 
 **Categorical column**:
 A column of strings, categories, or booleans.

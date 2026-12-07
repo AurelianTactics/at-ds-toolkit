@@ -21,10 +21,12 @@ import pytest  # noqa: E402
 
 from at_ds_toolkit.eda import pandas_eda, polars_eda  # noqa: E402
 
-from data import correlations, dates, missing, summaries, target, text  # noqa: E402
-from data.correlations import GAPS, RANKED  # noqa: E402
+from data import correlations, dates, findings, missing, summaries, target, text  # noqa: E402
+from data.correlations import CURVED, GAPS, RANK_GAPS, RANKED, SIDE_BY_SIDE, TIES  # noqa: E402
 from data.dates import CHURN_WORDS, CHURNS, NO_SIGNUPS, SIGNUP_TEXT, SIGNUP_TIMES, SIGNUPS  # noqa: E402
 from data.distributions import JOBS, WIDE  # noqa: E402
+from data.findings import CONSTANT, FEW_DISTINCT, MOSTLY_MISSING, NEAR_CONSTANT  # noqa: E402
+from data.findings import ALL_MISSING_COLUMN, NOTHING_TO_FIND, PLANTED_SENTINELS  # noqa: E402
 from data.missing import SENTINELS, TOGETHER  # noqa: E402
 from data.overview import CODES, KEY_WITH_A_GAP, KINDS, ORDERS, PEOPLE, SPACED  # noqa: E402
 from data.overview import DOWNCAST  # noqa: E402
@@ -305,6 +307,123 @@ def downcast_pl():
     return pl.DataFrame(DOWNCAST, schema_overrides={"small": pl.Int8})
 
 
+# --- findings ----------------------------------------------------------------
+
+
+@pytest.fixture
+def constant_pd():
+    return pd.DataFrame(CONSTANT)
+
+
+@pytest.fixture
+def constant_pl():
+    return pl.DataFrame(CONSTANT)
+
+
+@pytest.fixture
+def constant_found():
+    """The findings of CONSTANT, worked by hand in data/findings.py."""
+    return findings.constant_found()
+
+
+@pytest.fixture
+def near_constant_pd():
+    return pd.DataFrame(NEAR_CONSTANT)
+
+
+@pytest.fixture
+def near_constant_pl():
+    return pl.DataFrame(NEAR_CONSTANT)
+
+
+@pytest.fixture
+def near_constant_found():
+    """The findings of NEAR_CONSTANT, worked by hand in data/findings.py."""
+    return findings.near_constant_found()
+
+
+@pytest.fixture
+def mostly_missing_pd():
+    return pd.DataFrame(MOSTLY_MISSING)
+
+
+@pytest.fixture
+def mostly_missing_pl():
+    return pl.DataFrame(MOSTLY_MISSING)
+
+
+@pytest.fixture
+def mostly_missing_found():
+    """The findings of MOSTLY_MISSING, worked by hand in data/findings.py."""
+    return findings.mostly_missing_found()
+
+
+@pytest.fixture
+def planted_sentinels_pd():
+    """PLANTED_SENTINELS, with "status" a category column."""
+    return pd.DataFrame(PLANTED_SENTINELS).astype({"status": "category"})
+
+
+@pytest.fixture
+def planted_sentinels_pl():
+    """PLANTED_SENTINELS, with "status" a Categorical column."""
+    return pl.DataFrame(PLANTED_SENTINELS).with_columns(pl.col("status").cast(pl.Categorical))
+
+
+@pytest.fixture
+def planted_sentinels_found():
+    """The findings of PLANTED_SENTINELS, worked by hand in data/findings.py."""
+    return findings.planted_sentinels_found()
+
+
+@pytest.fixture
+def nothing_to_find_pd():
+    return pd.DataFrame(NOTHING_TO_FIND)
+
+
+@pytest.fixture
+def nothing_to_find_pl():
+    return pl.DataFrame(NOTHING_TO_FIND)
+
+
+@pytest.fixture
+def all_missing_column_pd():
+    return pd.DataFrame(ALL_MISSING_COLUMN)
+
+
+@pytest.fixture
+def all_missing_column_pl():
+    return pl.DataFrame(ALL_MISSING_COLUMN)
+
+
+@pytest.fixture
+def all_missing_column_found():
+    """The findings of ALL_MISSING_COLUMN, worked by hand in data/findings.py."""
+    return findings.all_missing_column_found()
+
+
+@pytest.fixture
+def few_distinct_pd():
+    return pd.DataFrame(FEW_DISTINCT)
+
+
+@pytest.fixture
+def few_distinct_pl():
+    return pl.DataFrame(FEW_DISTINCT)
+
+
+@pytest.fixture
+def few_distinct_found():
+    """Build the findings of FEW_DISTINCT for "pandas" or "polars", worked by hand in data/findings.py."""
+    return findings.few_distinct_found
+
+
+@pytest.fixture
+def findings_table():
+    """Build an expected findings table from (column, check, detail) rows."""
+    return findings.findings_table
+
+
 # --- missing -----------------------------------------------------------------
 
 
@@ -547,6 +666,70 @@ def gaps_pl():
 def gaps_display():
     """The top correlations of GAPS as displayed, worked by hand in data/correlations.py."""
     return correlations.gaps_display()
+
+
+@pytest.fixture
+def curved_pd():
+    return pd.DataFrame(CURVED)
+
+
+@pytest.fixture
+def curved_pl():
+    return pl.DataFrame(CURVED)
+
+
+@pytest.fixture
+def ties_pd():
+    return pd.DataFrame(TIES)
+
+
+@pytest.fixture
+def ties_pl():
+    return pl.DataFrame(TIES)
+
+
+@pytest.fixture
+def rank_gaps_pd():
+    return pd.DataFrame(RANK_GAPS)
+
+
+@pytest.fixture
+def rank_gaps_pl():
+    return pl.DataFrame(RANK_GAPS)
+
+
+@pytest.fixture
+def side_by_side_pd():
+    return pd.DataFrame(SIDE_BY_SIDE)
+
+
+@pytest.fixture
+def side_by_side_pl():
+    return pl.DataFrame(SIDE_BY_SIDE)
+
+
+@pytest.fixture
+def heatmap_order():
+    """The column order of the correlation heatmap just drawn.
+
+    The heatmap shows the lower triangle: its columns are the order without
+    its last column, and its rows the order without its first.
+    """
+
+    def drawn_order():
+        ax = plt.gcf().axes[0]
+        columns = [label.get_text() for label in ax.get_xticklabels()]
+        rows = [label.get_text() for label in ax.get_yticklabels()]
+        assert rows[:-1] == columns[1:]
+        return columns + rows[-1:]
+
+    return drawn_order
+
+
+@pytest.fixture
+def heatmap_values():
+    """The annotated values of the correlation heatmap just drawn, sorted."""
+    return lambda: sorted(text.get_text() for text in plt.gcf().axes[0].texts)
 
 
 # --- distributions -----------------------------------------------------------

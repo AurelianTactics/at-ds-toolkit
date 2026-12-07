@@ -23,6 +23,10 @@ Each topic module has one page, with one entry per function: its signature, then
 - [`guess_column_kinds`](overview.md#guess_column_kinds): one kind per column (numeric, categorical, date, text or key), with the reason for it.
 - [`downcast`](overview.md#downcast): a copy of the dataset in smaller dtypes that hold exactly the same values, and the memory before and after.
 
+## [`findings`](findings.md)
+
+- [`findings`](findings.md#findings): one long table of what deserves attention first, from checks that each look at one column.
+
 ## [`missing`](missing.md)
 
 - [`missing_summary`](missing.md#missing_summary): the count and percent of missing values of each column, sentinels included.
