@@ -1,4 +1,4 @@
-"""Tests for text_length_summary in pandas_eda."""
+"""Tests for the text functions in pandas_eda."""
 
 import pandas as pd
 import pytest

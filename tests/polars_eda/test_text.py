@@ -1,4 +1,4 @@
-"""Tests for text_length_summary in polars_eda."""
+"""Tests for the text functions in polars_eda."""
 
 import pandas as pd
 import polars as pl
