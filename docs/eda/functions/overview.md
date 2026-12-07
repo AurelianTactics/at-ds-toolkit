@@ -10,6 +10,8 @@ overview(df)
 
 Prints the dataset's size, each column's dtype and non-missing count, memory use, and the number of duplicate rows. Returns nothing.
 
+How to read it: [`overview` in the reading guide](../guide/overview.md#overview).
+
 ## `duplicate_keys`
 
 ```python
@@ -25,3 +27,5 @@ First prints `Rows that share their key with another row: N (K duplicate keys)`,
 With no duplicate keys the table is empty but has its columns. An unknown column raises `ValueError`.
 
 The polars version prints the same lines; as in pandas, NaN counts as missing and an integer key column with missing values is shown as floats.
+
+How to read it: [`duplicate_keys` in the reading guide](../guide/overview.md#duplicate_keys).
