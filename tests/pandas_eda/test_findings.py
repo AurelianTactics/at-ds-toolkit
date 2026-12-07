@@ -71,11 +71,11 @@ def test_findings_level_ratio_moves_the_threshold(far_levels_pd):
 
 def test_findings_top_n_forms_the_levels_so_other_counts_as_a_level(far_levels_pd):
     # With top_n=2, region's levels are north, east (ties go to the value that
-    # sorts first) and (other), which holds south's 100 rows.
+    # sorts first) and (other), which holds south's 100 rows (rate 0.08).
     table = pandas_eda.findings(far_levels_pd, "churned", top_n=2)
 
     assert table["detail"].tolist()[0] == (
-        "level '(other)' has a target rate of 0.45 against a baseline of 0.2, "
+        "level '(other)' has a target rate of 0.08 against a baseline of 0.2, "
         "in 100 of 400 rows (25.0%); 1 more level qualifies"
     )
 
@@ -263,3 +263,14 @@ def test_findings_on_the_demo_data_finds_its_planted_mess(churn_pd):
     sentinels = table[table["check"] == "possible sentinel"]
     income = sentinels[sentinels["column"] == "income"]
     assert "value -999.0 in 195 of 5,000 rows (3.9%)" in income["detail"].tolist()
+
+
+def test_findings_on_the_demo_data_finds_the_leaking_exit_survey_score_with_its_far_missing_level(
+    churn_pd,
+):
+    table = pandas_eda.findings(churn_pd, "churned")
+
+    exit_survey = table[table["column"] == "exit_survey_score"]
+    assert exit_survey["check"].tolist()[:2] == ["possible leakage", "level far from baseline"]
+    assert exit_survey["detail"].tolist()[1].startswith("level '(missing)' has a target rate of 0.0 ")
+    assert "churned" not in table[table["check"].isin(["possible leakage", "level far from baseline"])]["column"].tolist()

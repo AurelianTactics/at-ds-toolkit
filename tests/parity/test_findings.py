@@ -49,6 +49,7 @@ def test_with_pandas_lines_rewrites_the_polars_line():
         ("all_missing_column", {}),
         ("empty", {}),
         ("churn", {}),  # the demo notebooks' data
+        ("churn", {"target": "churned"}),
     ],
 )
 def test_findings_parity(frame, options, request):

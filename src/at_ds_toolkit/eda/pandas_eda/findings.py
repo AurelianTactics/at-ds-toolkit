@@ -165,9 +165,11 @@ def _levels_far_from_baseline(
     (missing) included) is far when it has min_level_rows rows or more and
     its target rate is level_ratio times the baseline or more, or the
     baseline divided by level_ratio or less. The detail names the far level
-    whose rate is the farthest from the baseline (the first in level order
-    on a tie) and says how many more levels are far. A target with a single
-    class, or no rows, has no far level: every rate is the baseline.
+    farthest from the baseline, as a ratio in the same terms as the rule
+    (its rate over the baseline, or the baseline over its rate, whichever
+    is larger, so a rate of 0 is the farthest of all; the first in level
+    order on a tie), and says how many more levels are far. A target with a
+    single class, or no rows, has no far level: every rate is the baseline.
     """
     n_positive = int(known[target].sum())
     if n_positive == 0 or n_positive == len(known):
@@ -183,7 +185,9 @@ def _levels_far_from_baseline(
         )
         if not is_far.any():
             continue
-        level = (rates[is_far] - baseline).abs().idxmax()
+        # A rate of 0 makes baseline / rate infinite: the farthest a level can be.
+        how_far = np.maximum(rates[is_far] / baseline, baseline / rates[is_far])
+        level = how_far.idxmax()
         detail = (
             f"level {_value_text(level)} has a target rate of {_value_text(rates[level])} "
             f"against a baseline of {_value_text(baseline)}, {_rows_text(counts.loc[level, 'n'], len(known))}; "

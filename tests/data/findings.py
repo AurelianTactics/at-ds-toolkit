@@ -61,11 +61,15 @@ def leakage_found():
 
 # Four hundred rows, target "churned": 1 in the first 80 rows, 0 in the other
 # 320, so the baseline is 80 / 400 = 0.2. At the default level_ratio=2 a
-# level is far at a target rate of 0.4 or more, or 0.1 or less.
-# - "region": "south" in 100 rows (45 churned, rate 0.45, far), "east" in
-#   100 rows (5 churned, 0.05, far) and "north" in 200 rows (30 churned,
-#   0.15, not far). One finding: south is the farthest from the baseline
-#   (0.25 off against east's 0.15), and 1 more level qualifies.
+# level is far at a target rate of 0.4 or more, or 0.1 or less. How far a
+# level is from the baseline is a ratio: its rate over the baseline, or the
+# baseline over its rate, whichever is larger.
+# - "region": "east" in 100 rows (45 churned, rate 0.45, far, 2.25 times the
+#   baseline), "south" in 100 rows (8 churned, 0.08, far, the baseline over
+#   2.5) and "north" in 200 rows (27 churned, 0.135, not far). One finding:
+#   south is the farthest from the baseline (2.5 against east's 2.25, though
+#   east's rate is further off: 0.25 against 0.12), and 1 more level
+#   qualifies.
 # - "plan": "pro" in 99 rows (45 churned, 0.455) is far by its rate but one
 #   row short of min_level_rows=100: a near miss. "basic" in 301 rows (35
 #   churned, 0.116) is not far.
@@ -75,7 +79,7 @@ def leakage_found():
 # Every Cramér's V is far under 0.9, so nothing is possible leakage.
 FAR_LEVELS = {
     "churned": [1] * 80 + [0] * 320,
-    "region": ["south"] * 45 + ["east"] * 5 + ["north"] * 30 + ["south"] * 55 + ["east"] * 95 + ["north"] * 170,
+    "region": ["east"] * 45 + ["south"] * 8 + ["north"] * 27 + ["east"] * 55 + ["south"] * 92 + ["north"] * 173,
     "plan": ["pro"] * 45 + ["basic"] * 35 + ["pro"] * 54 + ["basic"] * 266,
     "referrer": [None] * 48 + ["ad"] * 16 + ["friend"] * 16 + [None] * 52 + ["ad"] * 134 + ["friend"] * 134,
 }
@@ -88,7 +92,7 @@ def far_levels_found():
             (
                 "region",
                 "level far from baseline",
-                "level 'south' has a target rate of 0.45 against a baseline of 0.2, "
+                "level 'south' has a target rate of 0.08 against a baseline of 0.2, "
                 "in 100 of 400 rows (25.0%); 1 more level qualifies",
             ),
             (
