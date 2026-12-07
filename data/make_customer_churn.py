@@ -46,7 +46,7 @@ from pathlib import Path
 import numpy as np
 
 SEED = 2026
-SECOND_SEED = 2027
+ID_REFERRAL_NOTE_SEED = 2027
 N_UNIQUE_ROWS = 4990
 N_DUPLICATE_ROWS = 10
 
@@ -272,7 +272,7 @@ def support_notes(rng: np.random.Generator, churned: list[int]) -> list[str | No
     return with_missing(rng, notes, 0.3)
 
 
-def with_new_columns(rng: np.random.Generator, rows: list[dict]) -> list[dict]:
+def with_id_referral_and_note(rng: np.random.Generator, rows: list[dict]) -> list[dict]:
     """Return rows with customer_id, referral_source and support_note added last, drawn from rng."""
     ids = customer_ids(rng, len(rows))
     sources = referral_sources(rng, len(rows))
@@ -306,10 +306,11 @@ def main() -> None:
     """Write the demo CSV, seeded, to the path given as the one argument, else to data/customer_churn.csv."""
     path = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).parent / "customer_churn.csv"
     rng = np.random.default_rng(SEED)
-    # The newer columns come from a second generator, so the first one makes the same draws as before.
-    second_rng = np.random.default_rng(SECOND_SEED)
+    # customer_id, referral_source and support_note come from a second generator, so the first one
+    # makes the same draws as before they were added.
+    id_referral_note_rng = np.random.default_rng(ID_REFERRAL_NOTE_SEED)
     rows = customer_rows(rng, N_UNIQUE_ROWS)
-    rows = with_new_columns(second_rng, rows)
+    rows = with_id_referral_and_note(id_referral_note_rng, rows)
     rows = with_duplicates(rng, rows, N_DUPLICATE_ROWS)
     write_csv(rows, path)
 

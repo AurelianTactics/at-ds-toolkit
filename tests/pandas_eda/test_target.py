@@ -3,6 +3,7 @@
 import matplotlib.pyplot as plt
 import pandas as pd
 import pytest
+import seaborn as sns
 
 from at_ds_toolkit.eda import pandas_eda
 
@@ -640,6 +641,36 @@ def test_plot_target_rate_by_segment_with_no_features_prints_a_message_and_draws
 
     assert capsys.readouterr().out == "No features to plot.\n"
     assert shown_figures == []
+
+
+def test_plot_target_rate_by_segment_colours_levels_below_and_above_the_baseline_to_each_end_of_the_scale(
+    low_baseline_pd, shown_figures
+):
+    # The baseline is 0.25. Level "a" (rate 0) is closer to it than level "b"
+    # (rate 1), yet each gets its end of the scale: full blue and full red.
+    # The cells, row by row, are a's (all), u, v, then b's.
+    pandas_eda.plot_target_rate_by_segment(low_baseline_pd, "y", "s", columns=["f"])
+
+    mesh = shown_figures[0]["panels"][0].collections[0]
+    colours = mesh.cmap(mesh.norm(mesh.get_array().ravel()))
+    vlag = sns.color_palette("vlag", as_cmap=True)
+    assert colours[0] == pytest.approx(vlag(0.0))
+    assert colours[3] == pytest.approx(vlag(1.0))
+    assert mesh.cmap(mesh.norm(0.25)) == pytest.approx(vlag(0.5))
+
+
+@pytest.mark.parametrize("frame", ["no_positives_pd", "all_positives_pd"])
+def test_plot_target_rate_by_segment_with_a_baseline_of_0_or_1_colours_every_cell_neutral(
+    frame, request, shown_figures
+):
+    # Every target is 0, or every target is 1, so every level's rate is the baseline.
+    pandas_eda.plot_target_rate_by_segment(request.getfixturevalue(frame), "y", "s")
+
+    assert [figure["titles"][0] for figure in shown_figures] == ["f"]
+    mesh = shown_figures[0]["panels"][0].collections[0]
+    colours = mesh.cmap(mesh.norm(mesh.get_array().ravel()))
+    vlag = sns.color_palette("vlag", as_cmap=True)
+    assert all(colour == pytest.approx(vlag(0.5)) for colour in colours)
 
 
 # --- rank_features -----------------------------------------------------------

@@ -40,7 +40,8 @@ from data.pii import (  # noqa: E402
 from data.summaries import LEVELS, NUMBERS, PASSENGERS, SIZE_ORDER, SIZES  # noqa: E402
 from data.summaries import PLAN_CATEGORIES, SIMILAR  # noqa: E402
 from data.target import AWKWARD, BY_TARGET, EMPTY_BUCKET, GAMES, NEGATIVE_ZERO, RATES, SEGMENTS  # noqa: E402
-from data.text import NOTES  # noqa: E402
+from data.target import ALL_POSITIVES, LOW_BASELINE, NO_POSITIVES  # noqa: E402
+from data.text import COLOURS, NOTES, PETS, REVIEWS, THIRDS, TOPICS, many_notes  # noqa: E402
 
 CHURN_CSV = Path(__file__).parent.parent / "data" / "customer_churn.csv"
 
@@ -612,6 +613,36 @@ def segments_pl():
 
 
 @pytest.fixture
+def low_baseline_pd():
+    return pd.DataFrame(LOW_BASELINE)
+
+
+@pytest.fixture
+def low_baseline_pl():
+    return pl.DataFrame(LOW_BASELINE)
+
+
+@pytest.fixture
+def no_positives_pd():
+    return pd.DataFrame(NO_POSITIVES)
+
+
+@pytest.fixture
+def no_positives_pl():
+    return pl.DataFrame(NO_POSITIVES)
+
+
+@pytest.fixture
+def all_positives_pd():
+    return pd.DataFrame(ALL_POSITIVES)
+
+
+@pytest.fixture
+def all_positives_pl():
+    return pl.DataFrame(ALL_POSITIVES)
+
+
+@pytest.fixture
 def by_sex_table():
     """SEGMENTS split by sex, rows of pclass, worked by hand in data/target.py."""
     return target.by_sex_table()
@@ -764,3 +795,71 @@ def notes_lengths_display():
 def length_table():
     """Build an expected text_length_summary table from {column name: [n, n_unique, chars_min, ...]}."""
     return text.length_table
+
+
+@pytest.fixture
+def reviews_pd():
+    return pd.DataFrame(REVIEWS)
+
+
+@pytest.fixture
+def reviews_pl():
+    return pl.DataFrame(REVIEWS)
+
+
+@pytest.fixture
+def thirds_pd():
+    return pd.DataFrame(THIRDS)
+
+
+@pytest.fixture
+def thirds_pl():
+    return pl.DataFrame(THIRDS)
+
+
+@pytest.fixture
+def colours_pd():
+    return pd.DataFrame(COLOURS)
+
+
+@pytest.fixture
+def colours_pl():
+    return pl.DataFrame(COLOURS)
+
+
+@pytest.fixture
+def pets_pd():
+    return pd.DataFrame(PETS)
+
+
+@pytest.fixture
+def pets_pl():
+    return pl.DataFrame(PETS)
+
+
+@pytest.fixture
+def topics_pd():
+    return pd.DataFrame(TOPICS)
+
+
+@pytest.fixture
+def topics_pl():
+    return pl.DataFrame(TOPICS)
+
+
+@pytest.fixture
+def notes_100_pd():
+    """many_notes(100): as many rows as the polars max_rows tests sample."""
+    return pd.DataFrame(many_notes(100))
+
+
+@pytest.fixture
+def notes_100_pl():
+    """many_notes(100): as many rows as the polars max_rows tests sample."""
+    return pl.DataFrame(many_notes(100))
+
+
+@pytest.fixture
+def notes_1000_pl():
+    """many_notes(1_000): more rows than the polars max_rows tests sample."""
+    return pl.DataFrame(many_notes(1_000))

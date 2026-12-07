@@ -5,11 +5,9 @@ compared with pandas' default tolerance.
 """
 
 import pandas as pd
-import polars as pl
 import pytest
 
 from at_ds_toolkit.eda import pandas_eda, polars_eda
-from data.text import REVIEWS, TOPICS, many_notes
 
 
 # --- text_length_summary -----------------------------------------------------
@@ -47,19 +45,19 @@ def test_text_length_summary_parity_on_the_demo_data(churn_pd, churn_pl):
     "arguments",
     [{}, {"n": 2}, {"stop_words": None}, {"stop_words": ["slow", "the"]}, {"top_n": 2}],
 )
-def test_top_ngrams_parity_on_reviews(arguments):
+def test_top_ngrams_parity_on_reviews(reviews_pd, reviews_pl, arguments):
     columns = ["review", "tag", "reply", "topic"]
-    expected = pandas_eda.top_ngrams(pd.DataFrame(REVIEWS), columns, **arguments)
+    expected = pandas_eda.top_ngrams(reviews_pd, columns, **arguments)
 
-    table = polars_eda.top_ngrams(pl.DataFrame(REVIEWS), columns, **arguments)
+    table = polars_eda.top_ngrams(reviews_pl, columns, **arguments)
 
     pd.testing.assert_frame_equal(table, expected)
 
 
-def test_top_ngrams_parity_with_no_rows():
-    expected = pandas_eda.top_ngrams(pd.DataFrame(REVIEWS).head(0), ["review"])
+def test_top_ngrams_parity_with_no_rows(reviews_pd, reviews_pl):
+    expected = pandas_eda.top_ngrams(reviews_pd.head(0), ["review"])
 
-    table = polars_eda.top_ngrams(pl.DataFrame(REVIEWS).head(0), ["review"])
+    table = polars_eda.top_ngrams(reviews_pl.head(0), ["review"])
 
     pd.testing.assert_frame_equal(table, expected)
 
@@ -82,19 +80,19 @@ def test_top_ngrams_parity_on_the_demo_data_prints_nothing_about_sampling(churn_
     "arguments",
     [{}, {"n": 2}, {"stop_words": None}, {"stop_words": ["slow", "the"]}, {"top_n": 2}],
 )
-def test_top_tfidf_parity_on_reviews(arguments):
+def test_top_tfidf_parity_on_reviews(reviews_pd, reviews_pl, arguments):
     columns = ["review", "tag", "reply", "topic"]
-    expected = pandas_eda.top_tfidf(pd.DataFrame(REVIEWS), columns, **arguments)
+    expected = pandas_eda.top_tfidf(reviews_pd, columns, **arguments)
 
-    table = polars_eda.top_tfidf(pl.DataFrame(REVIEWS), columns, **arguments)
+    table = polars_eda.top_tfidf(reviews_pl, columns, **arguments)
 
     pd.testing.assert_frame_equal(table, expected)
 
 
-def test_top_tfidf_parity_with_no_rows():
-    expected = pandas_eda.top_tfidf(pd.DataFrame(REVIEWS).head(0), ["review"])
+def test_top_tfidf_parity_with_no_rows(reviews_pd, reviews_pl):
+    expected = pandas_eda.top_tfidf(reviews_pd.head(0), ["review"])
 
-    table = polars_eda.top_tfidf(pl.DataFrame(REVIEWS).head(0), ["review"])
+    table = polars_eda.top_tfidf(reviews_pl.head(0), ["review"])
 
     pd.testing.assert_frame_equal(table, expected)
 
@@ -123,18 +121,18 @@ def test_top_tfidf_parity_on_the_demo_data_prints_nothing_about_sampling(churn_p
         {"n_topics": 2, "stop_words": None},
     ],
 )
-def test_nmf_topics_parity_on_topics(arguments):
-    expected = pandas_eda.nmf_topics(pd.DataFrame(TOPICS), ["note"], **arguments)
+def test_nmf_topics_parity_on_topics(topics_pd, topics_pl, arguments):
+    expected = pandas_eda.nmf_topics(topics_pd, ["note"], **arguments)
 
-    table = polars_eda.nmf_topics(pl.DataFrame(TOPICS), ["note"], **arguments)
+    table = polars_eda.nmf_topics(topics_pl, ["note"], **arguments)
 
     pd.testing.assert_frame_equal(table, expected)
 
 
-def test_nmf_topics_parity_at_max_rows():
-    expected = pandas_eda.nmf_topics(pd.DataFrame(many_notes(100)), ["note"], n_topics=5)
+def test_nmf_topics_parity_at_max_rows(notes_100_pd, notes_100_pl):
+    expected = pandas_eda.nmf_topics(notes_100_pd, ["note"], n_topics=5)
 
-    table = polars_eda.nmf_topics(pl.DataFrame(many_notes(100)), ["note"], n_topics=5, max_rows=100)
+    table = polars_eda.nmf_topics(notes_100_pl, ["note"], n_topics=5, max_rows=100)
 
     pd.testing.assert_frame_equal(table, expected)
 

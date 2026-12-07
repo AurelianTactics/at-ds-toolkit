@@ -15,8 +15,8 @@ from ._helpers import (
     _show_and_close,
 )
 
-# The polars interval of each period. polars starts a "1w" week on Monday.
-PERIOD_INTERVALS = {"day": "1d", "week": "1w", "month": "1mo", "quarter": "1q", "year": "1y"}
+# The polars code of each period. polars starts a "1w" week on Monday.
+PERIOD_CODES = {"day": "1d", "week": "1w", "month": "1mo", "quarter": "1q", "year": "1y"}
 
 
 def plot_counts_over_time(
@@ -62,8 +62,8 @@ def plot_counts_over_time(
     table.
     """
     _check_date_column(df, column)
-    if period not in PERIOD_INTERVALS:
-        raise ValueError(f"Period {period!r} is not one of {', '.join(PERIOD_INTERVALS)}.")
+    if period not in PERIOD_CODES:
+        raise ValueError(f"Period {period!r} is not one of {', '.join(PERIOD_CODES)}.")
     if segment is not None:
         _check_columns(df, [segment], _categorical_columns(df) + _numeric_columns(df), "categorical or numeric")
 
@@ -79,7 +79,7 @@ def plot_counts_over_time(
         print("No rows to plot.")
         return pd.DataFrame(index=pd.DatetimeIndex([], name="period"), columns=order, dtype="int64")
 
-    table = _counts_per_period(dated[column], PERIOD_INTERVALS[period], groups, order)
+    table = _counts_per_period(dated[column], PERIOD_CODES[period], groups, order)
     fig, ax = plt.subplots(figsize=(8, 4))
     for name in table.columns:
         ax.plot(table.index, table[name], marker="o", markersize=3, label=_cut_label(name))
@@ -106,7 +106,7 @@ def _check_date_column(df: pl.DataFrame, column: str) -> None:
         )
 
 
-def _counts_per_period(dates: pl.Series, interval: str, groups: pl.Series, order: list[str]) -> pd.DataFrame:
+def _counts_per_period(dates: pl.Series, period_code: str, groups: pl.Series, order: list[str]) -> pd.DataFrame:
     """Count the rows of each group in each period of dates, in polars.
 
     dates holds no missing values; groups holds each row's group, in the
@@ -116,8 +116,8 @@ def _counts_per_period(dates: pl.Series, interval: str, groups: pl.Series, order
     with no rows gets 0.
     """
     # A date's period starts on the first day of its period (Monday for a week).
-    starts = dates.cast(pl.Date).dt.truncate(interval)
-    all_starts = pl.date_range(starts.min(), starts.max(), interval=interval, eager=True)
+    starts = dates.cast(pl.Date).dt.truncate(period_code)
+    all_starts = pl.date_range(starts.min(), starts.max(), interval=period_code, eager=True)
     rows = pl.DataFrame({"period": starts, "group": groups})
     counts = {}
     for group in order:
