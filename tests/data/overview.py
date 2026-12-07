@@ -176,6 +176,7 @@ TABLE_CALLS_ON_THE_DEMO_DATA = [
     ("cross_table", ("income", "account_type"), {"percent": None, "n_buckets": 4}),
     ("top_correlations", (), {}),
     ("top_correlations", (), {"method": "spearman"}),
+    ("top_associations", (), {}),
     ("plot_counts_over_time", ("signup_date",), {}),
     ("plot_counts_over_time", ("signup_date",), {"period": "quarter", "segment": "plan"}),
     ("plot_target_rate_over_time", ("churned", "signup_date"), {}),
