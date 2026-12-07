@@ -40,7 +40,7 @@ from data.pii import (  # noqa: E402
 from data.summaries import LEVELS, NUMBERS, PASSENGERS, SIZE_ORDER, SIZES  # noqa: E402
 from data.summaries import PLAN_CATEGORIES, SIMILAR  # noqa: E402
 from data.target import AWKWARD, BY_TARGET, EMPTY_BUCKET, GAMES, NEGATIVE_ZERO, RATES, SEGMENTS  # noqa: E402
-from data.text import NOTES  # noqa: E402
+from data.text import COLOURS, NOTES, PETS, REVIEWS, THIRDS, TOPICS, many_notes  # noqa: E402
 
 CHURN_CSV = Path(__file__).parent.parent / "data" / "customer_churn.csv"
 
@@ -764,3 +764,71 @@ def notes_lengths_display():
 def length_table():
     """Build an expected text_length_summary table from {column name: [n, n_unique, chars_min, ...]}."""
     return text.length_table
+
+
+@pytest.fixture
+def reviews_pd():
+    return pd.DataFrame(REVIEWS)
+
+
+@pytest.fixture
+def reviews_pl():
+    return pl.DataFrame(REVIEWS)
+
+
+@pytest.fixture
+def thirds_pd():
+    return pd.DataFrame(THIRDS)
+
+
+@pytest.fixture
+def thirds_pl():
+    return pl.DataFrame(THIRDS)
+
+
+@pytest.fixture
+def colours_pd():
+    return pd.DataFrame(COLOURS)
+
+
+@pytest.fixture
+def colours_pl():
+    return pl.DataFrame(COLOURS)
+
+
+@pytest.fixture
+def pets_pd():
+    return pd.DataFrame(PETS)
+
+
+@pytest.fixture
+def pets_pl():
+    return pl.DataFrame(PETS)
+
+
+@pytest.fixture
+def topics_pd():
+    return pd.DataFrame(TOPICS)
+
+
+@pytest.fixture
+def topics_pl():
+    return pl.DataFrame(TOPICS)
+
+
+@pytest.fixture
+def notes_100_pd():
+    """many_notes(100): as many rows as the polars max_rows tests sample."""
+    return pd.DataFrame(many_notes(100))
+
+
+@pytest.fixture
+def notes_100_pl():
+    """many_notes(100): as many rows as the polars max_rows tests sample."""
+    return pl.DataFrame(many_notes(100))
+
+
+@pytest.fixture
+def notes_1000_pl():
+    """many_notes(1_000): more rows than the polars max_rows tests sample."""
+    return pl.DataFrame(many_notes(1_000))
