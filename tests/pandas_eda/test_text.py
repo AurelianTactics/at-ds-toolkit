@@ -5,14 +5,20 @@ import pytest
 
 from at_ds_toolkit.eda import pandas_eda
 from data.text import (
+    COLOURS,
+    PETS,
     REVIEWS,
     THIRDS,
+    colours_tfidf,
     ngram_table,
+    pets_tfidf,
+    pets_tfidf_display,
     review_pairs,
     review_words,
     review_words_with_stop_words,
     review_words_without_slow_and_the,
     reviews_words_top_2,
+    tfidf_table,
     thirds_words_display,
 )
 
@@ -138,3 +144,54 @@ def test_top_ngrams_displays_the_table_rounded_to_3_decimals(every_column_printe
 
     out = capsys.readouterr().out
     assert out.strip() == thirds_words_display().to_string().strip()
+
+
+# --- top_tfidf ---------------------------------------------------------------
+
+
+def test_top_tfidf_gives_the_mean_weight_over_non_missing_rows_by_hand():
+    table = pandas_eda.top_tfidf(pd.DataFrame(COLOURS), ["note"])
+
+    pd.testing.assert_frame_equal(table, colours_tfidf())
+
+
+def test_top_tfidf_ties_go_to_the_ngram_that_sorts_first():
+    table = pandas_eda.top_tfidf(pd.DataFrame(PETS), ["note"])
+
+    pd.testing.assert_frame_equal(table, pets_tfidf())
+
+
+def test_top_tfidf_keeps_the_top_n_of_each_column():
+    table = pandas_eda.top_tfidf(pd.DataFrame(COLOURS), ["note"], top_n=1)
+
+    pd.testing.assert_frame_equal(table, colours_tfidf().head(1))
+
+
+def test_top_tfidf_with_no_words_left_returns_an_empty_table_with_its_columns():
+    table = pandas_eda.top_tfidf(pd.DataFrame(REVIEWS), ["tag", "reply"])
+
+    pd.testing.assert_frame_equal(table, tfidf_table([]))
+
+
+def test_top_tfidf_puts_several_columns_in_one_table():
+    table = pandas_eda.top_tfidf(pd.DataFrame(REVIEWS), ["tag", "topic"], stop_words=None)
+
+    assert table["column"].tolist() == ["tag", "tag", "topic", "topic"]
+    assert table["ngram"].tolist() == ["and", "the", "price", "outage"]
+
+
+def test_top_tfidf_unknown_column_raises():
+    with pytest.raises(ValueError, match="'nots'"):
+        pandas_eda.top_tfidf(pd.DataFrame(REVIEWS), ["review", "nots"])
+
+
+def test_top_tfidf_column_that_does_not_hold_strings_raises():
+    with pytest.raises(ValueError, match="'score' is not a text column"):
+        pandas_eda.top_tfidf(pd.DataFrame(REVIEWS), ["review", "score"])
+
+
+def test_top_tfidf_displays_the_table_rounded_to_3_decimals(every_column_printed, capsys):
+    pandas_eda.top_tfidf(pd.DataFrame(PETS), ["note"])
+
+    out = capsys.readouterr().out
+    assert out.strip() == pets_tfidf_display().to_string().strip()

@@ -1,5 +1,7 @@
 """Hand-built data for the text function tests, with expected values."""
 
+import math
+
 import pandas as pd
 
 NAN = float("nan")
@@ -228,3 +230,65 @@ def many_notes(n_rows):
     sample of rows differ from those of all rows.
     """
     return {"note": [f"word{i % 37} other{i % 11}" for i in range(n_rows)]}
+
+
+# --- top_tfidf ---------------------------------------------------------------
+
+# Four rows: "red red blue", "blue green", a missing value and "the", which
+# has no words once the stop word goes. So 3 non-missing rows.
+COLOURS = {"note": ["red red blue", "blue green", None, "the"]}
+
+
+def tfidf_table(rows):
+    """Build a top_tfidf table from (column, ngram, tfidf_mean) rows, with a plain 0..n index."""
+    table = pd.DataFrame(rows, columns=["column", "ngram", "tfidf_mean"])
+    return table.astype({"column": "object", "ngram": "object", "tfidf_mean": "float64"})
+
+
+def colours_tfidf():
+    """The mean TF-IDF weight of each word of COLOURS' "note", worked by hand.
+
+    scikit-learn's default TF-IDF weight of a word in a row is its count in
+    the row times its idf, ln((1 + rows) / (1 + rows with the word)) + 1,
+    then each row's weights are scaled to a length of 1 (divided by the
+    square root of their sum of squares). There are 3 rows:
+    - idf: red and green are in 1 row, 1 + ln(4 / 2); blue in 2, 1 + ln(4 / 3).
+    - row 1: red 2 * idf(red), blue idf(blue), scaled.
+    - row 2: blue idf(blue), green idf(green), scaled.
+    - row 3 ("the"): no words, every weight 0.
+    The mean of each word is its sum over the 3 rows over 3: blue 0.320,
+    red 0.312, green 0.265. Blue comes first though red appears more often.
+    """
+    idf_once = 1 + math.log(4 / 2)
+    idf_twice = 1 + math.log(4 / 3)
+    row_1 = math.hypot(2 * idf_once, idf_twice)
+    row_2 = math.hypot(idf_twice, idf_once)
+    return tfidf_table(
+        [
+            ("note", "blue", (idf_twice / row_1 + idf_twice / row_2) / 3),
+            ("note", "red", 2 * idf_once / row_1 / 3),
+            ("note", "green", idf_once / row_2 / 3),
+        ]
+    )
+
+
+# Two rows: "dog cat" and "bird". Every word is in 1 row of 2, so all have
+# the same idf. Row 1 scales cat and dog to 1 / sqrt(2) each; row 2 scales
+# bird to 1. Means over 2 rows: bird 0.5, cat and dog 1 / (2 * sqrt(2)) each.
+PETS = {"note": ["dog cat", "bird"]}
+
+
+def pets_tfidf():
+    """The mean TF-IDF weights of PETS' "note": cat and dog tie, and cat sorts first."""
+    return tfidf_table(
+        [
+            ("note", "bird", 0.5),
+            ("note", "cat", 1 / (2 * math.sqrt(2))),
+            ("note", "dog", 1 / (2 * math.sqrt(2))),
+        ]
+    )
+
+
+def pets_tfidf_display():
+    """The mean TF-IDF weights of PETS' "note" as displayed, rounded to 3 decimals."""
+    return tfidf_table([("note", "bird", 0.5), ("note", "cat", 0.354), ("note", "dog", 0.354)])

@@ -73,3 +73,38 @@ def test_top_ngrams_parity_on_the_demo_data_prints_nothing_about_sampling(churn_
 
     pd.testing.assert_frame_equal(table, expected)
     assert "sample" not in capsys.readouterr().out
+
+
+# --- top_tfidf ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [{}, {"n": 2}, {"stop_words": None}, {"stop_words": ["slow", "the"]}, {"top_n": 2}],
+)
+def test_top_tfidf_parity_on_reviews(arguments):
+    columns = ["review", "tag", "reply", "topic"]
+    expected = pandas_eda.top_tfidf(pd.DataFrame(REVIEWS), columns, **arguments)
+
+    table = polars_eda.top_tfidf(pl.DataFrame(REVIEWS), columns, **arguments)
+
+    pd.testing.assert_frame_equal(table, expected)
+
+
+def test_top_tfidf_parity_with_no_rows():
+    expected = pandas_eda.top_tfidf(pd.DataFrame(REVIEWS).head(0), ["review"])
+
+    table = polars_eda.top_tfidf(pl.DataFrame(REVIEWS).head(0), ["review"])
+
+    pd.testing.assert_frame_equal(table, expected)
+
+
+@pytest.mark.parametrize("n", [1, 2])
+def test_top_tfidf_parity_on_the_demo_data_prints_nothing_about_sampling(churn_pd, churn_pl, n, capsys):
+    # 5,000 rows, under max_rows: polars uses every row, as pandas does.
+    expected = pandas_eda.top_tfidf(churn_pd, ["support_note"], n=n)
+
+    table = polars_eda.top_tfidf(churn_pl, ["support_note"], n=n)
+
+    pd.testing.assert_frame_equal(table, expected)
+    assert "sample" not in capsys.readouterr().out
