@@ -2,6 +2,20 @@
 
 Part of the [function catalogue](index.md), which states the rules these entries share.
 
+## `target_summary`
+
+```python
+target_summary(df, target)
+```
+
+Shows (in display form, starting with a `class` column) and returns, for a binary `target` (0/1 or True/False; 1/True is the positive class), a table indexed by `class`: the classes found, `0` then `1` (False shows as 0, True as 1), then `(missing)` when the target is missing in some rows, each with `n` and `pct` (percent of all rows, missing target included). A target with a single class gives one class row.
+
+Then prints one line with the baseline, the target rate of all rows with a known target, and the counts behind it: the rows of the positive class over the rows with a known target.
+
+The target rules and errors are those of `target_rate_table`.
+
+How to read it: [`target_summary` in the reading guide](../guide/target.md#target_summary).
+
 ## `plot_numeric_by_target`
 
 ```python

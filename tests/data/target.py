@@ -604,3 +604,29 @@ def rates_woe_display():
             "iv_part": [1.168, 0.139, 0.644, 0.0, 1.168, 0.139, 1.168, 0.22, 0.832, 1.168, 0.0, 0.832, 0.832],
         }
     )
+
+
+# --- target_summary ----------------------------------------------------------
+
+# Eight customers whose target "churned" is 0 in five rows, 1 in two and
+# missing in one (row 4). Every percent is of all 8 rows:
+# - class 0:   rows 0 1 3 5 7, n 5, pct 5/8 = 62.5.
+# - class 1:   rows 2 6,       n 2, pct 2/8 = 25.0.
+# - (missing): row 4,          n 1, pct 1/8 = 12.5.
+# Baseline: 2 rows of the positive class of the 7 with a known target,
+# 2/7 = 0.2857..., printed as 0.286.
+CLASSES = {
+    "churned": [0, 0, 1, 0, None, 0, 1, 0],
+    "plan": ["a", "b", "a", "a", "b", "b", "a", "a"],
+}
+
+
+def class_table(rows):
+    """A target summary from (class, n, pct) rows, indexed by class."""
+    table = pd.DataFrame(rows, columns=["class", "n", "pct"]).set_index("class")
+    return table.astype({"n": "int64", "pct": "float64"})
+
+
+def classes_summary():
+    """The target summary of CLASSES, worked by hand above."""
+    return class_table([("0", 5, 62.5), ("1", 2, 25.0), ("(missing)", 1, 12.5)])

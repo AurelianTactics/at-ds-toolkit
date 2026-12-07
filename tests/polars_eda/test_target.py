@@ -973,3 +973,88 @@ def test_woe_table_rejects_a_target_that_is_not_binary(rates_pl, target):
 def test_woe_table_names_a_column_it_cannot_use(rates_pl, target, columns, message):
     with pytest.raises(ValueError, match=message):
         polars_eda.woe_table(rates_pl, target, columns=columns)
+
+
+# --- target_summary ----------------------------------------------------------
+
+
+def test_target_summary_counts_each_class_then_the_missing_target(classes_pl, classes_summary):
+    # churned is null in one row: classes 0 and 1, then (missing), each as a
+    # percent of all 8 rows, returned as a pandas DataFrame.
+    table = polars_eda.target_summary(classes_pl, "churned")
+
+    pd.testing.assert_frame_equal(table, classes_summary)
+
+
+def test_target_summary_displays_class_as_a_column_then_prints_the_baseline(
+    classes_pl, classes_summary, capsys
+):
+    # Baseline: 2 rows of the positive class of the 7 with a known target.
+    table = polars_eda.target_summary(classes_pl, "churned")
+
+    shown = classes_summary.reset_index().to_string()
+    baseline = "Baseline target rate: 0.286 (2 rows of the positive class / 7 rows with a known target)"
+    assert capsys.readouterr().out == f"{shown}\n{baseline}\n"
+    pd.testing.assert_frame_equal(table, classes_summary)
+
+
+def test_target_summary_with_a_target_of_one_class_gives_one_class_row_and_a_baseline(
+    classes_pl, class_table, capsys
+):
+    # Every known target is 0: 7 rows (87.5%), then the missing one (12.5%).
+    df = classes_pl.with_columns(churned=pl.Series([0, 0, 0, 0, None, 0, 0, 0]))
+
+    table = polars_eda.target_summary(df, "churned")
+
+    pd.testing.assert_frame_equal(table, class_table([("0", 7, 87.5), ("(missing)", 1, 12.5)]))
+    baseline = "Baseline target rate: 0.000 (0 rows of the positive class / 7 rows with a known target)"
+    assert capsys.readouterr().out.splitlines()[-1] == baseline
+
+
+def test_target_summary_with_a_true_false_target_and_no_missing_target(games_pl, class_table, capsys):
+    # won is True, False, True, True: False shows as class 0, True as class 1.
+    # No target is missing, so there is no (missing) row. Baseline 3 / 4.
+    table = polars_eda.target_summary(games_pl, "won")
+
+    pd.testing.assert_frame_equal(table, class_table([("0", 1, 25.0), ("1", 3, 75.0)]))
+    baseline = "Baseline target rate: 0.750 (3 rows of the positive class / 4 rows with a known target)"
+    assert capsys.readouterr().out.splitlines()[-1] == baseline
+
+
+def test_target_summary_on_a_single_row(classes_pl, class_table, capsys):
+    table = polars_eda.target_summary(classes_pl.head(1), "churned")
+
+    pd.testing.assert_frame_equal(table, class_table([("0", 1, 100.0)]))
+    baseline = "Baseline target rate: 0.000 (0 rows of the positive class / 1 rows with a known target)"
+    assert capsys.readouterr().out.splitlines()[-1] == baseline
+
+
+def test_target_summary_counts_nan_as_a_missing_target(classes_pl, class_table, capsys):
+    # As in pandas, NaN is missing, as null is.
+    df = classes_pl.with_columns(churned=pl.lit(float("nan")))
+
+    table = polars_eda.target_summary(df, "churned")
+
+    pd.testing.assert_frame_equal(table, class_table([("(missing)", 8, 100.0)]))
+    baseline = "Baseline target rate: missing, no rows with a known target."
+    assert capsys.readouterr().out.splitlines()[-1] == baseline
+
+
+def test_target_summary_on_an_empty_frame_gives_an_empty_table(classes_pl, class_table, capsys):
+    table = polars_eda.target_summary(classes_pl.head(0), "churned")
+
+    pd.testing.assert_frame_equal(table, class_table([]))
+    baseline = "Baseline target rate: missing, no rows with a known target."
+    assert capsys.readouterr().out.splitlines()[-1] == baseline
+
+
+@pytest.mark.parametrize(
+    "target, message",
+    [
+        ("plan", "Target 'plan' must hold only 0/1 integers or True/False"),
+        ("left", "'left' is not in the DataFrame"),
+    ],
+)
+def test_target_summary_raises_the_target_errors_of_target_rate_table(classes_pl, target, message):
+    with pytest.raises(ValueError, match=message):
+        polars_eda.target_summary(classes_pl, target)
