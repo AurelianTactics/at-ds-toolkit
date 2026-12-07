@@ -10,7 +10,9 @@ and one topic page per topic module. On a topic page, an entry starts at a
 second-level heading that is the function's name in backticks and nothing
 else, such as ``## `screen_pii```, and runs to the next second-level heading.
 
-The reading guide (``guide``) is a set of pages too. Its entries have four
+Both the function catalogue and the reading guide (``guide``) need an
+entry for every public function, on the page of its topic module, whether or
+not that page exists. The guide's entries also have four
 parts, each starting at a line that begins with its bold label, then a link
 to the function's catalogue entry; anything after that link is the owner's
 notes and is not checked.
@@ -39,18 +41,10 @@ TOPIC_MODULES = [
     "text",
 ]
 
-# The sets of pages that hold one entry per public function.
-PAGE_SETS = ["functions"]
-
-# The reading guide is written a few topic pages at a time. Until it covers
-# every topic module and joins PAGE_SETS, the guide checks cover the guide
-# topic pages that exist, in the topic modules' order.
+# The sets of pages that hold one entry per public function: the function
+# catalogue and the reading guide.
+PAGE_SETS = ["functions", "guide"]
 GUIDE_DIR = EDA_DOCS_DIR / "guide"
-GUIDE_TOPICS = [topic for topic in TOPIC_MODULES if (GUIDE_DIR / f"{topic}.md").is_file()]
-
-# The sets of pages whose index lines are checked: the guide's index lists
-# only the functions the guide has entries for, until the guide joins PAGE_SETS.
-INDEXED_PAGE_SETS = [*PAGE_SETS, "guide"]
 
 # The labels of the four parts of a guide entry, in order.
 GUIDE_PARTS = ["**What it is**", "**What to look for**", "**Traps**", "**Read more**"]
@@ -155,7 +149,8 @@ def relative_links(page: Path) -> list[str]:
 def test_public_function_has_one_entry_on_its_topic_page(page_set, function_name):
     topic_page = EDA_DOCS_DIR / page_set / f"{topic_module(function_name)}.md"
 
-    assert entry_names(topic_page).count(function_name) == 1
+    assert topic_page.is_file(), f"{function_name}: no topic page {topic_page.name}"
+    assert entry_names(topic_page).count(function_name) == 1, f"{function_name}: not one entry"
 
 
 @pytest.mark.parametrize("page_set", PAGE_SETS)
@@ -175,7 +170,7 @@ def test_index_lists_every_public_function_once(page_set):
     assert sorted(listed) == sorted(pandas_eda.__all__)
 
 
-@pytest.mark.parametrize("page_set", INDEXED_PAGE_SETS)
+@pytest.mark.parametrize("page_set", PAGE_SETS)
 def test_index_links_each_function_to_its_entry_on_its_topic_page(page_set):
     index_page = EDA_DOCS_DIR / page_set / "index.md"
 
@@ -189,25 +184,11 @@ def test_index_links_each_function_to_its_entry_on_its_topic_page(page_set):
     assert wrong == []
 
 
-@pytest.mark.parametrize("topic", GUIDE_TOPICS)
-def test_guide_topic_page_has_one_entry_per_public_function_of_its_topic_module(topic):
-    names = entry_names(GUIDE_DIR / f"{topic}.md")
-
-    expected = [name for name in pandas_eda.__all__ if topic_module(name) == topic]
-
-    assert sorted(names) == sorted(expected)
-
-
-def test_guide_index_lists_each_function_with_a_guide_entry_once():
-    listed = [name for name, _ in index_links(GUIDE_DIR / "index.md")]
-
-    with_entry = [name for topic in GUIDE_TOPICS for name in entry_names(GUIDE_DIR / f"{topic}.md")]
-
-    assert sorted(listed) == sorted(with_entry)
-
-
 GUIDE_ENTRIES = [
-    (name, lines) for topic in GUIDE_TOPICS for name, lines in entries(GUIDE_DIR / f"{topic}.md")
+    (name, lines)
+    for topic in TOPIC_MODULES
+    if (GUIDE_DIR / f"{topic}.md").is_file()
+    for name, lines in entries(GUIDE_DIR / f"{topic}.md")
 ]
 
 
