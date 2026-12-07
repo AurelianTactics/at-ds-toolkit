@@ -33,3 +33,44 @@ For each numeric feature, the one threshold that best separates the classes, fou
 - [scikit-learn: `DecisionTreeClassifier`](https://scikit-learn.org/stable/modules/generated/sklearn.tree.DecisionTreeClassifier.html)
 
 What it shows and returns: [`best_single_splits` in the function catalogue](../functions/quick_models.md#best_single_splits).
+
+## `quick_importance`
+
+**What it is**
+
+One model fitted on every feature at once, to see which features it uses and whether the target can be predicted at all, which `rank_features`, scoring each feature alone, cannot say.
+
+- The model is a **random forest** by default: many decision trees, each grown on a random sample of the rows and of the features, whose predictions are averaged. Each tree on its own overfits its sample; the average of many is steadier, and is slow to overfit. `method="boosted"` fits boosted trees instead, where each tree corrects the errors of the trees before it.
+- **Held-out rows** are rows kept out of fitting and used only to score the model. A model scored on the rows it was fitted on is flattered, because it has seen their answers; on held-out rows it has to predict. The score is the AUC: the chance that a random row of the positive class gets a higher prediction than a random row of the other, 0.5 for guessing and 1 for perfect.
+- **Shuffling a feature** among the held-out rows keeps its values but breaks their link to the target. The model still runs, and the AUC falls by as much as the model relied on that feature: `auc_drop`. That fall is the feature's importance. Each feature is shuffled `n_repeats` times, and `auc_drop_std` is how much the fall moved between shuffles.
+- `(random noise)` is a feature of random numbers that carries nothing. The model can still use it to fit chance patterns among the fitting rows, so its `auc_drop` shows how much importance nothing gets.
+
+**What to look for**
+
+- The printed AUC first. Near 0.5, the features say little about the target together, whatever the table shows. On the demo data, without `exit_survey_score`, it is 0.711.
+- An AUC of 0.95 or above, with its printed line: a real target is rarely that predictable, and a feature that holds the target's answer (leakage) is the usual reason. The top feature is the suspect. On the demo data, with `exit_survey_score` in, the AUC is 1.000: the survey is filled in only by customers who have already churned. Its `auc_drop` is 0.37 and every other feature's is exactly 0, because with the answer still there shuffling anything else changes nothing. Read `target_rate_table` for the top feature, and run again with it left out of `columns`.
+- The features above `(random noise)`: these the model uses. A feature at or below it carries nothing the model uses, given the others. On the demo data, without the leak, `tenure_months`, `channel`, `offer`, `autopay` and `plan` sit well above it.
+- A feature that scores high here and near 0 alone in `rank_features`: the model uses it together with another feature. On the demo data `channel` and `offer` say almost nothing alone and matter here; `top_feature_pairs` and `target_rate_by_segment` show what they do together.
+- An `auc_drop` within about two `auc_drop_std` of `(random noise)`'s: that gap is within the shuffles' own noise.
+
+**Traps**
+
+- Two features that carry the same information share their importance, so each looks weaker. With one shuffled, the model still has the other, and the AUC hardly falls. On the demo data `tenure_years` drops the AUC by about 0, though it is a near copy of `tenure_months`. A feature low in this table may still matter, if another feature carries the same thing: leave one out and run again.
+- A quick model's AUC is a rough guide, not what a tuned model would reach. The forest's settings are fixed, not tuned to the data, and it is scored on one random set of held-out rows. A tuned model could do better, and another `seed` gives a somewhat different AUC and table. Use it to read the data, not to promise a score.
+- With few held-out rows, or few rows of one class among them, the AUC and every `auc_drop` move a lot from one `seed` to another.
+- The importance is of this model, not of the feature itself: a feature the model did not need, because another feature did its job, gets little, however well it predicts alone.
+- A categorical feature with many levels keeps only its `n_levels` most frequent ones; the rest become `(other)`. Raising `n_levels` lets the model use rarer levels, and also fit chance patterns in them.
+- The 0.95 of the leakage line is a rule of thumb. Some targets are truly that predictable; a leaked feature can give less than 0.95 when it covers only some rows. Read the top feature either way.
+- Raising `test_pct` scores on more rows, so the AUC is steadier, and fits on fewer. Raising `n_repeats` makes each `auc_drop` steadier and the call slower.
+
+**Read more**
+
+- [Wikipedia: Random forest](https://en.wikipedia.org/wiki/Random_forest)
+- [Wikipedia: Gradient boosting](https://en.wikipedia.org/wiki/Gradient_boosting), for `method="boosted"`.
+- [Wikipedia: Training, validation, and test data sets](https://en.wikipedia.org/wiki/Training,_validation,_and_test_data_sets), on held-out rows.
+- [Wikipedia: Receiver operating characteristic](https://en.wikipedia.org/wiki/Receiver_operating_characteristic), on the AUC.
+- [Wikipedia: Leakage (machine learning)](https://en.wikipedia.org/wiki/Leakage_(machine_learning))
+- [scikit-learn: Permutation feature importance](https://scikit-learn.org/stable/modules/permutation_importance.html), on shuffling a feature, and why it misleads with features that carry the same information.
+- [LightGBM: Parameters](https://lightgbm.readthedocs.io/en/v4.7.0/Parameters.html), for random forest mode and its row and feature sampling.
+
+What it shows and returns: [`quick_importance` in the function catalogue](../functions/quick_models.md#quick_importance).

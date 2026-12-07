@@ -156,6 +156,14 @@ _Avoid_: Theme, cluster
 A small model fitted to describe the data, and thrown away, not kept to make predictions.
 _Avoid_: Baseline model, toy model, prototype model
 
+**Held-out rows**:
+Rows kept out of fitting a model and used only to score it.
+_Avoid_: Test set, validation set, holdout
+
+**Importance**:
+How far a model's score falls when one feature's values are shuffled.
+_Avoid_: Feature importance, split gain
+
 ### Privacy
 
 **PII column**:

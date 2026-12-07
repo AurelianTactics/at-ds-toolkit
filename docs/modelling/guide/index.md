@@ -14,3 +14,4 @@ A link to the function's catalogue entry closes the four parts. Anything after i
 ## [`quick_models`](quick_models.md)
 
 - [`best_single_splits`](quick_models.md#best_single_splits): where each numeric feature turns, and why the sharpest cut is not the only one.
+- [`quick_importance`](quick_models.md#quick_importance): what a model would use, whether the target can be predicted at all, and what an AUC that is too good means.
