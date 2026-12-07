@@ -9,6 +9,7 @@ from matplotlib.colors import TwoSlopeNorm
 from sklearn.metrics import roc_auc_score
 
 from ._helpers import (
+    MISSING,
     _categorical_and_numeric_columns,
     _check_columns,
     _check_columns_exist,
@@ -106,6 +107,58 @@ def _means_and_medians_by_class(df: pd.DataFrame, target: str, columns: list[str
         stats.insert(0, "feature", name)
         parts.append(stats)
     return pd.concat(parts, ignore_index=True)
+
+
+def target_summary(df: pd.DataFrame, target: str) -> pd.DataFrame:
+    """Display and return the rows of each class of a binary target, and print the baseline.
+
+    Shows how balanced the target is. ``target`` follows the rules of
+    target_rate_table: it must hold only 0/1 integers or True/False,
+    missing values aside, and 1/True is the positive class; anything else
+    raises a ValueError naming the target.
+
+    The table is indexed by ``class``: the classes found, ``"0"`` then
+    ``"1"`` (False is shown as 0 and True as 1), then ``(missing)`` when the
+    target is missing in some rows. A target with a single class gives one
+    class row. The columns are plain numbers:
+
+    - ``n``: the rows of the class
+    - ``pct``: ``n`` as a percent (0 to 100) of all rows, missing target included
+
+    Then prints one line with the baseline target rate, the rows of the
+    positive class over the rows with a known target, and the counts
+    behind it, such as ``Baseline target rate: 0.286 (2 rows of the
+    positive class / 7 rows with a known target)``. With no
+    rows with a known target the baseline is missing, and the line says so.
+
+    Displays the table with ``class`` as its first column, rounded to 3
+    decimals; returns it indexed, at full precision.
+    """
+    _check_target(df, target)
+    known = _rows_with_known_target(df, target)
+    counts = known[target].value_counts().sort_index()
+    classes = [str(value) for value in counts.index]
+    n = list(counts)
+    n_missing = len(df) - len(known)
+    if n_missing > 0:
+        classes.append(MISSING)
+        n.append(n_missing)
+    table = pd.DataFrame({"n": n}, index=pd.Index(classes, dtype="object", name="class"))
+    table = table.astype({"n": "int64"})
+    table["pct"] = table["n"] / len(df) * 100
+    display(_display_form(table))
+    print(_baseline_line(int(known[target].sum()), len(known)))
+    return table
+
+
+def _baseline_line(n_positive: int, n_known: int) -> str:
+    """The printed line of target_summary: the baseline target rate and the counts behind it."""
+    if n_known == 0:
+        return "Baseline target rate: missing, no rows with a known target."
+    return (
+        f"Baseline target rate: {n_positive / n_known:.3f} "
+        f"({n_positive:,} rows of the positive class / {n_known:,} rows with a known target)"
+    )
 
 
 def target_rate_table(
