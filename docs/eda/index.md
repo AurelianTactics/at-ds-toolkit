@@ -5,7 +5,9 @@ Exploratory data analysis of a single tabular dataset. EDA comes as two mirrored
 - `at_ds_toolkit.eda.pandas_eda` for pandas DataFrames
 - `at_ds_toolkit.eda.polars_eda` for polars DataFrames, for data too large for pandas
 
-What each function shows and returns, and which topic module it lives in: [the function catalogue](functions.md).
+What each function shows and returns, and which topic module it lives in: [the function catalogue](functions/index.md).
+
+How to read what a function shows (what it is, what to look for, how it can mislead, where to read more): [the reading guide](guide/index.md).
 
 ## Rules
 
@@ -29,7 +31,7 @@ Pick the topic module the function belongs to (see the layout below), here calle
 4. Test each on hand-built frames with edge cases (empty, all missing, constant, single row, mixed types), in `tests/pandas_eda/test_<topic>.py` and `tests/polars_eda/test_<topic>.py`. Put the hand-built data, with the expected values worked out by hand beside it, in `tests/data/<topic>.py`, and turn it into pandas and polars fixtures in `tests/conftest.py`. Tests call the function through the package (`pandas_eda.fn(...)`), never through a topic module. Plot functions get a smoke test only.
 5. Add a parity test in `tests/parity/test_<topic>.py` that feeds the same data to both packages and compares the results.
 6. Add a cell that calls it to all four EDA notebooks in `notebooks/eda/`, in the section for its topic module. A test fails if a public function is missing from any of them.
-7. Add a line to the [function catalogue](functions.md), under its topic module.
+7. Add its docs: its entry in the [function catalogue](functions/index.md), on the topic page of its topic module, `docs/eda/functions/<topic>.md`; its entry in the [reading guide](guide/index.md), on the guide page of the same name, `docs/eda/guide/<topic>.md`; and a line for it, under its topic module, in each of the two indexes, `docs/eda/functions/index.md` and `docs/eda/guide/index.md`. A test fails if any of the four is missing.
 
 A helper used by one topic module stays in that module. A helper used by several goes in the package's private `_helpers` module.
 
@@ -73,6 +75,9 @@ tests/parity/test_<topic>.py            parity tests, one file per topic module 
 tests/parity/test_public_functions.py   both packages' __all__ match, and list every public function
 tests/test_notebooks.py                 every public function is called in all four notebooks,
                                           which name their text columns and leave them out
+tests/test_docs.py                      every public function has one entry on its topic page and one
+                                          line in the index, in both the catalogue and the guide; each
+                                          guide entry has its four parts; and the docs' links lead to files
 tests/test_demo_data.py                 the demo CSV is rebuilt exactly by its script, and holds its mess
 tests/data/<topic>.py                   hand-built test data with hand-worked expectations
 tests/conftest.py                       turns the test data into pandas and polars fixtures,
@@ -85,6 +90,14 @@ notebooks/eda/pandas_demo.ipynb         every pandas function run on the custome
 notebooks/eda/polars_demo.ipynb         every polars function run on the customer-churn data
 notebooks/eda/pandas_blank.ipynb        load your own data, name its PII columns, target, segment and text columns, Run all
 notebooks/eda/polars_blank.ipynb        the same for polars
+
+docs/eda/index.md                       this page
+docs/eda/functions/index.md             the function catalogue: the shared rules, then one line per function
+docs/eda/functions/<topic>.md           one page per topic module: each function's signature and what it
+                                          shows and returns
+docs/eda/guide/index.md                 the reading guide: what it is for, the four parts of an entry,
+                                          then one line per function
+docs/eda/guide/<topic>.md               one page per topic module: how to read each function's result
 ```
 
 Each notebook has one section per topic module, in the order above. The settings cell names the text columns in `text_columns` (`support_note` in the demos, `[]` in the blank notebooks). After the PII screen, `no_text_df` is the data without them, and every section but the text section runs on it, so a text column is not summarised or plotted as a categorical column. The settings cell also names the date column for the dates section in `date_column` (`signup_date` in the demos, None in the blank notebooks, where the dates cell then skips itself). It names the key in `key_columns` (`["customer_id"]` in the demos, None in the blank notebooks, where the `duplicate_keys` cell then skips itself).
