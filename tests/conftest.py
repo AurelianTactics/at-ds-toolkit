@@ -25,7 +25,7 @@ from data.dates import CHURN_WORDS, CHURNS, NO_SIGNUPS, SIGNUP_TEXT, SIGNUP_TIME
 from data.distributions import JOBS, WIDE  # noqa: E402
 from data.findings import CONSTANT, FEW_DISTINCT, MOSTLY_MISSING, NEAR_CONSTANT  # noqa: E402
 from data.findings import ALL_MISSING_COLUMN, NOTHING_TO_FIND, PLANTED_SENTINELS  # noqa: E402
-from data.findings import SIMILAR_LEVELS  # noqa: E402
+from data.findings import DUPLICATE_COLUMNS, SIMILAR_LEVELS  # noqa: E402
 from data.missing import SENTINELS, TOGETHER  # noqa: E402
 from data.overview import CODES, KEY_WITH_A_GAP, KINDS, ORDERS, PEOPLE, SPACED  # noqa: E402
 from data.pii import (  # noqa: E402
@@ -418,6 +418,22 @@ def similar_levels_pl():
 def similar_levels_found():
     """The findings of SIMILAR_LEVELS, worked by hand in data/findings.py."""
     return findings.similar_levels_found()
+
+
+@pytest.fixture
+def duplicate_columns_pd():
+    return pd.DataFrame(DUPLICATE_COLUMNS)
+
+
+@pytest.fixture
+def duplicate_columns_pl():
+    return pl.DataFrame(DUPLICATE_COLUMNS)
+
+
+@pytest.fixture
+def duplicate_columns_found():
+    """The findings of DUPLICATE_COLUMNS, worked by hand in data/findings.py."""
+    return findings.duplicate_columns_found()
 
 
 @pytest.fixture

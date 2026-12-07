@@ -4,6 +4,8 @@ Each frame plants a case the check must find and a near miss it must not,
 and is built so that no other check finds anything in it, unless said.
 """
 
+from datetime import datetime
+
 import pandas as pd
 
 
@@ -234,5 +236,44 @@ def similar_levels_found():
         [
             ("source", "similar levels", "2 groups of similar levels; see similar_levels"),
             ("plan", "similar levels", "1 group of similar levels; see similar_levels"),
+        ]
+    )
+
+
+# --- duplicate column --------------------------------------------------------
+
+# Twelve rows.
+# - "amount" (int): 1 to 12.
+# - "amount_float" (float): 1.0 to 12.0, the same values as "amount":
+#   found, a copy of the earlier numeric column.
+# - "city" (string): north, south, east and west, three times.
+# - "city_copy" (string): the same as "city": found.
+# - "region" (string): "city" with its last row missing. Its values match
+#   "city" where present, but it is missing in another row: a near miss.
+# - "flag" (boolean): True and False, six times each.
+# - "flag_number" (int): 1 and 0 in the same rows. Python takes True for 1,
+#   but a boolean is categorical and an integer numeric: a near miss.
+# - "signed_up" (dates): twelve days of January 2024.
+# - "signed_up_copy" (dates): the same: found.
+DUPLICATE_COLUMNS = {
+    "amount": list(range(1, 13)),
+    "amount_float": [float(value) for value in range(1, 13)],
+    "city": ["north", "south", "east", "west"] * 3,
+    "city_copy": ["north", "south", "east", "west"] * 3,
+    "region": ["north", "south", "east", "west"] * 2 + ["north", "south", "east", None],
+    "flag": [True, False] * 6,
+    "flag_number": [1, 0] * 6,
+    "signed_up": [datetime(2024, 1, day) for day in range(1, 13)],
+    "signed_up_copy": [datetime(2024, 1, day) for day in range(1, 13)],
+}
+
+
+def duplicate_columns_found():
+    """The findings of DUPLICATE_COLUMNS, worked by hand above."""
+    return findings_table(
+        [
+            ("amount_float", "duplicate column", "same values and missing rows as 'amount'"),
+            ("city_copy", "duplicate column", "same values and missing rows as 'city'"),
+            ("signed_up_copy", "duplicate column", "same values and missing rows as 'signed_up'"),
         ]
     )

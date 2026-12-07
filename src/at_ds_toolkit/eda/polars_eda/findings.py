@@ -45,6 +45,13 @@ def findings(
       distinct values. The detail gives the polars line that would treat it
       as a categorical column, the one part of the table written
       differently from the pandas module's.
+    - ``similar levels``: a categorical column has at least one group of
+      similar levels, as ``similar_levels`` finds them. The detail gives the
+      number of groups.
+    - ``duplicate column``: the column holds the same values, and is
+      missing in the same rows, as an earlier column of the same kind
+      (numeric, categorical or date). The detail names the first such
+      earlier column. A column with every value missing is left out.
 
     The table is long, with a plain 0..n index: ``column``, ``check`` and
     ``detail``, the numbers behind the finding (the value, its rows, its
@@ -65,6 +72,7 @@ def findings(
     rows += _possible_sentinels(df, sentinels)
     rows += _few_distinct_values(df, max_distinct)
     rows += _similar_levels(df)
+    rows += _duplicate_columns(df)
     table = pd.DataFrame(rows, columns=["column", "check", "detail"], dtype="object")
     if table.empty:
         print("No findings.")
@@ -173,6 +181,31 @@ def _similar_levels(df: pl.DataFrame) -> list[tuple]:
         if n_groups > 0:
             groups = "group" if n_groups == 1 else "groups"
             rows.append((name, "similar levels", f"{n_groups} {groups} of similar levels; see similar_levels"))
+    return rows
+
+
+def _duplicate_columns(df: pl.DataFrame) -> list[tuple]:
+    """The duplicate column findings, in column order.
+
+    A column is a duplicate when an earlier column of the same kind
+    (numeric, categorical or date) is missing in the same rows and holds
+    the same values in the others; the first such column is named. Values
+    are compared as Python compares them, so an integer 1 matches a float
+    1.0. A column with every value missing is left out. df's NaNs must
+    already be null.
+    """
+    kinds = {name: "numeric" for name in _numeric_columns(df)}
+    kinds |= {name: "categorical" for name in _categorical_columns(df)}
+    kinds |= {name: "date" for name, dtype in df.schema.items() if dtype == pl.Date or dtype == pl.Datetime}
+    rows = []
+    for i, name in enumerate(df.columns):
+        if name not in kinds or df[name].null_count() == df.height:
+            continue
+        for earlier in df.columns[:i]:
+            # Missing values are None in both lists, so the lists match only when they are missing in the same rows.
+            if kinds.get(earlier) == kinds[name] and df[earlier].to_list() == df[name].to_list():
+                rows.append((name, "duplicate column", f"same values and missing rows as {earlier!r}"))
+                break
     return rows
 
 

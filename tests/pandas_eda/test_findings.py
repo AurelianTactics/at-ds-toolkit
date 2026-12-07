@@ -99,6 +99,17 @@ def test_findings_names_a_categorical_column_with_similar_levels_and_counts_its_
     pd.testing.assert_frame_equal(table, similar_levels_found)
 
 
+# --- duplicate column --------------------------------------------------------
+
+
+def test_findings_names_a_column_with_the_same_values_and_missing_rows_as_an_earlier_one_of_its_kind(
+    duplicate_columns_pd, duplicate_columns_found
+):
+    table = pandas_eda.findings(duplicate_columns_pd)
+
+    pd.testing.assert_frame_equal(table, duplicate_columns_found)
+
+
 # --- the table ---------------------------------------------------------------
 
 

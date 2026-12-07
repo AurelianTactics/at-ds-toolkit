@@ -42,6 +42,7 @@ def test_with_pandas_lines_rewrites_the_polars_line():
         ("few_distinct", {}),
         ("few_distinct", {"max_distinct": 9}),
         ("similar_levels", {}),
+        ("duplicate_columns", {}),  # an integer and a float, strings, booleans and dates
         ("nothing_to_find", {}),
         ("all_missing_column", {}),
         ("empty", {}),
