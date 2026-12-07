@@ -8,10 +8,10 @@ import polars.selectors as cs
 import seaborn as sns
 from IPython.display import display
 from matplotlib.colors import TwoSlopeNorm
-from sklearn.metrics import roc_auc_score
 
 from ._helpers import (
     MISSING,
+    _auc,
     _categorical_and_numeric_columns,
     _check_columns,
     _check_columns_exist,
@@ -546,19 +546,6 @@ def rank_features(
     table = table.sort_values("cramers_v", ascending=False, kind="stable", ignore_index=True)
     display(_display_form(table))
     return table
-
-
-def _auc(target: pl.Series, feature: pl.Series) -> float:
-    """The chance that a positive-class row has a higher feature value than an other-class row.
-
-    Ties count half (scikit-learn's ROC AUC). target holds 0/1 integers;
-    rows where the feature is missing are left out (NaN must already be
-    null). Missing (NaN) when either class has no rows with a value.
-    """
-    present = feature.is_not_null()
-    if target.filter(present).n_unique() < 2:
-        return float("nan")
-    return float(roc_auc_score(target.filter(present).to_numpy(), feature.filter(present).to_numpy()))
 
 
 def woe_table(

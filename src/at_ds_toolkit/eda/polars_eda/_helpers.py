@@ -5,6 +5,7 @@ import numpy as np
 import pandas as pd
 import polars as pl
 import polars.selectors as cs
+from sklearn.metrics import roc_auc_score
 
 # Names of the levels that are not one of a column's own values.
 OTHER = "(other)"
@@ -326,6 +327,19 @@ def _cramers_v(counts) -> float:
     expected = np.outer(row_totals, column_totals) / n_rows
     chi_square = ((observed - expected) ** 2 / expected).sum()
     return float(np.sqrt(chi_square / (n_rows * (min(observed.shape) - 1))))
+
+
+def _auc(target: pl.Series, feature: pl.Series) -> float:
+    """The chance that a positive-class row has a higher feature value than an other-class row.
+
+    Ties count half (scikit-learn's ROC AUC). target holds 0/1 integers;
+    rows where the feature is missing are left out (NaN must already be
+    null). Missing (NaN) when either class has no rows with a value.
+    """
+    present = feature.is_not_null()
+    if target.filter(present).n_unique() < 2:
+        return float("nan")
+    return float(roc_auc_score(target.filter(present).to_numpy(), feature.filter(present).to_numpy()))
 
 
 def _check_target(df: pl.DataFrame, target: str) -> None:
