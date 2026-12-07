@@ -12,6 +12,7 @@ from ._helpers import (
     _column_levels,
     _display_form,
     _numeric_columns,
+    _similar_levels_of_column,
     _top_counts,
     _zero_without_sign,
 )
@@ -311,27 +312,3 @@ def similar_levels(df: pd.DataFrame, columns: list[str] | None = None) -> pd.Dat
     else:
         display(table)
     return table
-
-
-def _similar_levels_of_column(column: pd.Series) -> list[tuple]:
-    """One column's (column, shared_form, level, n) rows of the similar_levels table, in order.
-
-    The rows are named by column.name. See similar_levels for the shared
-    form, which levels are kept and their order.
-    """
-    counts = column.dropna().astype(object).map(str).value_counts()
-    levels = pd.DataFrame({"level": counts.index, "n": counts.to_numpy()})
-    # Lowercase, make each run of non-letters and non-digits ([\W_]) one space, strip the ends.
-    levels["shared_form"] = (
-        levels["level"].str.lower().str.replace(r"[\W_]+", " ", regex=True).str.strip(" ")
-    )
-    by_form = levels.groupby("shared_form")
-    levels["n_levels"] = by_form["level"].transform("size")
-    levels["group_n"] = by_form["n"].transform("sum")
-    levels = levels[levels["n_levels"] > 1].sort_values(
-        ["group_n", "shared_form", "n", "level"], ascending=[False, True, False, True]
-    )
-    return [
-        (column.name, form, level, n)
-        for form, level, n in zip(levels["shared_form"], levels["level"], levels["n"])
-    ]

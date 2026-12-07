@@ -18,6 +18,7 @@ def findings_table(rows):
 # - "country": "US" in 8 rows, missing in 2. One distinct non-missing value,
 #   so constant: 8 of 10 rows, 80.0%.
 # - "currency": "USD" in 9 rows, "usd" in 1. Two distinct values: a near miss.
+#   The two are similar levels, found by that check after the constant ones.
 # - "version": 2 in every row. Constant: 10 of 10 rows, 100.0%.
 CONSTANT = {
     "country": ["US"] * 8 + [None] * 2,
@@ -32,6 +33,7 @@ def constant_found():
         [
             ("country", "constant", "only value 'US', in 8 of 10 rows (80.0%)"),
             ("version", "constant", "only value 2, in 10 of 10 rows (100.0%)"),
+            ("currency", "similar levels", "1 group of similar levels; see similar_levels"),
         ]
     )
 
@@ -206,5 +208,31 @@ def few_distinct_found(library):
                 "few distinct values",
                 f"10 distinct values; to treat it as a categorical column: {lines['stars']}",
             ),
+        ]
+    )
+
+
+# --- similar levels ----------------------------------------------------------
+
+# Twelve rows.
+# - "source": "Web Search" in 3 rows and "web search" in 2 share the form
+#   "web search"; "Email" in 3 and "email" in 2 share "email"; "ads" in 2
+#   shares with nothing. Two groups of similar levels: found.
+# - "contact": "E-mail" ("e mail") and "email" do not share a form: a near miss.
+# - "plan": "basic" in 5 rows and "Basic " in 1 share "basic"; "pro" in 6
+#   does not. One group: found.
+SIMILAR_LEVELS = {
+    "source": ["Web Search"] * 3 + ["web search"] * 2 + ["Email"] * 3 + ["email"] * 2 + ["ads"] * 2,
+    "contact": ["E-mail"] * 6 + ["email"] * 6,
+    "plan": ["basic"] * 5 + ["Basic "] + ["pro"] * 6,
+}
+
+
+def similar_levels_found():
+    """The findings of SIMILAR_LEVELS, worked by hand above."""
+    return findings_table(
+        [
+            ("source", "similar levels", "2 groups of similar levels; see similar_levels"),
+            ("plan", "similar levels", "1 group of similar levels; see similar_levels"),
         ]
     )

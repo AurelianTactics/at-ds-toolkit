@@ -25,6 +25,7 @@ from data.dates import CHURN_WORDS, CHURNS, NO_SIGNUPS, SIGNUP_TEXT, SIGNUP_TIME
 from data.distributions import JOBS, WIDE  # noqa: E402
 from data.findings import CONSTANT, FEW_DISTINCT, MOSTLY_MISSING, NEAR_CONSTANT  # noqa: E402
 from data.findings import ALL_MISSING_COLUMN, NOTHING_TO_FIND, PLANTED_SENTINELS  # noqa: E402
+from data.findings import SIMILAR_LEVELS  # noqa: E402
 from data.missing import SENTINELS, TOGETHER  # noqa: E402
 from data.overview import CODES, KEY_WITH_A_GAP, KINDS, ORDERS, PEOPLE, SPACED  # noqa: E402
 from data.pii import (  # noqa: E402
@@ -401,6 +402,22 @@ def few_distinct_pl():
 def few_distinct_found():
     """Build the findings of FEW_DISTINCT for "pandas" or "polars", worked by hand in data/findings.py."""
     return findings.few_distinct_found
+
+
+@pytest.fixture
+def similar_levels_pd():
+    return pd.DataFrame(SIMILAR_LEVELS)
+
+
+@pytest.fixture
+def similar_levels_pl():
+    return pl.DataFrame(SIMILAR_LEVELS)
+
+
+@pytest.fixture
+def similar_levels_found():
+    """The findings of SIMILAR_LEVELS, worked by hand in data/findings.py."""
+    return findings.similar_levels_found()
 
 
 @pytest.fixture

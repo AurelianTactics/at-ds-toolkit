@@ -3,7 +3,7 @@
 import pandas as pd
 from IPython.display import display
 
-from ._helpers import _categorical_columns, _numeric_columns, _top_counts
+from ._helpers import _categorical_columns, _numeric_columns, _similar_levels_of_column, _top_counts
 
 # The sentinels looked for when the caller names none.
 DEFAULT_SENTINELS = [-999, 9999, "", "NA", "null", "none", "?", "unknown"]
@@ -54,6 +54,7 @@ def findings(
     rows += _mostly_missing(df, mostly_missing_pct)
     rows += _possible_sentinels(df, sentinels)
     rows += _few_distinct_values(df, max_distinct)
+    rows += _similar_levels(df)
     table = pd.DataFrame(rows, columns=["column", "check", "detail"], dtype="object")
     if table.empty:
         print("No findings.")
@@ -145,6 +146,21 @@ def _few_distinct_values(df: pd.DataFrame, max_distinct: int) -> list[tuple]:
             line = f'df["{name}"] = df["{name}"].astype("category")'
             detail = f"{n_distinct} distinct values; to treat it as a categorical column: {line}"
             rows.append((name, "few distinct values", detail))
+    return rows
+
+
+def _similar_levels(df: pd.DataFrame) -> list[tuple]:
+    """The similar levels findings: categorical columns with a group of similar levels, in column order.
+
+    The groups are those of similar_levels: levels that share a form once
+    lowercased and with their runs of other characters made one space.
+    """
+    rows = []
+    for name in _categorical_columns(df):
+        n_groups = len({form for _, form, _, _ in _similar_levels_of_column(df[name])})
+        if n_groups > 0:
+            groups = "group" if n_groups == 1 else "groups"
+            rows.append((name, "similar levels", f"{n_groups} {groups} of similar levels; see similar_levels"))
     return rows
 
 

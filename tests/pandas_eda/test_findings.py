@@ -88,6 +88,17 @@ def test_findings_max_distinct_moves_the_threshold(few_distinct_pd):
     assert table["column"].tolist() == ["rating"]
 
 
+# --- similar levels ----------------------------------------------------------
+
+
+def test_findings_names_a_categorical_column_with_similar_levels_and_counts_its_groups(
+    similar_levels_pd, similar_levels_found
+):
+    table = pandas_eda.findings(similar_levels_pd)
+
+    pd.testing.assert_frame_equal(table, similar_levels_found)
+
+
 # --- the table ---------------------------------------------------------------
 
 

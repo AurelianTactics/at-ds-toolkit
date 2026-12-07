@@ -108,6 +108,38 @@ def _top_counts(column: pl.Series, top_n: int) -> pl.DataFrame:
     return counts.head(top_n)
 
 
+def _similar_levels_of_column(column: pl.Series) -> list[tuple]:
+    """One column's (column, shared_form, level, n) rows of the similar_levels table, in order.
+
+    The rows are named by column.name. See similar_levels for the shared
+    form, which levels are kept and their order.
+    """
+    counts = column.drop_nulls().rename("value").value_counts()
+    levels = pl.DataFrame(
+        {
+            # Python's str writes each value as pandas does (True, not polars' "true").
+            "level": [str(value) for value in counts["value"].to_list()],
+            "n": counts["count"].to_list(),
+        },
+        schema={"level": pl.String, "n": pl.Int64},
+    )
+    # Lowercase, make each run of non-letters and non-digits ([\W_]) one space, strip the ends.
+    shared_form = pl.col("level").str.to_lowercase().str.replace_all(r"[\W_]+", " ").str.strip_chars(" ")
+    levels = (
+        levels.with_columns(shared_form=shared_form)
+        .with_columns(
+            n_levels=pl.len().over("shared_form"),
+            group_n=pl.col("n").sum().over("shared_form"),
+        )
+        .filter(pl.col("n_levels") > 1)
+        .sort(["group_n", "shared_form", "n", "level"], descending=[True, False, True, False])
+    )
+    return [
+        (column.name, form, level, n)
+        for form, level, n in levels.select("shared_form", "level", "n").iter_rows()
+    ]
+
+
 def _column_levels(
     df: pl.DataFrame, name: str, top_n: int, n_buckets: int
 ) -> tuple[pl.Series, list[str]]:
