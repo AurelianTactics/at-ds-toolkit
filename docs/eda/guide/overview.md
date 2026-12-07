@@ -81,3 +81,33 @@ A guess of each column's kind: numeric, categorical, date, text or key, with the
 - [pandas: `api.types.infer_dtype`](https://pandas.pydata.org/docs/reference/api/pandas.api.types.infer_dtype.html), which tells a column of strings from a column of mixed values.
 
 What it shows and returns: [`guess_column_kinds` in the function catalogue](../functions/overview.md#guess_column_kinds).
+
+## `downcast`
+
+**What it is**
+
+A copy of the dataset, downcast: each column stored in a smaller dtype that holds exactly the same values, where one exists. A 64-bit integer column whose values all fit in 32 bits takes half the memory, and a string column whose values repeat is stored as a category: each distinct string once, and a small number per row that points at it. It answers "how much memory does this data need, without changing a value?"
+
+**What to look for**
+
+- The memory before and after. The demo data drops from 4.4 MB to 1.7 MB in pandas: most of it is strings, and 11 of its string columns repeat enough to become categories. On data that is mostly floats, little changes.
+- A string column you expected to become a category that did not: more than half of its non-missing values are distinct, so it is close to a key or holds free text. `categorical_summary` shows its distinct values.
+- A 64-bit integer column that stays 64-bit: a value lies beyond about ±2.1 billion. Often a key, a timestamp in nanoseconds, or a sentinel such as `99999999999`.
+- Nothing else: every other function gives the same table on the downcast data, which a test checks on the demo data. If a summary ever differs, that is a bug.
+
+**Traps**
+
+- Floats are left alone on purpose. A 32-bit float holds only about 7 significant digits, so most 64-bit floats change when stored in it: `0.1` becomes `0.100000001`, and an income of `123456789.5` loses its last digits. Means, sums and correlations would shift in their last places, and telling which columns would survive means checking every value. Floats are left as they are, so no value is ever rounded.
+- Arithmetic on a 32-bit column stays 32-bit in your own code: multiplying two large values can overflow without an error. Cast it back with `astype("int64")` (polars: `cast(pl.Int64)`) before such sums.
+- A category accepts only its own levels: in pandas, setting a value to a string it has never held raises an error. Add the level, or turn the column back into plain values with `astype(object)`, first.
+- `max_distinct_pct` is a rule of thumb. Raise it and columns closer to a key become categories, each saving less, since a category of nearly unique strings still stores every string once. Lower it and only columns with a few levels are touched.
+- The copy is made before the old data is let go, so for a moment both are in memory. On data close to the memory limit, load fewer columns instead.
+- pandas holds an integer column with missing values as floats, so it is left alone; polars holds it as integers with nulls, so it is downcast. The memory sizes also differ: pandas counts every string, polars gives its estimate. The two packages print different lines on the same data.
+
+**Read more**
+
+- [Wikipedia: Single-precision floating-point format](https://en.wikipedia.org/wiki/Single-precision_floating-point_format), on why a 32-bit float holds about 7 digits.
+- [pandas: Scaling to large datasets](https://pandas.pydata.org/docs/user_guide/scale.html), on using efficient dtypes.
+- [pandas: Categorical data](https://pandas.pydata.org/docs/user_guide/categorical.html)
+
+What it shows and returns: [`downcast` in the function catalogue](../functions/overview.md#downcast).
