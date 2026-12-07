@@ -85,7 +85,9 @@ def best_single_splits(
     For each feature, a scikit-learn decision tree of depth 1 (one cut, by
     Gini impurity) is fitted on all the rows where the feature is present,
     none held out, with each side holding at least ``min_rows_pct`` percent
-    of those rows.
+    of those rows. ``min_rows_pct`` must be above 0 and at most 50 (no cut
+    gives both sides more than half the rows); any other raises a
+    ValueError.
 
     One row per feature, with a plain 0..n index:
 
@@ -111,6 +113,8 @@ def best_single_splits(
     _check_target(df, target)
     known = _rows_with_known_target(df, target)
     _check_both_classes(known, target)
+    if not 0 < min_rows_pct <= 50:
+        raise ValueError(f"min_rows_pct must be above 0 and at most 50, not {min_rows_pct!r}.")
     features = _numeric_features(df, target, columns)
     rows = [_best_split(known, target, name, min_rows_pct) for name in features]
     table = pd.DataFrame(

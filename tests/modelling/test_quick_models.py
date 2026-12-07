@@ -53,11 +53,29 @@ def test_best_single_splits_gives_each_side_at_least_min_rows_pct_of_the_rows(sl
 
 
 def test_best_single_splits_leaves_a_feature_with_too_few_rows_uncut(sliver_pd, make_splits_table):
-    # 60% on each side of 20 rows would need 24 rows.
-    table = modelling.best_single_splits(sliver_pd, "churned", min_rows_pct=60)
+    # x is present in 3 rows, the churned one among them: 50% of 3 rows is
+    # 1.5, so each side would need 2 rows, 4 in all.
+    df = sliver_pd.assign(x=sliver_pd["x"].where(sliver_pd["x"] <= 3))
+
+    table = modelling.best_single_splits(df, "churned", min_rows_pct=50)
 
     nan = float("nan")
-    pd.testing.assert_frame_equal(table, make_splits_table([("x", nan, nan, nan, nan, nan, nan, 0)]))
+    pd.testing.assert_frame_equal(table, make_splits_table([("x", nan, nan, nan, nan, nan, nan, 17)]))
+
+
+@pytest.mark.parametrize("min_rows_pct", [0, -5, 50.5, 60, 100])
+def test_best_single_splits_names_a_min_rows_pct_a_cut_cannot_have(sliver_pd, min_rows_pct):
+    # Each side holds more than 0% of the rows, and at most half of them.
+    message = f"min_rows_pct must be above 0 and at most 50, not {min_rows_pct!r}"
+    with pytest.raises(ValueError, match=message):
+        modelling.best_single_splits(sliver_pd, "churned", min_rows_pct=min_rows_pct)
+
+
+def test_best_single_splits_takes_a_min_rows_pct_of_50(sliver_pd, make_splits_table):
+    # Each side holds 10 of the 20 rows, the churned row below the cut.
+    table = modelling.best_single_splits(sliver_pd, "churned", min_rows_pct=50)
+
+    pd.testing.assert_frame_equal(table, make_splits_table([("x", 10.5, 10, 0.1, 10, 0.0, 0.1, 0)]))
 
 
 def test_best_single_splits_leaves_a_feature_with_no_values_uncut(splits_pd, make_splits_table):
