@@ -1,0 +1,78 @@
+"""Findings of a pandas DataFrame: what deserves attention first."""
+
+import pandas as pd
+from IPython.display import display
+
+from ._helpers import _top_counts
+
+
+def findings(
+    df: pd.DataFrame,
+    near_constant_pct: float = 99,
+    mostly_missing_pct: float = 50,
+    sentinels: list | None = None,
+    max_distinct: int = 10,
+) -> pd.DataFrame:
+    """Display and return the findings of a dataset: one row per finding, for the owner to look at first.
+
+    The table is long, with a plain 0..n index: ``column``, ``check`` and
+    ``detail`` (the numbers behind the finding). Its rows come in the order
+    of the checks below, then in column order:
+
+    - ``constant``: the column has a single distinct non-missing value.
+
+    Displays the table whole, or prints ``No findings.`` when it is empty;
+    returns it either way. df itself is not changed.
+    """
+    rows = _constant(df)
+    rows += _near_constant(df, near_constant_pct)
+    table = pd.DataFrame(rows, columns=["column", "check", "detail"], dtype="object")
+    display(table)
+    return table
+
+
+def _constant(df: pd.DataFrame) -> list[tuple]:
+    """The constant findings: columns with a single distinct non-missing value, in column order."""
+    rows = []
+    for name in df.columns:
+        values = df[name].dropna()
+        if values.nunique() == 1:
+            detail = f"only value {_value_text(values.iloc[0])}, {_rows_text(len(values), len(df))}"
+            rows.append((name, "constant", detail))
+    return rows
+
+
+def _near_constant(df: pd.DataFrame, near_constant_pct: float) -> list[tuple]:
+    """The near constant findings, in column order.
+
+    A column is near constant when its most frequent value fills
+    near_constant_pct percent of all rows or more. A constant column is left
+    out: it is a constant finding. On a tie, the most frequent value is the
+    one that sorts first as text.
+    """
+    rows = []
+    for name in df.columns:
+        top = _top_counts(df[name], 1)
+        if df[name].nunique() < 2 or 100 * top.iloc[0] / len(df) < near_constant_pct:
+            continue
+        detail = f"most frequent value {_value_text(top.index[0])}, {_rows_text(top.iloc[0], len(df))}"
+        rows.append((name, "near constant", detail))
+    return rows
+
+
+def _value_text(value) -> str:
+    """Write a value for a detail: text in quotes, a float rounded to 3 decimals, anything else as str.
+
+    The quotes show a sentinel such as "" or " none". The text is the same
+    in both packages.
+    """
+    if isinstance(value, str):
+        return repr(value)
+    if isinstance(value, float):
+        return str(round(float(value), 3))
+    return str(value)
+
+
+def _rows_text(n: int, n_rows: int) -> str:
+    """Write n rows out of n_rows for a detail, such as 'in 8 of 10 rows (80.0%)'."""
+    return f"in {n:,} of {n_rows:,} rows ({100 * n / n_rows:.1f}%)"

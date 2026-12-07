@@ -19,10 +19,11 @@ import pandas as pd  # noqa: E402
 import polars as pl  # noqa: E402
 import pytest  # noqa: E402
 
-from data import correlations, dates, missing, summaries, target, text  # noqa: E402
+from data import correlations, dates, findings, missing, summaries, target, text  # noqa: E402
 from data.correlations import GAPS, RANKED  # noqa: E402
 from data.dates import NO_SIGNUPS, SIGNUP_TEXT, SIGNUP_TIMES, SIGNUPS  # noqa: E402
 from data.distributions import JOBS, WIDE  # noqa: E402
+from data.findings import CONSTANT, NEAR_CONSTANT  # noqa: E402
 from data.missing import SENTINELS  # noqa: E402
 from data.overview import CODES, ORDERS, PEOPLE  # noqa: E402
 from data.pii import (  # noqa: E402
@@ -255,6 +256,47 @@ def codes_pd():
 @pytest.fixture
 def codes_pl():
     return pl.DataFrame(CODES)
+
+
+# --- findings ----------------------------------------------------------------
+
+
+@pytest.fixture
+def constant_pd():
+    return pd.DataFrame(CONSTANT)
+
+
+@pytest.fixture
+def constant_pl():
+    return pl.DataFrame(CONSTANT)
+
+
+@pytest.fixture
+def constant_found():
+    """The findings of CONSTANT, worked by hand in data/findings.py."""
+    return findings.constant_found()
+
+
+@pytest.fixture
+def near_constant_pd():
+    return pd.DataFrame(NEAR_CONSTANT)
+
+
+@pytest.fixture
+def near_constant_pl():
+    return pl.DataFrame(NEAR_CONSTANT)
+
+
+@pytest.fixture
+def near_constant_found():
+    """The findings of NEAR_CONSTANT, worked by hand in data/findings.py."""
+    return findings.near_constant_found()
+
+
+@pytest.fixture
+def findings_table():
+    """Build an expected findings table from (column, check, detail) rows."""
+    return findings.findings_table
 
 
 # --- missing -----------------------------------------------------------------
