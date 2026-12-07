@@ -61,7 +61,16 @@ def numeric_summary(df: pd.DataFrame, percentiles: list[float] | None = None) ->
     indexed by column name. The columns are pandas ``describe`` statistics,
     count of non-missing values, mean, std, min, the percentiles and max,
     then ``n_zeros`` (values equal to zero) and ``n_unique`` (distinct
-    non-missing values).
+    non-missing values), then:
+
+    - ``skew``: the sample skewness, as pandas ``skew`` gives it. Above 0,
+      the column has a long tail of large values; below 0, of small ones.
+      0 for a column with a single distinct value, missing with fewer than
+      three values.
+    - ``n_outliers``: the outliers, values more than 1.5 times the
+      interquartile range (75% less 25%) below the first quartile or above
+      the third, with quartiles by linear interpolation, whatever the
+      requested percentiles. The values a box plot marks.
 
     ``percentiles`` are fractions between 0 and 1, as in ``describe``,
     e.g. ``[0.01, 0.99]``. The default is ``[0.25, 0.5, 0.75]``. Only the
@@ -83,8 +92,19 @@ def numeric_summary(df: pd.DataFrame, percentiles: list[float] | None = None) ->
         summary = _describe(numeric, percentiles).T
         summary["n_zeros"] = (numeric == 0).sum()
         summary["n_unique"] = numeric.nunique()
+        summary["skew"] = numeric.skew()
+        summary["n_outliers"] = _count_outliers(numeric)
     display(_display_form(summary).astype({"count": "int64"}))
     return summary
+
+
+def _count_outliers(numeric: pd.DataFrame) -> pd.Series:
+    """Count each column's values more than 1.5 interquartile ranges below the first quartile or above the third."""
+    q1 = numeric.quantile(0.25)
+    q3 = numeric.quantile(0.75)
+    spread = q3 - q1
+    # Missing values compare as False, so they are never outliers.
+    return ((numeric < q1 - 1.5 * spread) | (numeric > q3 + 1.5 * spread)).sum()
 
 
 def _describe(numeric: pd.DataFrame, percentiles: list[float]) -> pd.DataFrame:
@@ -99,7 +119,7 @@ def _describe(numeric: pd.DataFrame, percentiles: list[float]) -> pd.DataFrame:
 def _numeric_summary_columns(percentiles: list[float]) -> list[str]:
     """Column names of a numeric summary, with percentiles labelled as ``describe`` does."""
     describe_names = _describe(pd.DataFrame({"x": [0.0]}), percentiles).index
-    return list(describe_names) + ["n_zeros", "n_unique"]
+    return list(describe_names) + ["n_zeros", "n_unique", "skew", "n_outliers"]
 
 
 def level_counts(df: pd.DataFrame, columns: list[str] | None = None, top_n: int = 10) -> pd.DataFrame:

@@ -5,6 +5,7 @@ import polars as pl
 import pytest
 
 from at_ds_toolkit.eda import polars_eda
+from data.summaries import TAILS_OUTLIERS, TAILS_SKEW
 
 
 # --- categorical_summary ---
@@ -137,7 +138,7 @@ def test_numeric_summary_shows_only_the_requested_percentiles(numbers_pl):
     summary = polars_eda.numeric_summary(numbers_pl, percentiles=[0.01, 0.99])
 
     assert list(summary.columns) == [
-        "count", "mean", "std", "min", "1%", "99%", "max", "n_zeros", "n_unique"
+        "count", "mean", "std", "min", "1%", "99%", "max", "n_zeros", "n_unique", "skew", "n_outliers"
     ]
     # visits sorted 0 0 0 1 2 3 4 5 6 9: 99% at position 8.91 -> 6 + 0.91 * 3.
     assert summary.loc["visits", "1%"] == pytest.approx(0.0)
@@ -166,15 +167,31 @@ def test_numeric_summary_on_single_row(numbers_pl):
     nan = float("nan")
     expected = pd.DataFrame.from_dict(
         {
-            "visits": [1, 0, nan, 0, 0, 0, 0, 0, 1, 1],
-            "price": [1, 1.5, nan, 1.5, 1.5, 1.5, 1.5, 1.5, 0, 1],
-            "constant": [1, 7, nan, 7, 7, 7, 7, 7, 0, 1],
-            "unrecorded": [0, nan, nan, nan, nan, nan, nan, nan, 0, 0],
+            "visits": [1, 0, nan, 0, 0, 0, 0, 0, 1, 1, nan, 0],
+            "price": [1, 1.5, nan, 1.5, 1.5, 1.5, 1.5, 1.5, 0, 1, nan, 0],
+            "constant": [1, 7, nan, 7, 7, 7, 7, 7, 0, 1, nan, 0],
+            "unrecorded": [0, nan, nan, nan, nan, nan, nan, nan, 0, 0, nan, 0],
         },
         orient="index",
-        columns=["count", "mean", "std", "min", "25%", "50%", "75%", "max", "n_zeros", "n_unique"],
+        columns=[
+            "count", "mean", "std", "min", "25%", "50%", "75%", "max", "n_zeros", "n_unique", "skew", "n_outliers"
+        ],
     )
     pd.testing.assert_frame_equal(summary, expected, check_dtype=False)
+
+
+@pytest.mark.parametrize("column", list(TAILS_SKEW))
+def test_numeric_summary_skew_is_the_sample_skewness(tails_pl, column):
+    summary = polars_eda.numeric_summary(tails_pl)
+
+    assert summary.loc[column, "skew"] == pytest.approx(TAILS_SKEW[column], nan_ok=True)
+
+
+@pytest.mark.parametrize("column", list(TAILS_OUTLIERS))
+def test_numeric_summary_counts_values_beyond_one_and_a_half_interquartile_ranges(tails_pl, column):
+    summary = polars_eda.numeric_summary(tails_pl)
+
+    assert summary.loc[column, "n_outliers"] == TAILS_OUTLIERS[column]
 
 
 def test_numeric_summary_displays_column_names_as_a_column_with_whole_counts_and_3_decimals(

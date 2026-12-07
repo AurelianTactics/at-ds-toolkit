@@ -53,6 +53,14 @@ def test_numeric_summary_parity(numbers_pd, numbers_pl, percentiles):
     pd.testing.assert_frame_equal(summary, expected)
 
 
+def test_numeric_summary_parity_on_skew_and_outliers(tails_pd, tails_pl):
+    expected = pandas_eda.numeric_summary(tails_pd)
+
+    summary = polars_eda.numeric_summary(tails_pl)
+
+    pd.testing.assert_frame_equal(summary, expected)
+
+
 def test_numeric_summary_parity_on_single_row(numbers_pd, numbers_pl):
     expected = pandas_eda.numeric_summary(numbers_pd.head(1))
 

@@ -92,14 +92,28 @@ def numbers_summary():
     price present, sorted: 0 0 1.5 2.5 2.5 4.5 6.5 8.5. Sum 26, mean 3.25.
     Squared deviations sum to 65, so std = sqrt(65 / 7). Positions 7p:
     25% at 1.75 -> 1.125, 50% at 3.5 -> 2.5, 75% at 5.25 -> 5.0.
+
+    skew is the sample skewness, n / ((n - 1)(n - 2)) times the sum of the
+    cubed deviations over std cubed. visits' deviations from 3 cube to
+    -27 -8 -1 -27 0 1 -27 8 27 216, summing to 162: skew = 10 / 72 * 162
+    / (82 / 9) ** 1.5 = 22.5 / (82 / 9) ** 1.5. price's deviations from
+    3.25 cube to a sum of 106.125: skew = 8 / 42 * 106.125 / (65 / 7) ** 1.5.
+    constant has no spread, so its skew is 0, as pandas gives it.
+
+    n_outliers counts values beyond 1.5 interquartile ranges of the
+    quartiles. visits: 25% 0.25, 75% 4.75, so the range is 4.5 and the
+    fences -6.5 and 11.5: none. price: 1.125 and 5.0, range 3.875, fences
+    -4.6875 and 10.8125: none.
     """
     rows = {
-        "visits": [10, 3.0, math.sqrt(82 / 9), 0, 0.25, 2.5, 4.75, 9, 3, 8],
-        "price": [8, 3.25, math.sqrt(65 / 7), 0, 1.125, 2.5, 5.0, 8.5, 2, 6],
-        "constant": [10, 7, 0, 7, 7, 7, 7, 7, 0, 1],
-        "unrecorded": [0, NAN, NAN, NAN, NAN, NAN, NAN, NAN, 0, 0],
+        "visits": [10, 3.0, math.sqrt(82 / 9), 0, 0.25, 2.5, 4.75, 9, 3, 8, 22.5 / (82 / 9) ** 1.5, 0],
+        "price": [8, 3.25, math.sqrt(65 / 7), 0, 1.125, 2.5, 5.0, 8.5, 2, 6, 8 / 42 * 106.125 / (65 / 7) ** 1.5, 0],
+        "constant": [10, 7, 0, 7, 7, 7, 7, 7, 0, 1, 0.0, 0],
+        "unrecorded": [0, NAN, NAN, NAN, NAN, NAN, NAN, NAN, 0, 0, NAN, 0],
     }
-    columns = ["count", "mean", "std", "min", "25%", "50%", "75%", "max", "n_zeros", "n_unique"]
+    columns = [
+        "count", "mean", "std", "min", "25%", "50%", "75%", "max", "n_zeros", "n_unique", "skew", "n_outliers"
+    ]
     return pd.DataFrame.from_dict(rows, orient="index", columns=columns)
 
 
@@ -109,7 +123,9 @@ def numbers_display():
     The column names move from the index into a ``column`` column, count is
     a whole number, and floats are rounded to 3 decimals: visits' std,
     sqrt(82 / 9) = 3.01846..., shows as 3.018, and price's,
-    sqrt(65 / 7) = 3.04725..., as 3.047.
+    sqrt(65 / 7) = 3.04725..., as 3.047. visits' skew,
+    22.5 / 27.5015... = 0.81814..., shows as 0.818, and price's,
+    0.19048 * 106.125 / 28.2959... = 0.71439..., as 0.714.
     """
     return pd.DataFrame(
         {
@@ -124,8 +140,60 @@ def numbers_display():
             "max": [9.0, 8.5, 7.0, NAN],
             "n_zeros": [3, 2, 0, 0],
             "n_unique": [8, 6, 1, 0],
+            "skew": [0.818, 0.714, 0.0, NAN],
+            "n_outliers": [0, 0, 0, 0],
         }
     )
+
+
+# Eight rows for skew and n_outliers, one column per case to check.
+# Quartiles are linear: 25% sits at position 1.75 and 75% at 5.25 of the
+# eight sorted values (positions 0 to 7).
+# - "right_tail": seven 0s and one 8. Mean 1; deviations seven -1s and a 7,
+#   so squared deviations sum to 56 and std = sqrt(8); cubed deviations sum
+#   to -7 + 343 = 336. skew = 8 / (7 * 6) * 336 / 8 ** 1.5 = 2 * sqrt(2).
+#   Both quartiles are 0, so the range is 0 and the 8 is an outlier: 1.
+# - "left_tail": the mirror, one -8 and seven 0s: skew -2 * sqrt(2), 1
+#   outlier, below the first quartile.
+# - "even": 1 to 8, as far below the mean as above it, so skew 0.
+#   25% 2.75, 75% 6.25, range 3.5, fences -2.5 and 11.5: no outliers.
+# - "spike": 1 to 7, then 30, one extreme value. The quartiles and fences
+#   are those of "even", and 30 is above 11.5: 1 outlier.
+# - "on_fence": 1 to 7, then 11.5, exactly on the upper fence, which is
+#   not beyond it: no outliers.
+# - "constant": 7 in every row: skew 0, as pandas gives it, no outliers.
+# - "pair": two values, 5 and 6, too few for a skew: missing, no outliers.
+# - "unrecorded": missing in every row (null and NaN): skew missing, no outliers.
+TAILS = {
+    "right_tail": [0, 0, 0, 0, 0, 0, 0, 8],
+    "left_tail": [-8, 0, 0, 0, 0, 0, 0, 0],
+    "even": [1, 2, 3, 4, 5, 6, 7, 8],
+    "spike": [1, 2, 3, 4, 5, 6, 7, 30],
+    "on_fence": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 11.5],
+    "constant": [7] * 8,
+    "pair": [5.0, 6.0] + [None] * 6,
+    "unrecorded": [NAN, None] * 4,
+}
+
+TAILS_SKEW = {
+    "right_tail": 2 * math.sqrt(2),
+    "left_tail": -2 * math.sqrt(2),
+    "even": 0.0,
+    "constant": 0.0,
+    "pair": NAN,
+    "unrecorded": NAN,
+}
+
+TAILS_OUTLIERS = {
+    "right_tail": 1,
+    "left_tail": 1,
+    "even": 0,
+    "spike": 1,
+    "on_fence": 0,
+    "constant": 0,
+    "pair": 0,
+    "unrecorded": 0,
+}
 
 
 # --- level_counts ------------------------------------------------------------

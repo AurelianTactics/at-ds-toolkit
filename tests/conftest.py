@@ -38,7 +38,7 @@ from data.pii import (  # noqa: E402
     WORDS_THEN_EMAILS,
 )
 from data.summaries import LEVELS, NUMBERS, PASSENGERS, SIZE_ORDER, SIZES  # noqa: E402
-from data.summaries import PLAN_CATEGORIES, SIMILAR  # noqa: E402
+from data.summaries import PLAN_CATEGORIES, SIMILAR, TAILS  # noqa: E402
 from data.target import AWKWARD, BY_TARGET, EMPTY_BUCKET, GAMES, NEGATIVE_ZERO, RATES, SEGMENTS  # noqa: E402
 from data.target import ALL_POSITIVES, LOW_BASELINE, NO_POSITIVES  # noqa: E402
 from data.text import COLOURS, NOTES, PETS, REVIEWS, THIRDS, TOPICS, many_notes  # noqa: E402
@@ -310,6 +310,16 @@ def numbers_pd():
 @pytest.fixture
 def numbers_pl():
     return pl.DataFrame(NUMBERS)
+
+
+@pytest.fixture
+def tails_pd():
+    return pd.DataFrame(TAILS)
+
+
+@pytest.fixture
+def tails_pl():
+    return pl.DataFrame(TAILS)
 
 
 @pytest.fixture
