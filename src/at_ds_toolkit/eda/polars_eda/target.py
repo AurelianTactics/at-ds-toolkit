@@ -1,5 +1,6 @@
 """Features of a polars DataFrame against a target."""
 
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import polars as pl
@@ -8,50 +9,59 @@ import seaborn as sns
 from IPython.display import display
 
 from ._helpers import (
+    MISSING,
+    OTHER,
     _categorical_columns,
     _check_columns,
+    _check_columns_exist,
+    _display_form,
+    _missing_values_as_in_pandas,
     _numeric_columns,
-    _plot_grid,
-    _sample_note,
     _sample_rows,
+    _show_and_close,
     _top_counts,
+    _with_sample_note,
+    _zero_without_sign,
 )
 
-# Names of the levels and rows that are not a feature's own values.
+# Names of the rows and columns that are not a feature's own levels
+# (OTHER and MISSING, shared with the summaries module, are in _helpers).
 ALL_ROWS = "(all rows)"
 ALL_SEGMENTS = "(all)"
-OTHER = "(other)"
-MISSING = "(missing)"
 
 
 def plot_numeric_by_target(
     df: pl.DataFrame, target: str, columns: list[str] | None = None, max_rows: int = 100_000
 ) -> pd.DataFrame:
-    """Draw one violin plot per numeric feature, split by the classes of target.
+    """Draw one 8x4-inch violin plot figure per numeric feature, split by the classes of target.
 
-    Shows which features separate the classes. Each panel is titled with
-    the feature's name and has one violin per class. The target's distinct
-    values are the classes whatever its dtype, so a 0/1 integer target works
-    as it is. The target is never plotted as a feature. ``columns``
-    restricts the plot to those numeric features; by default every numeric
-    column other than the target is plotted.
+    Shows which features separate the classes. Each figure is titled with
+    the feature's name and has one violin per class, in sorted class order;
+    a feature with no values gets an empty figure titled "(all missing)".
+    The target's distinct values are the classes whatever its dtype, so a
+    0/1 integer target works as it is. The target is never plotted as a
+    feature. ``columns`` restricts the plot to those numeric features; by
+    default every numeric column other than the target is plotted. Each
+    figure is shown and closed before the next is drawn, in column order.
 
     Displays and returns a pandas table with one row per feature and class,
     in feature order then sorted class order: ``feature``, ``class``, and
     the ``mean`` and ``median`` of the feature's non-missing values in that
     class. The table is computed in polars on all rows, never on a sample.
+    It is displayed rounded to 3 decimals and returned at full precision;
+    its index is a plain 0..n, so no index column is added.
 
     Rows where the target is missing are left out of the plot and the table.
     As in pandas, null and NaN both count as missing.
 
     When more than ``max_rows`` rows have a target, the violins are drawn
     from a seeded random sample of ``max_rows`` of them (the same sample on
-    every run) and the figure title says "sample of N of M rows".
+    every run) and each figure's title ends "(sample of N of M rows)".
 
     With no numeric features or no rows, prints a one-line message, draws
     nothing, and displays and returns the empty table.
     """
-    _check_columns(df, [target], df.columns, "target")
+    _check_columns_exist(df, [target])
     features = [name for name in _numeric_columns(df) if name != target]
     if columns is None:
         columns = features
@@ -63,30 +73,29 @@ def plot_numeric_by_target(
     table = _means_and_medians_by_class(with_target, target, columns)
     if not columns:
         print("No numeric features to plot.")
-        display(table)
+        display(_display_form(table))
         return table
     if with_target.height == 0:
         print("No rows to plot.")
-        display(table)
+        display(_display_form(table))
         return table
 
     sample = _sample_rows(with_target, max_rows)
     # Classes become text so seaborn treats them as categories, in sorted order.
     class_names = [str(value) for value in sample[target]]
     classes = [str(value) for value in table["class"].unique()]
-    fig, axes = _plot_grid(len(columns))
-    for ax, name in zip(axes, columns):
+    for name in columns:
+        fig, ax = plt.subplots(figsize=(8, 4))
         if sample[name].null_count() < sample.height:
             sns.violinplot(x=class_names, y=sample[name].to_numpy(), order=classes, ax=ax)
-            ax.set_title(name)
+            title = name
         else:
-            ax.set_title(f"{name} (all missing)")
+            title = f"{name} (all missing)"
+        ax.set_title(_with_sample_note(title, sample.height, with_target.height))
         ax.set_xlabel(target)
         ax.set_ylabel("")
-    if sample.height < with_target.height:
-        fig.suptitle(_sample_note(sample.height, with_target.height))
-    fig.tight_layout()
-    display(table)
+        _show_and_close(fig)
+    display(_display_form(table))
     return table
 
 
@@ -187,7 +196,9 @@ def target_rate_table(
     - no features left once the target and datetimes are left out: only the
       ``(all rows)`` row.
 
-    Displays the table and returns it.
+    Displays the table with its index as columns (``feature`` and
+    ``level``), rounded to 3 decimals; returns it indexed, at full
+    precision.
     """
     df = _missing_values_as_in_pandas(df)
     _check_target(df, target)
@@ -198,7 +209,7 @@ def target_rate_table(
     table = _counts_at_each_level(known[target], feature_levels, every_row)
     table.insert(1, "pct_rows", table["n"] / known.height * 100)
     table["target_rate"] = table["n_positive"] / table["n"]
-    display(table)
+    display(_display_form(table))
     return table
 
 
@@ -263,7 +274,11 @@ def target_rate_by_segment(
     - no features left once the target, the segment and datetimes are left
       out: only the ``(all rows)`` row, with every column group.
 
-    Displays the table and returns it.
+    Displays the table with its index as columns (``feature`` and
+    ``level``) and its two-level headers flattened to ``segment |
+    statistic`` (such as ``(all) | n`` and ``female | target_rate``),
+    rounded to 3 decimals; returns it indexed, with its two-level
+    columns, at full precision.
     """
     df = _missing_values_as_in_pandas(df)
     _check_target(df, target)
@@ -286,23 +301,8 @@ def target_rate_by_segment(
     table = pd.concat(
         column_groups, axis=1, keys=[ALL_SEGMENTS] + segments, names=["segment", "statistic"]
     )
-    display(table)
+    display(_display_form(table))
     return table
-
-
-def _missing_values_as_in_pandas(df: pl.DataFrame) -> pl.DataFrame:
-    """Store df's missing values as pandas would, so both packages show the same levels.
-
-    NaN becomes null, so that it counts as missing. An integer column with
-    missing values (anywhere, even in rows whose target is missing) becomes
-    floats, as pandas stores it, so that its levels read "1.0" in both
-    packages.
-    """
-    df = df.with_columns(cs.float().fill_nan(None))
-    with_missing = [
-        name for name, dtype in df.schema.items() if dtype.is_integer() and df[name].null_count() > 0
-    ]
-    return df.with_columns(pl.col(with_missing).cast(pl.Float64))
 
 
 def _check_target(df: pl.DataFrame, target: str) -> None:
@@ -312,7 +312,7 @@ def _check_target(df: pl.DataFrame, target: str) -> None:
     that are all 0 or 1. The error names the target. NaN must already be
     null (see _missing_values_as_in_pandas).
     """
-    _check_columns(df, [target], df.columns, "target")
+    _check_columns_exist(df, [target])
     values = df[target].drop_nulls()
     if values.dtype.is_integer() or values.dtype.is_float():
         binary = ((values == 0) | (values == 1)).all()
@@ -434,9 +434,7 @@ def _numeric_levels(column: pl.Series, n_buckets: int) -> tuple[pl.Series, list[
     rows have it. -0.0 is shown as 0.0, so the two zeros make one level.
     NaN must already be null.
     """
-    if column.dtype.is_float():
-        # -0.0 equals 0.0 but prints as "-0.0", which would split the zeros' rows.
-        column = column.replace(-0.0, 0.0)
+    column = _zero_without_sign(column)
     values = column.drop_nulls()
     if values.n_unique() <= n_buckets:
         distinct = values.unique().sort().to_list()

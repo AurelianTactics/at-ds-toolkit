@@ -12,6 +12,7 @@ import pytest
 from at_ds_toolkit.eda import pandas_eda, polars_eda
 
 
+@pytest.mark.usefixtures("shown_figures")
 @pytest.mark.parametrize(
     "frame, target",
     [
@@ -45,8 +46,8 @@ def test_plot_numeric_by_target_parity(frame, target, request):
         ("awkward", "y", {}),  # ties, skew, floats, edges on values, 10 buckets
         ("awkward", "y", {"n_buckets": 3}),
         ("awkward", "y", {"n_buckets": 7}),
-        ("titanic", "survived", {}),  # the demo notebooks' data
-        ("titanic", "survived", {"top_n": 3, "n_buckets": 4}),
+        ("churn", "churned", {}),  # the demo notebooks' data
+        ("churn", "churned", {"top_n": 3, "n_buckets": 4}),
     ],
 )
 def test_target_rate_table_parity(frame, target, options, request):
@@ -125,9 +126,10 @@ def test_target_rate_table_parity_with_a_true_false_target_that_has_missing_valu
         ("negative_zero", "y", "z", {"n_segments": 2}),  # -0.0 as a segment bucket edge
         ("awkward", "y", "ties", {}),  # repeated bucket edges dropped
         ("awkward", "y", "gaps", {"n_segments": 4}),
-        ("titanic", "survived", "sex", {}),  # the demo notebooks' data
-        ("titanic", "survived", "pclass", {"top_n": 3, "n_buckets": 4}),
-        ("titanic", "survived", "age", {}),
+        ("churn", "churned", "plan", {}),  # the demo notebooks' data
+        ("churn", "churned", "tenure_months", {"top_n": 3, "n_buckets": 4}),
+        ("churn", "churned", "autopay", {}),  # boolean segment
+        ("churn", "churned", "income", {}),  # skewed segment with a -999 sentinel and missing values
     ],
 )
 def test_target_rate_by_segment_parity(frame, target, segment, options, request):

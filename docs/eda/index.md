@@ -12,7 +12,7 @@ What each function shows and returns, and which topic module it lives in: [the f
 - **pandas is the reference.** The owner knows pandas well and polars little, so the pandas version is the one that gets read and checked first.
 - **Where pandas and polars differ, make the polars version behave like pandas** if that is simple (for example, NaN counts as missing).
 - **The mirror rule** ([ADR 0001](../adr/0001-mirrored-pandas-and-polars-packages.md)): every EDA function is written twice, in plain pandas and in plain polars, with the same name and arguments, in the topic module of the same name. Parity tests, not shared code, keep the two in agreement. The rule covers EDA only; other areas default to pandas only.
-- **polars summaries are returned as pandas DataFrames**, so results read the same whichever library is used.
+- **polars summaries are returned as pandas DataFrames**, so results read the same whichever library is used. The one exception is `screen_pii`: the polars version returns a polars DataFrame, because it returns the dataset itself, screened, to be passed to every other polars function ([ADR 0001](../adr/0001-mirrored-pandas-and-polars-packages.md)).
 - **Pins move together only when Snowflake upgrades its runtime**, with the test suite re-run on the new versions ([ADR 0002](../adr/0002-pin-to-snowflake-container-runtime.md)).
 
 Use the vocabulary in [`GLOSSARY.md`](../../GLOSSARY.md). Keep each function short and plain, with a docstring that says what is shown and what is returned (see [`CLAUDE.md`](../../CLAUDE.md)).
@@ -31,15 +31,22 @@ Pick the topic module the function belongs to (see the layout below), here calle
 
 A helper used by one topic module stays in that module. A helper used by several goes in the package's private `_helpers` module.
 
+## Demo data
+
+The demo notebooks run on `data/customer_churn.csv`: 5,000 synthetic customers with `churned` (0/1) as the target. It is messy on purpose: fake PII (`full_name`, `email`, `phone`, `dob`, and `contact`, a column of emails), a skewed `income` with a `-999` sentinel, `tenure_months`, a `job_title` with many long levels, `plan` with `""` sentinels, a boolean `autopay`, constant and near-constant columns, a `signup_date` datetime and duplicate rows. Every person in it is made up.
+
+The CSV is committed. To rebuild it, run `uv run python data/make_customer_churn.py`; it is seeded, so it writes the same CSV every time. pandas reads `""` as missing, so the pandas demo reads the CSV with `converters={"plan": str}` to keep `plan`'s sentinels.
+
 ## Layout
 
 ```
 src/at_ds_toolkit/eda/pandas_eda/       EDA package for pandas
     __init__.py                         imports the public functions, lists them in __all__
     _helpers.py                         private helpers shared by several topic modules
-    overview.py                         topic modules, in this order:
-    missing.py                            overview, missing, summaries,
-    summaries.py                          correlations, distributions, target
+    pii.py                              topic modules, in this order:
+    overview.py                           pii, overview, missing, summaries,
+    missing.py                            correlations, distributions, target
+    summaries.py
     correlations.py
     distributions.py
     target.py
@@ -50,14 +57,17 @@ tests/polars_eda/test_<topic>.py        tests for the polars package, one file p
 tests/parity/test_<topic>.py            parity tests, one file per topic module (none for distributions: plots only)
 tests/parity/test_public_functions.py   both packages' __all__ match, and list every public function
 tests/test_notebooks.py                 every public function is called in all four notebooks
+tests/test_demo_data.py                 the demo CSV is rebuilt exactly by its script, and holds its mess
 tests/data/<topic>.py                   hand-built test data with hand-worked expectations
-tests/conftest.py                       turns the test data into pandas and polars fixtures
+tests/conftest.py                       turns the test data into pandas and polars fixtures,
+                                          and reads the demo CSV as the demo notebooks do
 
-data/titanic.csv                        Titanic, read by the demo notebooks
+data/customer_churn.csv                 synthetic, messy customer-churn data, read by the demo notebooks
+data/make_customer_churn.py             the seeded script that writes it (not part of the package)
 
-notebooks/eda/pandas_titanic.ipynb      every pandas function run on Titanic
-notebooks/eda/polars_titanic.ipynb      every polars function run on Titanic
-notebooks/eda/pandas_blank.ipynb        load your own data, name the target and segment, Run all
+notebooks/eda/pandas_demo.ipynb         every pandas function run on the customer-churn data
+notebooks/eda/polars_demo.ipynb         every polars function run on the customer-churn data
+notebooks/eda/pandas_blank.ipynb        load your own data, name its PII columns, target and segment, Run all
 notebooks/eda/polars_blank.ipynb        the same for polars
 ```
 

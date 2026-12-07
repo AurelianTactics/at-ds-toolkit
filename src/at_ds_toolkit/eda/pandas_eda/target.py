@@ -1,45 +1,54 @@
 """Features of a pandas DataFrame against a target."""
 
+import matplotlib.pyplot as plt
 import pandas as pd
 import seaborn as sns
 from IPython.display import display
 
 from ._helpers import (
+    MISSING,
+    OTHER,
     _categorical_columns,
     _check_columns,
+    _check_columns_exist,
+    _display_form,
     _numeric_columns,
-    _plot_grid,
+    _show_and_close,
     _top_counts,
+    _zero_without_sign,
 )
 
-# Names of the levels and rows that are not a feature's own values.
+# Names of the rows and columns that are not a feature's own levels
+# (OTHER and MISSING, shared with the summaries module, are in _helpers).
 ALL_ROWS = "(all rows)"
 ALL_SEGMENTS = "(all)"
-OTHER = "(other)"
-MISSING = "(missing)"
 
 
 def plot_numeric_by_target(
     df: pd.DataFrame, target: str, columns: list[str] | None = None
 ) -> pd.DataFrame:
-    """Draw one violin plot per numeric feature, split by the classes of target.
+    """Draw one 8x4-inch violin plot figure per numeric feature, split by the classes of target.
 
-    Shows which features separate the classes. Each panel is titled with
-    the feature's name and has one violin per class. The target's distinct
-    values are the classes whatever its dtype, so a 0/1 integer target works
-    as it is. The target is never plotted as a feature. ``columns``
-    restricts the plot to those numeric features; by default every numeric
-    column other than the target is plotted.
+    Shows which features separate the classes. Each figure is titled with
+    the feature's name and has one violin per class, in sorted class order;
+    a feature with no values gets an empty figure titled "(all missing)".
+    The target's distinct values are the classes whatever its dtype, so a
+    0/1 integer target works as it is. The target is never plotted as a
+    feature. ``columns`` restricts the plot to those numeric features; by
+    default every numeric column other than the target is plotted. Each
+    figure is shown and closed before the next is drawn, in column order.
 
     Displays and returns a table with one row per feature and class, in
     feature order then sorted class order: ``feature``, ``class``, and the
     ``mean`` and ``median`` of the feature's non-missing values in that class.
+    The table is displayed rounded to 3 decimals and returned at full
+    precision; its index is a plain 0..n, so no index column is added.
 
     Rows where the target is missing are left out of the plot and the table.
     With no numeric features or no rows, prints a one-line message, draws
     nothing, and displays and returns the empty table.
     """
-    _check_columns(df, [target], list(df.columns), "target")
+    _check_columns_exist(df, [target])
     features = [name for name in _numeric_columns(df) if name != target]
     if columns is None:
         columns = features
@@ -49,18 +58,18 @@ def plot_numeric_by_target(
     table = _means_and_medians_by_class(with_target, target, columns)
     if not columns:
         print("No numeric features to plot.")
-        display(table)
+        display(_display_form(table))
         return table
     if len(with_target) == 0:
         print("No rows to plot.")
-        display(table)
+        display(_display_form(table))
         return table
 
     # Classes become text so seaborn treats them as categories, in sorted order.
     class_names = with_target[target].astype(str)
     classes = [str(value) for value in table["class"].unique()]
-    fig, axes = _plot_grid(len(columns))
-    for ax, name in zip(axes, columns):
+    for name in columns:
+        fig, ax = plt.subplots(figsize=(8, 4))
         if with_target[name].notna().any():
             sns.violinplot(x=class_names, y=with_target[name], order=classes, ax=ax)
             ax.set_title(name)
@@ -68,8 +77,8 @@ def plot_numeric_by_target(
             ax.set_title(f"{name} (all missing)")
         ax.set_xlabel(target)
         ax.set_ylabel("")
-    fig.tight_layout()
-    display(table)
+        _show_and_close(fig)
+    display(_display_form(table))
     return table
 
 
@@ -152,7 +161,9 @@ def target_rate_table(
     - no features left once the target and datetimes are left out: only the
       ``(all rows)`` row.
 
-    Displays the table and returns it.
+    Displays the table with its index as columns (``feature`` and
+    ``level``), rounded to 3 decimals; returns it indexed, at full
+    precision.
     """
     _check_target(df, target)
     known = _rows_with_known_target(df, target)
@@ -162,7 +173,7 @@ def target_rate_table(
     table = _counts_at_each_level(known[target], feature_levels, every_row)
     table.insert(1, "pct_rows", table["n"] / len(known) * 100)
     table["target_rate"] = table["n_positive"] / table["n"]
-    display(table)
+    display(_display_form(table))
     return table
 
 
@@ -224,7 +235,11 @@ def target_rate_by_segment(
     - no features left once the target, the segment and datetimes are left
       out: only the ``(all rows)`` row, with every column group.
 
-    Displays the table and returns it.
+    Displays the table with its index as columns (``feature`` and
+    ``level``) and its two-level headers flattened to ``segment |
+    statistic`` (such as ``(all) | n`` and ``female | target_rate``),
+    rounded to 3 decimals; returns it indexed, with its two-level
+    columns, at full precision.
     """
     _check_target(df, target)
     known = _rows_with_known_target(df, target)
@@ -246,7 +261,7 @@ def target_rate_by_segment(
     table = pd.concat(
         column_groups, axis=1, keys=[ALL_SEGMENTS] + segments, names=["segment", "statistic"]
     )
-    display(table)
+    display(_display_form(table))
     return table
 
 
@@ -256,7 +271,7 @@ def _check_target(df: pd.DataFrame, target: str) -> None:
     Missing values aside. 0.0/1.0 floats, which pandas makes of 0/1
     integers with missing values, count too. The error names the target.
     """
-    _check_columns(df, [target], list(df.columns), "target")
+    _check_columns_exist(df, [target])
     if not df[target].dropna().isin([0, 1]).all():
         raise ValueError(f"Target {target!r} must hold only 0/1 integers or True/False.")
 
@@ -368,9 +383,7 @@ def _numeric_levels(column: pd.Series, n_buckets: int) -> tuple[pd.Series, list[
     with their interval text. Both in value order, then (missing) if any
     rows have it. -0.0 is shown as 0.0, so the two zeros make one level.
     """
-    if pd.api.types.is_float_dtype(column):
-        # -0.0 equals 0.0 but prints as "-0.0", which would split the zeros' rows.
-        column = column.replace(-0.0, 0.0)
+    column = _zero_without_sign(column)
     values = column.dropna()
     if values.nunique() <= n_buckets:
         order = [str(value) for value in sorted(values.unique())]

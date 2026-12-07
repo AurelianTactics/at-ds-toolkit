@@ -5,18 +5,21 @@ arguments (see ADR 0001). Where polars and pandas differ, these functions follow
 pandas, and summaries are returned as pandas DataFrames.
 """
 
+from .pii import screen_pii
 from .overview import overview
 from .missing import missing_summary
-from .summaries import numeric_summary, categorical_summary
+from .summaries import numeric_summary, categorical_summary, level_counts
 from .correlations import top_correlations, plot_correlation_heatmap
 from .distributions import plot_numeric_distributions, plot_categorical_distributions
 from .target import plot_numeric_by_target, target_rate_table, target_rate_by_segment
 
 __all__ = [
+    "screen_pii",
     "overview",
     "missing_summary",
     "numeric_summary",
     "categorical_summary",
+    "level_counts",
     "top_correlations",
     "plot_correlation_heatmap",
     "plot_numeric_distributions",

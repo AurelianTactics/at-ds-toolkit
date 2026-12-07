@@ -19,15 +19,27 @@ import pandas as pd  # noqa: E402
 import polars as pl  # noqa: E402
 import pytest  # noqa: E402
 
-from data import summaries, target  # noqa: E402
+from data import correlations, missing, summaries, target  # noqa: E402
 from data.correlations import GAPS, RANKED  # noqa: E402
-from data.distributions import WIDE  # noqa: E402
+from data.distributions import JOBS, WIDE  # noqa: E402
 from data.missing import SENTINELS  # noqa: E402
 from data.overview import PEOPLE  # noqa: E402
-from data.summaries import NUMBERS, PASSENGERS, SIZE_ORDER, SIZES  # noqa: E402
+from data.pii import (  # noqa: E402
+    ALL_MISSING,
+    BOTH_REASONS,
+    CONTACTS,
+    CUSTOMERS,
+    LOOKALIKE_VALUES,
+    NAMES,
+    NOTHING_TO_SUGGEST,
+    PLAIN_WORDS,
+    SCORES,
+    WORDS_THEN_EMAILS,
+)
+from data.summaries import LEVELS, NUMBERS, PASSENGERS, SIZE_ORDER, SIZES  # noqa: E402
 from data.target import AWKWARD, BY_TARGET, EMPTY_BUCKET, GAMES, NEGATIVE_ZERO, RATES, SEGMENTS  # noqa: E402
 
-TITANIC_CSV = Path(__file__).parent.parent / "data" / "titanic.csv"
+CHURN_CSV = Path(__file__).parent.parent / "data" / "customer_churn.csv"
 
 
 @pytest.fixture(autouse=True)
@@ -35,6 +47,153 @@ def close_figures():
     """Close every figure after each test so figures do not pile up."""
     yield
     plt.close("all")
+
+
+@pytest.fixture
+def shown_figures(monkeypatch):
+    """Record each figure that plt.show() would show, in place of showing it.
+
+    Returns a list that fills up, in the order shown, with one dict per
+    figure open at each plt.show() call:
+    - ``titles``: the title of each of its visible panels;
+    - ``size``: its (width, height) in inches;
+    - ``xticklabels`` and ``yticklabels``: the tick label texts of its
+      visible panels, in tick order (top to bottom for a horizontal bar plot);
+    - ``panels``: its visible panels (axes), to read bars and histograms from.
+
+    A figure left open is recorded again at the next plt.show() call.
+    """
+    shown = []
+
+    def record_open_figures():
+        for number in plt.get_fignums():
+            fig = plt.figure(number)
+            panels = [ax for ax in fig.axes if ax.get_visible()]
+            shown.append(
+                {
+                    "titles": [ax.get_title() for ax in panels],
+                    "size": tuple(float(inches) for inches in fig.get_size_inches()),
+                    "xticklabels": [label.get_text() for ax in panels for label in ax.get_xticklabels()],
+                    "yticklabels": [label.get_text() for ax in panels for label in ax.get_yticklabels()],
+                    "panels": panels,
+                }
+            )
+
+    monkeypatch.setattr(plt, "show", record_open_figures)
+    return shown
+
+
+@pytest.fixture
+def every_column_printed():
+    """Print displayed tables whole, never cut down to fit 80 characters.
+
+    Outside IPython, display prints a table as pandas writes it, which hides
+    middle columns behind "..." when the table is wide. With this fixture
+    the printed table matches the table's to_string().
+    """
+    with pd.option_context("display.max_columns", None, "display.width", None):
+        yield
+
+
+# --- pii ---------------------------------------------------------------------
+
+
+@pytest.fixture
+def customers_pd():
+    return pd.DataFrame(CUSTOMERS)
+
+
+@pytest.fixture
+def customers_pl():
+    return pl.DataFrame(CUSTOMERS)
+
+
+@pytest.fixture
+def scores_pd():
+    return pd.DataFrame(SCORES)
+
+
+@pytest.fixture
+def scores_pl():
+    return pl.DataFrame(SCORES)
+
+
+@pytest.fixture
+def all_missing_pd():
+    return pd.DataFrame(ALL_MISSING)
+
+
+@pytest.fixture
+def all_missing_pl():
+    return pl.DataFrame(ALL_MISSING)
+
+
+@pytest.fixture
+def names_pl():
+    """NAMES as a polars Categorical column, "name"."""
+    return pl.DataFrame({"name": pl.Series(NAMES, dtype=pl.Categorical)})
+
+
+@pytest.fixture
+def contacts_pd():
+    return pd.DataFrame(CONTACTS)
+
+
+@pytest.fixture
+def contacts_pl():
+    return pl.DataFrame(CONTACTS)
+
+
+@pytest.fixture
+def both_reasons_pd():
+    return pd.DataFrame(BOTH_REASONS)
+
+
+@pytest.fixture
+def both_reasons_pl():
+    return pl.DataFrame(BOTH_REASONS)
+
+
+@pytest.fixture
+def words_then_emails_pd():
+    return pd.DataFrame(WORDS_THEN_EMAILS)
+
+
+@pytest.fixture
+def words_then_emails_pl():
+    return pl.DataFrame(WORDS_THEN_EMAILS)
+
+
+@pytest.fixture
+def lookalike_values_pd():
+    return pd.DataFrame(LOOKALIKE_VALUES)
+
+
+@pytest.fixture
+def lookalike_values_pl():
+    return pl.DataFrame(LOOKALIKE_VALUES)
+
+
+@pytest.fixture
+def nothing_to_suggest_pd():
+    return pd.DataFrame(NOTHING_TO_SUGGEST)
+
+
+@pytest.fixture
+def nothing_to_suggest_pl():
+    return pl.DataFrame(NOTHING_TO_SUGGEST)
+
+
+@pytest.fixture
+def plain_words_named_pd():
+    """Build a pandas frame of one column of PLAIN_WORDS under the given name."""
+    return lambda name: pd.DataFrame({name: PLAIN_WORDS})
+
+
+@pytest.fixture
+def plain_words_named_pl():
+    """Build a polars frame of one column of PLAIN_WORDS under the given name."""
+    return lambda name: pl.DataFrame({name: PLAIN_WORDS})
 
 
 # --- overview ----------------------------------------------------------------
@@ -87,6 +246,12 @@ def sentinels_pl():
     return pl.DataFrame(SENTINELS)
 
 
+@pytest.fixture
+def sentinels_display():
+    """The missing summary of SENTINELS as displayed, worked by hand in data/missing.py."""
+    return missing.sentinels_display()
+
+
 # --- summaries ---------------------------------------------------------------
 
 
@@ -129,6 +294,46 @@ def numbers_summary():
     return summaries.numbers_summary()
 
 
+@pytest.fixture
+def first_three_passengers_display():
+    """The categorical summary of the first three passengers as displayed, worked by hand in data/summaries.py."""
+    return summaries.first_three_passengers_display()
+
+
+@pytest.fixture
+def numbers_display():
+    """The numeric summary of NUMBERS as displayed, worked by hand in data/summaries.py."""
+    return summaries.numbers_display()
+
+
+@pytest.fixture
+def levels_pd():
+    return pd.DataFrame(LEVELS)
+
+
+@pytest.fixture
+def levels_pl():
+    return pl.DataFrame(LEVELS)
+
+
+@pytest.fixture
+def levels_top_2():
+    """The level counts of LEVELS with top_n=2, worked by hand in data/summaries.py."""
+    return summaries.levels_top_2()
+
+
+@pytest.fixture
+def first_three_levels_display():
+    """The level counts of the first three rows of LEVELS as displayed, worked by hand in data/summaries.py."""
+    return summaries.first_three_levels_display()
+
+
+@pytest.fixture
+def level_table():
+    """Build an expected level_counts table from (column, level, n, pct) rows."""
+    return summaries.level_table
+
+
 # --- correlations ------------------------------------------------------------
 
 
@@ -152,6 +357,12 @@ def gaps_pl():
     return pl.DataFrame(GAPS)
 
 
+@pytest.fixture
+def gaps_display():
+    """The top correlations of GAPS as displayed, worked by hand in data/correlations.py."""
+    return correlations.gaps_display()
+
+
 # --- distributions -----------------------------------------------------------
 
 
@@ -163,6 +374,16 @@ def wide_pd():
 @pytest.fixture
 def wide_pl():
     return pl.DataFrame(WIDE)
+
+
+@pytest.fixture
+def jobs_pd():
+    return pd.DataFrame(JOBS)
+
+
+@pytest.fixture
+def jobs_pl():
+    return pl.DataFrame(JOBS)
 
 
 # --- target ------------------------------------------------------------------
@@ -191,6 +412,12 @@ def by_klass():
 
 
 @pytest.fixture
+def by_klass_display():
+    """The per-class table of BY_TARGET with target "klass" as displayed, worked by hand in data/target.py."""
+    return target.by_klass_display()
+
+
+@pytest.fixture
 def rates_pd():
     return pd.DataFrame(RATES)
 
@@ -204,6 +431,12 @@ def rates_pl():
 def rates_table():
     """The target rate table of RATES (top_n=2, n_buckets=3), worked by hand in data/target.py."""
     return target.rates_table()
+
+
+@pytest.fixture
+def rates_display():
+    """The target rate table of RATES (top_n=2, n_buckets=3) as displayed, worked by hand in data/target.py."""
+    return target.rates_display()
 
 
 @pytest.fixture
@@ -247,15 +480,18 @@ def awkward_pl():
 
 
 @pytest.fixture
-def titanic_pd():
-    """Titanic, read from the repo's CSV, as the demo notebooks read it."""
-    return pd.read_csv(TITANIC_CSV)
+def churn_pd():
+    """The demo customer-churn data, read from the repo's CSV as the demo notebooks read it.
+
+    ``converters`` keeps plan's "" sentinels as text; pandas would make them missing.
+    """
+    return pd.read_csv(CHURN_CSV, converters={"plan": str}, parse_dates=["dob", "signup_date"])
 
 
 @pytest.fixture
-def titanic_pl():
-    """Titanic, read from the repo's CSV, as the demo notebooks read it."""
-    return pl.read_csv(TITANIC_CSV)
+def churn_pl():
+    """The demo customer-churn data, read from the repo's CSV as the demo notebooks read it."""
+    return pl.read_csv(CHURN_CSV, try_parse_dates=True)
 
 
 @pytest.fixture
@@ -296,6 +532,12 @@ def by_age_table():
 def by_deck_table():
     """SEGMENTS split by deck (2 segments, (other), (missing)), rows of sex, worked by hand in data/target.py."""
     return target.by_deck_table()
+
+
+@pytest.fixture
+def by_deck_display():
+    """SEGMENTS split by deck, rows of sex, as displayed, worked by hand in data/target.py."""
+    return target.by_deck_display()
 
 
 @pytest.fixture
