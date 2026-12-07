@@ -28,19 +28,6 @@ from at_ds_toolkit.eda import pandas_eda
 DOCS_DIR = Path(__file__).parent.parent / "docs"
 EDA_DOCS_DIR = DOCS_DIR / "eda"
 
-# The topic modules, in the notebooks' order.
-TOPIC_MODULES = [
-    "pii",
-    "overview",
-    "missing",
-    "summaries",
-    "correlations",
-    "distributions",
-    "dates",
-    "target",
-    "text",
-]
-
 # The sets of pages that hold one entry per public function: the function
 # catalogue and the reading guide.
 PAGE_SETS = ["functions", "guide"]
@@ -49,6 +36,10 @@ GUIDE_DIR = EDA_DOCS_DIR / "guide"
 # The labels of the four parts of a guide entry, in order.
 GUIDE_PARTS = ["**What it is**", "**What to look for**", "**Traps**", "**Read more**"]
 NO_FURTHER_READING = "No further reading."
+
+# The start of the link from a guide entry to its catalogue entry. The line
+# that holds it closes the entry's four parts; what follows is the owner's notes.
+CATALOGUE_LINK = "](../functions/"
 
 ENTRY_HEADING = re.compile(r"^## `(\w+)`$")
 INDEX_LINE = re.compile(r"^- \[`(\w+)`\]\(([^)\s]+)\)")
@@ -84,42 +75,57 @@ def page_lines(page: Path) -> list[str]:
     return lines
 
 
-def entry_names(page: Path) -> list[str]:
-    """The function names of the page's entry headings, in page order, repeats kept."""
-    return [match.group(1) for line in page_lines(page) if (match := ENTRY_HEADING.match(line))]
-
-
 def entries(page: Path) -> list[tuple[str, list[str]]]:
-    """The (function name, lines) of each entry on the page, in page order.
+    """The (function name, lines) of each entry on the page, in page order, repeats kept.
 
     An entry's lines run from the line after its heading to the next
     second-level heading, or to the end of the page.
     """
     found = []
+    entry_lines = None  # The lines of the entry being read; None outside an entry.
     for line in page_lines(page):
         if match := ENTRY_HEADING.match(line):
-            found.append((match.group(1), []))
+            entry_lines = []
+            found.append((match.group(1), entry_lines))
         elif line.startswith("## "):
-            found.append((None, []))
-        elif found:
-            found[-1][1].append(line)
-    return [(name, lines) for name, lines in found if name is not None]
+            entry_lines = None
+        elif entry_lines is not None:
+            entry_lines.append(line)
+    return found
 
 
-def part_lines(entry_lines: list[str], label: str) -> list[str]:
-    """The lines of one part of a guide entry, from its label to the next part.
+def entry_names(page: Path) -> list[str]:
+    """The function names of the page's entry headings, in page order, repeats kept."""
+    return [name for name, _ in entries(page)]
 
-    A part starts at the first line that starts with its label, and is empty
-    when there is none. The last part, "Read more", runs to the entry's link
-    to its catalogue entry; what follows that link is the owner's notes.
+
+def guide_entry_lines(function_name: str) -> list[str]:
+    """The lines of the function's guide entry, up to the line that links to its catalogue entry.
+
+    The lines are empty when the guide page of the function's topic module has
+    no entry for it.
     """
+    guide_page = GUIDE_DIR / f"{topic_module(function_name)}.md"
+    all_lines = dict(entries(guide_page)).get(function_name, []) if guide_page.is_file() else []
     lines = []
-    for line in entry_lines:
-        if lines and (line.startswith(tuple(GUIDE_PARTS)) or "../functions/" in line):
+    for line in all_lines:
+        if CATALOGUE_LINK in line:
             break
-        if lines or line.startswith(label):
-            lines.append(line)
+        lines.append(line)
     return lines
+
+
+def part_labels(entry_lines: list[str]) -> list[str]:
+    """The part labels that start lines of a guide entry, in entry order."""
+    return [label for line in entry_lines for label in GUIDE_PARTS if line.startswith(label)]
+
+
+def read_more_lines(entry_lines: list[str]) -> list[str]:
+    """The lines of a guide entry from its "Read more" label to the end; empty without the label."""
+    for i, line in enumerate(entry_lines):
+        if line.startswith("**Read more**"):
+            return entry_lines[i:]
+    return []
 
 
 def index_links(index_page: Path) -> list[tuple[str, str]]:
@@ -193,32 +199,23 @@ def test_index_links_each_function_to_its_entry_on_its_topic_page(page_set):
         or not (index_page.parent / f"{topic_module(name)}.md").is_file()
     ]
 
-    assert wrong == []
+    assert wrong == [], f"{page_set}/index.md: links that do not lead to the function's entry"
 
 
-GUIDE_ENTRIES = [
-    (name, lines)
-    for topic in TOPIC_MODULES
-    if (GUIDE_DIR / f"{topic}.md").is_file()
-    for name, lines in entries(GUIDE_DIR / f"{topic}.md")
-]
+@pytest.mark.parametrize("function_name", pandas_eda.__all__)
+def test_guide_entry_has_the_four_parts_in_order(function_name):
+    labels = part_labels(guide_entry_lines(function_name))
+
+    assert labels == GUIDE_PARTS, f"{function_name}: the guide entry's parts are {labels}"
 
 
-@pytest.mark.parametrize("name, lines", GUIDE_ENTRIES, ids=[name for name, _ in GUIDE_ENTRIES])
-def test_guide_entry_has_the_four_parts_in_order(name, lines):
-    starts = [
-        next((i for i, line in enumerate(lines) if line.startswith(label)), None)
-        for label in GUIDE_PARTS
-    ]
+@pytest.mark.parametrize("function_name", pandas_eda.__all__)
+def test_guide_entry_read_more_holds_a_link_or_no_further_reading(function_name):
+    read_more = "\n".join(read_more_lines(guide_entry_lines(function_name)))
 
-    assert None not in starts and starts == sorted(starts)
-
-
-@pytest.mark.parametrize("name, lines", GUIDE_ENTRIES, ids=[name for name, _ in GUIDE_ENTRIES])
-def test_guide_entry_read_more_holds_a_link_or_no_further_reading(name, lines):
-    read_more = "\n".join(part_lines(lines, "**Read more**"))
-
-    assert MARKDOWN_LINK.search(read_more) or NO_FURTHER_READING in read_more
+    assert MARKDOWN_LINK.search(read_more) or NO_FURTHER_READING in read_more, (
+        f"{function_name}: the guide entry's Read more has no link and no {NO_FURTHER_READING!r}"
+    )
 
 
 @pytest.mark.parametrize(
@@ -227,4 +224,4 @@ def test_guide_entry_read_more_holds_a_link_or_no_further_reading(name, lines):
 def test_relative_links_point_at_files_that_exist(page):
     broken = [link for link in relative_links(page) if not (page.parent / link).exists()]
 
-    assert broken == []
+    assert broken == [], f"{page.name}: links to files that do not exist"
