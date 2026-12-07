@@ -42,6 +42,9 @@ generator for the same reason:
 - ``exit_survey_score``: 1 to 5 for churned customers and missing for the
   rest, so it leaks the target, is mostly missing and has few distinct
   values.
+- ``device_os`` and ``app_version``: missing in the same rows, about a
+  fifth of them, as if both came from a second source that some
+  customers are not in.
 
 Missing values are written as empty fields.
 """
@@ -108,6 +111,10 @@ COMPLAINTS = [
     "wants to cancel the subscription",
 ]
 EXIT_SURVEY_SHARES = [0.35, 0.30, 0.20, 0.10, 0.05]  # of the scores 1 to 5
+
+DEVICE_OSES = ["iOS", "Android"]
+# Written with two dots, so neither pandas nor polars reads them as numbers.
+APP_VERSIONS = ["4.8.2", "5.0.1", "5.1.0", "5.2.3"]
 
 REQUESTS = [
     "asked how to update the billing details",
@@ -300,10 +307,24 @@ def exit_survey_scores(rng: np.random.Generator, churned: list[int]) -> list[int
     return [int(score) if has_churned else None for score, has_churned in zip(scores, churned)]
 
 
+def devices(rng: np.random.Generator, n: int) -> tuple[list[str | None], list[str | None]]:
+    """Make n device systems and n app versions, both missing in the same rows, about 20% of them."""
+    oses = [str(value) for value in rng.choice(DEVICE_OSES, n)]
+    versions = [str(value) for value in rng.choice(APP_VERSIONS, n)]
+    missing = rng.random(n) < 0.2
+    oses = [None if gone else value for value, gone in zip(oses, missing)]
+    versions = [None if gone else value for value, gone in zip(versions, missing)]
+    return oses, versions
+
+
 def with_eda_v5_columns(rng: np.random.Generator, rows: list[dict]) -> list[dict]:
     """Return rows with the columns added for EDA v5 last, drawn from rng."""
     scores = exit_survey_scores(rng, [row["churned"] for row in rows])
-    return [{**row, "exit_survey_score": score} for row, score in zip(rows, scores)]
+    oses, versions = devices(rng, len(rows))
+    return [
+        {**row, "exit_survey_score": score, "device_os": os_, "app_version": version}
+        for row, score, os_, version in zip(rows, scores, oses, versions)
+    ]
 
 
 def with_duplicates(rng: np.random.Generator, rows: list[dict], n_duplicates: int) -> list[dict]:

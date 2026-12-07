@@ -74,7 +74,7 @@ def test_demo_data_has_every_listed_column(churn_pd):
 
 def test_the_columns_added_later_come_last_in_the_order_they_were_added(churn_pd, churn_pl):
     # Three from the second generator, then those EDA v5 added from the third.
-    added = ["customer_id", "referral_source", "support_note", "exit_survey_score"]
+    added = ["customer_id", "referral_source", "support_note", "exit_survey_score", "device_os", "app_version"]
 
     assert list(churn_pd.columns[-len(added):]) == added
     assert churn_pl.columns[-len(added):] == added
@@ -219,3 +219,18 @@ def test_exit_survey_score_is_mostly_missing_and_leaks_the_target(churn_pd):
     assert churn_pd["exit_survey_score"].isna().mean() > 0.5
     # Its (missing) level holds every customer who stayed, so its levels tell the classes apart.
     assert ranked.loc[0, "cramers_v"] > 0.9
+
+
+def test_device_os_and_app_version_are_missing_in_the_same_rows_about_a_fifth_of_them(churn_pd):
+    missing_os = churn_pd["device_os"].isna()
+
+    assert missing_os.equals(churn_pd["app_version"].isna())
+    assert 0.15 < missing_os.mean() < 0.25
+
+
+def test_device_os_and_app_version_are_text_read_the_same_by_pandas_and_polars(churn_pd, churn_pl):
+    for name in ["device_os", "app_version"]:
+        from_pandas = [None if pd.isna(value) else value for value in churn_pd[name]]
+
+        assert churn_pl.schema[name] == pl.String
+        assert from_pandas == churn_pl[name].to_list()
