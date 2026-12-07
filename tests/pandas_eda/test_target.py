@@ -1,5 +1,7 @@
 """Tests for plot_numeric_by_target and target_rate_table in pandas_eda."""
 
+import math
+
 import matplotlib.pyplot as plt
 import pandas as pd
 import pytest
@@ -798,3 +800,112 @@ def test_rank_features_on_an_empty_frame_scores_every_feature_0(rates_pd, rankin
         [(name, 0, 0.0, float("nan")) for name in ["deck", "fare", "sibsp", "alone"]]
     )
     pd.testing.assert_frame_equal(table, expected)
+
+
+# --- woe_table ---------------------------------------------------------------
+
+
+def test_woe_table_shows_each_level_of_each_feature_on_the_levels_of_target_rate_table(
+    rates_pd, rates_woe
+):
+    # The levels of rates_table, (other) and (missing) included, with no
+    # (all rows) row. Levels with no positive rows (deck (other), fare
+    # (12.667, 18.0], sibsp 1) and with only positive rows (deck B, fare
+    # (1.999, 7.333]) get half a row added to both counts for woe and
+    # iv_part only. Worked by hand in data/target.py.
+    table = pandas_eda.woe_table(rates_pd, "survived", top_n=2, n_buckets=3)
+
+    pd.testing.assert_frame_equal(table, rates_woe)
+
+
+def test_woe_table_on_a_level_with_both_classes_follows_from_its_own_counts(rates_pd):
+    # deck C: 3 rows, 1 positive, so 2 of the other class. 5 rows of each
+    # class in all. Shares 1/5 = 0.2 and 2/5 = 0.4, with no adjustment.
+    table = pandas_eda.woe_table(rates_pd, "survived", columns=["deck"], top_n=2)
+
+    row = table.loc[("deck", "C")]
+    assert row["pct_positive"] == pytest.approx(20.0)
+    assert row["pct_other"] == pytest.approx(40.0)
+    assert row["woe"] == pytest.approx(math.log(0.2 / 0.4))
+    assert row["iv_part"] == pytest.approx((0.2 - 0.4) * math.log(0.2 / 0.4))
+
+
+def test_woe_table_displays_feature_and_level_as_columns_rounded_to_3_decimals(
+    rates_pd, rates_woe, rates_woe_display, capsys, every_column_printed
+):
+    table = pandas_eda.woe_table(rates_pd, "survived", top_n=2, n_buckets=3)
+
+    out = capsys.readouterr().out
+    assert out.strip() == rates_woe_display.to_string().strip()
+    pd.testing.assert_frame_equal(table, rates_woe)
+
+
+def test_woe_table_on_a_single_level_feature_gives_woe_and_iv_part_0(rates_pd, woe_rows):
+    # Every row is at the one level: 100% of each class, ln(1 / 1) = 0.
+    df = rates_pd.assign(country="UK")
+
+    table = pandas_eda.woe_table(df, "survived", columns=["country"])
+
+    pd.testing.assert_frame_equal(table, woe_rows([("country", "UK", 10, 5, 100.0, 100.0, 0.0, 0.0)]))
+
+
+def test_woe_table_with_a_target_of_one_class_gives_missing_woe_and_iv_part(rates_pd, woe_rows):
+    # Every known target becomes 0: no positive rows, so pct_positive is
+    # 0 / 0 and woe has nothing to compare.
+    df = rates_pd.assign(survived=rates_pd["survived"] * 0)
+
+    table = pandas_eda.woe_table(df, "survived", columns=["alone"])
+
+    nan = float("nan")
+    expected = woe_rows(
+        [
+            ("alone", "False", 5, 0, nan, 50.0, nan, nan),
+            ("alone", "True", 5, 0, nan, 50.0, nan, nan),
+        ]
+    )
+    pd.testing.assert_frame_equal(table, expected)
+
+
+def test_woe_table_gives_a_level_with_no_rows_missing_woe_and_iv_part(empty_bucket_pd, woe_rows):
+    # Worked by hand in data/target.py: 4 rows of each class; the middle
+    # bucket holds no rows. (-0.001, 1.0]: 3 and 2, shares 0.75 and 0.5.
+    # (1.667, 9.0]: 1 and 2, shares 0.25 and 0.5.
+    table = pandas_eda.woe_table(empty_bucket_pd, "y", n_buckets=3)
+
+    nan = float("nan")
+    expected = woe_rows(
+        [
+            ("x", "(-0.001, 1.0]", 5, 3, 75.0, 50.0, math.log(1.5), 0.25 * math.log(1.5)),
+            ("x", "(1.0, 1.667]", 0, 0, 0.0, 0.0, nan, nan),
+            ("x", "(1.667, 9.0]", 3, 1, 25.0, 50.0, math.log(0.5), 0.25 * math.log(2)),
+        ]
+    )
+    pd.testing.assert_frame_equal(table, expected)
+
+
+def test_woe_table_on_an_empty_frame_is_empty(rates_pd, woe_rows):
+    table = pandas_eda.woe_table(rates_pd.head(0), "survived")
+
+    assert len(table) == 0
+    assert list(table.columns) == list(woe_rows([]).columns)
+    assert list(table.index.names) == ["feature", "level"]
+
+
+@pytest.mark.parametrize("target", ["deck", "sibsp", "fare"])
+def test_woe_table_rejects_a_target_that_is_not_binary(rates_pd, target):
+    with pytest.raises(ValueError, match=f"Target '{target}' must hold only 0/1 integers or True/False"):
+        pandas_eda.woe_table(rates_pd, target)
+
+
+@pytest.mark.parametrize(
+    "target, columns, message",
+    [
+        ("died", None, "'died' is not in the DataFrame"),
+        ("survived", ["deck", "cabin"], "'cabin' is not in the DataFrame"),
+        ("survived", ["boarded"], "'boarded' is not a categorical or numeric feature"),
+        ("survived", ["survived"], "'survived' is not a categorical or numeric feature"),
+    ],
+)
+def test_woe_table_names_a_column_it_cannot_use(rates_pd, target, columns, message):
+    with pytest.raises(ValueError, match=message):
+        pandas_eda.woe_table(rates_pd, target, columns=columns)

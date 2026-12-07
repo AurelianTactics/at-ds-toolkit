@@ -526,3 +526,86 @@ def _auc(target: pd.Series, feature: pd.Series) -> float:
     if target[present].nunique() < 2:
         return float("nan")
     return float(roc_auc_score(target[present], feature[present]))
+
+
+def woe_table(
+    df: pd.DataFrame,
+    target: str,
+    columns: list[str] | None = None,
+    top_n: int = 10,
+    n_buckets: int = 10,
+) -> pd.DataFrame:
+    """Display and return the weight of evidence of each level of each feature.
+
+    The target, the features and their levels are those of
+    target_rate_table: a binary 0/1 or True/False ``target`` (anything else
+    raises a ValueError), rows with a missing target left out, the
+    categorical and numeric features other than the target (or only the
+    named ``columns``), and levels formed with ``top_n`` and ``n_buckets``,
+    ``(other)`` and ``(missing)`` included, shown as text.
+
+    The table is indexed by (``feature``, ``level``), with no ``(all rows)``
+    row. The columns are plain numbers:
+
+    - ``n``: the rows at the level
+    - ``n_positive``: the rows at the level whose target is the positive class
+    - ``pct_positive``: ``n_positive`` as a percent (0 to 100) of all the
+      positive class's rows
+    - ``pct_other``: the level's other-class rows as a percent of all the
+      other class's rows
+    - ``woe``: the weight of evidence, the natural log of ``pct_positive``
+      over ``pct_other``. Above 0, the level leans towards the positive class.
+    - ``iv_part``: the level's part of the feature's information value, the
+      difference of the two shares, as fractions, times ``woe``:
+      (``pct_positive`` - ``pct_other``) / 100 * ``woe``.
+
+    A level where both classes have rows can be checked by hand from these
+    columns. A level where one class has no rows would get an infinite
+    ``woe``, so half a row is added to both of its counts for ``woe`` and
+    ``iv_part`` only; its counts and percents are shown as counted. A level
+    with no rows (an empty bucket) gets a missing ``woe`` and ``iv_part``.
+    A target with a single class (or no rows) gives a missing ``woe`` and
+    ``iv_part`` at every level. rank_features shows each feature's
+    information value, the sum of its ``iv_part``, as ``iv``.
+
+    Displays the table with its index as columns (``feature`` and
+    ``level``), rounded to 3 decimals; returns it indexed, at full
+    precision.
+    """
+    _check_target(df, target)
+    known = _rows_with_known_target(df, target)
+    features = _target_features(df, target, columns)
+    feature_levels = _feature_levels(known, features, top_n, n_buckets)
+    every_row = pd.Series(True, index=known.index)
+    counts = _counts_at_each_level(known[target], feature_levels, every_row)
+    n_rows, n_positive_rows = counts.loc[(ALL_ROWS, ALL_ROWS)]
+    counts = counts.drop(index=ALL_ROWS, level="feature")
+    table = _woe_and_iv_part(counts, n_positive_rows, n_rows - n_positive_rows)
+    display(_display_form(table))
+    return table
+
+
+def _woe_and_iv_part(counts: pd.DataFrame, n_positive_rows: int, n_other_rows: int) -> pd.DataFrame:
+    """Add pct_positive, pct_other, woe and iv_part to counts, as woe_table shows them.
+
+    counts holds n and n_positive at each level (from _level_counts or
+    _counts_at_each_level); n_positive_rows and n_other_rows are the rows
+    of each class over all levels. A level where exactly one class has no
+    rows gets half a row added to both of its counts for woe and iv_part
+    only. With a class that has no rows at all, woe and iv_part are missing.
+    """
+    n_other = counts["n"] - counts["n_positive"]
+    table = counts.copy()
+    table["pct_positive"] = counts["n_positive"] / n_positive_rows * 100
+    table["pct_other"] = n_other / n_other_rows * 100
+    if n_positive_rows == 0 or n_other_rows == 0:
+        table["woe"] = float("nan")
+        table["iv_part"] = float("nan")
+        return table
+    one_class_only = (counts["n_positive"] == 0) != (n_other == 0)
+    added = one_class_only * 0.5
+    positive_share = (counts["n_positive"] + added) / n_positive_rows
+    other_share = (n_other + added) / n_other_rows
+    table["woe"] = np.log(positive_share / other_share)
+    table["iv_part"] = (positive_share - other_share) * table["woe"]
+    return table

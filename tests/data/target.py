@@ -484,3 +484,107 @@ def rates_ranking_display():
             "auc": [0.05, NAN, 0.26, NAN],
         }
     )
+
+
+# --- woe_table ---------------------------------------------------------------
+
+# RATES against survived with top_n=2 and n_buckets=3, on the levels
+# rates_table shows. 10 rows have a known target: 5 of the positive class and
+# 5 of the other, so a level's pct_positive is n_positive / 5 * 100 and its
+# pct_other is (n - n_positive) / 5 * 100.
+#
+# woe = ln(share of positive rows / share of other rows), with the shares as
+# fractions, and iv_part = (share of positive rows - share of other rows) * woe.
+# A level where both classes have rows uses its own counts:
+# - deck C: 1 of 3 positive, 2 other. 0.2 and 0.4: woe ln(0.5) = -ln 2,
+#   iv_part (0.2 - 0.4) * -ln 2 = 0.2 ln 2.
+# - deck (missing): 1 and 1. 0.2 and 0.2: woe ln 1 = 0, iv_part 0.
+# - fare (7.333, 12.667]: 2 and 1. 0.4 and 0.2: woe ln 2, iv_part 0.2 ln 2.
+# - sibsp 0: 4 and 1. 0.8 and 0.2: woe ln 4, iv_part 0.6 ln 4.
+# - sibsp 2: 1 and 1: woe 0, iv_part 0.
+# - alone False: 1 and 4. 0.2 and 0.8: woe -ln 4, iv_part 0.6 ln 4.
+# - alone True: 4 and 1: woe ln 4, iv_part 0.6 ln 4.
+# A level where one class has no rows gets half a row added to both of its
+# counts, for woe and iv_part only (the class totals stay 5 and 5):
+# - deck B: 3 and 0, so 3.5 and 0.5. 0.7 and 0.1: woe ln 7, iv_part 0.6 ln 7.
+# - deck (other): 0 and 2, so 0.5 and 2.5. 0.1 and 0.5: woe ln(0.2) = -ln 5,
+#   iv_part (0.1 - 0.5) * -ln 5 = 0.4 ln 5.
+# - fare (1.999, 7.333]: 3 and 0, as deck B: woe ln 7, iv_part 0.6 ln 7.
+# - fare (12.667, 18.0]: 0 and 3, so 0.5 and 3.5. 0.1 and 0.7: woe -ln 7,
+#   iv_part 0.6 ln 7.
+# - fare (missing): 0 and 1, so 0.5 and 1.5. 0.1 and 0.3: woe -ln 3,
+#   iv_part 0.2 ln 3.
+# - sibsp 1: 0 and 3, as fare (12.667, 18.0]: woe -ln 7, iv_part 0.6 ln 7.
+#
+# The information value of each feature, the sum of its iv_part:
+# - deck:  0.6 ln 7 + 0.2 ln 2 + 0.4 ln 5 = 1.1676 + 0.1386 + 0.6438 = 1.950
+# - fare:  1.2 ln 7 + 0.2 ln 2 + 0.2 ln 3 = 2.3351 + 0.1386 + 0.2197 = 2.691
+# - sibsp: 0.6 ln 4 + 0.6 ln 7 = 0.8318 + 1.1676 = 1.999
+# - alone: 1.2 ln 4 = 1.664
+LN2, LN3, LN4, LN5, LN7 = np.log(2), np.log(3), np.log(4), np.log(5), np.log(7)
+
+
+def woe_rows(rows):
+    """A weight of evidence table from (feature, level, n, n_positive, pct_positive, pct_other, woe, iv_part) rows."""
+    columns = ["n", "n_positive", "pct_positive", "pct_other", "woe", "iv_part"]
+    index = pd.MultiIndex.from_tuples([row[:2] for row in rows], names=["feature", "level"])
+    table = pd.DataFrame([row[2:] for row in rows], index=index, columns=columns)
+    types = {name: "int64" if name in ("n", "n_positive") else "float64" for name in columns}
+    return table.astype(types)
+
+
+def rates_woe():
+    """The weight of evidence table of RATES with top_n=2 and n_buckets=3, worked by hand above."""
+    return woe_rows(
+        [
+            ("deck", "B", 3, 3, 60.0, 0.0, LN7, 0.6 * LN7),
+            ("deck", "C", 3, 1, 20.0, 40.0, -LN2, 0.2 * LN2),
+            ("deck", "(other)", 2, 0, 0.0, 40.0, -LN5, 0.4 * LN5),
+            ("deck", "(missing)", 2, 1, 20.0, 20.0, 0.0, 0.0),
+            ("fare", "(1.999, 7.333]", 3, 3, 60.0, 0.0, LN7, 0.6 * LN7),
+            ("fare", "(7.333, 12.667]", 3, 2, 40.0, 20.0, LN2, 0.2 * LN2),
+            ("fare", "(12.667, 18.0]", 3, 0, 0.0, 60.0, -LN7, 0.6 * LN7),
+            ("fare", "(missing)", 1, 0, 0.0, 20.0, -LN3, 0.2 * LN3),
+            ("sibsp", "0", 5, 4, 80.0, 20.0, LN4, 0.6 * LN4),
+            ("sibsp", "1", 3, 0, 0.0, 60.0, -LN7, 0.6 * LN7),
+            ("sibsp", "2", 2, 1, 20.0, 20.0, 0.0, 0.0),
+            ("alone", "False", 5, 1, 20.0, 80.0, -LN4, 0.6 * LN4),
+            ("alone", "True", 5, 4, 80.0, 20.0, LN4, 0.6 * LN4),
+        ]
+    )
+
+
+def rates_woe_display():
+    """The weight of evidence table of RATES with top_n=2 and n_buckets=3, as displayed.
+
+    feature and level move from the index into the first two columns, and
+    the floats are rounded to 3 decimals: ln 7 = 1.946, ln 2 = 0.693,
+    ln 5 = 1.609, ln 3 = 1.099, ln 4 = 1.386; 0.6 ln 7 = 1.168,
+    0.2 ln 2 = 0.139, 0.4 ln 5 = 0.644, 0.2 ln 3 = 0.220, 0.6 ln 4 = 0.832.
+    """
+    return pd.DataFrame(
+        {
+            "feature": ["deck"] * 4 + ["fare"] * 4 + ["sibsp"] * 3 + ["alone"] * 2,
+            "level": [
+                "B",
+                "C",
+                "(other)",
+                "(missing)",
+                "(1.999, 7.333]",
+                "(7.333, 12.667]",
+                "(12.667, 18.0]",
+                "(missing)",
+                "0",
+                "1",
+                "2",
+                "False",
+                "True",
+            ],
+            "n": [3, 3, 2, 2, 3, 3, 3, 1, 5, 3, 2, 5, 5],
+            "n_positive": [3, 1, 0, 1, 3, 2, 0, 0, 4, 0, 1, 1, 4],
+            "pct_positive": [60.0, 20.0, 0.0, 20.0, 60.0, 40.0, 0.0, 0.0, 80.0, 0.0, 20.0, 20.0, 80.0],
+            "pct_other": [0.0, 40.0, 40.0, 20.0, 0.0, 20.0, 60.0, 20.0, 20.0, 60.0, 20.0, 80.0, 20.0],
+            "woe": [1.946, -0.693, -1.609, 0.0, 1.946, 0.693, -1.946, -1.099, 1.386, -1.946, 0.0, -1.386, 1.386],
+            "iv_part": [1.168, 0.139, 0.644, 0.0, 1.168, 0.139, 1.168, 0.22, 0.832, 1.168, 0.0, 0.832, 0.832],
+        }
+    )
