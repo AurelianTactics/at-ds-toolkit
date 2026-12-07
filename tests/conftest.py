@@ -1038,6 +1038,16 @@ def churn_no_text_pd(churn_pd):
 
 
 @pytest.fixture
+def churn_model_pd(churn_no_text_pd):
+    """The demo data as the demo notebooks make model_df for the quick models.
+
+    That is no_text_df (PII masked, the text column dropped), downcast, and
+    without the key and the date columns.
+    """
+    return pandas_eda.downcast(churn_no_text_pd).drop(columns=["customer_id", "signup_date"])
+
+
+@pytest.fixture
 def churn_no_text_pl(churn_pl):
     """The demo data as the demo notebooks make no_text_df: PII masked, the text column dropped."""
     return polars_eda.screen_pii(churn_pl, CHURN_PII_COLUMNS).drop(CHURN_TEXT_COLUMNS)

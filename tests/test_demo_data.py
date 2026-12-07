@@ -277,28 +277,20 @@ def test_channel_and_offer_say_a_lot_together(churn_pd):
     assert rates.max() - rates.min() >= 0.30
 
 
-def test_channel_and_offer_are_the_top_feature_pair(churn_pd):
-    # As the demo notebooks run it: without the text column and the key.
-    model_df = churn_pd.drop(columns=["support_note", "customer_id"])
-
-    table = modelling.top_feature_pairs(model_df, "churned")
+def test_channel_and_offer_are_the_top_feature_pair(churn_model_pd):
+    table = modelling.top_feature_pairs(churn_model_pd, "churned")
 
     assert table.loc[0, ["feature_a", "feature_b"]].tolist() == ["channel", "offer"]
 
 
-def test_quick_importance_with_the_leaked_column_prints_the_leakage_line(churn_pd, capsys):
-    # As the demo notebooks run it: without the text column and the key.
-    model_df = churn_pd.drop(columns=["support_note", "customer_id"])
-
-    table = modelling.quick_importance(model_df, "churned")
+def test_quick_importance_with_the_leaked_column_prints_the_leakage_line(churn_model_pd, capsys):
+    table = modelling.quick_importance(churn_model_pd, "churned")
 
     assert "An AUC of 0.95 or above is rarely real" in capsys.readouterr().out
     assert table.loc[0, "feature"] == "exit_survey_score"
 
 
-def test_quick_importance_without_the_leaked_column_prints_no_leakage_line(churn_pd, capsys):
-    model_df = churn_pd.drop(columns=["support_note", "customer_id", "exit_survey_score"])
-
-    modelling.quick_importance(model_df, "churned")
+def test_quick_importance_without_the_leaked_column_prints_no_leakage_line(churn_model_pd, capsys):
+    modelling.quick_importance(churn_model_pd.drop(columns=["exit_survey_score"]), "churned")
 
     assert "An AUC of 0.95 or above is rarely real" not in capsys.readouterr().out
