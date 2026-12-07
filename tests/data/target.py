@@ -415,3 +415,55 @@ def by_deck_display():
             "(missing) | target_rate": [0.5, 1.0, 0.0],
         }
     )
+
+
+# --- rank_features -----------------------------------------------------------
+
+# RATES ranked against survived with top_n=2 and n_buckets=3, on the levels
+# rates_table shows. 10 rows have a known target, 5 in each class, so each
+# level's expected count in each class is n / 2, and its share of
+# chi-square, (n_positive - n/2)^2 / (n/2) + (n_negative - n/2)^2 / (n/2),
+# is 4 * (n_positive - n/2)^2 / n. Cramér's V = sqrt(chi-square / 10).
+# - deck: B 3 rows (3 positive), C 3 (1), (other) 2 (0), (missing) 2 (1).
+#   4 * (1.5^2/3 + 0.5^2/3 + 1^2/2 + 0) = 4 * (0.75 + 1/12 + 0.5) = 16/3.
+#   V = sqrt(16/30) = sqrt(8/15) = 0.730.
+# - fare: 3 rows (3), 3 (2), 3 (0), (missing) 1 (0).
+#   4 * (0.75 + 1/12 + 0.75 + 0.25) = 22/3. V = sqrt(22/30) = sqrt(11/15) = 0.856.
+# - sibsp: 0 5 rows (4), 1 3 (0), 2 2 (1).
+#   4 * (1.5^2/5 + 1.5^2/3 + 0) = 4 * (0.45 + 0.75) = 4.8. V = sqrt(0.48) = 0.693.
+# - alone: False 5 rows (1), True 5 (4). 4 * (0.45 + 0.45) = 3.6. V = sqrt(0.36) = 0.6.
+# auc, for the numeric features only, from the rows where the feature is present:
+# - fare (row 4 missing): positives 2 4 6 8 12, negatives 18 16 14 10. Of the
+#   5 * 4 = 20 pairs the positive is higher in one (12 > 10): 1/20 = 0.05.
+# - sibsp: positives 0 0 2 0 0, negatives 1 1 0 1 2. Of the 25 pairs, each 0
+#   ties one negative (0.5) and beats none: 4 * 0.5 = 2; the 2 beats four
+#   and ties one: 4.5. auc = 6.5 / 25 = 0.26.
+# Strongest first: fare, deck, sibsp, alone.
+def ranking(rows):
+    """A feature ranking from (feature, n_levels, cramers_v, auc) rows."""
+    table = pd.DataFrame(rows, columns=["feature", "n_levels", "cramers_v", "auc"])
+    return table.astype({"n_levels": "int64", "cramers_v": "float64", "auc": "float64"})
+
+
+def rates_ranking():
+    """RATES ranked against survived (top_n=2, n_buckets=3), worked by hand above."""
+    return pd.DataFrame(
+        {
+            "feature": ["fare", "deck", "sibsp", "alone"],
+            "n_levels": [4, 4, 3, 2],
+            "cramers_v": [(11 / 15) ** 0.5, (8 / 15) ** 0.5, 0.48**0.5, 0.6],
+            "auc": [0.05, NAN, 0.26, NAN],
+        }
+    )
+
+
+def rates_ranking_display():
+    """RATES ranked against survived (top_n=2, n_buckets=3), as displayed: rounded to 3 decimals."""
+    return pd.DataFrame(
+        {
+            "feature": ["fare", "deck", "sibsp", "alone"],
+            "n_levels": [4, 4, 3, 2],
+            "cramers_v": [0.856, 0.730, 0.693, 0.6],
+            "auc": [0.05, NAN, 0.26, NAN],
+        }
+    )
