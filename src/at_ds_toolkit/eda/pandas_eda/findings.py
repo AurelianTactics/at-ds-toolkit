@@ -7,16 +7,15 @@ import pandas as pd
 from IPython.display import display
 
 from ._helpers import (
-    _auc,
     _categorical_columns,
     _check_target,
     _column_levels,
     _correlation_pairs,
-    _cramers_v,
     _level_counts,
     _missing_pairs,
     _numeric_columns,
     _rows_with_known_target,
+    _score_feature,
     _similar_levels_of_column,
     _target_features,
     _top_counts,
@@ -155,15 +154,9 @@ def _possible_leakage(
     n_buckets. The detail gives each score that set it off and its
     threshold.
     """
-    numeric = _numeric_columns(known)
     rows = []
     for name in features:
-        row_levels, order = _column_levels(known, name, top_n, n_buckets)
-        counts = _level_counts(known[target], row_levels, order)
-        # The levels against the two classes: positive rows, then other-class rows.
-        by_class = np.column_stack([counts["n_positive"], counts["n"] - counts["n_positive"]])
-        cramers_v = _cramers_v(by_class)
-        auc = _auc(known[target], known[name]) if name in numeric else float("nan")
+        _, cramers_v, auc = _score_feature(known, target, name, top_n, n_buckets)
         scores = []
         if auc >= leakage_auc:
             scores.append(f"auc {_value_text(auc)} ({_value_text(leakage_auc)} or more)")

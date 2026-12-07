@@ -502,6 +502,24 @@ def _level_counts(target: pl.Series, row_levels: pl.Series, order: list[str]) ->
     ).astype("int64")
 
 
+def _score_feature(known: pl.DataFrame, target: str, name: str, top_n: int, n_buckets: int):
+    """Score one feature against the target, as rank_features does; return (counts, cramers_v, auc).
+
+    known holds the rows with a known target, as 0/1 integers. The feature
+    is turned into levels as _column_levels does, with top_n and n_buckets.
+    counts is _level_counts' table of n and n_positive at each level;
+    cramers_v is the Cramér's V of the levels against the two classes; auc
+    is _auc of the feature's values, or missing for a feature that is not
+    numeric.
+    """
+    row_levels, order = _column_levels(known, name, top_n, n_buckets)
+    counts = _level_counts(known[target], row_levels, order)
+    # The levels against the two classes: positive rows, then other-class rows.
+    by_class = np.column_stack([counts["n_positive"], counts["n"] - counts["n_positive"]])
+    auc = _auc(known[target], known[name]) if name in _numeric_columns(known) else float("nan")
+    return counts, _cramers_v(by_class), auc
+
+
 def _correlation_pairs(df: pl.DataFrame, method: str = "pearson") -> pd.DataFrame:
     """The correlation of each pair of numeric columns, in dataset order.
 

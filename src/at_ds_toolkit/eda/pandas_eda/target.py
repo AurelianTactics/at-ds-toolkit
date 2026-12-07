@@ -9,17 +9,16 @@ from matplotlib.colors import TwoSlopeNorm
 
 from ._helpers import (
     MISSING,
-    _auc,
     _categorical_and_numeric_columns,
     _check_columns,
     _check_columns_exist,
     _check_target,
     _column_levels,
-    _cramers_v,
     _display_form,
     _level_counts,
     _numeric_columns,
     _rows_with_known_target,
+    _score_feature,
     _show_and_close,
     _target_features,
 )
@@ -482,19 +481,14 @@ def rank_features(
     _check_target(df, target)
     known = _rows_with_known_target(df, target)
     features = _target_features(df, target, columns)
-    numeric = _numeric_columns(known)
     n_positive_rows = int(known[target].sum())
     n_other_rows = len(known) - n_positive_rows
     rows = []
     for name in features:
-        row_levels, order = _column_levels(known, name, top_n, n_buckets)
-        counts = _level_counts(known[target], row_levels, order)
-        # The levels against the two classes: positive rows, then other-class rows.
-        by_class = np.column_stack([counts["n_positive"], counts["n"] - counts["n_positive"]])
-        auc = _auc(known[target], known[name]) if name in numeric else float("nan")
+        counts, cramers_v, auc = _score_feature(known, target, name, top_n, n_buckets)
         # Missing iv_parts (a single-class target, a level with no rows) add nothing.
         iv = _woe_and_iv_part(counts, n_positive_rows, n_other_rows)["iv_part"].sum()
-        rows.append([name, len(order), _cramers_v(by_class), auc, iv])
+        rows.append([name, len(counts), cramers_v, auc, iv])
     table = pd.DataFrame(rows, columns=["feature", "n_levels", "cramers_v", "auc", "iv"])
     table = table.astype(
         {"n_levels": "int64", "cramers_v": "float64", "auc": "float64", "iv": "float64"}
