@@ -129,6 +129,38 @@ def planted_sentinels_found():
     )
 
 
+# --- nothing to find, and an all-missing column --------------------------------
+
+# Twelve rows in which no check finds anything: every column has 12
+# distinct values, none missing, and none is a sentinel.
+NOTHING_TO_FIND = {
+    "id": list(range(1, 13)),
+    "name": ["Ann", "Bob", "Cy", "Di", "Ed", "Flo", "Gus", "Hal", "Ivy", "Jo", "Kai", "Lu"],
+    "x": [0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5, 8.5, 9.5, 10.5, 11.5],
+}
+
+# Four rows.
+# - "a": missing in every row (no particular type). It has no distinct
+#   value, so it is not constant: mostly missing only, 4 of 4 rows, 100.0%.
+# - "b" (float): NaN in every row, the same.
+# - "c": four distinct strings, nothing to find.
+ALL_MISSING_COLUMN = {
+    "a": [None] * 4,
+    "b": [float("nan")] * 4,
+    "c": ["w", "x", "y", "z"],
+}
+
+
+def all_missing_column_found():
+    """The findings of ALL_MISSING_COLUMN, worked by hand above."""
+    return findings_table(
+        [
+            ("a", "mostly missing", "missing in 4 of 4 rows (100.0%)"),
+            ("b", "mostly missing", "missing in 4 of 4 rows (100.0%)"),
+        ]
+    )
+
+
 # --- few distinct values -----------------------------------------------------
 
 # Twelve rows.

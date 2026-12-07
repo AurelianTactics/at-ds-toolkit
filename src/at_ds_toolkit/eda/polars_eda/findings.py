@@ -41,7 +41,12 @@ def findings(
     rows += _possible_sentinels(df, sentinels)
     rows += _few_distinct_values(df, max_distinct)
     table = pd.DataFrame(rows, columns=["column", "check", "detail"], dtype="object")
-    display(table)
+    if table.empty:
+        print("No findings.")
+    else:
+        # Show each detail whole: pandas would cut text longer than 50 characters.
+        with pd.option_context("display.max_colwidth", None):
+            display(table)
     return table
 
 

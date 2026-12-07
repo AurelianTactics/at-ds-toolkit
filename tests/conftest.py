@@ -24,7 +24,7 @@ from data.correlations import GAPS, RANKED  # noqa: E402
 from data.dates import NO_SIGNUPS, SIGNUP_TEXT, SIGNUP_TIMES, SIGNUPS  # noqa: E402
 from data.distributions import JOBS, WIDE  # noqa: E402
 from data.findings import CONSTANT, FEW_DISTINCT, MOSTLY_MISSING, NEAR_CONSTANT  # noqa: E402
-from data.findings import PLANTED_SENTINELS  # noqa: E402
+from data.findings import ALL_MISSING_COLUMN, NOTHING_TO_FIND, PLANTED_SENTINELS  # noqa: E402
 from data.missing import SENTINELS  # noqa: E402
 from data.overview import CODES, ORDERS, PEOPLE  # noqa: E402
 from data.pii import (  # noqa: E402
@@ -326,6 +326,32 @@ def planted_sentinels_pl():
 def planted_sentinels_found():
     """The findings of PLANTED_SENTINELS, worked by hand in data/findings.py."""
     return findings.planted_sentinels_found()
+
+
+@pytest.fixture
+def nothing_to_find_pd():
+    return pd.DataFrame(NOTHING_TO_FIND)
+
+
+@pytest.fixture
+def nothing_to_find_pl():
+    return pl.DataFrame(NOTHING_TO_FIND)
+
+
+@pytest.fixture
+def all_missing_column_pd():
+    return pd.DataFrame(ALL_MISSING_COLUMN)
+
+
+@pytest.fixture
+def all_missing_column_pl():
+    return pl.DataFrame(ALL_MISSING_COLUMN)
+
+
+@pytest.fixture
+def all_missing_column_found():
+    """The findings of ALL_MISSING_COLUMN, worked by hand in data/findings.py."""
+    return findings.all_missing_column_found()
 
 
 @pytest.fixture

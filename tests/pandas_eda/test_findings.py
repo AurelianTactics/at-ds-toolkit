@@ -86,3 +86,48 @@ def test_findings_max_distinct_moves_the_threshold(few_distinct_pd):
     table = pandas_eda.findings(few_distinct_pd, max_distinct=9)
 
     assert table["column"].tolist() == ["rating"]
+
+
+# --- the table ---------------------------------------------------------------
+
+
+def test_findings_with_nothing_found_prints_so_and_returns_an_empty_table(
+    nothing_to_find_pd, findings_table, capsys
+):
+    table = pandas_eda.findings(nothing_to_find_pd)
+
+    assert capsys.readouterr().out == "No findings.\n"
+    pd.testing.assert_frame_equal(table, findings_table([]))
+
+
+def test_findings_with_no_rows_finds_nothing(empty_pd, findings_table, capsys):
+    table = pandas_eda.findings(empty_pd)
+
+    assert capsys.readouterr().out == "No findings.\n"
+    pd.testing.assert_frame_equal(table, findings_table([]))
+
+
+def test_findings_an_all_missing_column_is_mostly_missing_and_not_constant(
+    all_missing_column_pd, all_missing_column_found
+):
+    table = pandas_eda.findings(all_missing_column_pd)
+
+    pd.testing.assert_frame_equal(table, all_missing_column_found)
+
+
+def test_findings_does_not_change_the_data(planted_sentinels_pd):
+    before = planted_sentinels_pd.copy()
+
+    pandas_eda.findings(planted_sentinels_pd)
+
+    pd.testing.assert_frame_equal(planted_sentinels_pd, before)
+
+
+def test_findings_displays_the_whole_table_with_no_index_column_added(
+    few_distinct_pd, every_column_printed, capsys
+):
+    table = pandas_eda.findings(few_distinct_pd)
+
+    # Each detail is shown whole, never cut short with "...".
+    with pd.option_context("display.max_colwidth", None):
+        assert capsys.readouterr().out.strip() == table.to_string().strip()
