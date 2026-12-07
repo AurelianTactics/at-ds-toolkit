@@ -41,6 +41,7 @@ from data.summaries import LEVELS, NUMBERS, PASSENGERS, SIZE_ORDER, SIZES  # noq
 from data.summaries import PLAN_CATEGORIES, SIMILAR  # noqa: E402
 from data.target import AWKWARD, BY_TARGET, EMPTY_BUCKET, GAMES, NEGATIVE_ZERO, RATES, SEGMENTS  # noqa: E402
 from data.target import ALL_POSITIVES, LOW_BASELINE, NO_POSITIVES  # noqa: E402
+from data.target import CLASSES  # noqa: E402
 from data.text import COLOURS, NOTES, PETS, REVIEWS, THIRDS, TOPICS, many_notes  # noqa: E402
 
 CHURN_CSV = Path(__file__).parent.parent / "data" / "customer_churn.csv"
@@ -720,6 +721,28 @@ def rates_ranking_display():
 def ranking():
     """Build an expected feature ranking from (feature, n_levels, cramers_v, auc) rows."""
     return target.ranking
+
+
+@pytest.fixture
+def classes_pd():
+    return pd.DataFrame(CLASSES)
+
+
+@pytest.fixture
+def classes_pl():
+    return pl.DataFrame(CLASSES)
+
+
+@pytest.fixture
+def classes_summary():
+    """The target summary of CLASSES, worked by hand in data/target.py."""
+    return target.classes_summary()
+
+
+@pytest.fixture
+def class_table():
+    """Build an expected target summary from (class, n, pct) rows."""
+    return target.class_table
 
 
 # --- dates -------------------------------------------------------------------
