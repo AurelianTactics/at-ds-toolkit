@@ -1,0 +1,63 @@
+# EDA function catalogue
+
+Every public EDA function, grouped by topic module. Each one is in both packages, in the topic module of the same name: `src/at_ds_toolkit/eda/pandas_eda/<topic>.py` and `src/at_ds_toolkit/eda/polars_eda/<topic>.py`. Call them through the package:
+
+```python
+from at_ds_toolkit.eda import pandas_eda as eda   # or: polars_eda as eda
+```
+
+The polars versions return their summaries as pandas DataFrames; the one exception is `screen_pii`, which returns the screened dataset as a polars DataFrame. For the rules and the steps for adding a function, see the [EDA index](../index.md).
+
+**Display form.** Snowflake's table widget does not show a DataFrame's index. So a function below that shows its table "in display form" shows it with its index turned into plain columns, first (an index of column names becomes a `column` column, a named index keeps its names, such as `feature` and `level`; a plain 0..n index is left alone), with two-level column headers flattened to `segment | statistic` (such as `female | n`), and with every float rounded to 3 decimals. The table it returns is unchanged: it keeps its index and full precision.
+
+Each topic module has one page, with one entry per function: its signature, then what it shows and returns.
+
+## [`pii`](pii.md)
+
+- [`screen_pii`](pii.md#screen_pii): a copy of the dataset with its PII columns masked or cleared, and the other columns that look like PII.
+
+## [`overview`](overview.md)
+
+- [`overview`](overview.md#overview): the dataset's size, dtypes, non-missing counts, memory use and duplicate rows.
+- [`duplicate_keys`](overview.md#duplicate_keys): the key values that more than one row has.
+
+## [`missing`](missing.md)
+
+- [`missing_summary`](missing.md#missing_summary): the count and percent of missing values of each column, sentinels included.
+
+## [`summaries`](summaries.md)
+
+- [`numeric_summary`](summaries.md#numeric_summary): the `describe` statistics of each numeric column, with zeros and distinct values.
+- [`categorical_summary`](summaries.md#categorical_summary): the distinct values and most frequent value of each categorical column.
+- [`level_counts`](summaries.md#level_counts): the counts of each column's most frequent levels.
+- [`cross_table`](summaries.md#cross_table): the cross table of two columns, as percents or counts.
+- [`similar_levels`](summaries.md#similar_levels): the levels of a categorical column that are the same thing written differently.
+
+## [`correlations`](correlations.md)
+
+- [`top_correlations`](correlations.md#top_correlations): the most strongly correlated pairs of numeric columns.
+- [`plot_correlation_heatmap`](correlations.md#plot_correlation_heatmap): the correlations of the numeric columns as a heatmap.
+
+## [`distributions`](distributions.md)
+
+- [`plot_numeric_distributions`](distributions.md#plot_numeric_distributions): a histogram of each numeric column.
+- [`plot_categorical_distributions`](distributions.md#plot_categorical_distributions): a bar plot of each categorical column's most frequent values.
+
+## [`dates`](dates.md)
+
+- [`plot_counts_over_time`](dates.md#plot_counts_over_time): the number of rows in each period of a date column, as a line plot and a table.
+
+## [`target`](target.md)
+
+- [`plot_numeric_by_target`](target.md#plot_numeric_by_target): a violin plot of each numeric feature per class of the target, and its mean and median per class.
+- [`target_rate_table`](target.md#target_rate_table): the target rate of each level of each feature.
+- [`target_rate_by_segment`](target.md#target_rate_by_segment): the target rate table, split by the levels of a segment.
+- [`plot_target_rate_by_segment`](target.md#plot_target_rate_by_segment): the target rate by segment as one heatmap per feature.
+- [`rank_features`](target.md#rank_features): each feature scored against the target, by Cramér's V and AUC.
+
+## [`text`](text.md)
+
+- [`text_length_summary`](text.md#text_length_summary): the length of each text column's values, in characters and in words.
+- [`top_ngrams`](text.md#top_ngrams): the most frequent n-grams of each text column.
+- [`top_tfidf`](text.md#top_tfidf): the n-grams of each text column with the highest mean TF-IDF weight.
+- [`nmf_topics`](text.md#nmf_topics): the topics of each text column, found by NMF.
