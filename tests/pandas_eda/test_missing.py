@@ -75,3 +75,73 @@ def test_missing_summary_on_empty_dataframe_is_empty(empty_pd):
 
     assert summary.empty
     assert list(summary.columns) == ["n_missing", "pct_missing"]
+
+
+TOGETHER_COLUMNS = ["column_a", "column_b", "correlation", "n_both_missing"]
+
+
+def test_top_missing_together_ranks_pairs_strongest_first_counting_sentinels(
+    together_pd, together_with_sentinels
+):
+    table = pandas_eda.top_missing_together(together_pd, na_values=[-999])
+
+    pd.testing.assert_frame_equal(table, together_with_sentinels)
+
+
+def test_top_missing_together_gives_exactly_1_for_columns_missing_in_the_same_rows(together_pd):
+    table = pandas_eda.top_missing_together(together_pd, na_values=[-999])
+
+    assert table.loc[0, "correlation"] == 1.0
+
+
+def test_top_missing_together_without_na_values_leaves_out_a_column_only_sentinels_make_missing(
+    together_pd, together_without_sentinels
+):
+    table = pandas_eda.top_missing_together(together_pd)
+
+    pd.testing.assert_frame_equal(table, together_without_sentinels)
+
+
+def test_top_missing_together_keeps_the_n_strongest_pairs(together_pd, together_with_sentinels):
+    table = pandas_eda.top_missing_together(together_pd, n=2, na_values=[-999])
+
+    pd.testing.assert_frame_equal(table, together_with_sentinels.head(2))
+
+
+def test_top_missing_together_displays_no_index_column_rounded_to_3_decimals(
+    together_pd, together_without_sentinels, capsys
+):
+    pandas_eda.top_missing_together(together_pd)
+
+    out = capsys.readouterr().out
+    assert out.strip() == together_without_sentinels.round(3).to_string().strip()
+    assert "-0.707" in out
+
+
+def test_top_missing_together_with_one_column_left_is_empty(together_pd):
+    table = pandas_eda.top_missing_together(together_pd[["id", "region", "flag", "gone"]])
+
+    assert table.empty
+    assert list(table.columns) == TOGETHER_COLUMNS
+
+
+def test_top_missing_together_on_empty_dataframe_is_empty(empty_pd):
+    table = pandas_eda.top_missing_together(empty_pd)
+
+    assert table.empty
+    assert list(table.columns) == TOGETHER_COLUMNS
+
+
+def test_top_missing_together_does_not_modify_the_input(together_pd):
+    before = together_pd.copy()
+
+    pandas_eda.top_missing_together(together_pd, na_values=[-999])
+
+    pd.testing.assert_frame_equal(together_pd, before)
+
+
+def test_top_missing_together_finds_device_os_and_app_version_in_the_demo_data(churn_pd):
+    table = pandas_eda.top_missing_together(churn_pd)
+
+    assert table.loc[0, ["column_a", "column_b"]].tolist() == ["device_os", "app_version"]
+    assert table.loc[0, "correlation"] == 1.0

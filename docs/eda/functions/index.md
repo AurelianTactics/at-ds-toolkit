@@ -24,6 +24,7 @@ Each topic module has one page, with one entry per function: its signature, then
 ## [`missing`](missing.md)
 
 - [`missing_summary`](missing.md#missing_summary): the count and percent of missing values of each column, sentinels included.
+- [`top_missing_together`](missing.md#top_missing_together): the pairs of columns most often missing in the same rows.
 
 ## [`summaries`](summaries.md)
 

@@ -23,6 +23,7 @@ A link to the function's catalogue entry closes the four parts. Anything after i
 ## [`missing`](missing.md)
 
 - [`missing_summary`](missing.md#missing_summary): finding sentinels, and why missing values are rarely random.
+- [`top_missing_together`](missing.md#top_missing_together): finding columns missing for the same reason, such as a failed join.
 
 ## [`summaries`](summaries.md)
 
