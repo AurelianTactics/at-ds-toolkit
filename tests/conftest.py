@@ -24,7 +24,7 @@ from data.correlations import GAPS, RANKED  # noqa: E402
 from data.dates import NO_SIGNUPS, SIGNUP_TEXT, SIGNUP_TIMES, SIGNUPS  # noqa: E402
 from data.distributions import JOBS, WIDE  # noqa: E402
 from data.missing import SENTINELS  # noqa: E402
-from data.overview import PEOPLE  # noqa: E402
+from data.overview import CODES, ORDERS, PEOPLE  # noqa: E402
 from data.pii import (  # noqa: E402
     ALL_MISSING,
     BOTH_REASONS,
@@ -232,6 +232,26 @@ def single_row_pd():
 def single_row_pl():
     """The first person only."""
     return pl.DataFrame(PEOPLE).head(1)
+
+
+@pytest.fixture
+def orders_pd():
+    return pd.DataFrame(ORDERS)
+
+
+@pytest.fixture
+def orders_pl():
+    return pl.DataFrame(ORDERS)
+
+
+@pytest.fixture
+def codes_pd():
+    return pd.DataFrame(CODES)
+
+
+@pytest.fixture
+def codes_pl():
+    return pl.DataFrame(CODES)
 
 
 # --- missing -----------------------------------------------------------------
