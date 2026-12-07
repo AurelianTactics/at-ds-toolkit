@@ -60,13 +60,13 @@ def plot_correlation_heatmap(
     cell. With nothing to plot, prints a one-line message and draws nothing.
 
     With ``cluster=True`` the columns are ordered so that columns that go
-    together sit side by side, and a group of redundant columns shows as a
-    block: scipy's hierarchical clustering with average linkage, on 1 minus
-    the absolute correlation (an undefined pair counts as no correlation).
-    With ``cluster=False`` they are in dataset order. The values drawn are
-    the same either way.
+    together sit side by side, and a group of columns that measure one
+    thing shows as a block: scipy's hierarchical clustering with average
+    linkage, on 1 minus the absolute correlation (an undefined pair counts
+    as no correlation). With ``cluster=False`` they are in dataset order.
+    The values drawn are the same either way.
 
-    Returns nothing.
+    Shows the figure, then closes it. Returns nothing.
     """
     pairs = _correlation_pairs(df, method)
     if pairs.empty:
@@ -76,18 +76,12 @@ def plot_correlation_heatmap(
     names = [name for name in df.columns if name in used]
     if cluster:
         names = _clustered_order(pairs, names)
-    position = {name: i for i, name in enumerate(names)}
-    # Rows from the second column on, columns up to the second to last:
-    # each pair's cell sits below the diagonal, in the row of whichever of
-    # its two columns comes later.
-    matrix = pd.DataFrame(float("nan"), index=names[1:], columns=names[:-1])
-    for column_a, column_b, correlation in pairs.itertuples(index=False):
-        first, last = sorted([column_a, column_b], key=position.get)
-        matrix.loc[last, first] = correlation
+    matrix = _lower_triangle(pairs, names)
 
-    plt.figure(figsize=(8, 6))
-    sns.heatmap(matrix, vmin=-1, vmax=1, center=0, cmap="vlag", annot=True, fmt=".2f")
-    plt.title(f"{method.capitalize()} correlation")
+    fig, ax = plt.subplots(figsize=(8, 6))
+    sns.heatmap(matrix, vmin=-1, vmax=1, center=0, cmap="vlag", annot=True, fmt=".2f", ax=ax)
+    ax.set_title(f"{method.capitalize()} correlation")
+    _show_and_close(fig)
 
 
 def _clustered_order(pairs: pd.DataFrame, names: list[str]) -> list[str]:
@@ -106,6 +100,23 @@ def _clustered_order(pairs: pd.DataFrame, names: list[str]) -> list[str]:
         distance.loc[name, name] = 0.0
     tree = linkage(squareform(distance.to_numpy()), method="average")
     return [names[i] for i in leaves_list(tree)]
+
+
+def _lower_triangle(pairs: pd.DataFrame, names: list[str]) -> pd.DataFrame:
+    """The matrix a lower-triangle heatmap draws: each pair's value once, in the order of names.
+
+    pairs holds one row per pair: its two columns, then its value. The rows
+    are names from the second on, the columns names up to the second to
+    last, so each pair's cell sits below the diagonal, in the row of
+    whichever of its two columns comes later in names. A cell with no pair
+    is missing, drawn blank.
+    """
+    position = {name: i for i, name in enumerate(names)}
+    matrix = pd.DataFrame(float("nan"), index=names[1:], columns=names[:-1])
+    for column_a, column_b, value in pairs.itertuples(index=False):
+        first, last = sorted([column_a, column_b], key=position.get)
+        matrix.loc[last, first] = value
+    return matrix
 
 
 def top_associations(
@@ -166,13 +177,7 @@ def plot_association_heatmap(
     names = _categorical_and_numeric_columns(df)
     if cluster:
         names = _clustered_order(pairs, names)
-    position = {name: i for i, name in enumerate(names)}
-    # As in plot_correlation_heatmap: each pair's cell sits below the
-    # diagonal, in the row of whichever of its two columns comes later.
-    matrix = pd.DataFrame(float("nan"), index=names[1:], columns=names[:-1])
-    for column_a, column_b, cramers_v in pairs.itertuples(index=False):
-        first, last = sorted([column_a, column_b], key=position.get)
-        matrix.loc[last, first] = cramers_v
+    matrix = _lower_triangle(pairs, names)
 
     # Grows with the number of columns, so the annotations stay readable.
     side = max(6, 0.5 * len(names))

@@ -48,7 +48,7 @@ For each categorical column: how many distinct values it has, its most frequent 
 - A `top_pct` near 100: a nearly constant column, such as `account_type` (99.34% `personal`). Who are the few other rows?
 - An `n_unique` near the row count: a key or a PII column, not a feature, such as `customer_id` (4,984).
 - More levels than the column should have: `referral_source` has 21, which `similar_levels` shows are 5 written several ways. `job_title` has 787; `level_counts` shows how the rows spread over them.
-- A large `n_rare`: a long list of small levels. 774 of `job_title`'s 787 levels each hold under 1% of rows. In a key or PII column, such as `customer_id`, every level is rare.
+- A large `n_rare`: a long list of rare levels. 774 of `job_title`'s 787 levels each hold under 1% of rows. In a key or PII column, such as `customer_id`, every level is rare.
 
 **Traps**
 

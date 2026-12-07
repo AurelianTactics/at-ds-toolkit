@@ -99,7 +99,7 @@ def _guess_kind(
     """Guess one column's kind by the rules of guess_column_kinds; return (kind, reason)."""
     if pd.api.types.is_datetime64_any_dtype(column):
         return "date", "date dtype"
-    is_string = pd.api.types.infer_dtype(column, skipna=True) == "string"
+    is_string = _is_string_column(column)
     if is_string:
         # A word is a run of characters that are not spaces; NaN when no value is present.
         mean_words = column.dropna().str.count(r"\S+").mean()
@@ -114,12 +114,18 @@ def _guess_kind(
     return "categorical", "no other kind fits"
 
 
+def _is_string_column(column: pd.Series) -> bool:
+    """True when every non-missing value of column is a string; False when none is present."""
+    return pd.api.types.infer_dtype(column, skipna=True) == "string"
+
+
 def downcast(df: pd.DataFrame, max_distinct_pct: float = 50) -> pd.DataFrame:
     """Return a copy of df with its columns downcast: in smaller dtypes that hold exactly the same values.
 
     Two rules, and nothing else is changed:
 
-    - a 64-bit integer column becomes 32-bit when every value fits;
+    - a 64-bit integer column becomes 32-bit when every non-missing value
+      fits: int64 becomes int32, and pandas' nullable Int64 becomes Int32;
     - a string column becomes a category when its distinct values number
       at most ``max_distinct_pct`` percent of its non-missing rows.
 
@@ -127,7 +133,7 @@ def downcast(df: pd.DataFrame, max_distinct_pct: float = 50) -> pd.DataFrame:
     left alone. A string column is one whose non-missing values are all
     strings; a column with no non-missing value is not one. An integer
     column with missing values is stored by pandas as floats, so it is left
-    alone. df itself is not changed.
+    alone, unless it is a nullable Int64 column. df itself is not changed.
 
     Prints one line: how many columns were downcast, of which sort, and the
     memory use (counting every string) before and after. Shows no table.
@@ -135,14 +141,15 @@ def downcast(df: pd.DataFrame, max_distinct_pct: float = 50) -> pd.DataFrame:
     Returns the copy.
     """
     result = df.copy()
+    to_32_bit = {"int64": "int32", "Int64": "Int32"}
     n_integer = 0
     n_string = 0
     for name in df.columns:
         column = df[name]
-        if column.dtype == "int64" and column.between(INT32_MIN, INT32_MAX).all():
-            result[name] = column.astype("int32")
+        if str(column.dtype) in to_32_bit and column.between(INT32_MIN, INT32_MAX).all():
+            result[name] = column.astype(to_32_bit[str(column.dtype)])
             n_integer += 1
-        elif pd.api.types.infer_dtype(column, skipna=True) == "string":
+        elif _is_string_column(column):
             if column.nunique() * 100 <= max_distinct_pct * column.notna().sum():
                 result[name] = column.astype("category")
                 n_string += 1

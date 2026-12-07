@@ -156,6 +156,15 @@ DOWNCAST = {
     "blank": [None] * 10,
 }
 
+# Ten rows of integers with a missing value, made pandas' nullable Int64 in
+# conftest.py (polars holds them as Int64 with a null).
+# - "fits": 1 to 9 and a missing value: becomes 32-bit, the missing value kept.
+# - "too_big": one past the largest 32-bit integer: stays 64-bit.
+NULLABLE_INTEGERS = {
+    "fits": [1, 2, 3, 4, 5, 6, 7, 8, 9, None],
+    "too_big": [2**31, 1, 2, 3, 4, 5, 6, 7, 8, None],
+}
+
 # Every public function that returns a table, called as the demo notebooks
 # call it on no_text_df, the demo data without its text column. Downcasting
 # must give the same table. Each call is (function name, arguments, keyword

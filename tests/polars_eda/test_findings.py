@@ -147,6 +147,12 @@ def test_findings_near_constant_pct_moves_the_threshold(near_constant_pl):
     assert near_constant["detail"].iloc[1] == "most frequent value 'north', in 98 of 100 rows (98.0%)"
 
 
+def test_findings_writes_a_date_at_midnight_as_its_day(constant_dates_pl, constant_dates_found):
+    table = polars_eda.findings(constant_dates_pl)
+
+    pd.testing.assert_frame_equal(table, constant_dates_found)
+
+
 # --- mostly missing ----------------------------------------------------------
 
 

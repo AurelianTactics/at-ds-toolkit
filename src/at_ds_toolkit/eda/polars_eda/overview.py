@@ -154,8 +154,9 @@ def downcast(df: pl.DataFrame, max_distinct_pct: float = 50) -> pl.DataFrame:
     Floats, booleans, dates, smaller integers and every other column are
     left alone. A string column with no non-missing value is left alone. An
     integer column with missing values keeps its nulls; pandas stores it as
-    floats and leaves it alone, so the two packages may downcast different
-    columns, but the values are the same. df itself is not changed.
+    floats and leaves it alone (unless it is pandas' nullable Int64), so the
+    two packages may downcast different columns, but the values are the
+    same. df itself is not changed.
 
     Prints one line: how many columns were downcast, of which sort, and the
     estimated memory use before and after. Shows no table.

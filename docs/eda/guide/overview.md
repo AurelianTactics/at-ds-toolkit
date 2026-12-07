@@ -102,7 +102,7 @@ A copy of the dataset, downcast: each column stored in a smaller dtype that hold
 - A category accepts only its own levels: in pandas, setting a value to a string it has never held raises an error. Add the level, or turn the column back into plain values with `astype(object)`, first.
 - `max_distinct_pct` is a rule of thumb. Raise it and columns closer to a key become categories, each saving less, since a category of nearly unique strings still stores every string once. Lower it and only columns with a few levels are touched.
 - The copy is made before the old data is let go, so for a moment both are in memory. On data close to the memory limit, load fewer columns instead.
-- pandas holds an integer column with missing values as floats, so it is left alone; polars holds it as integers with nulls, so it is downcast. The memory sizes also differ: pandas counts every string, polars gives its estimate. The two packages print different lines on the same data.
+- pandas holds an integer column with missing values as floats, so it is left alone (a nullable `Int64` column is downcast to `Int32`); polars holds it as integers with nulls, so it is downcast. The memory sizes also differ: pandas counts every string, polars gives its estimate. The two packages print different lines on the same data.
 
 **Read more**
 

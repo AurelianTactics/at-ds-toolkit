@@ -163,6 +163,34 @@ def near_constant_found():
     )
 
 
+# --- constant and near constant dates ----------------------------------------
+
+# A hundred rows of date columns. pandas holds a date as a datetime at
+# midnight and polars as a Date; both write a date at midnight as its day.
+# - "signed_up": 2024-01-01 in 99 rows, missing in 1: constant, 99 of 100
+#   rows, 99.0%.
+# - "renewed": 2024-02-01 in 99 rows, 2024-03-01 in 1: near constant at the
+#   default near_constant_pct=99.
+# - "logged_in" (dates with times): 2024-01-01 10:30 in every row: constant,
+#   with its time written out.
+CONSTANT_DATES = {
+    "signed_up": [datetime(2024, 1, 1)] * 99 + [None],
+    "renewed": [datetime(2024, 2, 1)] * 99 + [datetime(2024, 3, 1)],
+    "logged_in": [datetime(2024, 1, 1, 10, 30)] * 100,
+}
+
+
+def constant_dates_found():
+    """The findings of CONSTANT_DATES, worked by hand above."""
+    return findings_table(
+        [
+            ("signed_up", "constant", "only value 2024-01-01, in 99 of 100 rows (99.0%)"),
+            ("logged_in", "constant", "only value 2024-01-01 10:30:00, in 100 of 100 rows (100.0%)"),
+            ("renewed", "near constant", "most frequent value 2024-02-01, in 99 of 100 rows (99.0%)"),
+        ]
+    )
+
+
 # --- mostly missing ----------------------------------------------------------
 
 # Ten rows.

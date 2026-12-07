@@ -13,10 +13,6 @@ from sklearn.metrics import roc_auc_score
 OTHER = "(other)"
 MISSING = "(missing)"
 
-# The polars code of each period of the dates functions. polars starts a
-# "1w" week on Monday.
-PERIOD_CODES = {"day": "1d", "week": "1w", "month": "1mo", "quarter": "1q", "year": "1y"}
-
 
 def _n_missing(column: pl.Series) -> int:
     """Count the missing values in a column: nulls, plus NaNs in float columns."""
@@ -469,7 +465,7 @@ def _rows_with_known_target(df: pl.DataFrame, target: str) -> pl.DataFrame:
 def _categorical_and_numeric_columns(df: pl.DataFrame) -> list[str]:
     """Name the columns that can be features or a segment, in column order.
 
-    These are the categorical and numeric columns; datetimes are left out.
+    These are the categorical and numeric columns; date columns are left out.
     """
     usable = _categorical_columns(df) + _numeric_columns(df)
     return [name for name in df.columns if name in usable]
@@ -479,7 +475,7 @@ def _target_features(df: pl.DataFrame, target: str, columns: list[str] | None) -
     """Name the features to show against target.
 
     By default, every categorical and numeric column other than target, in
-    column order; datetime columns are never features. With ``columns``,
+    column order; date columns are never features. With ``columns``,
     those features, after checking each is one of them.
     """
     features = [name for name in _categorical_and_numeric_columns(df) if name != target]
@@ -506,51 +502,22 @@ def _level_counts(target: pl.Series, row_levels: pl.Series, order: list[str]) ->
     ).astype("int64")
 
 
-def _check_period(period: str) -> None:
-    """Raise a ValueError unless period is one of the periods of PERIOD_CODES.
+def _score_feature(known: pl.DataFrame, target: str, name: str, top_n: int, n_buckets: int):
+    """Score one feature against the target, as rank_features does; return (counts, cramers_v, auc).
 
-    These are day, week, month, quarter and year. The error names the
-    period and lists the ones allowed.
+    known holds the rows with a known target, as 0/1 integers. The feature
+    is turned into levels as _column_levels does, with top_n and n_buckets.
+    counts is _level_counts' table of n and n_positive at each level;
+    cramers_v is the Cramér's V of the levels against the two classes; auc
+    is _auc of the feature's values, or missing for a feature that is not
+    numeric.
     """
-    if period not in PERIOD_CODES:
-        raise ValueError(f"Period {period!r} is not one of {', '.join(PERIOD_CODES)}.")
-
-
-def _check_date_column(df: pl.DataFrame, column: str) -> None:
-    """Raise a ValueError unless column is a column of df that holds dates (Date or Datetime).
-
-    Text that looks like dates is never guessed at: the error says to parse
-    it first.
-    """
-    _check_columns_exist(df, [column])
-    dtype = df.schema[column]
-    if not (dtype == pl.Date or dtype == pl.Datetime):
-        raise ValueError(
-            f"Column {column!r} is not a date column; parse it into dates first, "
-            "such as with str.to_date."
-        )
-
-
-def _counts_per_period(dates: pl.Series, period_code: str, groups: pl.Series, order: list[str]) -> pd.DataFrame:
-    """Count the rows of each group in each period of dates, in polars.
-
-    dates holds no missing values; groups holds each row's group, in the
-    same row order, and order lists the groups. Returns a pandas DataFrame
-    with one row per period from the first to the last, indexed by its first
-    day (``period``), and one column per group of order; a period or group
-    with no rows gets 0.
-    """
-    # A date's period starts on the first day of its period (Monday for a week).
-    starts = dates.cast(pl.Date).dt.truncate(period_code)
-    all_starts = pl.date_range(starts.min(), starts.max(), interval=period_code, eager=True)
-    rows = pl.DataFrame({"period": starts, "group": groups})
-    counts = {}
-    for group in order:
-        in_group = rows.filter(pl.col("group") == group)["period"].value_counts()
-        in_group = all_starts.to_frame("period").join(in_group, on="period", how="left", maintain_order="left")
-        counts[group] = in_group["count"].fill_null(0).to_numpy()
-    index = pd.DatetimeIndex(pd.to_datetime(all_starts.to_list()), name="period")
-    return pd.DataFrame(counts, index=index).astype("int64")
+    row_levels, order = _column_levels(known, name, top_n, n_buckets)
+    counts = _level_counts(known[target], row_levels, order)
+    # The levels against the two classes: positive rows, then other-class rows.
+    by_class = np.column_stack([counts["n_positive"], counts["n"] - counts["n_positive"]])
+    auc = _auc(known[target], known[name]) if name in _numeric_columns(known) else float("nan")
+    return counts, _cramers_v(by_class), auc
 
 
 def _correlation_pairs(df: pl.DataFrame, method: str = "pearson") -> pd.DataFrame:

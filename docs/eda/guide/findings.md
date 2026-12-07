@@ -8,7 +8,7 @@ Part of the [reading guide](index.md), which explains the four parts of an entry
 
 One long table of findings, read right after the overview: each row is something a check found about one column or a pair of columns, with the numbers behind it in `detail`. Each check is a fixed rule, so the same data always gives the same findings. It answers "what deserves my attention before I read every summary?" With a target, two checks come first:
 
-- `possible leakage`: a feature predicts the target too well, with an `auc` of 0.95 or more (or 0.05 or less, the same strength the other way round) or a `cramers_v` of 0.9 or more, as `rank_features` scores it. Leakage is a feature that holds the answer, often because it is only known once the outcome has happened, so it will not be there when the model is used. Demo: `exit_survey_score`, whose `cramers_v` is 1.0: the survey is filled in only by customers who have churned.
+- `possible leakage`: a feature predicts the target too well, with an `auc` of 0.95 or more (or 0.05 or less, the same strength the other way round) or a `cramers_v` of 0.9 or more, as `rank_features` scores it. Leakage is a feature that holds the answer, often because it is only known once the target is known, so it will not be there when the model is used. Demo: `exit_survey_score`, whose `cramers_v` is 1.0: the survey is filled in only by customers who have churned.
 - `level far from baseline`: a feature has a level of 100 rows or more whose target rate is at least double or at most half the baseline, on the levels of `target_rate_table`, `(other)` and `(missing)` included. One row per feature, naming the level farthest from the baseline (as a ratio, so a rate of 0 is the farthest) and how many more qualify. It names the target rate tables to read first. Demo: `exit_survey_score`'s `(missing)` level, never churned, and the longest-tenure bucket of `tenure_months` and `tenure_years`, far below the baseline.
 
 With no target they are skipped, and a printed line says so. Then the checks that need no target, in table order:
@@ -20,7 +20,7 @@ With no target they are skipped, and a printed line says so. Then the checks tha
 - `few distinct values`: a numeric column with 3 to 10 distinct values. It may be a set of levels written as numbers, such as a rating or a code; the `detail` gives the line that would make it a categorical column. Demo: `exit_survey_score`, scored 1 to 5.
 - `similar levels`: a categorical column has levels that are the same thing written differently, such as `Web Search` and `web-search`. Each group splits what is one level across several; `similar_levels` lists them. Demo: `referral_source`, with 5 groups.
 - `duplicate column`: the column is a copy of an earlier one, with the same values and missing in the same rows. Analysing both counts the same thing twice; keep one. Only columns of the same kind are compared, so a 0/1 integer column is not a copy of a boolean one.
-- `strong correlation`: two numeric columns rise and fall together almost on a straight line, with a correlation of 0.9 or more, or -0.9 or less. One is likely redundant: the same measure in other units, or one worked out from the other. Demo: `tenure_months` and `tenure_years`.
+- `strong correlation`: two numeric columns rise and fall together almost on a straight line, with a correlation of 0.9 or more, or -0.9 or less. One likely adds little: the same measure in other units, or one worked out from the other. Demo: `tenure_months` and `tenure_years`.
 - `missing together`: two columns are missing in mostly the same rows, with a correlation of their missing rows of 0.9 or more. That usually has one cause: a failed join, a second source, a part of a form that was skipped. Demo: `device_os` and `app_version`, both missing in 1,008 rows.
 
 **What to look for**
@@ -40,7 +40,7 @@ With no target they are skipped, and a printed line says so. Then the checks tha
 - A number sentinel counts only at the end of a column's range, so a `-999` among values below it is not named; a real value that happens to be `9999` at the top is.
 - A `possible sentinel` may be a real value: `none` can be a genuine answer. The finding says where to look, not what to do.
 - `near constant` and `mostly missing` count percents of all rows, missing values included.
-- `strong correlation` is Pearson's: a curved relationship can score low, and a few extreme values can make a pair score high. `top_correlations(df, method="spearman")` gives the ranks' view. A strong correlation says nothing about which column causes the other.
+- `strong correlation` is Pearson's: a pair that goes together along a curve can score low, and a few outliers can make a pair score high. `top_correlations(df, method="spearman")` gives the ranks' view. A strong correlation says nothing about which column causes the other.
 - `duplicate column` needs every value to match: a copy in other units, such as months and years, is a strong correlation instead. `similar levels` only looks past case, spaces and punctuation, so a misspelling such as `Gogle` is not found.
 - `missing together` is worked out over all rows, so two columns each missing in only a few rows can score high on a handful of them; the `detail` gives how many.
 - It changes nothing. Dropping a column or naming a sentinel is up to you.

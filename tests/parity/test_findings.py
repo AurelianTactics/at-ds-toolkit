@@ -39,6 +39,7 @@ def test_with_pandas_lines_rewrites_the_polars_line():
         ("constant", {}),
         ("near_constant", {}),
         ("near_constant", {"near_constant_pct": 98}),
+        ("constant_dates", {}),  # pandas datetimes at midnight, polars Date columns
         ("mostly_missing", {}),
         ("mostly_missing", {"mostly_missing_pct": 40}),
         ("planted_sentinels", {}),  # an integer, a float with NaN, a string and a category column

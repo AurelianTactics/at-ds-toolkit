@@ -41,7 +41,7 @@ Gives the target rate of the rows in each period of a date column, such as each 
 
 - A trend, a steady rise or fall: the world, or the customers, changing. A model learned on the earlier rows will be wrong by the drift on the later ones.
 - A step, the rate moving to a new level and staying there: a change of definition, of product or price, of how the target is recorded, or of which rows are kept. Find out what happened on that date before using rows from both sides.
-- A drop in the last periods: often rows whose outcome is not known yet, such as customers who signed up too recently to have churned. They are not a fall in the rate; leave out the periods too recent to have an outcome.
+- A drop in the last periods: often rows whose target is not known yet, such as customers who signed up too recently to have churned. They are not a fall in the rate; leave out the periods too recent to have a known target.
 - Any of these is a reason to validate a model by time: learn on the earlier periods and test on the later ones, not on a random split, which mixes the periods and hides the drift.
 - In the demo data, the monthly rate wanders between 0.136 and 0.348 around the baseline of 0.232, with no trend: about 70 rows a month gives that much noise.
 

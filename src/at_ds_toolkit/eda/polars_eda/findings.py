@@ -1,22 +1,23 @@
 """Findings of a polars DataFrame: what deserves attention first."""
 
+from datetime import datetime, time
+
 import numpy as np
 import pandas as pd
 import polars as pl
 from IPython.display import display
 
 from ._helpers import (
-    _auc,
     _categorical_columns,
     _check_target,
     _column_levels,
     _correlation_pairs,
-    _cramers_v,
     _level_counts,
     _missing_pairs,
     _missing_values_as_in_pandas,
     _numeric_columns,
     _rows_with_known_target,
+    _score_feature,
     _similar_levels_of_column,
     _target_features,
     _top_counts,
@@ -158,15 +159,9 @@ def _possible_leakage(
     with top_n and n_buckets. The detail gives each score that set it off
     and its threshold.
     """
-    numeric = _numeric_columns(known)
     rows = []
     for name in features:
-        row_levels, order = _column_levels(known, name, top_n, n_buckets)
-        counts = _level_counts(known[target], row_levels, order)
-        # The levels against the two classes: positive rows, then other-class rows.
-        by_class = np.column_stack([counts["n_positive"], counts["n"] - counts["n_positive"]])
-        cramers_v = _cramers_v(by_class)
-        auc = _auc(known[target], known[name]) if name in numeric else float("nan")
+        _, cramers_v, auc = _score_feature(known, target, name, top_n, n_buckets)
         scores = []
         if auc >= leakage_auc:
             scores.append(f"auc {_value_text(auc)} ({_value_text(leakage_auc)} or more)")
@@ -401,13 +396,17 @@ def _missing_together(df: pl.DataFrame, min_missing_together: float) -> list[tup
 def _value_text(value) -> str:
     """Write a value for a detail: text in quotes, a float rounded to 3 decimals, anything else as str.
 
-    The quotes show a sentinel such as "" or " none". The text is the same
-    in both packages.
+    The quotes show a sentinel such as "" or " none". A date at midnight is
+    written as its day, such as 2024-01-01, since pandas holds a date as a
+    datetime at midnight and polars as a date. The text is the same in both
+    packages.
     """
     if isinstance(value, str):
         return repr(value)
     if isinstance(value, float):
         return str(round(float(value), 3))
+    if isinstance(value, datetime) and value.time() == time(0):
+        return str(value.date())
     return str(value)
 
 
