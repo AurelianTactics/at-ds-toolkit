@@ -32,17 +32,17 @@ def _check_both_classes(known: pd.DataFrame, target: str) -> None:
         raise ValueError(f"Target {target!r} has a single class: a model needs both classes.")
 
 
-def _best_split(known: pd.DataFrame, target: str, name: str, min_rows_pct: float) -> list:
-    """One row of best_single_splits' table for the feature name.
+def _best_split(known: pd.DataFrame, target: str, name: str, min_rows_pct: float) -> dict:
+    """One row of best_single_splits' table for the feature name, keyed by column.
 
     known holds the rows with a known target, as 0/1 integers. A tree of
     depth 1 is fitted on the rows where the feature is present, each side
     holding at least min_rows_pct percent of them. When it finds no cut,
-    every value but the feature's name and n_missing is missing.
+    the row holds only the feature's name and n_missing.
     """
     present = known[known[name].notna()]
     n_missing = len(known) - len(present)
-    no_split = [name] + [float("nan")] * 6 + [n_missing]
+    no_split = {"feature": name, "n_missing": n_missing}
     if present.empty:
         return no_split
     tree = DecisionTreeClassifier(max_depth=1, min_samples_leaf=min_rows_pct / 100)
@@ -55,16 +55,16 @@ def _best_split(known: pd.DataFrame, target: str, name: str, min_rows_pct: float
     below = tree.apply(present[[name]]) == tree.tree_.children_left[0]
     rate_below = present.loc[below, target].mean()
     rate_above = present.loc[~below, target].mean()
-    return [
-        name,
-        threshold,
-        below.sum(),
-        rate_below,
-        (~below).sum(),
-        rate_above,
-        abs(rate_below - rate_above),
-        n_missing,
-    ]
+    return {
+        "feature": name,
+        "threshold": threshold,
+        "n_below": below.sum(),
+        "target_rate_below": rate_below,
+        "n_above": (~below).sum(),
+        "target_rate_above": rate_above,
+        "rate_gap": abs(rate_below - rate_above),
+        "n_missing": n_missing,
+    }
 
 
 def best_single_splits(
@@ -145,9 +145,10 @@ def _lightgbm_features(known: pd.DataFrame, features: list[str], n_levels: int) 
     n_levels most frequent levels, then (other), by the level rules of the
     target rate tables, as a pandas category. Missing values stay missing.
     """
+    numeric = _numeric_columns(known)
     columns = {}
     for name in features:
-        if name in _numeric_columns(known):
+        if name in numeric:
             columns[name] = known[name].astype("float64")
         else:
             row_levels, order = _categorical_levels(known[name], n_levels)
@@ -293,18 +294,24 @@ def _held_out_split(known: pd.DataFrame, target: str, test_pct: float, seed: int
     return train_test_split(positions, test_size=test_pct / 100, stratify=known[target], random_state=seed)
 
 
-def _tree_input(known: pd.DataFrame, name: str, n_levels: int) -> np.ndarray:
-    """The columns the feature name enters a tree as: one row per row of known, as floats.
+def _tree_inputs(known: pd.DataFrame, features: list[str], n_levels: int) -> dict[str, np.ndarray]:
+    """The columns each feature enters a tree as, by feature: one row per row of known, as floats.
 
     A numeric feature enters as itself, with missing values left missing
     for the tree to handle. A categorical feature enters as one yes/no
     (1/0) column per level: its n_levels most frequent levels, (other) and
     (missing), by the level rules of the target rate tables.
     """
-    if name in _numeric_columns(known):
-        return known[[name]].astype("float64").to_numpy()
-    row_levels, order = _categorical_levels(known[name], n_levels)
-    return np.column_stack([(row_levels == level).to_numpy(dtype="float64") for level in order])
+    numeric = _numeric_columns(known)
+    inputs = {}
+    for name in features:
+        if name in numeric:
+            inputs[name] = known[[name]].astype("float64").to_numpy()
+        else:
+            row_levels, order = _categorical_levels(known[name], n_levels)
+            yes_no = [(row_levels == level).to_numpy(dtype="float64") for level in order]
+            inputs[name] = np.column_stack(yes_no)
+    return inputs
 
 
 def _tree_auc(
@@ -347,8 +354,8 @@ def _scan_pairs(
     n_levels: int,
     test_pct: float,
     seed: int,
-) -> list[list]:
-    """The rows of top_feature_pairs' table, one per pair, before sorting.
+) -> list[dict]:
+    """The rows of top_feature_pairs' table, one per pair keyed by column, before sorting.
 
     known holds the rows with a known target, as 0/1 integers. Fits and
     scores a tree for each feature alone, then one for each pair of the
@@ -357,12 +364,21 @@ def _scan_pairs(
     """
     fit_rows, held_rows = _held_out_split(known, target, test_pct, seed)
     y = known[target].to_numpy()
-    inputs = {name: _tree_input(known, name, n_levels) for name in features}
+    inputs = _tree_inputs(known, features, n_levels)
     auc_alone = {name: _tree_auc(inputs[name], y, fit_rows, held_rows, max_depth, seed) for name in features}
     rows = []
     for a, b in combinations(_paired_features(features, auc_alone, max_features), 2):
         auc = _tree_auc(np.hstack([inputs[a], inputs[b]]), y, fit_rows, held_rows, max_depth, seed)
-        rows.append([a, b, auc, auc_alone[a], auc_alone[b], auc - max(auc_alone[a], auc_alone[b])])
+        rows.append(
+            {
+                "feature_a": a,
+                "feature_b": b,
+                "auc": auc,
+                "auc_a": auc_alone[a],
+                "auc_b": auc_alone[b],
+                "auc_gain": auc - max(auc_alone[a], auc_alone[b]),
+            }
+        )
     print(
         f"Fitted {len(features) + len(rows):,} trees on {len(fit_rows):,} rows "
         f"and scored them on {len(held_rows):,} held-out rows."
