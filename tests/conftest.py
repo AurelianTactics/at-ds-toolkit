@@ -38,7 +38,7 @@ from data.pii import (  # noqa: E402
     WORDS_THEN_EMAILS,
 )
 from data.summaries import LEVELS, NUMBERS, PASSENGERS, SIZE_ORDER, SIZES  # noqa: E402
-from data.summaries import PLAN_CATEGORIES, SIMILAR, TAILS  # noqa: E402
+from data.summaries import PLAN_CATEGORIES, RARE, SIMILAR, TAILS  # noqa: E402
 from data.target import AWKWARD, BY_TARGET, EMPTY_BUCKET, GAMES, NEGATIVE_ZERO, RATES, SEGMENTS  # noqa: E402
 from data.target import ALL_POSITIVES, LOW_BASELINE, NO_POSITIVES  # noqa: E402
 from data.text import COLOURS, NOTES, PETS, REVIEWS, THIRDS, TOPICS, many_notes  # noqa: E402
@@ -300,6 +300,16 @@ def shirts_pd():
 def shirts_pl():
     # A polars Enum keeps its declared order, as a pandas category does.
     return pl.DataFrame({"size": pl.Series(SIZES, dtype=pl.Enum(SIZE_ORDER))})
+
+
+@pytest.fixture
+def rare_pd():
+    return pd.DataFrame(RARE)
+
+
+@pytest.fixture
+def rare_pl():
+    return pl.DataFrame(RARE)
 
 
 @pytest.fixture

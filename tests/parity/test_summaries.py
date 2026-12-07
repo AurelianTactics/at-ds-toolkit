@@ -34,6 +34,20 @@ def test_categorical_summary_parity_on_a_tie_in_a_category_column(shirts_pd, shi
     pd.testing.assert_frame_equal(actual, expected)
 
 
+def test_categorical_summary_parity_on_rare_levels(rare_pd, rare_pl):
+    expected = pandas_eda.categorical_summary(rare_pd)
+    actual = polars_eda.categorical_summary(rare_pl)
+
+    pd.testing.assert_frame_equal(actual, expected)
+
+
+def test_categorical_summary_parity_with_a_chosen_rare_pct(similar_pd, similar_pl):
+    expected = pandas_eda.categorical_summary(similar_pd, rare_pct=10)
+    actual = polars_eda.categorical_summary(similar_pl, rare_pct=10)
+
+    pd.testing.assert_frame_equal(actual, expected)
+
+
 def test_categorical_summary_parity_with_no_rows(empty_pd, empty_pl):
     expected = pandas_eda.categorical_summary(empty_pd)
     actual = polars_eda.categorical_summary(empty_pl)

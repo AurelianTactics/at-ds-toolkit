@@ -54,8 +54,33 @@ def first_three_passengers_display():
             "n_unique": [2, 2, 2, 3, 1, 0, 2],
             "top": ["female", True, "B", "A1", "UK", None, "Third"],
             "top_pct": [66.667, 66.667, 33.333, 33.333, 100.0, NAN, 66.667],
+            "n_rare": [0, 0, 0, 0, 0, 0, 0],
         }
     )
+
+
+# n_rare of PASSENGERS with rare_pct=25: the levels each held by less than
+# 25% of the 10 rows, so by 2 rows or fewer.
+# - "sex" 5 and 5, "alone" 6 and 4, "country" 10: none.
+# - "deck": B 4, C 2, E 1 (the 3 missing are not a level): C and E, 2.
+# - "ticket": ten levels of 1 row each: 10.
+# - "cabin": no levels: 0.
+# - "klass": Third 5, First 3, Second 2: Second, 1.
+# With the default rare_pct=1, no level of 10 rows is rare: every level holds 10% or more.
+PASSENGERS_RARE_AT_25 = {
+    "sex": 0, "alone": 0, "deck": 2, "ticket": 10, "country": 0, "cabin": 0, "klass": 1,
+}
+
+# Two hundred rows for n_rare with the default rare_pct=1, so a level is
+# rare when it holds fewer than 2 rows.
+# - "source": web 150, store 47, fax 1, post 1, missing 1. fax and post
+#   each hold 0.5% of all rows: 2 rare levels.
+# - "plan": basic 100, pro 98, plus 2. plus holds exactly 1%, which is not
+#   less than 1%: no rare levels.
+RARE = {
+    "source": ["web"] * 150 + ["store"] * 47 + ["fax", "post", None],
+    "plan": ["basic"] * 100 + ["pro"] * 98 + ["plus"] * 2,
+}
 
 
 SIZES = ["small", "large", "small", "medium", "large", "small", "large", "medium"]

@@ -5,7 +5,7 @@ import polars as pl
 import pytest
 
 from at_ds_toolkit.eda import polars_eda
-from data.summaries import TAILS_OUTLIERS, TAILS_SKEW
+from data.summaries import PASSENGERS_RARE_AT_25, TAILS_OUTLIERS, TAILS_SKEW
 
 
 # --- categorical_summary ---
@@ -83,27 +83,48 @@ def test_categorical_summary_has_one_row_per_categorical_column_only(passengers_
     summary = polars_eda.categorical_summary(passengers_pl)
 
     assert list(summary.index) == ["sex", "alone", "deck", "ticket", "country", "cabin", "klass"]
-    assert list(summary.columns) == ["n_unique", "top", "top_pct"]
+    assert list(summary.columns) == ["n_unique", "top", "top_pct", "n_rare"]
 
 
 def test_categorical_summary_with_no_categorical_columns_is_empty(passengers_pl):
     summary = polars_eda.categorical_summary(passengers_pl.select("age", "fare", "boarded"))
 
     assert len(summary) == 0
-    assert list(summary.columns) == ["n_unique", "top", "top_pct"]
+    assert list(summary.columns) == ["n_unique", "top", "top_pct", "n_rare"]
 
 
 def test_categorical_summary_with_no_rows_is_empty(passengers_pl):
     summary = polars_eda.categorical_summary(passengers_pl.head(0))
 
     assert len(summary) == 0
-    assert list(summary.columns) == ["n_unique", "top", "top_pct"]
+    assert list(summary.columns) == ["n_unique", "top", "top_pct", "n_rare"]
 
 
 def test_categorical_summary_returns_a_pandas_table(passengers_pl):
     summary = polars_eda.categorical_summary(passengers_pl)
 
     assert isinstance(summary, pd.DataFrame)
+
+
+def test_categorical_summary_counts_levels_held_by_less_than_rare_pct_of_rows(rare_pl):
+    summary = polars_eda.categorical_summary(rare_pl)
+
+    assert summary.loc["source", "n_rare"] == 2
+    assert summary.loc["plan", "n_rare"] == 0
+
+
+def test_categorical_summary_n_rare_with_a_chosen_rare_pct(passengers_pl):
+    summary = polars_eda.categorical_summary(passengers_pl, rare_pct=25)
+
+    assert summary["n_rare"].to_dict() == PASSENGERS_RARE_AT_25
+
+
+def test_categorical_summary_n_rare_leaves_out_unused_categories(similar_pl):
+    # plan: Basic 6, Pro 4, then basic, pro. and Plus 1 each, of 14 rows;
+    # the category BASIC is never used. Under 10% means 1 row: 3 levels.
+    summary = polars_eda.categorical_summary(similar_pl, rare_pct=10)
+
+    assert summary.loc["plan", "n_rare"] == 3
 
 
 def test_categorical_summary_displays_column_names_as_a_column_rounded_to_3_decimals(

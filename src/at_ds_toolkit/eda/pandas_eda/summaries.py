@@ -17,7 +17,7 @@ from ._helpers import (
 )
 
 
-def categorical_summary(df: pd.DataFrame) -> pd.DataFrame:
+def categorical_summary(df: pd.DataFrame, rare_pct: float = 1) -> pd.DataFrame:
     """Display and return the categorical summary: one row per categorical column.
 
     Categorical columns are string, category and boolean columns. The table
@@ -27,19 +27,24 @@ def categorical_summary(df: pd.DataFrame) -> pd.DataFrame:
     - ``top``: the most frequent non-missing value; on a tie, the value that
       sorts first as text, whatever the declared order of the categories
     - ``top_pct``: the percent of all rows (0 to 100) holding ``top``
+    - ``n_rare``: the number of rare levels, the distinct non-missing
+      values each held by less than ``rare_pct`` percent (0 to 100) of all
+      rows
 
-    For an all-missing column, ``n_unique`` is 0 and ``top`` and ``top_pct``
-    are missing. With no categorical columns, or no rows, the table is empty.
+    For an all-missing column, ``n_unique`` and ``n_rare`` are 0 and ``top``
+    and ``top_pct`` are missing. With no categorical columns, or no rows,
+    the table is empty.
 
     Displays the table with its index as columns (a ``column`` column),
     rounded to 3 decimals; returns it indexed, at full precision.
     """
     columns = _categorical_columns(df) if len(df) > 0 else []
-    names, n_unique, top, top_pct = [], [], [], []
+    names, n_unique, top, top_pct, n_rare = [], [], [], [], []
     for name in columns:
         counts = _top_counts(df[name], 1)
         names.append(name)
         n_unique.append(df[name].nunique())
+        n_rare.append(_count_rare_levels(df[name], rare_pct))
         if len(counts) == 0:
             top.append(None)
             top_pct.append(float("nan"))
@@ -48,10 +53,16 @@ def categorical_summary(df: pd.DataFrame) -> pd.DataFrame:
             top_pct.append(counts.iloc[0] / len(df) * 100)
 
     summary = pd.DataFrame(
-        {"n_unique": n_unique, "top": top, "top_pct": top_pct}, index=names
-    ).astype({"n_unique": "int64", "top": "object", "top_pct": "float64"})
+        {"n_unique": n_unique, "top": top, "top_pct": top_pct, "n_rare": n_rare}, index=names
+    ).astype({"n_unique": "int64", "top": "object", "top_pct": "float64", "n_rare": "int64"})
     display(_display_form(summary))
     return summary
+
+
+def _count_rare_levels(column: pd.Series, rare_pct: float) -> int:
+    """Count the distinct non-missing values of column each held by less than rare_pct percent of all its rows."""
+    counts = _top_counts(column, len(column))
+    return int((counts / len(column) * 100 < rare_pct).sum())
 
 
 def numeric_summary(df: pd.DataFrame, percentiles: list[float] | None = None) -> pd.DataFrame:
