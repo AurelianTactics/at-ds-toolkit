@@ -296,3 +296,86 @@ def test_level_counts_displays_the_table_rounded_to_3_decimals_with_no_index_col
     assert out.strip() == first_three_levels_display.to_string().strip()
     assert "e+" not in out and "e-" not in out
     assert table.loc[0, "pct"] == 2 / 3 * 100  # returned at full precision
+
+
+# --- cross_table ---
+
+
+def test_cross_table_counts_each_pair_of_levels_with_other_and_missing_on_both_sides(
+    cross_pl, colour_by_size_counts
+):
+    table = polars_eda.cross_table(cross_pl, "colour", "size", percent=None, top_n=2)
+
+    pd.testing.assert_frame_equal(table, colour_by_size_counts)
+
+
+def test_cross_table_gives_percents_of_each_row_by_default(cross_pl, colour_by_size_row_pct):
+    table = polars_eda.cross_table(cross_pl, "colour", "size", top_n=2)
+
+    pd.testing.assert_frame_equal(table, colour_by_size_row_pct)
+    assert (table.drop(columns="n").sum(axis=1) == 100).all()
+
+
+def test_cross_table_column_percents_add_up_to_100_in_each_column(
+    cross_pl, colour_by_size_column_pct
+):
+    table = polars_eda.cross_table(cross_pl, "colour", "size", percent="column", top_n=2)
+
+    pd.testing.assert_frame_equal(table, colour_by_size_column_pct)
+    assert table.drop(columns="n").sum(axis=0).round(9).eq(100).all()
+
+
+def test_cross_table_all_percents_add_up_to_100_over_the_whole_table(
+    cross_pl, colour_by_size_all_pct
+):
+    table = polars_eda.cross_table(cross_pl, "colour", "size", percent="all", top_n=2)
+
+    pd.testing.assert_frame_equal(table, colour_by_size_all_pct)
+    assert table.drop(columns="n").to_numpy().sum() == 100
+
+
+def test_cross_table_puts_a_numeric_column_with_many_values_into_buckets(
+    cross_pl, age_by_colour_counts
+):
+    table = polars_eda.cross_table(cross_pl, "age", "colour", percent=None, top_n=2, n_buckets=2)
+
+    pd.testing.assert_frame_equal(table, age_by_colour_counts)
+
+
+@pytest.mark.parametrize(
+    ("row", "column", "percent", "message"),
+    [
+        ("colour", "colur", "row", "'colur'"),  # an unknown column
+        ("joined", "colour", "row", "'joined'"),  # a date column
+        ("colour", "colour", "row", "'colour'"),  # the same column twice
+        ("colour", "size", "rows", "'rows'"),  # an unknown percent
+    ],
+)
+def test_cross_table_raises_naming_what_is_wrong(cross_pl, row, column, percent, message):
+    with pytest.raises(ValueError, match=message):
+        polars_eda.cross_table(cross_pl, row, column, percent=percent)
+
+
+def test_cross_table_shows_0_for_an_empty_bucket_even_as_percents(empty_bucket_pl):
+    # x in 3 buckets leaves (1.0, 1.667] empty (see data/target.py); y's levels are 0 and 1.
+    table = polars_eda.cross_table(empty_bucket_pl, "x", "y", n_buckets=3)
+
+    assert table.loc["(1.0, 1.667]"].tolist() == [0, 0.0, 0.0]
+    assert table.loc["(1.667, 9.0]"].tolist() == pytest.approx([3, 200 / 3, 100 / 3])
+
+
+def test_cross_table_with_no_rows_is_empty_with_only_n(cross_pl):
+    table = polars_eda.cross_table(cross_pl.head(0), "colour", "age")
+
+    expected = pd.DataFrame({"n": pd.Series([], dtype="int64")}, index=pd.Index([], name="colour"))
+    pd.testing.assert_frame_equal(table, expected)
+
+
+def test_cross_table_displays_the_row_levels_as_a_column_rounded_to_3_decimals(
+    cross_pl, colour_by_size_column_pct_display, every_column_printed, capsys
+):
+    table = polars_eda.cross_table(cross_pl, "colour", "size", percent="column", top_n=2)
+
+    out = capsys.readouterr().out
+    assert out.strip() == colour_by_size_column_pct_display.to_string().strip()
+    assert table.loc["red", "M"] == pytest.approx(100 / 3)  # returned indexed, at full precision
