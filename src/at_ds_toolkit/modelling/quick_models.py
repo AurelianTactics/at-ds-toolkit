@@ -98,6 +98,10 @@ def best_single_splits(
     - ``n_missing``: the rows where the feature is missing, left out of
       the cut
 
+    The three counts are whole numbers; ``n_below`` and ``n_above`` are
+    pandas nullable integers (``Int64``), so a feature with no cut can
+    leave them missing (shown as ``<NA>``).
+
     A feature with a single value, too few rows to give each side its
     share, or values in the rows of one class only, has no cut: every
     value but ``feature`` and ``n_missing`` is missing. Rows are ordered by ``rate_gap``, largest first, ties in
@@ -125,9 +129,9 @@ def best_single_splits(
     table = table.astype(
         {
             "threshold": "float64",
-            "n_below": "float64",
+            "n_below": "Int64",
             "target_rate_below": "float64",
-            "n_above": "float64",
+            "n_above": "Int64",
             "target_rate_above": "float64",
             "rate_gap": "float64",
             "n_missing": "int64",

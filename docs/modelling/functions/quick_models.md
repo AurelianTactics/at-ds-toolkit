@@ -14,6 +14,8 @@ For each feature, a scikit-learn decision tree of depth 1 (`DecisionTreeClassifi
 
 One row per feature, with a plain 0..n index: `feature`, `threshold` (midway between two neighbouring values), `n_below` and `target_rate_below` (the rows at or under the threshold, and the share of them in the positive class), `n_above` and `target_rate_above` (the same for the rows over it), `rate_gap` (the absolute difference of the two target rates) and `n_missing` (the rows, among those with a known target, where the feature is missing, left out of the cut).
 
+The three counts are whole numbers. `n_below` and `n_above` are pandas nullable integers (`Int64`), so that a feature with no cut can leave them missing: they show as `3959` and, when missing, `<NA>`.
+
 A feature the tree cannot cut, because it holds a single value, too few rows to give each side its share, or values in the rows of one class only, has missing values in every column but `feature` and `n_missing`, and raises no error. Rows are ordered by `rate_gap`, largest first, ties in column order, features with no cut last.
 
 The cut is the one with the lowest Gini impurity, not the one with the largest `rate_gap`: `rate_gap` is reported, not sought.

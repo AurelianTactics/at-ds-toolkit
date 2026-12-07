@@ -74,9 +74,9 @@ def splits_table(rows):
     return table.astype(
         {
             "threshold": "float64",
-            "n_below": "float64",
+            "n_below": "Int64",
             "target_rate_below": "float64",
-            "n_above": "float64",
+            "n_above": "Int64",
             "target_rate_above": "float64",
             "rate_gap": "float64",
             "n_missing": "int64",

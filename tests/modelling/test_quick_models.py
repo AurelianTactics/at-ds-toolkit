@@ -31,6 +31,17 @@ def test_best_single_splits_displays_the_table_rounded_to_3_decimals(
     assert "0.333" in out and "0.3333" not in out
 
 
+def test_best_single_splits_shows_row_counts_as_whole_numbers_or_missing(
+    splits_pd, every_column_printed, capsys
+):
+    # calls is cut 4 | 4; flat has no cut, so its counts are missing.
+    modelling.best_single_splits(splits_pd, "churned", columns=["calls", "flat"])
+
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[1].split()[:6] == ["0", "calls", "2.5", "4", "0.0", "4"]
+    assert lines[2].split()[:6] == ["1", "flat", "NaN", "<NA>", "NaN", "<NA>"]
+
+
 def test_best_single_splits_gives_each_side_at_least_min_rows_pct_of_the_rows(sliver_pd, make_splits_table):
     # Worked by hand in data/quick_models.py: with 5% a single row is cut off;
     # with 25% each side holds at least 5 of the 20 rows.
