@@ -100,10 +100,15 @@ def _sentinels_to_missing(df: pd.DataFrame, na_values: list) -> pd.DataFrame:
     """Return a copy of df with every sentinel in na_values replaced by NaN.
 
     Boolean columns are left alone: a sentinel such as ``True`` or ``1``
-    never turns a boolean value into missing.
+    never turns a boolean value into missing. A category column (as
+    downcast makes) is read as its plain values first, since pandas
+    deprecates replacing values in a category.
     """
     df = df.copy()
     for name in df.columns:
-        if not pd.api.types.is_bool_dtype(df[name]):
-            df[name] = df[name].replace(na_values, float("nan"))
+        column = df[name]
+        if isinstance(column.dtype, pd.CategoricalDtype):
+            column = column.astype(object)
+        if not pd.api.types.is_bool_dtype(column):
+            df[name] = column.replace(na_values, float("nan"))
     return df

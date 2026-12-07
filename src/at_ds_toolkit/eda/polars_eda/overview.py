@@ -1,4 +1,4 @@
-"""Overview of a polars DataFrame: its size, column types, duplicate rows, duplicate keys and column kinds."""
+"""Overview of a polars DataFrame: its size, column types, duplicate rows, duplicate keys and column kinds, and a downcast copy."""
 
 import pandas as pd
 import polars as pl
@@ -6,6 +6,10 @@ import polars.selectors as cs
 from IPython.display import display
 
 from ._helpers import _check_columns_exist, _display_form, _missing_values_as_in_pandas, _n_missing
+
+# The smallest and largest values a 32-bit integer holds.
+INT32_MIN = -(2**31)
+INT32_MAX = 2**31 - 1
 
 
 def overview(df: pl.DataFrame) -> None:
@@ -134,6 +138,53 @@ def _guess_kind(
     if is_integer or column.dtype.is_float():
         return "numeric", "integer or float dtype"
     return "categorical", "no other kind fits"
+
+
+def downcast(df: pl.DataFrame, max_distinct_pct: float = 50) -> pl.DataFrame:
+    """Return a copy of df with its columns downcast: in smaller dtypes that hold exactly the same values.
+
+    Two rules, and nothing else is changed:
+
+    - a 64-bit integer column (Int64) becomes 32-bit (Int32) when every
+      non-missing value fits;
+    - a string column becomes a category (Categorical) when its distinct
+      values number at most ``max_distinct_pct`` percent of its
+      non-missing rows.
+
+    Floats, booleans, dates, smaller integers and every other column are
+    left alone. A string column with no non-missing value is left alone. An
+    integer column with missing values keeps its nulls; pandas stores it as
+    floats and leaves it alone, so the two packages may downcast different
+    columns, but the values are the same. df itself is not changed.
+
+    Prints one line: how many columns were downcast, of which sort, and the
+    estimated memory use before and after. Shows no table.
+
+    Returns the copy as a polars DataFrame, to be passed to the other
+    polars functions.
+    """
+    casts = []
+    n_integer = 0
+    n_string = 0
+    for name in df.columns:
+        column = df[name]
+        if column.dtype == pl.Int64 and column.is_between(INT32_MIN, INT32_MAX).all():
+            casts.append(pl.col(name).cast(pl.Int32))
+            n_integer += 1
+        elif column.dtype == pl.String:
+            n_non_missing = column.len() - column.null_count()
+            n_distinct = column.drop_nulls().n_unique()
+            if n_non_missing > 0 and n_distinct * 100 <= max_distinct_pct * n_non_missing:
+                casts.append(pl.col(name).cast(pl.Categorical))
+                n_string += 1
+    result = df.with_columns(casts)
+    print(
+        f"Downcast {n_integer + n_string} of {df.width} columns:"
+        f" {n_integer} integer to 32-bit, {n_string} string to category."
+        f" Memory: {_format_bytes(df.estimated_size())} before,"
+        f" {_format_bytes(result.estimated_size())} after."
+    )
+    return result
 
 
 def _format_bytes(n_bytes: float) -> str:

@@ -19,6 +19,8 @@ import pandas as pd  # noqa: E402
 import polars as pl  # noqa: E402
 import pytest  # noqa: E402
 
+from at_ds_toolkit.eda import pandas_eda, polars_eda  # noqa: E402
+
 from data import correlations, dates, findings, missing, summaries, target, text  # noqa: E402
 from data.correlations import CURVED, GAPS, RANK_GAPS, RANKED, SIDE_BY_SIDE, TIES  # noqa: E402
 from data.correlations import APART, ASSOCIATED, BUCKETED, BUCKETED_COUNTS  # noqa: E402
@@ -28,6 +30,7 @@ from data.findings import CONSTANT, FEW_DISTINCT, MOSTLY_MISSING, NEAR_CONSTANT 
 from data.findings import ALL_MISSING_COLUMN, NOTHING_TO_FIND, PLANTED_SENTINELS  # noqa: E402
 from data.missing import SENTINELS, TOGETHER  # noqa: E402
 from data.overview import CODES, KEY_WITH_A_GAP, KINDS, ORDERS, PEOPLE, SPACED  # noqa: E402
+from data.overview import DOWNCAST  # noqa: E402
 from data.pii import (  # noqa: E402
     ALL_MISSING,
     BOTH_REASONS,
@@ -291,6 +294,18 @@ def key_with_a_gap_pd():
 @pytest.fixture
 def key_with_a_gap_pl():
     return pl.DataFrame(KEY_WITH_A_GAP)
+
+
+@pytest.fixture
+def downcast_pd():
+    """DOWNCAST, with "joined" as pandas datetimes at midnight and "small" as 8-bit integers."""
+    return pd.DataFrame(DOWNCAST).astype({"joined": "datetime64[ns]", "small": "int8"})
+
+
+@pytest.fixture
+def downcast_pl():
+    """DOWNCAST, with "joined" a polars Date column, "small" Int8 and "blank" of polars' Null dtype."""
+    return pl.DataFrame(DOWNCAST, schema_overrides={"small": pl.Int8})
 
 
 # --- findings ----------------------------------------------------------------
@@ -902,6 +917,23 @@ def churn_pd():
 def churn_pl():
     """The demo customer-churn data, read from the repo's CSV as the demo notebooks read it."""
     return pl.read_csv(CHURN_CSV, try_parse_dates=True)
+
+
+# The demo notebooks' PII columns and text column.
+CHURN_PII_COLUMNS = ["full_name", "email", "phone", "dob", "contact"]
+CHURN_TEXT_COLUMNS = ["support_note"]
+
+
+@pytest.fixture
+def churn_no_text_pd(churn_pd):
+    """The demo data as the demo notebooks make no_text_df: PII masked, the text column dropped."""
+    return pandas_eda.screen_pii(churn_pd, CHURN_PII_COLUMNS).drop(columns=CHURN_TEXT_COLUMNS)
+
+
+@pytest.fixture
+def churn_no_text_pl(churn_pl):
+    """The demo data as the demo notebooks make no_text_df: PII masked, the text column dropped."""
+    return polars_eda.screen_pii(churn_pl, CHURN_PII_COLUMNS).drop(CHURN_TEXT_COLUMNS)
 
 
 @pytest.fixture

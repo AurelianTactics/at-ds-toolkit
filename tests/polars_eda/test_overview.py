@@ -1,6 +1,8 @@
 """Tests for overview in polars_eda."""
 
+import inspect
 import re
+import warnings
 
 import pandas as pd
 import polars as pl
@@ -9,6 +11,7 @@ from polars.testing import assert_frame_equal
 
 from at_ds_toolkit.eda import polars_eda
 from data.overview import kinds_guessed, orders_by_customer, orders_by_customer_and_day
+from data.overview import NOT_CALLED_ON_DOWNCAST_DATA, TABLE_CALLS_ON_THE_DEMO_DATA
 
 
 def column_line(out, column):
@@ -246,3 +249,155 @@ def test_guess_column_kinds_on_the_demo_data_after_the_pii_screen(churn_pl):
     assert table.loc["customer_id", "kind"] == "key"
     assert table.loc["signup_date", "kind"] == "date"
     assert table.loc["job_title", "kind"] == "categorical"
+
+
+# --- downcast ---
+
+
+def test_downcast_stores_an_integer_column_that_fits_as_32_bit(downcast_pl):
+    result = polars_eda.downcast(downcast_pl)
+
+    assert isinstance(result, pl.DataFrame)
+    assert result["fits"].dtype == pl.Int32
+    assert result["fits"].to_list() == downcast_pl["fits"].to_list()
+
+
+def test_downcast_keeps_64_bits_when_a_value_does_not_fit_in_32(downcast_pl):
+    result = polars_eda.downcast(downcast_pl)
+
+    assert result["too_big"].dtype == pl.Int64
+
+
+def test_downcast_stores_an_integer_column_with_a_null_as_32_bit(downcast_pl):
+    result = polars_eda.downcast(downcast_pl)
+
+    assert result["with_gap"].dtype == pl.Int32
+    assert result["with_gap"].to_list() == [1, 2, 3, 4, 5, 6, 7, 8, 9, None]
+
+
+def test_downcast_stores_strings_as_a_category_at_half_distinct_values(downcast_pl):
+    result = polars_eda.downcast(downcast_pl)
+
+    assert result["plan"].dtype == pl.Categorical
+    assert result["plan"].cast(pl.String).to_list() == downcast_pl["plan"].to_list()
+
+
+def test_downcast_leaves_strings_alone_above_half_distinct_values(downcast_pl):
+    result = polars_eda.downcast(downcast_pl)
+
+    assert result["city"].dtype == pl.String
+
+
+def test_downcast_counts_distinct_strings_against_the_non_missing_rows(downcast_pl):
+    result = polars_eda.downcast(downcast_pl)
+
+    # 4 distinct values in 6 non-missing rows (67%), though only 40% of all 10 rows.
+    assert result["colour"].dtype == pl.String
+
+
+def test_downcast_max_distinct_pct_moves_the_string_threshold(downcast_pl):
+    result = polars_eda.downcast(downcast_pl, max_distinct_pct=40)
+
+    assert result["plan"].dtype == pl.String
+    assert polars_eda.downcast(downcast_pl, max_distinct_pct=60)["city"].dtype == pl.Categorical
+
+
+def test_downcast_leaves_floats_booleans_dates_small_integers_and_missing_alone(downcast_pl):
+    result = polars_eda.downcast(downcast_pl)
+
+    for name in ["price", "paid", "joined", "small", "blank"]:
+        assert result[name].dtype == downcast_pl[name].dtype, name
+
+
+def test_downcast_holds_exactly_the_same_values(downcast_pl):
+    result = polars_eda.downcast(downcast_pl)
+
+    # Cast back to the original dtypes, the copy is the original.
+    assert_frame_equal(result.cast(downcast_pl.schema), downcast_pl)
+
+
+def test_downcast_returns_a_copy_and_leaves_df_unchanged(downcast_pl):
+    before = downcast_pl.clone()
+
+    result = polars_eda.downcast(downcast_pl)
+
+    assert_frame_equal(downcast_pl, before)
+    assert result is not downcast_pl
+
+
+def test_downcast_prints_one_line_with_the_columns_changed_and_the_memory(downcast_pl, capsys):
+    polars_eda.downcast(downcast_pl)
+
+    out = capsys.readouterr().out
+    assert re.fullmatch(
+        r"Downcast 3 of 11 columns: 2 integer to 32-bit, 1 string to category\."
+        r" Memory: \d+\.\d (bytes|KB) before, \d+\.\d (bytes|KB) after\.\n",
+        out,
+    )
+
+
+def test_downcast_on_empty_dataframe_changes_only_the_integer_column(empty_pl, capsys):
+    result = polars_eda.downcast(empty_pl)
+
+    # age is Int64 with no values, so every value fits; name has no strings to count.
+    assert result.schema == {**empty_pl.schema, "age": pl.Int32}
+    assert result.height == 0
+    assert capsys.readouterr().out.startswith(
+        "Downcast 1 of 5 columns: 1 integer to 32-bit, 0 string to category."
+    )
+
+
+# --- downcast changes no summary ---
+
+
+def assert_same_table(after: pd.DataFrame, before: pd.DataFrame) -> None:
+    """Assert that the table from the downcast data is the table from the original.
+
+    A column of the table that holds the data's own values (such as the
+    target's classes) takes its dtype from the data, so it may be 32-bit
+    where it was 64-bit; it is widened back before the two are compared.
+    """
+    widened = after.astype({name: "int64" for name in after.columns if after[name].dtype == "int32"})
+    pd.testing.assert_frame_equal(widened, before)
+
+
+def test_downcast_demo_data_has_columns_of_both_sorts_to_downcast(churn_no_text_pl):
+    result = polars_eda.downcast(churn_no_text_pl)
+
+    assert result["churned"].dtype == pl.Int32
+    assert result["plan"].dtype == pl.Categorical
+
+
+def test_every_function_that_returns_a_table_is_called_on_downcast_data():
+    # screen_pii and downcast return a polars DataFrame, so are named here by hand.
+    returns_a_table = {
+        name
+        for name in polars_eda.__all__
+        if inspect.signature(getattr(polars_eda, name)).return_annotation in (pd.DataFrame, pl.DataFrame)
+        and not getattr(polars_eda, name).__module__.endswith(".text")
+    }
+    called = {name for name, _, _ in TABLE_CALLS_ON_THE_DEMO_DATA}
+
+    assert sorted(returns_a_table - called) == sorted(NOT_CALLED_ON_DOWNCAST_DATA)
+
+
+@pytest.mark.parametrize(
+    ("name", "args", "kwargs"),
+    TABLE_CALLS_ON_THE_DEMO_DATA,
+    ids=[f"{name}-{i}" for i, (name, _, _) in enumerate(TABLE_CALLS_ON_THE_DEMO_DATA)],
+)
+def test_downcast_changes_no_summary_of_the_demo_data(name, args, kwargs, churn_no_text_pl):
+    function = getattr(polars_eda, name)
+    with warnings.catch_warnings(record=True) as warned_before:
+        warnings.simplefilter("always")
+        before = function(churn_no_text_pl, *args, **kwargs)
+    downcast_df = polars_eda.downcast(churn_no_text_pl)
+
+    with warnings.catch_warnings(record=True) as warned_after:
+        warnings.simplefilter("always")
+        after = function(downcast_df, *args, **kwargs)
+
+    assert_same_table(after, before)
+    # Nor does it bring a warning.
+    new_warnings = {str(w.message) for w in warned_after} - {str(w.message) for w in warned_before}
+    assert new_warnings == set()

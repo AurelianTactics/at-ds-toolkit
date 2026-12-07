@@ -10,6 +10,8 @@ the polars notebooks set ``max_rows`` once and pass it to every function that
 samples. ``screen_pii`` and ``guess_column_kinds`` run on ``data_df``, the
 whole screened dataset, the text section on ``data_df`` too, with its text
 columns, and every other section on ``no_text_df``, the dataset without them.
+The settings cell sets ``downcast = True``, and ``no_text_df`` is downcast as
+it is made, only when that setting is True.
 """
 
 import ast
@@ -169,6 +171,31 @@ def test_each_call_runs_on_the_dataset_of_its_section(notebook_name, package):
             wrong.append(ast.unparse(call))
 
     assert wrong == []
+
+
+@pytest.mark.parametrize("notebook_name", [name for name, _ in NOTEBOOKS])
+def test_settings_cell_downcasts_by_default(notebook_name):
+    values = settings(NOTEBOOKS_DIR / notebook_name)
+
+    assert "downcast" in values, "the settings cell does not set downcast"
+    assert ast.literal_eval(values["downcast"]) is True
+
+
+@pytest.mark.parametrize("notebook_name", [name for name, _ in NOTEBOOKS])
+def test_no_text_df_is_downcast_as_it_is_made_only_when_the_setting_is_true(notebook_name):
+    trees = code_cell_trees(NOTEBOOKS_DIR / notebook_name)
+    [cell] = [tree for tree in trees if "no_text_df" in assignments(tree)]
+    statements = [ast.unparse(statement) for statement in cell.body]
+    downcast_calls = [
+        call for call in eda_calls(NOTEBOOKS_DIR / notebook_name) if call.func.attr == "downcast"
+    ]
+
+    # The cell drops the text columns, then downcasts what is left, so a text
+    # column is never made a category.
+    assert len(statements) == 2
+    assert statements[0].startswith("no_text_df = data_df.drop(")
+    assert statements[1] == "if downcast:\n    no_text_df = eda.downcast(no_text_df)"
+    assert len(downcast_calls) == 1
 
 
 @pytest.mark.parametrize("notebook_name", ["pandas_demo.ipynb", "polars_demo.ipynb"])

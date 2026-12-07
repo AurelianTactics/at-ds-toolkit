@@ -6,7 +6,7 @@ Every public EDA function, grouped by topic module. Each one is in both packages
 from at_ds_toolkit.eda import pandas_eda as eda   # or: polars_eda as eda
 ```
 
-The polars versions return their summaries as pandas DataFrames; the one exception is `screen_pii`, which returns the screened dataset as a polars DataFrame. For the rules and the steps for adding a function, see the [EDA index](../index.md).
+The polars versions return their summaries as pandas DataFrames; the two exceptions are `screen_pii` and `downcast`, which return the screened or downcast dataset as a polars DataFrame. For the rules and the steps for adding a function, see the [EDA index](../index.md).
 
 **Display form.** Snowflake's table widget does not show a DataFrame's index. So a function below that shows its table "in display form" shows it with its index turned into plain columns, first (an index of column names becomes a `column` column, a named index keeps its names, such as `feature` and `level`; a plain 0..n index is left alone), with two-level column headers flattened to `segment | statistic` (such as `female | n`), and with every float rounded to 3 decimals. The table it returns is unchanged: it keeps its index and full precision.
 
@@ -21,6 +21,7 @@ Each topic module has one page, with one entry per function: its signature, then
 - [`overview`](overview.md#overview): the dataset's size, dtypes, non-missing counts, memory use and duplicate rows.
 - [`duplicate_keys`](overview.md#duplicate_keys): the key values that more than one row has.
 - [`guess_column_kinds`](overview.md#guess_column_kinds): one kind per column (numeric, categorical, date, text or key), with the reason for it.
+- [`downcast`](overview.md#downcast): a copy of the dataset in smaller dtypes that hold exactly the same values, and the memory before and after.
 
 ## [`findings`](findings.md)
 
