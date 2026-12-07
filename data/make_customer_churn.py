@@ -313,14 +313,14 @@ def exit_survey_scores(rng: np.random.Generator, churned: list[int]) -> list[int
     return [int(score) if has_churned else None for score, has_churned in zip(scores, churned)]
 
 
-def devices(rng: np.random.Generator, n: int) -> tuple[list[str | None], list[str | None]]:
+def device_oses_and_app_versions(rng: np.random.Generator, n: int) -> tuple[list[str | None], list[str | None]]:
     """Make n device systems and n app versions, both missing in the same rows, about 20% of them."""
-    oses = [str(value) for value in rng.choice(DEVICE_OSES, n)]
-    versions = [str(value) for value in rng.choice(APP_VERSIONS, n)]
+    device_oses = [str(value) for value in rng.choice(DEVICE_OSES, n)]
+    app_versions = [str(value) for value in rng.choice(APP_VERSIONS, n)]
     missing = rng.random(n) < 0.2
-    oses = [None if gone else value for value, gone in zip(oses, missing)]
-    versions = [None if gone else value for value, gone in zip(versions, missing)]
-    return oses, versions
+    device_oses = [None if gone else value for value, gone in zip(device_oses, missing)]
+    app_versions = [None if gone else value for value, gone in zip(app_versions, missing)]
+    return device_oses, app_versions
 
 
 def channels_and_offers(rng: np.random.Generator, churned: list[int]) -> tuple[list[str], list[str]]:
@@ -344,20 +344,23 @@ def channels_and_offers(rng: np.random.Generator, churned: list[int]) -> tuple[l
 
 def with_eda_v5_columns(rng: np.random.Generator, rows: list[dict]) -> list[dict]:
     """Return rows with the columns added for EDA v5 last, drawn from rng."""
-    scores = exit_survey_scores(rng, [row["churned"] for row in rows])
-    oses, versions = devices(rng, len(rows))
-    channels, offers = channels_and_offers(rng, [row["churned"] for row in rows])
+    churned = [row["churned"] for row in rows]
+    scores = exit_survey_scores(rng, churned)
+    device_oses, app_versions = device_oses_and_app_versions(rng, len(rows))
+    channels, offers = channels_and_offers(rng, churned)
     return [
         {
             **row,
             "exit_survey_score": score,
-            "device_os": os_,
-            "app_version": version,
+            "device_os": device_os,
+            "app_version": app_version,
             "tenure_years": round(row["tenure_months"] / 12, 1),
             "channel": channel,
             "offer": offer,
         }
-        for row, score, os_, version, channel, offer in zip(rows, scores, oses, versions, channels, offers)
+        for row, score, device_os, app_version, channel, offer in zip(
+            rows, scores, device_oses, app_versions, channels, offers
+        )
     ]
 
 
