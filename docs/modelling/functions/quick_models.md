@@ -28,7 +28,7 @@ quick_importance(df, target, columns=None, method="rf", n_levels=10, test_pct=30
 
 Shows (in display form, with no index column added) and returns how far one model's AUC on held-out rows drops when each feature's values are shuffled. The features are the categorical and numeric columns other than the target, in column order, or only the named `columns`, each of which must be one of them. A numeric feature goes to the model as itself. A categorical feature is reduced to its `n_levels` most frequent levels, then `(other)`, by the level rules of `target_rate_table`, and goes to the model as a pandas category. Missing values stay missing, and LightGBM handles them. A feature named `(random noise)`, drawn from a normal distribution by a generator seeded with `seed`, is added last.
 
-`test_pct` percent of the rows are held out at random with `seed`, each class keeping its share (scikit-learn's `train_test_split` with `stratify`), and one LightGBM model (`lightgbm.LGBMClassifier`) is fitted on the other rows:
+`test_pct` percent of the rows are held out at random with `seed`, each class keeping its share (scikit-learn's `train_test_split` with `stratify`, the same held-out rows as `top_feature_pairs` for the same data and `seed`), and one LightGBM model (`lightgbm.LGBMClassifier`) is fitted on the other rows:
 
 - `method="rf"` (the default): LightGBM's random forest mode, `boosting_type="rf"`, with these fixed settings: 200 trees (`n_estimators=200`), each fitted on a random 63.2% of the fitting rows, drawn afresh for every tree (`subsample=0.632`, `subsample_freq=1`), and a random 60% of the features (`colsample_bytree=0.6`). The trees' predictions are averaged. LightGBM refuses random forest mode unless each tree sees a sample of the rows (`subsample` below 1 with `subsample_freq` above 0) or of the features (`colsample_bytree` below 1); both are switched on here.
 - `method="boosted"`: LightGBM's boosted trees, `boosting_type="gbdt"`, with its default settings (100 trees, learning rate 0.1).
@@ -43,3 +43,23 @@ Importance is scikit-learn's permutation importance (`sklearn.inspection.permuta
 Rows are ordered by `auc_drop`, largest first, with `(random noise)` in its sorted place. Ties keep the features' column order (the order given in `columns`), with `(random noise)` last among them: when one feature gives the answer away, every other `auc_drop` is exactly 0, and they keep that order.
 
 How to read it: [`quick_importance` in the reading guide](../guide/quick_models.md#quick_importance).
+
+## `top_feature_pairs`
+
+```python
+top_feature_pairs(df, target, columns=None, top_n=10, max_depth=3, max_features=50, n_levels=10, test_pct=30, seed=0)
+```
+
+Shows (in display form, with no index column added) and returns the pairs of features whose small tree gains most in AUC over the better of their two features alone. The features are the categorical (text, category and boolean) and numeric columns other than the target, in column order, or only the named `columns`, each of which must be one of them; date columns are never features.
+
+`test_pct` percent of the rows are held out, chosen at random with `seed`, each class keeping its share (`train_test_split(..., stratify=...)`); the rest are the fitting rows. One scikit-learn decision tree (`DecisionTreeClassifier(max_depth=max_depth, min_samples_leaf=0.01, random_state=seed)`, splitting by Gini impurity) is fitted for every pair of features and one for each feature alone, all on the same fitting rows, with no leaf smaller than 1% of them. Each tree is scored by its AUC on the held-out rows, each row scored by the share of the positive class in the leaf it falls in. A tree that finds no split scores 0.5.
+
+A numeric feature enters a tree as itself, with missing values handled by the tree (at each split they go to the side that fits best). A categorical feature enters as one yes/no column per level: its `n_levels` most frequent levels, `(other)` and `(missing)`, by the level rules of `target_rate_table`, so a split reads as "is this level, or is not".
+
+With `max_features` features or fewer, every pair is fitted. With more, only the `max_features` features with the highest AUC alone (ties to the one that comes first) are paired, and a printed line says how many were left out. A printed line gives the number of trees fitted and the rows fitted and scored.
+
+One row per pair, with a plain 0..n index: `feature_a` and `feature_b` (the two features, in column order), `auc` (the AUC of the pair's tree), `auc_a` and `auc_b` (the AUC of the tree on each feature alone) and `auc_gain` (`auc` minus the larger of `auc_a` and `auc_b`, exactly). Rows are ordered by `auc_gain`, largest first, ties in column order, and only the first `top_n` are kept. To see the best pairs outright, sort the returned table by `auc`. Fewer than two features give an empty table with these columns, and no tree is fitted.
+
+The same data and `seed` give the same table. No tree is returned or kept.
+
+How to read it: [`top_feature_pairs` in the reading guide](../guide/quick_models.md#top_feature_pairs).

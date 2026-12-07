@@ -121,3 +121,30 @@ def planted(n_rows=600, seed=0):
         "spend": rng.uniform(size=n_rows),
         "joined": [datetime(2024, 1, 1)] * n_rows,
     }
+
+
+# --- top_feature_pairs -------------------------------------------------------
+
+
+def planted_pair(n_rows=1_000, seed=0):
+    """A seeded frame whose target is predicted by a pair of features only together.
+
+    "churned" is 1 when "colour" is red or "size" is over 5, but not both
+    (an exclusive or), with about 1 row in 10 flipped. Alone, each of the
+    two says almost nothing: in each colour, and on each side of 5, about
+    half the rows churned. "noise" (numeric) and "shape" (text, three
+    levels) are drawn apart from the target. "joined" is a date, so never
+    a feature.
+    """
+    rng = np.random.default_rng(seed)
+    colour = rng.choice(["red", "blue"], size=n_rows)
+    size = rng.uniform(0, 10, size=n_rows)
+    churned = (colour == "red") ^ (size > 5) ^ (rng.random(n_rows) < 0.1)
+    return {
+        "noise": rng.normal(size=n_rows),
+        "colour": colour,
+        "shape": rng.choice(["circle", "square", "star"], size=n_rows),
+        "size": size,
+        "joined": [datetime(2024, 1, 1)] * n_rows,
+        "churned": churned.astype(int),
+    }

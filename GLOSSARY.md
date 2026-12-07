@@ -164,6 +164,10 @@ _Avoid_: Test set, validation set, holdout
 How far a model's score falls when one feature's values are shuffled.
 _Avoid_: Feature importance, split gain
 
+**Interaction**:
+Two features that together say more about the target than either says alone.
+_Avoid_: Synergy, feature cross, combined effect
+
 ### Privacy
 
 **PII column**:

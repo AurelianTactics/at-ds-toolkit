@@ -1438,3 +1438,9 @@ def sliver_pd():
 def planted_pd():
     """quick_models.planted(): churned follows calls; tenure, plan and spend are noise."""
     return pd.DataFrame(quick_models.planted())
+
+
+@pytest.fixture
+def planted_pair_pd():
+    """1,000 seeded rows where colour and size predict churned only together."""
+    return pd.DataFrame(quick_models.planted_pair())

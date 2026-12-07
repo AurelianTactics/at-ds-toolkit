@@ -22,3 +22,4 @@ Each topic module has one page, with one entry per function: its signature, then
 
 - [`best_single_splits`](quick_models.md#best_single_splits): for each numeric feature, the one threshold that best separates the classes, with the rows and the target rate on each side.
 - [`quick_importance`](quick_models.md#quick_importance): one LightGBM model, a random forest by default, scored by AUC on held-out rows; for each feature, how far that AUC drops when its values are shuffled, beside a column of random noise.
+- [`top_feature_pairs`](quick_models.md#top_feature_pairs): one small tree for every pair of features, scored on held-out rows; the pairs whose AUC gains most over the better of their two features alone, top n shown.
