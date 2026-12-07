@@ -19,3 +19,5 @@ With no rows to plot it prints `No rows to plot.`, draws nothing and returns the
 An unknown column or period, or a `segment` that is not a categorical or numeric column (such as a date column), raises `ValueError`.
 
 The polars version counts all rows and returns a pandas DataFrame.
+
+How to read it: [`plot_counts_over_time` in the reading guide](../guide/dates.md#plot_counts_over_time).
