@@ -334,6 +334,52 @@ def level_table():
     return summaries.level_table
 
 
+@pytest.fixture
+def cross_pd():
+    return pd.DataFrame(summaries.CROSS)
+
+
+@pytest.fixture
+def cross_pl():
+    return pl.DataFrame(summaries.CROSS)
+
+
+@pytest.fixture
+def colour_by_size_counts():
+    """The cross table of CROSS (top_n=2), colour down and size across, as counts, worked by hand in data/summaries.py."""
+    return summaries.colour_by_size_counts()
+
+
+@pytest.fixture
+def colour_by_size_row_pct():
+    """The cross table of CROSS (top_n=2), colour down and size across, as row percents, worked by hand in data/summaries.py."""
+    return summaries.colour_by_size_row_pct()
+
+
+@pytest.fixture
+def colour_by_size_column_pct():
+    """The cross table of CROSS (top_n=2), colour down and size across, as column percents, worked by hand in data/summaries.py."""
+    return summaries.colour_by_size_column_pct()
+
+
+@pytest.fixture
+def colour_by_size_column_pct_display():
+    """The column-percent cross table of CROSS as displayed, worked by hand in data/summaries.py."""
+    return summaries.colour_by_size_column_pct_display()
+
+
+@pytest.fixture
+def colour_by_size_all_pct():
+    """The cross table of CROSS (top_n=2), colour down and size across, as percents of all rows, worked by hand in data/summaries.py."""
+    return summaries.colour_by_size_all_pct()
+
+
+@pytest.fixture
+def age_by_colour_counts():
+    """The cross table of CROSS, age in 2 buckets down and colour across, as counts, worked by hand in data/summaries.py."""
+    return summaries.age_by_colour_counts()
+
+
 # --- correlations ------------------------------------------------------------
 
 

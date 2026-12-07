@@ -7,7 +7,9 @@ from ._helpers import (
     MISSING,
     OTHER,
     _categorical_columns,
+    _check_columns,
     _check_columns_exist,
+    _column_levels,
     _display_form,
     _numeric_columns,
     _top_counts,
@@ -158,3 +160,82 @@ def _levels_of_column(column: pd.Series, top_n: int, n_rows: int) -> list[tuple]
     if n_missing > 0:
         levels.append((MISSING, n_missing))
     return [(name, level, n, n / n_rows * 100) for level, n in levels]
+
+
+def cross_table(
+    df: pd.DataFrame,
+    row: str,
+    column: str,
+    percent: str | None = "row",
+    top_n: int = 10,
+    n_buckets: int = 10,
+) -> pd.DataFrame:
+    """Display and return the cross table of two columns: one cell per pair of their levels.
+
+    ``row`` and ``column`` name two different categorical (string,
+    category, boolean) or numeric (integer, float) columns. Their levels
+    follow the rules of target_rate_table, shown as text: a categorical
+    column's ``top_n`` most frequent values (ties go to the value that
+    sorts first as text), then ``(other)``; a numeric column's values in
+    value order, or, with more than ``n_buckets`` distinct values, its
+    equal-frequency buckets (``pd.qcut``), such as ``(22.0, 28.0]``; then
+    ``(missing)``. An unknown column, a date column, the same column given
+    twice or an unknown ``percent`` raises a ValueError.
+
+    The table is indexed by the row levels, the index named after ``row``.
+    Its first column, ``n``, counts the rows at each row level; then comes
+    one column per level of ``column``, in level order. Each cell is, by
+    ``percent``:
+
+    - ``"row"`` (the default): the percent (0 to 100) of its row's rows,
+      so each row adds up to 100;
+    - ``"column"``: the percent of its column level's rows, so each
+      column adds up to 100;
+    - ``"all"``: the percent of all rows, so the whole table adds up to 100;
+    - ``None``: the count of rows.
+
+    A pair of levels with no rows is 0, even in a row or column with no
+    rows at all (an empty bucket). With no rows the table is empty, with
+    only ``n``.
+
+    Displays the table with the row levels as a plain column (named after
+    ``row``), rounded to 3 decimals; returns it indexed, at full precision.
+    """
+    crossable = _categorical_columns(df) + _numeric_columns(df)
+    _check_columns(df, [row, column], crossable, "categorical or numeric")
+    if row == column:
+        raise ValueError(f"Column {row!r} cannot be crossed with itself.")
+    if percent not in ("row", "column", "all", None):
+        raise ValueError(f"percent must be 'row', 'column', 'all' or None, not {percent!r}.")
+    row_levels, row_order = _column_levels(df, row, top_n, n_buckets)
+    column_levels, column_order = _column_levels(df, column, top_n, n_buckets)
+    counts = _pair_counts(row_levels, column_levels, row_order, column_order)
+    counts.index.name = row
+    # Summed as int64, so that n stays a count when there are no column levels.
+    n = counts.sum(axis=1).astype("int64").rename("n")
+    if percent == "row":
+        cells = counts.div(n, axis=0) * 100
+    elif percent == "column":
+        cells = counts / counts.sum(axis=0) * 100
+    elif percent == "all":
+        cells = counts / n.sum() * 100
+    else:
+        cells = counts
+    # A row or column level with no rows gives 0 / 0; its pairs have no rows, so 0.
+    table = pd.concat([n.to_frame(), cells.fillna(0)], axis=1)
+    display(_display_form(table))
+    return table
+
+
+def _pair_counts(
+    row_levels: pd.Series, column_levels: pd.Series, row_order: list[str], column_order: list[str]
+) -> pd.DataFrame:
+    """Count the rows at each pair of levels: one row per level of row_order, one column per level of column_order.
+
+    row_levels and column_levels hold each row's level of the two columns,
+    with the same index. A pair of levels with no rows gets 0.
+    """
+    counts = row_levels.groupby([row_levels, column_levels]).size().unstack(fill_value=0)
+    counts = counts.reindex(index=row_order, columns=column_order, fill_value=0)
+    counts.columns.name = None
+    return counts.astype("int64")
