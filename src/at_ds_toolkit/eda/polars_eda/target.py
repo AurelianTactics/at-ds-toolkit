@@ -1,11 +1,13 @@
 """Features of a polars DataFrame against a target."""
 
 import matplotlib.pyplot as plt
+import numpy as np
 import pandas as pd
 import polars as pl
 import polars.selectors as cs
 import seaborn as sns
 from IPython.display import display
+from sklearn.metrics import roc_auc_score
 
 from ._helpers import (
     _categorical_columns,
@@ -405,3 +407,93 @@ def _level_counts(target: pl.Series, row_levels: pl.Series, order: list[str]) ->
         {"n": counts["n"].to_numpy(), "n_positive": counts["n_positive"].to_numpy()},
         index=pd.Index(order, name="level"),
     ).astype("int64")
+
+
+def rank_features(
+    df: pl.DataFrame,
+    target: str,
+    columns: list[str] | None = None,
+    top_n: int = 10,
+    n_buckets: int = 10,
+) -> pd.DataFrame:
+    """Display and return every feature scored against a binary target, strongest first, as a pandas DataFrame.
+
+    Says which target rate tables to read first. The target, the features
+    and their levels follow the rules of target_rate_table: a binary 0/1 or
+    True/False ``target`` (anything else raises a ValueError), rows with a
+    missing target left out, the categorical and numeric features other
+    than the target (or only the named ``columns``), and levels formed with
+    ``top_n`` and ``n_buckets``, ``(other)`` and ``(missing)`` included. As
+    in pandas, null and NaN both count as missing.
+
+    One row per feature, with a plain 0..n index:
+
+    - ``feature``: the feature's name
+    - ``n_levels``: the number of levels target_rate_table shows for it
+    - ``cramers_v``: Cramér's V of the table of its levels against the two
+      classes, from 0 to 1, with no bias correction: the square root of
+      chi-square over the number of rows, where chi-square is the sum of
+      (observed - expected)^2 / expected. A feature with a single level, or
+      a target with a single class, scores 0.
+    - ``auc``: numeric features only, from the rows where the feature is
+      present: the chance that a row of the positive class has a higher
+      value than a row of the other class, ties counting half. Above 0.5
+      when higher values go with the positive class, below 0.5 when lower
+      values do. Missing for a categorical feature, and when either class
+      has no rows with a value.
+
+    Rows are ordered by ``cramers_v``, strongest first; ties keep column
+    order. Displays the table rounded to 3 decimals; returns it at full
+    precision.
+    """
+    df = _missing_values_as_in_pandas(df)
+    _check_target(df, target)
+    known = _rows_with_known_target(df, target)
+    features = _target_features(df, target, columns)
+    numeric = _numeric_columns(known)
+    rows = []
+    for name in features:
+        row_levels, order = _column_levels(known, name, top_n, n_buckets)
+        counts = _level_counts(known[target], row_levels, order)
+        auc = _auc(known[target], known[name]) if name in numeric else float("nan")
+        rows.append([name, len(order), _cramers_v(counts), auc])
+    table = pd.DataFrame(rows, columns=["feature", "n_levels", "cramers_v", "auc"])
+    table = table.astype({"n_levels": "int64", "cramers_v": "float64", "auc": "float64"})
+    table = table.sort_values("cramers_v", ascending=False, kind="stable", ignore_index=True)
+    display(_display_form(table))
+    return table
+
+
+def _cramers_v(counts: pd.DataFrame) -> float:
+    """Cramér's V of a feature's levels against the two classes, from its counts.
+
+    counts comes from _level_counts: n and n_positive at each level. The
+    table is each level's positive and other-class rows; chi-square is the
+    sum of (observed - expected)^2 / expected, where expected is the level's
+    rows times the class's share of all rows. V = sqrt(chi-square / rows),
+    with no bias correction. Levels with no rows are left out; fewer than
+    two levels or two classes left scores 0.
+    """
+    counts = counts[counts["n"] > 0]
+    observed = np.column_stack([counts["n_positive"], counts["n"] - counts["n_positive"]])
+    level_rows = observed.sum(axis=1)
+    class_rows = observed.sum(axis=0)
+    if len(level_rows) < 2 or (class_rows == 0).any():
+        return 0.0
+    n_rows = observed.sum()
+    expected = np.outer(level_rows, class_rows) / n_rows
+    chi_square = ((observed - expected) ** 2 / expected).sum()
+    return float(np.sqrt(chi_square / n_rows))
+
+
+def _auc(target: pl.Series, feature: pl.Series) -> float:
+    """The chance that a positive-class row has a higher feature value than an other-class row.
+
+    Ties count half (scikit-learn's ROC AUC). target holds 0/1 integers;
+    rows where the feature is missing are left out (NaN must already be
+    null). Missing (NaN) when either class has no rows with a value.
+    """
+    present = feature.is_not_null()
+    if target.filter(present).n_unique() < 2:
+        return float("nan")
+    return float(roc_auc_score(target.filter(present).to_numpy(), feature.filter(present).to_numpy()))
