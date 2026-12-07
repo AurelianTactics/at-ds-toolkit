@@ -167,20 +167,21 @@ def level_counts(df: pl.DataFrame, columns: list[str] | None = None, top_n: int 
     df = _missing_values_as_in_pandas(df).with_columns(cs.date().cast(pl.Datetime))
     rows = []
     for name in columns:
-        rows += _levels_of_column(name, df[name], top_n, df.height)
+        rows += _levels_of_column(df[name], top_n, df.height)
     table = pd.DataFrame(rows, columns=["column", "level", "n", "pct"])
     table = table.astype({"column": "object", "level": "object", "n": "int64", "pct": "float64"})
     display(_display_form(table))
     return table
 
 
-def _levels_of_column(name: str, column: pl.Series, top_n: int, n_rows: int) -> list[tuple]:
+def _levels_of_column(column: pl.Series, top_n: int, n_rows: int) -> list[tuple]:
     """One column's (column, level, n, pct) rows of the level_counts table, in level order.
 
-    name is the column's name, column its values (NaN already null) and
-    n_rows the number of rows of the whole table, which pct is a percent
-    of. See level_counts for the levels.
+    The rows are named by column.name; its NaNs are already null. n_rows is
+    the number of rows of the whole table, which pct is a percent of. See
+    level_counts for the levels.
     """
+    name = column.name
     column = _zero_without_sign(column)
     top = _top_counts(column, top_n)
     levels = [(str(value), count) for value, count in top.iter_rows()]

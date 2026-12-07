@@ -134,20 +134,20 @@ def level_counts(df: pd.DataFrame, columns: list[str] | None = None, top_n: int 
     _check_columns_exist(df, columns)
     rows = []
     for name in columns:
-        rows += _levels_of_column(name, df[name], top_n, len(df))
+        rows += _levels_of_column(df[name], top_n, len(df))
     table = pd.DataFrame(rows, columns=["column", "level", "n", "pct"])
     table = table.astype({"column": "object", "level": "object", "n": "int64", "pct": "float64"})
     display(_display_form(table))
     return table
 
 
-def _levels_of_column(name: str, column: pd.Series, top_n: int, n_rows: int) -> list[tuple]:
+def _levels_of_column(column: pd.Series, top_n: int, n_rows: int) -> list[tuple]:
     """One column's (column, level, n, pct) rows of the level_counts table, in level order.
 
-    name is the column's name, column its values and n_rows the number of
-    rows of the whole table, which pct is a percent of. See level_counts
-    for the levels.
+    The rows are named by column.name. n_rows is the number of rows of the
+    whole table, which pct is a percent of. See level_counts for the levels.
     """
+    name = column.name
     column = _zero_without_sign(column)
     top = _top_counts(column, top_n)
     levels = [(str(value), count) for value, count in top.items()]
