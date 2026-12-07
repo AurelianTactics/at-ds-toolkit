@@ -1432,3 +1432,9 @@ def splits():
 @pytest.fixture
 def sliver_pd():
     return pd.DataFrame(SLIVER)
+
+
+@pytest.fixture
+def planted_pd():
+    """quick_models.planted(): churned follows calls; tenure, plan and spend are noise."""
+    return pd.DataFrame(quick_models.planted())

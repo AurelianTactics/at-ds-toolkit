@@ -2,6 +2,7 @@
 
 from datetime import datetime
 
+import numpy as np
 import pandas as pd
 
 NAN = float("nan")
@@ -92,3 +93,31 @@ def splits_splits():
             ("flat", NAN, NAN, NAN, NAN, NAN, NAN, 0),
         ]
     )
+
+
+# --- quick_importance --------------------------------------------------------
+
+
+def planted(n_rows=600, seed=0):
+    """Customers whose "churned" follows one planted feature, "calls", and nothing else.
+
+    churned is 1 when calls plus noise passes 0.5, so calls predicts it
+    well but not perfectly. "tenure" and "spend" are numeric noise, "plan"
+    is categorical noise with 15 levels (so some become "(other)") and
+    missing in about 1 row in 10, and "joined" is a date, which is never a
+    feature. Drawn from a seeded generator: a forest's numbers cannot be
+    worked out by hand, so the tests check what must hold.
+    """
+    rng = np.random.default_rng(seed)
+    calls = rng.normal(size=n_rows)
+    churned = (calls + rng.normal(scale=0.8, size=n_rows) > 0.5).astype(int)
+    plan = rng.choice([f"plan_{i:02d}" for i in range(15)], size=n_rows).astype(object)
+    plan[rng.random(n_rows) < 0.1] = None
+    return {
+        "churned": churned,
+        "tenure": rng.normal(size=n_rows),
+        "calls": calls,
+        "plan": plan,
+        "spend": rng.uniform(size=n_rows),
+        "joined": [datetime(2024, 1, 1)] * n_rows,
+    }

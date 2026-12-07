@@ -118,3 +118,161 @@ def test_best_single_splits_leaves_a_feature_present_in_one_class_only_uncut(spl
 
     nan = float("nan")
     pd.testing.assert_frame_equal(table, splits([("survey", nan, nan, nan, nan, nan, nan, 6)]))
+
+
+# --- quick_importance --------------------------------------------------------
+
+
+def test_quick_importance_puts_the_planted_feature_first_and_above_random_noise(planted_pd):
+    table = modelling.quick_importance(planted_pd, "churned")
+
+    features = list(table["feature"])
+    assert features[0] == "calls"
+    assert features.index("calls") < features.index("(random noise)")
+    assert table.loc[0, "auc_drop"] > 0.1
+
+
+def test_quick_importance_prints_the_held_out_auc_and_the_rows_behind_it(planted_pd, capsys):
+    # 20 rows with a missing target are left out; 30% of the other 600 are
+    # held out, each class keeping its share.
+    missing = pd.DataFrame({"churned": [None] * 20, "calls": 0.0})
+    df = pd.concat([planted_pd, missing], ignore_index=True)
+
+    modelling.quick_importance(df, "churned")
+
+    first_line = capsys.readouterr().out.splitlines()[0]
+    assert first_line.startswith("AUC on the held-out rows: 0.")
+    assert first_line.endswith("(fitted on 420 rows, scored on 180 held-out rows)")
+
+
+def test_quick_importance_does_not_warn_of_leakage_below_0_95(planted_pd, capsys):
+    modelling.quick_importance(planted_pd, "churned")
+
+    assert "leakage" not in capsys.readouterr().out
+
+
+def test_quick_importance_warns_of_leakage_when_a_feature_holds_the_target(planted_pd, capsys):
+    df = planted_pd.assign(answer=planted_pd["churned"])
+
+    table = modelling.quick_importance(df, "churned")
+
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0].startswith("AUC on the held-out rows: 1.000")
+    assert lines[1] == (
+        "An AUC of 0.95 or above is rarely real: a feature may hold the target's answer. "
+        "Check the top features for leakage."
+    )
+    assert table.loc[0, "feature"] == "answer"
+
+
+def test_quick_importance_keeps_column_order_on_ties_with_random_noise_last(planted_pd):
+    # With the answer in the model, shuffling any other feature leaves the
+    # held-out AUC at 1, so every other drop is exactly 0: they keep the
+    # order given, with (random noise) last.
+    df = planted_pd.assign(answer=planted_pd["churned"])
+
+    table = modelling.quick_importance(df, "churned", columns=["spend", "answer", "tenure", "plan"])
+
+    assert list(table["feature"]) == ["answer", "spend", "tenure", "plan", "(random noise)"]
+    assert list(table["auc_drop"].iloc[1:]) == [0.0] * 4
+
+
+@pytest.mark.parametrize("method", ["rf", "boosted"])
+def test_quick_importance_gives_the_same_table_on_a_second_run(planted_pd, method):
+    first = modelling.quick_importance(planted_pd, "churned", method=method)
+    second = modelling.quick_importance(planted_pd, "churned", method=method)
+
+    pd.testing.assert_frame_equal(first, second)
+
+
+def test_quick_importance_gives_another_table_with_another_seed(planted_pd):
+    first = modelling.quick_importance(planted_pd, "churned")
+    second = modelling.quick_importance(planted_pd, "churned", seed=1)
+
+    assert not first.equals(second)
+
+
+def test_quick_importance_with_boosted_trees_also_puts_the_planted_feature_first(planted_pd):
+    table = modelling.quick_importance(planted_pd, "churned", method="boosted")
+
+    features = list(table["feature"])
+    assert features[0] == "calls"
+    assert features.index("calls") < features.index("(random noise)")
+
+
+def test_quick_importance_returns_one_row_per_feature_and_random_noise(planted_pd):
+    # joined is a date, so never a feature; the 0..n index is plain.
+    table = modelling.quick_importance(planted_pd, "churned")
+
+    assert list(table.columns) == ["feature", "auc_drop", "auc_drop_std"]
+    assert set(table["feature"]) == {"tenure", "calls", "plan", "spend", "(random noise)"}
+    assert table.index.equals(pd.RangeIndex(5))
+    assert list(table.dtypes) == ["object", "float64", "float64"]
+
+
+def test_quick_importance_finds_a_planted_categorical_feature_with_missing_values(planted_pd):
+    # churned is 1 for plans plan_00 to plan_04; plan is missing in about 1
+    # row in 10, and so is calls, now noise. Of plan's 15 levels, the 10
+    # most frequent are kept and the rest become (other).
+    in_first_five = planted_pd["plan"].isin([f"plan_{i:02d}" for i in range(5)])
+    calls = planted_pd["calls"].where(planted_pd.index % 10 != 0)
+    df = planted_pd.assign(churned=in_first_five.astype(int), calls=calls)
+
+    table = modelling.quick_importance(df, "churned")
+
+    assert table.loc[0, "feature"] == "plan"
+    assert table.loc[0, "auc_drop"] > 0.1
+
+
+def test_quick_importance_uses_only_the_named_columns(planted_pd):
+    table = modelling.quick_importance(planted_pd, "churned", columns=["plan", "calls"])
+
+    assert set(table["feature"]) == {"plan", "calls", "(random noise)"}
+
+
+def test_quick_importance_takes_a_true_false_target(planted_pd):
+    df = planted_pd.assign(churned=planted_pd["churned"].astype(bool))
+
+    table = modelling.quick_importance(df, "churned")
+
+    pd.testing.assert_frame_equal(table, modelling.quick_importance(planted_pd, "churned"))
+
+
+def test_quick_importance_displays_the_table_rounded_to_3_decimals(planted_pd, capsys):
+    table = modelling.quick_importance(planted_pd, "churned")
+
+    out = capsys.readouterr().out
+    assert table.round(3).to_string() in out
+
+
+def test_quick_importance_rejects_an_unknown_method(planted_pd):
+    with pytest.raises(ValueError, match="Method 'forest' is not one of 'rf' or 'boosted'"):
+        modelling.quick_importance(planted_pd, "churned", method="forest")
+
+
+@pytest.mark.parametrize("target", ["plan", "tenure"])
+def test_quick_importance_rejects_a_target_that_is_not_binary(planted_pd, target):
+    with pytest.raises(ValueError, match=f"Target '{target}' must hold only 0/1 integers or True/False"):
+        modelling.quick_importance(planted_pd, target)
+
+
+@pytest.mark.parametrize("churned", [0, 1, None])
+def test_quick_importance_says_a_model_needs_both_classes(planted_pd, churned):
+    df = planted_pd.assign(churned=churned)
+
+    with pytest.raises(ValueError, match="Target 'churned' has a single class: a model needs both classes"):
+        modelling.quick_importance(df, "churned")
+
+
+@pytest.mark.parametrize(
+    "target, columns, message",
+    [
+        ("left", None, "'left' is not in the DataFrame"),
+        ("churned", ["calls", "region"], "'region' is not in the DataFrame"),
+        ("churned", ["joined"], "'joined' is not a categorical or numeric feature"),
+        ("churned", ["churned"], "'churned' is not a categorical or numeric feature"),
+    ],
+)
+def test_quick_importance_names_a_column_it_cannot_use(planted_pd, target, columns, message):
+    with pytest.raises(ValueError, match=message):
+        modelling.quick_importance(planted_pd, target, columns=columns)
