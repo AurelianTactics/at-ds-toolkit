@@ -1,9 +1,13 @@
-"""Overview of a pandas DataFrame: its size, column types, duplicate rows, duplicate keys and column kinds."""
+"""Overview of a pandas DataFrame: its size, column types, duplicate rows, duplicate keys and column kinds, and a downcast copy."""
 
 import pandas as pd
 from IPython.display import display
 
 from ._helpers import _check_columns_exist, _display_form
+
+# The smallest and largest values a 32-bit integer holds.
+INT32_MIN = -(2**31)
+INT32_MAX = 2**31 - 1
 
 
 def overview(df: pd.DataFrame) -> None:
@@ -108,3 +112,54 @@ def _guess_kind(
     if is_integer or pd.api.types.is_float_dtype(column):
         return "numeric", "integer or float dtype"
     return "categorical", "no other kind fits"
+
+
+def downcast(df: pd.DataFrame, max_distinct_pct: float = 50) -> pd.DataFrame:
+    """Return a copy of df with its columns downcast: in smaller dtypes that hold exactly the same values.
+
+    Two rules, and nothing else is changed:
+
+    - a 64-bit integer column becomes 32-bit when every value fits;
+    - a string column becomes a category when its distinct values number
+      at most ``max_distinct_pct`` percent of its non-missing rows.
+
+    Floats, booleans, dates, smaller integers and every other column are
+    left alone. A string column is one whose non-missing values are all
+    strings; a column with no non-missing value is not one. An integer
+    column with missing values is stored by pandas as floats, so it is left
+    alone. df itself is not changed.
+
+    Prints one line: how many columns were downcast, of which sort, and the
+    memory use (counting every string) before and after. Shows no table.
+
+    Returns the copy.
+    """
+    result = df.copy()
+    n_integer = 0
+    n_string = 0
+    for name in df.columns:
+        column = df[name]
+        if column.dtype == "int64" and column.between(INT32_MIN, INT32_MAX).all():
+            result[name] = column.astype("int32")
+            n_integer += 1
+        elif pd.api.types.infer_dtype(column, skipna=True) == "string":
+            if column.nunique() * 100 <= max_distinct_pct * column.notna().sum():
+                result[name] = column.astype("category")
+                n_string += 1
+    before = df.memory_usage(deep=True).sum()
+    after = result.memory_usage(deep=True).sum()
+    print(
+        f"Downcast {n_integer + n_string} of {len(df.columns)} columns:"
+        f" {n_integer} integer to 32-bit, {n_string} string to category."
+        f" Memory: {_format_bytes(before)} before, {_format_bytes(after)} after."
+    )
+    return result
+
+
+def _format_bytes(n_bytes: float) -> str:
+    """Write a size in bytes the way pandas does, e.g. '1.0 KB'."""
+    for unit in ["bytes", "KB", "MB", "GB"]:
+        if n_bytes < 1024:
+            return f"{n_bytes:.1f} {unit}"
+        n_bytes /= 1024
+    return f"{n_bytes:.1f} TB"

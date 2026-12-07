@@ -123,3 +123,35 @@ SPACED = {"note": ["  one  two   three four  ", "five six seven eight nine ten e
 # An integer key with one missing value: pandas stores it as floats, so it
 # is numeric, not a key, though 19 of its 20 rows hold distinct values.
 KEY_WITH_A_GAP = {"order": list(range(1, 20)) + [None]}
+
+
+# --- downcast ----------------------------------------------------------------
+
+# Ten rows, one column per rule of downcast (max_distinct_pct=50, so a
+# string column needs at most half as many distinct values as non-missing
+# rows). "joined" becomes a date column and "small" an 8-bit integer
+# column in conftest.py.
+DOWNCAST = {
+    # The smallest and largest 32-bit integers, and values between: fits.
+    "fits": [-(2**31), 2**31 - 1, 0, 1, 2, 3, 4, 5, 6, 7],
+    # One value one past the largest 32-bit integer: does not fit.
+    "too_big": [2**31, 0, 1, 2, 3, 4, 5, 6, 7, 8],
+    # An integer column with a missing value: floats in pandas, so left
+    # alone; integers with a null in polars, which fit.
+    "with_gap": [1, 2, 3, 4, 5, 6, 7, 8, 9, None],
+    # 5 distinct strings in 10 rows: 50% -> category.
+    "plan": ["a", "b", "c", "d", "e"] * 2,
+    # 6 distinct strings in 10 rows: 60% -> left alone.
+    "city": ["p", "q", "r", "s", "t", "u", "p", "q", "r", "s"],
+    # 4 distinct strings in 6 non-missing rows: 67% -> left alone, though
+    # they are only 40% of all 10 rows.
+    "colour": ["red", "blue", "green", "grey", "red", "blue", None, None, None, None],
+    # Floats, booleans and dates with few distinct values: left alone.
+    "price": [1.5, 2.5] * 5,
+    "paid": [True, False] * 5,
+    "joined": [date(2024, 1, 1), date(2024, 1, 2)] * 5,
+    # Small integers, already narrower than 64 bits: left alone.
+    "small": [1, 2] * 5,
+    # Every value missing: no strings, so left alone.
+    "blank": [None] * 10,
+}

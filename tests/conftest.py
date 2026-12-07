@@ -25,6 +25,7 @@ from data.dates import CHURN_WORDS, CHURNS, NO_SIGNUPS, SIGNUP_TEXT, SIGNUP_TIME
 from data.distributions import JOBS, WIDE  # noqa: E402
 from data.missing import SENTINELS, TOGETHER  # noqa: E402
 from data.overview import CODES, KEY_WITH_A_GAP, KINDS, ORDERS, PEOPLE, SPACED  # noqa: E402
+from data.overview import DOWNCAST  # noqa: E402
 from data.pii import (  # noqa: E402
     ALL_MISSING,
     BOTH_REASONS,
@@ -288,6 +289,18 @@ def key_with_a_gap_pd():
 @pytest.fixture
 def key_with_a_gap_pl():
     return pl.DataFrame(KEY_WITH_A_GAP)
+
+
+@pytest.fixture
+def downcast_pd():
+    """DOWNCAST, with "joined" as pandas datetimes at midnight and "small" as 8-bit integers."""
+    return pd.DataFrame(DOWNCAST).astype({"joined": "datetime64[ns]", "small": "int8"})
+
+
+@pytest.fixture
+def downcast_pl():
+    """DOWNCAST, with "joined" a polars Date column, "small" Int8 and "blank" of polars' Null dtype."""
+    return pl.DataFrame(DOWNCAST, schema_overrides={"small": pl.Int8})
 
 
 # --- missing -----------------------------------------------------------------
