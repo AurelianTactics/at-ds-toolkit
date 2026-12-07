@@ -1,5 +1,6 @@
 """Quick models of a pandas DataFrame against a binary target."""
 
+import math
 from itertools import combinations
 
 import numpy as np
@@ -226,7 +227,9 @@ def quick_importance(
 
     ``test_pct`` percent of the rows are held out at random with ``seed``,
     each class keeping its share, and one LightGBM model is fitted on the
-    other rows. With ``method="rf"`` (the default) it is a random forest:
+    other rows. Too few rows to put both classes among both the fitting
+    rows and the held-out rows (such as a class with a single row) raise a
+    ValueError naming the target. With ``method="rf"`` (the default) it is a random forest:
     200 trees, each fitted on a random 63.2% of the fitting rows
     (``subsample=0.632``, drawn afresh for every tree) and a random 60% of
     the features (``colsample_bytree=0.6``), with its predictions averaged.
@@ -297,9 +300,25 @@ def _held_out_split(known: pd.DataFrame, target: str, test_pct: float, seed: int
 
     test_pct percent of the rows are held out, chosen at random with seed,
     each class keeping its share. known holds the rows with a known target.
+    Raises a ValueError naming target unless the fitting rows and the
+    held-out rows each hold a row of both classes, as AUC needs.
     """
+    y = known[target]
+    too_few = (
+        f"Target {target!r} has too few rows to put both classes among both the fitting rows "
+        f"and the held-out rows (test_pct={test_pct!r})."
+    )
+    # scikit-learn holds out test_pct percent of the rows, rounded up, and
+    # refuses a class of 1 row or a side with fewer rows than classes.
+    n_held = math.ceil(test_pct / 100 * len(known))
+    if y.value_counts().min() < 2 or min(n_held, len(known) - n_held) < 2:
+        raise ValueError(too_few)
     positions = np.arange(len(known))
-    return train_test_split(positions, test_size=test_pct / 100, stratify=known[target], random_state=seed)
+    fit_rows, held_rows = train_test_split(positions, test_size=test_pct / 100, stratify=y, random_state=seed)
+    # Its rounding can still leave a rare class's rows all on one side.
+    if y.iloc[fit_rows].nunique() < 2 or y.iloc[held_rows].nunique() < 2:
+        raise ValueError(too_few)
+    return [fit_rows, held_rows]
 
 
 def _tree_inputs(known: pd.DataFrame, features: list[str], n_levels: int) -> dict[str, np.ndarray]:
@@ -417,7 +436,8 @@ def top_feature_pairs(
 
     ``test_pct`` percent of the rows are held out, chosen at random with
     ``seed``, each class keeping its share; the rest are the fitting rows.
-    One scikit-learn decision tree is fitted for every pair of features
+    Too few rows to put both classes among both (such as a class with a
+    single row) raise a ValueError naming the target. One scikit-learn decision tree is fitted for every pair of features
     and one for each feature alone, all at most ``max_depth`` deep, on the
     same fitting rows, with no leaf smaller than 1% of them. Each tree is
     scored by its AUC on the held-out rows, each row scored by the share

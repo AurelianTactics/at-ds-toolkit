@@ -294,6 +294,26 @@ def test_quick_importance_says_a_model_needs_both_classes(planted_pd, churned):
         modelling.quick_importance(df, "churned")
 
 
+# Too few rows to put a row of each class among both the fitting rows and
+# the held-out rows: n_positive rows are churned, and test_pct are held out.
+# - 1 churned row cannot be on both sides.
+# - 2 churned rows of 600 with 1% held out: the 6 held-out rows are all 0.
+# - 0.1% of 600 rows is 1 held-out row, too few for both classes.
+TOO_FEW_ROWS = pytest.mark.parametrize("n_positive, test_pct", [(1, 30), (2, 1), (300, 0.1)])
+TOO_FEW_ROWS_MESSAGE = (
+    "Target 'churned' has too few rows to put both classes among both the fitting rows "
+    "and the held-out rows"
+)
+
+
+@TOO_FEW_ROWS
+def test_quick_importance_says_when_there_are_too_few_rows_to_hold_out(planted_pd, n_positive, test_pct):
+    df = planted_pd.assign(churned=[1] * n_positive + [0] * (len(planted_pd) - n_positive))
+
+    with pytest.raises(ValueError, match=TOO_FEW_ROWS_MESSAGE):
+        modelling.quick_importance(df, "churned", test_pct=test_pct)
+
+
 @pytest.mark.parametrize(
     "target, columns, message",
     [
@@ -451,6 +471,15 @@ def test_top_feature_pairs_says_a_model_needs_both_classes(planted_pair_pd):
 
     with pytest.raises(ValueError, match="Target 'churned' has a single class: a model needs both classes"):
         modelling.top_feature_pairs(df, "churned")
+
+
+@TOO_FEW_ROWS
+def test_top_feature_pairs_says_when_there_are_too_few_rows_to_hold_out(planted_pair_pd, n_positive, test_pct):
+    df = planted_pair_pd.head(600)
+    df = df.assign(churned=[1] * n_positive + [0] * (len(df) - n_positive))
+
+    with pytest.raises(ValueError, match=TOO_FEW_ROWS_MESSAGE):
+        modelling.top_feature_pairs(df, "churned", test_pct=test_pct)
 
 
 @pytest.mark.parametrize(
