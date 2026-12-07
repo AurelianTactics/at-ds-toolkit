@@ -233,6 +233,16 @@ def test_no_text_df_is_downcast_as_it_is_made_only_when_the_setting_is_true(note
     assert len(downcast_calls) == 1
 
 
+@pytest.mark.parametrize("notebook_name", [name for name, _ in NOTEBOOKS])
+def test_model_df_drops_the_key_and_date_columns_named_or_guessed(notebook_name):
+    # key_columns and date_column hold the settings, named or guessed;
+    # date_columns names every guessed date column.
+    trees = code_cell_trees(NOTEBOOKS_DIR / notebook_name)
+    [cell] = [tree for tree in trees if "model_df" in assignments(tree)]
+
+    assert {"key_columns", "date_column", "date_columns"} <= names_in(cell)
+
+
 @pytest.mark.parametrize("notebook_name", ["pandas_demo.ipynb", "polars_demo.ipynb"])
 @pytest.mark.parametrize("function", ["top_correlations", "plot_correlation_heatmap"])
 def test_demo_notebook_calls_the_correlation_functions_with_spearman_too(notebook_name, function):
