@@ -1,4 +1,4 @@
-"""Overview of a pandas DataFrame: its size, column types, duplicate rows and duplicate keys."""
+"""Overview of a pandas DataFrame: its size, column types, duplicate rows, duplicate keys and column kinds."""
 
 import pandas as pd
 from IPython.display import display
@@ -57,3 +57,54 @@ def duplicate_keys(df: pd.DataFrame, columns: list[str], top_n: int = 10) -> pd.
         print(f"Rows left out for a missing key value: {n_left_out}")
     display(_display_form(table))
     return table
+
+
+def guess_column_kinds(df: pd.DataFrame, min_words: int = 8, min_distinct_pct: float = 95) -> pd.DataFrame:
+    """Display and return one guessed kind per column, with the reason for it.
+
+    Each column gets exactly one kind; the first rule that matches wins:
+
+    1. a date dtype is ``date``;
+    2. a string column whose non-missing values average ``min_words`` words
+       or more is ``text`` (words are the pieces between spaces);
+    3. an integer or string column whose distinct values number at least
+       ``min_distinct_pct`` percent of all rows is ``key`` (never on a
+       dataset with no rows);
+    4. an integer or float column is ``numeric``;
+    5. anything else is ``categorical``.
+
+    A string column is one whose non-missing values are all strings. An
+    integer column with missing values is stored by pandas as floats, so it
+    is never a key. Nothing in df is changed.
+
+    The table is indexed by column name, in column order: ``kind`` and
+    ``reason``, a short fixed phrase with the number behind the guess.
+
+    Displays the table (in display form, starting with a ``column`` column)
+    and returns it.
+    """
+    rows = [_guess_kind(df[name], len(df), min_words, min_distinct_pct) for name in df.columns]
+    table = pd.DataFrame(rows, index=df.columns, columns=["kind", "reason"])
+    display(_display_form(table))
+    return table
+
+
+def _guess_kind(
+    column: pd.Series, n_rows: int, min_words: int, min_distinct_pct: float
+) -> tuple[str, str]:
+    """Guess one column's kind by the rules of guess_column_kinds; return (kind, reason)."""
+    if pd.api.types.is_datetime64_any_dtype(column):
+        return "date", "date dtype"
+    is_string = pd.api.types.infer_dtype(column, skipna=True) == "string"
+    if is_string:
+        # A word is a run of characters that are not spaces; NaN when no value is present.
+        mean_words = column.dropna().str.count(r"\S+").mean()
+        if mean_words >= min_words:
+            return "text", f"values average {mean_words:.1f} words"
+    is_integer = pd.api.types.is_integer_dtype(column)
+    n_distinct = column.nunique()
+    if (is_string or is_integer) and n_rows > 0 and n_distinct * 100 >= min_distinct_pct * n_rows:
+        return "key", f"distinct values number {n_distinct / n_rows * 100:.1f}% of rows"
+    if is_integer or pd.api.types.is_float_dtype(column):
+        return "numeric", "integer or float dtype"
+    return "categorical", "no other kind fits"

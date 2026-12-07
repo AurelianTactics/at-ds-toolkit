@@ -6,7 +6,7 @@ import pandas as pd
 import pytest
 
 from at_ds_toolkit.eda import pandas_eda
-from data.overview import orders_by_customer, orders_by_customer_and_day
+from data.overview import kinds_guessed, orders_by_customer, orders_by_customer_and_day
 
 
 def non_missing_count(out, column):
@@ -145,3 +145,85 @@ def test_duplicate_keys_on_single_row(single_row_pd):
 def test_duplicate_keys_unknown_column_raises_naming_it(orders_pd):
     with pytest.raises(ValueError, match="'shop'"):
         pandas_eda.duplicate_keys(orders_pd, ["customer", "shop"])
+
+
+# --- guess_column_kinds ---
+
+
+def test_guess_column_kinds_gives_each_column_one_kind_and_its_reason(kinds_pd):
+    table = pandas_eda.guess_column_kinds(kinds_pd)
+
+    pd.testing.assert_frame_equal(table, kinds_guessed())
+
+
+def test_guess_column_kinds_takes_its_thresholds_as_arguments(kinds_pd):
+    table = pandas_eda.guess_column_kinds(kinds_pd, min_words=9, min_distinct_pct=90)
+
+    # 8 words is now too few: "summary" is categorical. "note" is still text.
+    assert table.loc["summary", "kind"] == "categorical"
+    assert table.loc["note", "kind"] == "text"
+    # 18 distinct values in 20 rows is now enough: "shop" and "store" are keys.
+    assert table.loc["shop"].tolist() == ["key", "distinct values number 90.0% of rows"]
+    assert table.loc["store"].tolist() == ["key", "distinct values number 90.0% of rows"]
+
+
+def test_guess_column_kinds_text_comes_before_key(kinds_pd):
+    # The 20 distinct notes are a key once 9 words are too few for text.
+    table = pandas_eda.guess_column_kinds(kinds_pd, min_words=10)
+
+    assert table.loc["note"].tolist() == ["key", "distinct values number 100.0% of rows"]
+
+
+def test_guess_column_kinds_counts_words_between_runs_of_spaces(spaced_pd):
+    table = pandas_eda.guess_column_kinds(spaced_pd, min_words=6)
+
+    assert table.loc["note"].tolist() == ["text", "values average 6.0 words"]
+
+
+def test_guess_column_kinds_integer_key_with_a_missing_value_is_numeric(key_with_a_gap_pd):
+    table = pandas_eda.guess_column_kinds(key_with_a_gap_pd)
+
+    assert table.loc["order"].tolist() == ["numeric", "integer or float dtype"]
+
+
+def test_guess_column_kinds_on_empty_dataframe_guesses_no_key_and_no_text(empty_pd):
+    table = pandas_eda.guess_column_kinds(empty_pd)
+
+    expected = pd.DataFrame(
+        {
+            "kind": ["categorical", "numeric", "numeric", "categorical", "categorical"],
+            "reason": ["no other kind fits", "integer or float dtype", "integer or float dtype"]
+            + ["no other kind fits"] * 2,
+        },
+        index=["name", "age", "fare", "survived", "notes"],
+    )
+    pd.testing.assert_frame_equal(table, expected)
+
+
+def test_guess_column_kinds_changes_nothing_in_the_data(kinds_pd):
+    before = kinds_pd.copy()
+
+    pandas_eda.guess_column_kinds(kinds_pd)
+
+    pd.testing.assert_frame_equal(kinds_pd, before)
+
+
+def test_guess_column_kinds_displays_the_table_with_a_column_column(
+    kinds_pd, every_column_printed, capsys
+):
+    pandas_eda.guess_column_kinds(kinds_pd)
+
+    out = capsys.readouterr().out
+    shown = kinds_guessed().rename_axis("column").reset_index()
+    assert out.strip() == shown.to_string().strip()
+
+
+def test_guess_column_kinds_on_the_demo_data_after_the_pii_screen(churn_pd):
+    screened = pandas_eda.screen_pii(churn_pd, ["full_name", "email", "phone", "dob", "contact"])
+
+    table = pandas_eda.guess_column_kinds(screened)
+
+    assert table.loc["support_note", "kind"] == "text"
+    assert table.loc["customer_id", "kind"] == "key"
+    assert table.loc["signup_date", "kind"] == "date"
+    assert table.loc["job_title", "kind"] == "categorical"

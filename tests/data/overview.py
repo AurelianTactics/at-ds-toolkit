@@ -3,6 +3,8 @@
 The empty and single-row frames in conftest.py are cut from PEOPLE.
 """
 
+from datetime import date
+
 import pandas as pd
 
 NAN = float("nan")
@@ -58,3 +60,66 @@ def orders_by_customer_and_day():
 # A numeric key whose order as text differs from its order as numbers:
 # 9, 10 and 2 each appear twice, 7 once. As text "10" < "2" < "9".
 CODES = {"code": [9, 10, 2, 9, 10, 7, 2]}
+
+
+# --- guess_column_kinds ------------------------------------------------------
+
+# Twenty orders, one column per kind and a column on each side of each
+# threshold (min_words=8, min_distinct_pct=95, so a key needs 19 distinct
+# values in its 20 rows). "joined" becomes a date column in conftest.py.
+EIGHT_WORDS = "the parcel came late and the box tore"  # 8 words
+SEVEN_WORDS = "the parcel came late and box tore"  # 7 words
+KINDS = {
+    # 19 distinct strings in 20 rows: 95% -> key.
+    "customer": [f"c{i:02d}" for i in range(19)] + ["c00"],
+    # 18 distinct strings in 20 rows: 90% -> categorical.
+    "shop": [f"s{i:02d}" for i in range(18)] + ["s00", "s01"],
+    # 19 distinct integers in 20 rows: 95% -> key.
+    "order": list(range(1, 20)) + [1],
+    # 18 distinct integers in 20 rows: 90% -> numeric.
+    "store": list(range(1, 19)) + [1, 2],
+    # 20 distinct floats: a float column is never a key -> numeric.
+    "price": [i + 0.5 for i in range(20)],
+    # 20 distinct dates -> date (a date column is never a key).
+    "joined": [date(2024, 1, 1 + i) for i in range(20)],
+    # 20 distinct notes of 9 words each ("order", its number, then 7 more):
+    # average 9.0 -> text, not key, since the text rule comes first.
+    "note": [f"order {i} arrived late and the box was torn" for i in range(20)],
+    # 8 words and 7 words in turn: average 7.5 -> categorical.
+    "remark": [EIGHT_WORDS, SEVEN_WORDS] * 10,
+    # 19 notes of 8 words and one missing value: the average of the
+    # non-missing values is 8.0 -> text. (Counting the missing value as
+    # 0 words would give 7.6.)
+    "summary": [EIGHT_WORDS] * 19 + [None],
+    # Booleans -> categorical.
+    "paid": [True, False] * 10,
+    # Every value missing -> categorical.
+    "blank": [None] * 20,
+}
+
+
+def kinds_guessed():
+    """The kinds of KINDS with the default thresholds, worked by hand above."""
+    rows = {
+        "customer": ("key", "distinct values number 95.0% of rows"),
+        "shop": ("categorical", "no other kind fits"),
+        "order": ("key", "distinct values number 95.0% of rows"),
+        "store": ("numeric", "integer or float dtype"),
+        "price": ("numeric", "integer or float dtype"),
+        "joined": ("date", "date dtype"),
+        "note": ("text", "values average 9.0 words"),
+        "remark": ("categorical", "no other kind fits"),
+        "summary": ("text", "values average 8.0 words"),
+        "paid": ("categorical", "no other kind fits"),
+        "blank": ("categorical", "no other kind fits"),
+    }
+    return pd.DataFrame.from_dict(rows, orient="index", columns=["kind", "reason"])
+
+
+# Words are the pieces between spaces: runs of spaces, and spaces at the
+# ends, make no empty words. 4 words and 8 words: average 6.0.
+SPACED = {"note": ["  one  two   three four  ", "five six seven eight nine ten eleven twelve"]}
+
+# An integer key with one missing value: pandas stores it as floats, so it
+# is numeric, not a key, though 19 of its 20 rows hold distinct values.
+KEY_WITH_A_GAP = {"order": list(range(1, 20)) + [None]}

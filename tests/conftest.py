@@ -24,7 +24,7 @@ from data.correlations import GAPS, RANKED  # noqa: E402
 from data.dates import NO_SIGNUPS, SIGNUP_TEXT, SIGNUP_TIMES, SIGNUPS  # noqa: E402
 from data.distributions import JOBS, WIDE  # noqa: E402
 from data.missing import SENTINELS  # noqa: E402
-from data.overview import CODES, ORDERS, PEOPLE  # noqa: E402
+from data.overview import CODES, KEY_WITH_A_GAP, KINDS, ORDERS, PEOPLE, SPACED  # noqa: E402
 from data.pii import (  # noqa: E402
     ALL_MISSING,
     BOTH_REASONS,
@@ -255,6 +255,38 @@ def codes_pd():
 @pytest.fixture
 def codes_pl():
     return pl.DataFrame(CODES)
+
+
+@pytest.fixture
+def kinds_pd():
+    """KINDS, with "joined" as pandas datetimes at midnight (pandas has no date dtype)."""
+    return pd.DataFrame(KINDS).astype({"joined": "datetime64[ns]"})
+
+
+@pytest.fixture
+def kinds_pl():
+    """KINDS, with "joined" a polars Date column and "blank" of polars' Null dtype."""
+    return pl.DataFrame(KINDS)
+
+
+@pytest.fixture
+def spaced_pd():
+    return pd.DataFrame(SPACED)
+
+
+@pytest.fixture
+def spaced_pl():
+    return pl.DataFrame(SPACED)
+
+
+@pytest.fixture
+def key_with_a_gap_pd():
+    return pd.DataFrame(KEY_WITH_A_GAP)
+
+
+@pytest.fixture
+def key_with_a_gap_pl():
+    return pl.DataFrame(KEY_WITH_A_GAP)
 
 
 # --- missing -----------------------------------------------------------------
