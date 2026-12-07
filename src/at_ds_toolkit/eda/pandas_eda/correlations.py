@@ -60,8 +60,8 @@ def plot_correlation_heatmap(
     cell. With nothing to plot, prints a one-line message and draws nothing.
 
     With ``cluster=True`` the columns are ordered so that columns that go
-    together sit side by side, and a group of redundant columns shows as a
-    block: scipy's hierarchical clustering with average linkage, on 1 minus
+    together sit side by side, and a group of columns that measure one
+    thing shows as a block: scipy's hierarchical clustering with average linkage, on 1 minus
     the absolute correlation (an undefined pair counts as no correlation).
     With ``cluster=False`` they are in dataset order. The values drawn are
     the same either way.

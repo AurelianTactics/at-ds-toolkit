@@ -182,7 +182,7 @@ def numbers_display():
 #   outlier, below the first quartile.
 # - "even": 1 to 8, as far below the mean as above it, so skew 0.
 #   25% 2.75, 75% 6.25, range 3.5, fences -2.5 and 11.5: no outliers.
-# - "spike": 1 to 7, then 30, one extreme value. The quartiles and fences
+# - "spike": 1 to 7, then 30, far above the rest. The quartiles and fences
 #   are those of "even", and 30 is above 11.5: 1 outlier.
 # - "on_fence": 1 to 7, then 11.5, exactly on the upper fence, which is
 #   not beyond it: no outliers.

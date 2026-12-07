@@ -323,7 +323,7 @@ def _rows_with_known_target(df: pd.DataFrame, target: str) -> pd.DataFrame:
 def _categorical_and_numeric_columns(df: pd.DataFrame) -> list[str]:
     """Name the columns that can be features or a segment, in column order.
 
-    These are the categorical and numeric columns; datetimes are left out.
+    These are the categorical and numeric columns; date columns are left out.
     """
     usable = _categorical_columns(df) + _numeric_columns(df)
     return [name for name in df.columns if name in usable]
@@ -333,7 +333,7 @@ def _target_features(df: pd.DataFrame, target: str, columns: list[str] | None) -
     """Name the features to show against target.
 
     By default, every categorical and numeric column other than target, in
-    column order; datetime columns are never features. With ``columns``,
+    column order; date columns are never features. With ``columns``,
     those features, after checking each is one of them.
     """
     features = [name for name in _categorical_and_numeric_columns(df) if name != target]
