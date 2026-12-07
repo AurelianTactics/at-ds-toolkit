@@ -23,7 +23,7 @@ from data import correlations, dates, missing, summaries, target, text  # noqa: 
 from data.correlations import GAPS, RANKED  # noqa: E402
 from data.dates import NO_SIGNUPS, SIGNUP_TEXT, SIGNUP_TIMES, SIGNUPS  # noqa: E402
 from data.distributions import JOBS, WIDE  # noqa: E402
-from data.missing import SENTINELS  # noqa: E402
+from data.missing import SENTINELS, TOGETHER  # noqa: E402
 from data.overview import CODES, ORDERS, PEOPLE  # noqa: E402
 from data.pii import (  # noqa: E402
     ALL_MISSING,
@@ -274,6 +274,28 @@ def sentinels_pl():
 def sentinels_display():
     """The missing summary of SENTINELS as displayed, worked by hand in data/missing.py."""
     return missing.sentinels_display()
+
+
+@pytest.fixture
+def together_pd():
+    return pd.DataFrame(TOGETHER)
+
+
+@pytest.fixture
+def together_pl():
+    return pl.DataFrame(TOGETHER)
+
+
+@pytest.fixture
+def together_with_sentinels():
+    """top_missing_together of TOGETHER with na_values=[-999], worked by hand in data/missing.py."""
+    return missing.together_with_sentinels()
+
+
+@pytest.fixture
+def together_without_sentinels():
+    """top_missing_together of TOGETHER without na_values, worked by hand in data/missing.py."""
+    return missing.together_without_sentinels()
 
 
 # --- summaries ---------------------------------------------------------------
