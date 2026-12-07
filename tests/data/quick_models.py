@@ -55,7 +55,7 @@ SLIVER = {
 }
 
 
-def splits(rows):
+def splits_table(rows):
     """A best single splits table from (feature, threshold, n_below,
     target_rate_below, n_above, target_rate_above, rate_gap, n_missing) rows."""
     table = pd.DataFrame(
@@ -84,9 +84,9 @@ def splits(rows):
     )
 
 
-def splits_splits():
+def splits_worked_by_hand():
     """SPLITS split against churned, worked by hand above."""
-    return splits(
+    return splits_table(
         [
             ("calls", 2.5, 4, 0.0, 4, 1.0, 1.0, 2),
             ("tenure", 5.5, 5, 0.8, 5, 0.0, 0.8, 0),

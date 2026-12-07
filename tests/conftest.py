@@ -1418,15 +1418,15 @@ def splits_pd():
 
 
 @pytest.fixture
-def splits_splits():
+def splits_worked_by_hand():
     """The best single splits of SPLITS against churned, worked by hand in data/quick_models.py."""
-    return quick_models.splits_splits()
+    return quick_models.splits_worked_by_hand()
 
 
 @pytest.fixture
-def splits():
+def make_splits_table():
     """Build an expected best single splits table from rows."""
-    return quick_models.splits
+    return quick_models.splits_table
 
 
 @pytest.fixture
