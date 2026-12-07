@@ -11,6 +11,7 @@ from .summaries import numeric_summary, categorical_summary, level_counts
 from .summaries import similar_levels
 from .correlations import top_correlations, plot_correlation_heatmap
 from .distributions import plot_numeric_distributions, plot_categorical_distributions
+from .dates import plot_counts_over_time
 from .target import (
     plot_numeric_by_target,
     plot_target_rate_by_segment,
@@ -32,6 +33,7 @@ __all__ = [
     "plot_correlation_heatmap",
     "plot_numeric_distributions",
     "plot_categorical_distributions",
+    "plot_counts_over_time",
     "plot_numeric_by_target",
     "target_rate_table",
     "target_rate_by_segment",

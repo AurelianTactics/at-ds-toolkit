@@ -48,10 +48,11 @@ src/at_ds_toolkit/eda/pandas_eda/       EDA package for pandas
     _helpers.py                         private helpers shared by several topic modules
     pii.py                              topic modules, in this order:
     overview.py                           pii, overview, missing, summaries,
-    missing.py                            correlations, distributions, target,
-    summaries.py                          text
+    missing.py                            correlations, distributions, dates,
+    summaries.py                          target, text
     correlations.py
     distributions.py
+    dates.py
     target.py
     text.py
 src/at_ds_toolkit/eda/polars_eda/       the same package for polars, with the same files
@@ -76,4 +77,4 @@ notebooks/eda/pandas_blank.ipynb        load your own data, name its PII columns
 notebooks/eda/polars_blank.ipynb        the same for polars
 ```
 
-Each notebook has one section per topic module, in the order above. The settings cell names the text columns in `text_columns` (`support_note` in the demos, `[]` in the blank notebooks). After the PII screen, `no_text_df` is the data without them, and every section but the text section runs on it, so a text column is not summarised or plotted as a categorical column.
+Each notebook has one section per topic module, in the order above. The settings cell names the text columns in `text_columns` (`support_note` in the demos, `[]` in the blank notebooks). After the PII screen, `no_text_df` is the data without them, and every section but the text section runs on it, so a text column is not summarised or plotted as a categorical column. The settings cell also names the date column for the dates section in `date_column` (`signup_date` in the demos, None in the blank notebooks, where the dates cell then skips itself).

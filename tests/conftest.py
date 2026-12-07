@@ -19,8 +19,9 @@ import pandas as pd  # noqa: E402
 import polars as pl  # noqa: E402
 import pytest  # noqa: E402
 
-from data import correlations, missing, summaries, target, text  # noqa: E402
+from data import correlations, dates, missing, summaries, target, text  # noqa: E402
 from data.correlations import GAPS, RANKED  # noqa: E402
+from data.dates import NO_SIGNUPS, SIGNUP_TEXT, SIGNUP_TIMES, SIGNUPS  # noqa: E402
 from data.distributions import JOBS, WIDE  # noqa: E402
 from data.missing import SENTINELS  # noqa: E402
 from data.overview import CODES, ORDERS, PEOPLE  # noqa: E402
@@ -592,6 +593,82 @@ def by_deck_display():
 def segment_table():
     """Build an expected target rate by segment table from segment names and hand-worked rows."""
     return target.segment_table
+
+
+# --- dates -------------------------------------------------------------------
+
+
+@pytest.fixture
+def signups_pd():
+    """SIGNUPS, with its dates as pandas datetimes at midnight (pandas has no date dtype)."""
+    return pd.DataFrame(SIGNUPS).astype({"signed_up": "datetime64[ns]", "renewed": "datetime64[ns]"})
+
+
+@pytest.fixture
+def signups_pl():
+    """SIGNUPS, with polars Date columns."""
+    return pl.DataFrame(SIGNUPS)
+
+
+@pytest.fixture
+def signup_times_pd():
+    return pd.DataFrame(SIGNUP_TIMES)
+
+
+@pytest.fixture
+def signup_times_pl():
+    return pl.DataFrame(SIGNUP_TIMES)
+
+
+@pytest.fixture
+def signup_text_pd():
+    return pd.DataFrame(SIGNUP_TEXT)
+
+
+@pytest.fixture
+def signup_text_pl():
+    return pl.DataFrame(SIGNUP_TEXT)
+
+
+@pytest.fixture
+def no_signups_pd():
+    """NO_SIGNUPS, with signed_up a date column of missing values."""
+    return pd.DataFrame(NO_SIGNUPS).astype({"signed_up": "datetime64[ns]"})
+
+
+@pytest.fixture
+def no_signups_pl():
+    """NO_SIGNUPS, with signed_up a date column of missing values."""
+    return pl.DataFrame(NO_SIGNUPS, schema_overrides={"signed_up": pl.Date})
+
+
+@pytest.fixture
+def counts_by_period():
+    """The counts of SIGNUPS for each period, worked by hand in data/dates.py."""
+    return {
+        "week": dates.signups_by_week(),
+        "month": dates.signups_by_month(),
+        "quarter": dates.signups_by_quarter(),
+        "year": dates.signups_by_year(),
+    }
+
+
+@pytest.fixture
+def signups_by_day_first_four():
+    """The first four rows of SIGNUPS by day, worked by hand in data/dates.py."""
+    return dates.signups_by_day_first_four()
+
+
+@pytest.fixture
+def signups_by_month_and_plan():
+    """SIGNUPS by month, split by plan with n_segments=1, worked by hand in data/dates.py."""
+    return dates.signups_by_month_and_plan()
+
+
+@pytest.fixture
+def no_rows_counts_table():
+    """The empty counts table without a segment, worked by hand in data/dates.py."""
+    return dates.no_rows_table()
 
 
 # --- text --------------------------------------------------------------------
