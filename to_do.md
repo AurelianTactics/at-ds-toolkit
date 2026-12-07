@@ -16,11 +16,29 @@
 4. Add a parity test that feeds the same data to both modules.
 5. Add a cell for it to `notebooks/eda_demo.ipynb`.
 
-* avird ideas
 * research and brainstorm other things
 
 ## Backlog
 * way for agent to take anonymized, and read and flag key thigns
 * possible NA but coded as a value (ie 0 when all the other numbers are in the 2000's)
 * when numeric should be considered more categorical ish
-* add in the avird stuff
+* from the avird EDA inventory (2026-12), not in EDA v4:
+  * tabular
+    * counts by hour of day
+    * target rate over time
+    * mutual information and KS in the feature ranking
+    * a small decision tree to find interactions
+  * text
+    * split the text functions by target or segment (for now, filter the rows first)
+    * each row's topic from `nmf_topics`, to cross with the target
+    * find PII inside text columns
+    * LDA topics
+    * word cloud (`wordcloud` is not in the Snowflake runtime)
+    * gensim topics (`gensim` is not in the Snowflake runtime)
+    * spaCy: tokens, entities, noun chunks, matchers (`spacy` is not in the Snowflake runtime)
+    * embeddings, then UMAP, clustering, nearest neighbours, BERTopic, KeyBERT (none in the Snowflake runtime)
+  * treatment (changes the data, so not EDA)
+    * fuzzy matching of near-duplicate levels (`rapidfuzz` is not in the Snowflake runtime)
+    * apply a mapping that consolidates levels
+  * modelling (its own pandas-only package beside `eda`)
+    * quick LightGBM and logistic fits, SHAP importance (`lightgbm` and `shap` are in the Snowflake runtime)
