@@ -214,6 +214,154 @@ def first_three_levels_display():
     )
 
 
+# --- cross_table -------------------------------------------------------------
+
+# Ten rows for the cross table, read with top_n=2 (and n_buckets=2 for "age").
+# - "colour": red 4, blue 2, then green and yellow, so (other) 2; missing 2.
+#   Levels: red, blue, (other), (missing).
+# - "size": S 4, M 3, then L and XL, so (other) 2; missing 1.
+#   Levels: S, M, (other), (missing).
+# - "age": 1 to 10, more than 2 values, so 2 equal-frequency buckets:
+#   (0.999, 5.5] holds rows 0-4 and (5.5, 10.0] holds rows 5-9.
+# - "joined": a date column, which cannot be crossed.
+#
+# Each row's (colour, size) levels:
+#   0 red S        5 (missing) M
+#   1 red M        6 blue (missing)
+#   2 blue S       7 red (other)
+#   3 red (other)  8 (other) S
+#   4 (other) S    9 (missing) M
+# Counted, colour down and size across (S, M, (other), (missing)):
+#   red        1 1 2 0   n 4
+#   blue       1 0 0 1   n 2
+#   (other)    2 0 0 0   n 2
+#   (missing)  0 2 0 0   n 2
+#   size total 4 3 2 1   n 10
+CROSS = {
+    "colour": ["red", "red", "blue", "red", "green", None, "blue", "red", "yellow", None],
+    "size": ["S", "M", "S", "L", "S", "M", None, "XL", "S", "M"],
+    "age": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+    "joined": [datetime(2024, 1, 1)] * 10,
+}
+
+COLOUR_LEVELS = ["red", "blue", "(other)", "(missing)"]
+SIZE_LEVELS = ["S", "M", "(other)", "(missing)"]
+
+
+def cross(row, columns, rows):
+    """Build an expected cross table from (level, n, cell, cell, ...) rows.
+
+    Indexed by the levels, with the index named row; ``n`` comes first, then
+    one column per name in columns.
+    """
+    index = pd.Index([level for level, *_ in rows], name=row)
+    return pd.DataFrame([cells for _, *cells in rows], index=index, columns=["n"] + columns)
+
+
+def colour_by_size_counts():
+    """The cross table of CROSS, colour down and size across, as counts (worked above)."""
+    return cross(
+        "colour",
+        SIZE_LEVELS,
+        [
+            ("red", 4, 1, 1, 2, 0),
+            ("blue", 2, 1, 0, 0, 1),
+            ("(other)", 2, 2, 0, 0, 0),
+            ("(missing)", 2, 0, 2, 0, 0),
+        ],
+    )
+
+
+def colour_by_size_row_pct():
+    """The cross table of CROSS, colour down and size across, as percents of each row's n.
+
+    Each count over its row's n: red 1, 1, 2, 0 of 4; blue 1, 0, 0, 1 of 2;
+    (other) 2 of 2 in S; (missing) 2 of 2 in M. Each row adds up to 100.
+    """
+    return cross(
+        "colour",
+        SIZE_LEVELS,
+        [
+            ("red", 4, 25.0, 25.0, 50.0, 0.0),
+            ("blue", 2, 50.0, 0.0, 0.0, 50.0),
+            ("(other)", 2, 100.0, 0.0, 0.0, 0.0),
+            ("(missing)", 2, 0.0, 100.0, 0.0, 0.0),
+        ],
+    )
+
+
+def colour_by_size_column_pct():
+    """The cross table of CROSS, colour down and size across, as percents of each size level's rows.
+
+    Each count over its column's total (S 4, M 3, (other) 2, (missing) 1):
+    S is 1, 1, 2, 0 of 4; M is 1 and 2 of 3; (other) is 2 of 2 for red;
+    (missing) is 1 of 1 for blue. Each column adds up to 100; n stays a count.
+    """
+    return cross(
+        "colour",
+        SIZE_LEVELS,
+        [
+            ("red", 4, 25.0, 100 / 3, 100.0, 0.0),
+            ("blue", 2, 25.0, 0.0, 0.0, 100.0),
+            ("(other)", 2, 50.0, 0.0, 0.0, 0.0),
+            ("(missing)", 2, 0.0, 200 / 3, 0.0, 0.0),
+        ],
+    )
+
+
+def colour_by_size_column_pct_display():
+    """colour_by_size_column_pct as displayed.
+
+    The colour levels move from the index into a ``colour`` column, and the
+    percents are rounded to 3 decimals: 1 of 3 is 33.333, 2 of 3 is 66.667.
+    """
+    return pd.DataFrame(
+        {
+            "colour": COLOUR_LEVELS,
+            "n": [4, 2, 2, 2],
+            "S": [25.0, 25.0, 50.0, 0.0],
+            "M": [33.333, 0.0, 0.0, 66.667],
+            "(other)": [100.0, 0.0, 0.0, 0.0],
+            "(missing)": [0.0, 100.0, 0.0, 0.0],
+        }
+    )
+
+
+def colour_by_size_all_pct():
+    """The cross table of CROSS, colour down and size across, as percents of all 10 rows.
+
+    Each count over 10: a count of 1 is 10, of 2 is 20. The whole table adds
+    up to 100; n stays a count.
+    """
+    return cross(
+        "colour",
+        SIZE_LEVELS,
+        [
+            ("red", 4, 10.0, 10.0, 20.0, 0.0),
+            ("blue", 2, 10.0, 0.0, 0.0, 10.0),
+            ("(other)", 2, 20.0, 0.0, 0.0, 0.0),
+            ("(missing)", 2, 0.0, 20.0, 0.0, 0.0),
+        ],
+    )
+
+
+def age_by_colour_counts():
+    """The cross table of CROSS, age in 2 buckets down and colour (top_n=2) across, as counts.
+
+    (0.999, 5.5] holds rows 0-4: red, red, blue, red, green, so red 3,
+    blue 1, (other) 1. (5.5, 10.0] holds rows 5-9: missing, blue, red,
+    yellow, missing, so red 1, blue 1, (other) 1, (missing) 2.
+    """
+    return cross(
+        "age",
+        COLOUR_LEVELS,
+        [
+            ("(0.999, 5.5]", 5, 3, 1, 1, 0),
+            ("(5.5, 10.0]", 5, 1, 1, 1, 2),
+        ],
+    )
+
+
 # --- similar_levels ----------------------------------------------------------
 
 # Fourteen rows for similar_levels. A level's shared form is its text
