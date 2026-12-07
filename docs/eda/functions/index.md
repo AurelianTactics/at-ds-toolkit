@@ -49,6 +49,7 @@ Each topic module has one page, with one entry per function: its signature, then
 
 ## [`target`](target.md)
 
+- [`target_summary`](target.md#target_summary): the rows of each class of the target, and the baseline target rate.
 - [`plot_numeric_by_target`](target.md#plot_numeric_by_target): a violin plot of each numeric feature per class of the target, and its mean and median per class.
 - [`target_rate_table`](target.md#target_rate_table): the target rate of each level of each feature.
 - [`target_rate_by_segment`](target.md#target_rate_by_segment): the target rate table, split by the levels of a segment.
