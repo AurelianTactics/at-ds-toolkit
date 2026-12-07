@@ -8,6 +8,7 @@ from .pii import screen_pii
 from .overview import overview, duplicate_keys
 from .missing import missing_summary
 from .summaries import numeric_summary, categorical_summary, level_counts
+from .summaries import similar_levels
 from .correlations import top_correlations, plot_correlation_heatmap
 from .distributions import plot_numeric_distributions, plot_categorical_distributions
 from .target import (
@@ -25,6 +26,7 @@ __all__ = [
     "numeric_summary",
     "categorical_summary",
     "level_counts",
+    "similar_levels",
     "top_correlations",
     "plot_correlation_heatmap",
     "plot_numeric_distributions",

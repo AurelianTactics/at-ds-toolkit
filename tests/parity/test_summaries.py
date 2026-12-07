@@ -105,3 +105,32 @@ def test_level_counts_parity_with_no_rows(levels_pd, levels_pl):
     table = polars_eda.level_counts(levels_pl.head(0))
 
     pd.testing.assert_frame_equal(table, expected)
+
+
+# --- similar_levels ----------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("frame", "options"),
+    [
+        ("similar", {}),  # a category column, a boolean column, an all-missing column
+        ("similar", {"columns": ["member", "notes"]}),  # nothing found
+        ("passengers", {}),
+        ("churn", {}),  # the demo notebooks' data: referral_source's levels are written several ways
+        ("churn", {"columns": ["referral_source"]}),
+    ],
+)
+def test_similar_levels_parity(frame, options, request):
+    expected = pandas_eda.similar_levels(request.getfixturevalue(f"{frame}_pd"), **options)
+
+    table = polars_eda.similar_levels(request.getfixturevalue(f"{frame}_pl"), **options)
+
+    pd.testing.assert_frame_equal(table, expected)
+
+
+def test_similar_levels_parity_with_no_rows(similar_pd, similar_pl):
+    expected = pandas_eda.similar_levels(similar_pd.head(0))
+
+    table = polars_eda.similar_levels(similar_pl.head(0))
+
+    pd.testing.assert_frame_equal(table, expected)
