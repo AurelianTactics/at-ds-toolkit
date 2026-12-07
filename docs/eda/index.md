@@ -37,7 +37,16 @@ A helper used by one topic module stays in that module. A helper used by several
 
 The demo notebooks run on `data/customer_churn.csv`: 5,000 synthetic customers with `churned` (0/1) as the target. It is messy on purpose: fake PII (`full_name`, `email`, `phone`, `dob`, and `contact`, a column of emails), a skewed `income` with a `-999` sentinel, `tenure_months`, a `job_title` with many long levels, `plan` with `""` sentinels, a boolean `autopay`, constant and near-constant columns, a `signup_date` date column, a key `customer_id` with a few duplicate keys, a `referral_source` whose levels are written several ways (case, spaces at the end, a dash or underscore for a space) with some missing values, a `support_note` text column (about 30% missing, a `none` sentinel, complaints about price, outages and cancelling more common among churned customers) and duplicate rows. Every person in it is made up, and `support_note` holds no names, emails or phone numbers.
 
-`customer_id`, `referral_source` and `support_note` come last and are drawn from a second seeded generator, so adding them changed none of the values of the columns before them.
+`customer_id`, `referral_source` and `support_note` come next and are drawn from a second seeded generator, so adding them changed none of the values of the columns before them.
+
+Six columns come last, added for EDA v5 so that its functions have something to find. They are drawn from a third seeded generator, so they too changed no earlier value:
+
+| Column | What it holds | What it is for |
+| --- | --- | --- |
+| `exit_survey_score` | A whole number from 1 to 5 for churned customers, missing for everyone else. | A feature that leaks the target: the leakage finding, a too-good `iv`, and a column that is mostly missing and has few distinct values. The demo notebooks leave it in so the leakage finding shows. |
+| `device_os`, `app_version` | `iOS` or `Android`, and an app version such as `5.1.0`, both missing in the same rows, about a fifth of them. | Two columns missing together, for `top_missing_together` and the missing together finding. |
+| `tenure_years` | `tenure_months` divided by 12, rounded to one decimal. | A near copy of `tenure_months`, for the strong correlation finding and the ordered correlation heatmap. |
+| `channel`, `offer` | `web` or `store`, and `discount` or `bundle`. The target rate is low (about 7%) where a discount meets the web or a bundle meets the store, and high (about 42%) in the other two cells. | Two features that say little alone (each scores a `cramers_v` under 0.05 in `rank_features`) and a lot together, for the by-segment target rate tables and the pair scan of the quick models spec. |
 
 The CSV is committed. To rebuild it, run `uv run python data/make_customer_churn.py`; it is seeded, so it writes the same CSV every time. pandas reads `""` as missing, so the pandas demo reads the CSV with `converters={"plan": str}` to keep `plan`'s sentinels.
 

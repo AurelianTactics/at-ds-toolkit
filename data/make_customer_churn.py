@@ -32,8 +32,25 @@ The mess, column by column:
   churned customers. It holds no names, emails or phone numbers;
 - 10 duplicate rows, which repeat their ``customer_id`` too.
 
-The last three columns are drawn from a second seeded generator, so adding
-them left the values of the columns before them as they were.
+``customer_id``, ``referral_source`` and ``support_note`` are drawn from a
+second seeded generator, so adding them left the values of the columns
+before them as they were.
+
+The columns added for EDA v5 come last, drawn from a third seeded
+generator for the same reason:
+
+- ``exit_survey_score``: 1 to 5 for churned customers and missing for the
+  rest, so it leaks the target, is mostly missing and has few distinct
+  values.
+- ``device_os`` and ``app_version``: missing in the same rows, about a
+  fifth of them, as if both came from a second source that some
+  customers are not in.
+- ``tenure_years``: ``tenure_months`` divided by 12, rounded to one
+  decimal, so it nearly copies ``tenure_months``.
+- ``channel`` (web or store) and ``offer`` (discount or bundle): churn is
+  low where a discount meets the web or a bundle meets the store, and high
+  in the other two cells. Each says little about churn alone and a lot
+  together.
 
 Missing values are written as empty fields.
 """
@@ -47,6 +64,7 @@ import numpy as np
 
 SEED = 2026
 ID_REFERRAL_NOTE_SEED = 2027
+EDA_V5_SEED = 2028
 N_UNIQUE_ROWS = 4990
 N_DUPLICATE_ROWS = 10
 
@@ -98,6 +116,12 @@ COMPLAINTS = [
     "asked how to cancel before the renewal",
     "wants to cancel the subscription",
 ]
+EXIT_SURVEY_SHARES = [0.35, 0.30, 0.20, 0.10, 0.05]  # of the scores 1 to 5
+
+DEVICE_OSES = ["iOS", "Android"]
+# Written with two dots, so neither pandas nor polars reads them as numbers.
+APP_VERSIONS = ["4.8.2", "5.0.1", "5.1.0", "5.2.3"]
+
 REQUESTS = [
     "asked how to update the billing details",
     "wanted help setting up autopay",
@@ -283,6 +307,60 @@ def with_id_referral_and_note(rng: np.random.Generator, rows: list[dict]) -> lis
     ]
 
 
+def exit_survey_scores(rng: np.random.Generator, churned: list[int]) -> list[int | None]:
+    """Make one exit survey score from 1 to 5 per churned customer, low scores the most common; missing for the rest."""
+    scores = rng.choice(np.arange(1, 6), len(churned), p=EXIT_SURVEY_SHARES)
+    return [int(score) if has_churned else None for score, has_churned in zip(scores, churned)]
+
+
+def devices(rng: np.random.Generator, n: int) -> tuple[list[str | None], list[str | None]]:
+    """Make n device systems and n app versions, both missing in the same rows, about 20% of them."""
+    oses = [str(value) for value in rng.choice(DEVICE_OSES, n)]
+    versions = [str(value) for value in rng.choice(APP_VERSIONS, n)]
+    missing = rng.random(n) < 0.2
+    oses = [None if gone else value for value, gone in zip(oses, missing)]
+    versions = [None if gone else value for value, gone in zip(versions, missing)]
+    return oses, versions
+
+
+def channels_and_offers(rng: np.random.Generator, churned: list[int]) -> tuple[list[str], list[str]]:
+    """Make one channel (web or store) and one offer (discount or bundle) per customer.
+
+    The channel is web or store with even chances. The offer is then picked
+    so that the customer lands in a high-churn cell (a bundle on the web, a
+    discount in the store) with chance 0.85 if churned and 0.35 if not. A
+    high-churn cell is as likely as a low one on either channel, so each
+    offer is too, for churned customers and the rest alike: alone, neither
+    column says much about churn; together, they say a lot.
+    """
+    channels = [str(value) for value in rng.choice(["web", "store"], len(churned))]
+    high_churn_cell = rng.random(len(churned)) < np.where(np.array(churned) == 1, 0.85, 0.35)
+    offers = [
+        ("bundle" if high else "discount") if channel == "web" else ("discount" if high else "bundle")
+        for channel, high in zip(channels, high_churn_cell)
+    ]
+    return channels, offers
+
+
+def with_eda_v5_columns(rng: np.random.Generator, rows: list[dict]) -> list[dict]:
+    """Return rows with the columns added for EDA v5 last, drawn from rng."""
+    scores = exit_survey_scores(rng, [row["churned"] for row in rows])
+    oses, versions = devices(rng, len(rows))
+    channels, offers = channels_and_offers(rng, [row["churned"] for row in rows])
+    return [
+        {
+            **row,
+            "exit_survey_score": score,
+            "device_os": os_,
+            "app_version": version,
+            "tenure_years": round(row["tenure_months"] / 12, 1),
+            "channel": channel,
+            "offer": offer,
+        }
+        for row, score, os_, version, channel, offer in zip(rows, scores, oses, versions, channels, offers)
+    ]
+
+
 def with_duplicates(rng: np.random.Generator, rows: list[dict], n_duplicates: int) -> list[dict]:
     """Return rows with n_duplicates copies of random rows put back in at random places."""
     copies = rng.choice(len(rows), n_duplicates, replace=False)
@@ -309,8 +387,11 @@ def main() -> None:
     # customer_id, referral_source and support_note come from a second generator, so the first one
     # makes the same draws as before they were added.
     id_referral_note_rng = np.random.default_rng(ID_REFERRAL_NOTE_SEED)
+    # The columns added for EDA v5 come from a third generator, for the same reason.
+    eda_v5_rng = np.random.default_rng(EDA_V5_SEED)
     rows = customer_rows(rng, N_UNIQUE_ROWS)
     rows = with_id_referral_and_note(id_referral_note_rng, rows)
+    rows = with_eda_v5_columns(eda_v5_rng, rows)
     rows = with_duplicates(rng, rows, N_DUPLICATE_ROWS)
     write_csv(rows, path)
 
