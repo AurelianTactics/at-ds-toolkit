@@ -51,6 +51,13 @@ def test_demo_data_has_every_listed_column(churn_pd):
     assert set(listed) <= set(churn_pd.columns)
 
 
+def test_the_three_newest_columns_come_last_in_order(churn_pd, churn_pl):
+    newest = ["customer_id", "referral_source", "support_note"]
+
+    assert list(churn_pd.columns[-3:]) == newest
+    assert churn_pl.columns[-3:] == newest
+
+
 def test_income_uses_minus_999_as_a_sentinel(churn_pd, churn_pl):
     assert (churn_pd["income"] == -999).sum() > 0
     assert (churn_pl["income"] == -999).sum() > 0
