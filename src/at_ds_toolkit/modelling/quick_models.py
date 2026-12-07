@@ -33,6 +33,11 @@ def _check_both_classes(known: pd.DataFrame, target: str) -> None:
         raise ValueError(f"Target {target!r} has a single class: a model needs both classes.")
 
 
+def _in_dataset_order(df: pd.DataFrame, names: list[str]) -> list[str]:
+    """Return names in the order of df's columns, whatever the order they were given in."""
+    return [name for name in df.columns if name in names]
+
+
 def _best_split(known: pd.DataFrame, target: str, name: str, min_rows_pct: float) -> dict:
     """One row of best_single_splits' table for the feature name, keyed by column.
 
@@ -81,7 +86,8 @@ def best_single_splits(
     raises a ValueError), with rows with a missing target left out. A
     target with a single class raises a ValueError. The features are the
     numeric columns other than the target, or only the named ``columns``
-    (each must be one of them); categorical and date columns are left out.
+    (each must be one of them), in the dataset's column order whatever the
+    order named; categorical and date columns are left out.
 
     For each feature, a scikit-learn decision tree of depth 1 (one cut, by
     Gini impurity) is fitted on all the rows where the feature is present,
@@ -107,16 +113,17 @@ def best_single_splits(
 
     A feature with a single value, too few rows to give each side its
     share, or values in the rows of one class only, has no cut: every
-    value but ``feature`` and ``n_missing`` is missing. Rows are ordered by ``rate_gap``, largest first, ties in
-    column order, features with no cut last. Displays the table rounded to
-    3 decimals; returns it at full precision.
+    value but ``feature`` and ``n_missing`` is missing. Rows are ordered
+    by ``rate_gap``, largest first, ties in the dataset's column order,
+    features with no cut last. Displays the table rounded to 3 decimals;
+    returns it at full precision.
     """
     _check_target(df, target)
     known = _rows_with_known_target(df, target)
     _check_both_classes(known, target)
     if not 0 < min_rows_pct <= 50:
         raise ValueError(f"min_rows_pct must be above 0 and at most 50, not {min_rows_pct!r}.")
-    features = _numeric_features(df, target, columns)
+    features = _in_dataset_order(df, _numeric_features(df, target, columns))
     rows = [_best_split(known, target, name, min_rows_pct) for name in features]
     table = pd.DataFrame(
         rows,
@@ -218,7 +225,8 @@ def quick_importance(
     with a missing target left out. A target with a single class raises a
     ValueError. The features are the categorical and numeric columns other
     than the target, or only the named ``columns`` (each must be one of
-    them); date columns are never features. A categorical feature is its
+    them), in the dataset's column order whatever the order named; date
+    columns are never features. A categorical feature is its
     ``n_levels`` most frequent levels, then (other), by the level rules of
     the target rate tables, and goes to LightGBM as a category. Missing
     values stay missing; LightGBM handles them. A feature named
@@ -254,7 +262,7 @@ def quick_importance(
       shuffles
 
     Rows are ordered by ``auc_drop``, largest first; ties keep the
-    features' column order (the order given in ``columns``), with
+    dataset's column order (whatever the order named in ``columns``), with
     ``(random noise)`` last among them. The same data and seed give the
     same table. Displays the table rounded to 3 decimals; returns it at
     full precision.
@@ -262,7 +270,7 @@ def quick_importance(
     _check_target(df, target)
     known = _rows_with_known_target(df, target)
     _check_both_classes(known, target)
-    features = _target_features(df, target, columns)
+    features = _in_dataset_order(df, _target_features(df, target, columns))
     model = _lightgbm_model(method, seed)
     x = _lightgbm_features(known, features, n_levels)
     x["(random noise)"] = np.random.default_rng(seed).normal(size=len(x))
@@ -432,13 +440,15 @@ def top_feature_pairs(
     with a missing target left out. A target with a single class raises a
     ValueError. The features are the categorical and numeric columns other
     than the target, or only the named ``columns`` (each must be one of
-    them); date columns are never features.
+    them), in the dataset's column order whatever the order named; date
+    columns are never features.
 
     ``test_pct`` percent of the rows are held out, chosen at random with
     ``seed``, each class keeping its share; the rest are the fitting rows.
     Too few rows to put both classes among both (such as a class with a
-    single row) raise a ValueError naming the target. One scikit-learn decision tree is fitted for every pair of features
-    and one for each feature alone, all at most ``max_depth`` deep, on the
+    single row) raise a ValueError naming the target. One scikit-learn
+    decision tree is fitted for every pair of features and one for each
+    feature alone, all at most ``max_depth`` deep, on the
     same fitting rows, with no leaf smaller than 1% of them. Each tree is
     scored by its AUC on the held-out rows, each row scored by the share
     of the positive class in the leaf it falls in.
@@ -455,13 +465,14 @@ def top_feature_pairs(
 
     One row per pair, with a plain 0..n index:
 
-    - ``feature_a`` and ``feature_b``: the two features, in column order
+    - ``feature_a`` and ``feature_b``: the two features, in the
+      dataset's column order
     - ``auc``: the AUC of the pair's tree
     - ``auc_a`` and ``auc_b``: the AUC of the tree on each feature alone
     - ``auc_gain``: ``auc`` minus the larger of ``auc_a`` and ``auc_b``
 
-    Rows are ordered by ``auc_gain``, largest first, ties in column order,
-    and only the first ``top_n`` are kept. Fewer than two features give an
+    Rows are ordered by ``auc_gain``, largest first, ties in the dataset's
+    column order, and only the first ``top_n`` are kept. Fewer than two features give an
     empty table. The same data and ``seed`` give the same table; no tree
     is kept. Displays the table rounded to 3 decimals; returns it at full
     precision.
@@ -469,7 +480,7 @@ def top_feature_pairs(
     _check_target(df, target)
     known = _rows_with_known_target(df, target)
     _check_both_classes(known, target)
-    features = _target_features(df, target, columns)
+    features = _in_dataset_order(df, _target_features(df, target, columns))
     rows = []
     if len(features) >= 2:
         rows = _scan_pairs(known, target, features, max_depth, max_features, n_levels, test_pct, seed)

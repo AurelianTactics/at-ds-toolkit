@@ -87,16 +87,17 @@ def test_best_single_splits_leaves_a_feature_with_no_values_uncut(splits_pd, mak
     pd.testing.assert_frame_equal(table, make_splits_table([("empty", nan, nan, nan, nan, nan, nan, 10)]))
 
 
-def test_best_single_splits_keeps_column_order_on_ties(splits_pd):
-    # calls_again and calls cut the same rows; the order given is kept on the
-    # tie, and the features with no cut come last in the order given.
+def test_best_single_splits_keeps_dataset_order_on_ties(splits_pd):
+    # calls_again and calls cut the same rows; on the tie they keep the
+    # dataset's column order, not the order named, and so do the features
+    # with no cut, last.
     df = splits_pd.assign(calls_again=splits_pd["calls"], flat_again=3)
 
     table = modelling.best_single_splits(
-        df, "churned", columns=["flat", "calls_again", "tenure", "flat_again", "calls"]
+        df, "churned", columns=["flat_again", "calls_again", "tenure", "flat", "calls"]
     )
 
-    assert list(table["feature"]) == ["calls_again", "calls", "tenure", "flat", "flat_again"]
+    assert list(table["feature"]) == ["calls", "calls_again", "tenure", "flat", "flat_again"]
 
 
 def test_best_single_splits_takes_a_true_false_target(splits_pd, splits_worked_by_hand):
@@ -195,15 +196,15 @@ def test_quick_importance_warns_of_leakage_when_a_feature_holds_the_target(plant
     assert table.loc[0, "feature"] == "answer"
 
 
-def test_quick_importance_keeps_column_order_on_ties_with_random_noise_last(planted_pd):
+def test_quick_importance_keeps_dataset_order_on_ties_with_random_noise_last(planted_pd):
     # With the answer in the model, shuffling any other feature leaves the
     # held-out AUC at 1, so every other drop is exactly 0: they keep the
-    # order given, with (random noise) last.
+    # dataset's column order, not the order named, with (random noise) last.
     df = planted_pd.assign(answer=planted_pd["churned"])
 
     table = modelling.quick_importance(df, "churned", columns=["spend", "answer", "tenure", "plan"])
 
-    assert list(table["feature"]) == ["answer", "spend", "tenure", "plan", "(random noise)"]
+    assert list(table["feature"]) == ["answer", "tenure", "plan", "spend", "(random noise)"]
     assert list(table["auc_drop"].iloc[1:]) == [0.0] * 4
 
 
@@ -421,10 +422,23 @@ def test_top_feature_pairs_scans_every_pair_at_max_features(planted_pair_pd, cap
     assert len(table) == 6
 
 
-def test_top_feature_pairs_takes_named_columns_in_the_order_given(planted_pair_pd):
+def test_top_feature_pairs_puts_named_columns_in_dataset_order(planted_pair_pd):
+    # colour comes before size in the dataset, whatever the order named.
     table = modelling.top_feature_pairs(planted_pair_pd, "churned", columns=["size", "colour"])
 
-    assert list(zip(table["feature_a"], table["feature_b"])) == [("size", "colour")]
+    assert list(zip(table["feature_a"], table["feature_b"])) == [("colour", "size")]
+
+
+def test_top_feature_pairs_keeps_dataset_order_on_ties(planted_pair_pd):
+    # noise_2 and noise_3 are constant: no tree splits on them, so every pair
+    # of noise_1, noise_2 and noise_3 gains exactly 0 over noise_1 alone.
+    df = planted_pair_pd.assign(noise_1=planted_pair_pd["noise"], noise_2=1.0, noise_3=1.0)
+
+    table = modelling.top_feature_pairs(df, "churned", columns=["noise_3", "noise_1", "noise_2"])
+
+    pairs = list(zip(table["feature_a"], table["feature_b"]))
+    assert pairs == [("noise_1", "noise_2"), ("noise_1", "noise_3"), ("noise_2", "noise_3")]
+    assert list(table["auc_gain"]) == [0.0] * 3
 
 
 def test_top_feature_pairs_handles_missing_values_and_many_levels(planted_pair_pd):
