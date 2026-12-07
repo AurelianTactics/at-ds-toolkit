@@ -1,5 +1,7 @@
 """Hand-built data for the text function tests, with expected values."""
 
+import math
+
 import pandas as pd
 
 NAN = float("nan")
@@ -84,3 +86,209 @@ def notes_lengths_display():
             "words_max": [3.0, 3.0, NAN],
         }
     )
+
+
+# --- top_ngrams --------------------------------------------------------------
+
+# Six rows. Words are lowercased runs of two or more letters or digits, so
+# "a" is no word and "Slow," is "slow". Stop words go before n-grams are
+# formed. scikit-learn's English stop words include "the", "was", "again",
+# "a" and "and"; none of the other words here is one.
+# - "review": five non-missing values.
+#   1. "Slow, slow slow delivery!": slow slow slow delivery
+#   2. "The delivery was late": delivery late ("the" and "was" are stop words)
+#   3. missing
+#   4. "late again": late ("again" is a stop word)
+#   5. "a": no words
+#   6. "Delivery fine": delivery fine
+# - "tag": only stop words, so no words are left.
+# - "reply": missing in every row.
+# - "topic": two non-missing values, "price" and "price outage".
+# - "score": integers, not strings, so it is not a text column.
+REVIEWS = {
+    "review": ["Slow, slow slow delivery!", "The delivery was late", None, "late again", "a", "Delivery fine"],
+    "tag": ["the", None, "and", None, None, None],
+    "reply": [None] * 6,
+    "topic": ["price", None, None, "price outage", None, None],
+    "score": [1, 2, 3, 4, 5, 6],
+}
+
+
+def ngram_table(rows):
+    """Build a top_ngrams table from (column, ngram, n, pct_rows) rows, with a plain 0..n index."""
+    table = pd.DataFrame(rows, columns=["column", "ngram", "n", "pct_rows"])
+    return table.astype({"column": "object", "ngram": "object", "n": "int64", "pct_rows": "float64"})
+
+
+def review_words():
+    """The single words of REVIEWS' "review", English stop words removed, worked by hand above.
+
+    Of the 5 non-missing rows: "delivery" 3 times, in rows 1, 2 and 6 (60%);
+    "slow" 3 times, all in row 1 (20%); "late" twice, in rows 2 and 4
+    (40%); "fine" once, in row 6 (20%). "delivery" and "slow" tie on 3, so
+    "delivery" comes first: it sorts first as text.
+    """
+    return ngram_table(
+        [
+            ("review", "delivery", 3, 60.0),
+            ("review", "slow", 3, 20.0),
+            ("review", "late", 2, 40.0),
+            ("review", "fine", 1, 20.0),
+        ]
+    )
+
+
+def review_pairs():
+    """The pairs of words (n=2) of REVIEWS' "review", English stop words removed first.
+
+    Row 1 gives "slow slow" twice and "slow delivery"; row 2, with "the" and
+    "was" gone, gives "delivery late"; row 6 gives "delivery fine". Rows 4
+    and 5 have fewer than two words left. "slow slow" is 2 times in 1 row of
+    5 (20%); the other three tie on 1 and come in the order they sort.
+    """
+    return ngram_table(
+        [
+            ("review", "slow slow", 2, 20.0),
+            ("review", "delivery fine", 1, 20.0),
+            ("review", "delivery late", 1, 20.0),
+            ("review", "slow delivery", 1, 20.0),
+        ]
+    )
+
+
+def review_words_with_stop_words():
+    """The single words of REVIEWS' "review" with stop_words=None: every word is kept.
+
+    As in review_words, plus "again" (row 4), "the" and "was" (row 2), each
+    once in 1 row of 5. "a" is still no word: it has one letter.
+    """
+    return ngram_table(
+        [
+            ("review", "delivery", 3, 60.0),
+            ("review", "slow", 3, 20.0),
+            ("review", "late", 2, 40.0),
+            ("review", "again", 1, 20.0),
+            ("review", "fine", 1, 20.0),
+            ("review", "the", 1, 20.0),
+            ("review", "was", 1, 20.0),
+        ]
+    )
+
+
+def review_words_without_slow_and_the():
+    """The single words of REVIEWS' "review" with stop_words=["slow", "the"]: only those two go."""
+    return ngram_table(
+        [
+            ("review", "delivery", 3, 60.0),
+            ("review", "late", 2, 40.0),
+            ("review", "again", 1, 20.0),
+            ("review", "fine", 1, 20.0),
+            ("review", "was", 1, 20.0),
+        ]
+    )
+
+
+def reviews_words_top_2():
+    """The top 2 single words of each of REVIEWS' "review", "tag", "reply" and "topic", in one table.
+
+    "review" keeps "delivery" and "slow" (see review_words). "tag" holds only
+    stop words and "reply" no values, so they add no rows. "topic" has 2
+    non-missing rows: "price" twice (100%), "outage" once (50%).
+    """
+    return ngram_table(
+        [
+            ("review", "delivery", 3, 60.0),
+            ("review", "slow", 3, 20.0),
+            ("topic", "price", 2, 100.0),
+            ("topic", "outage", 1, 50.0),
+        ]
+    )
+
+
+# Three rows, so each percent of rows is a third or two.
+THIRDS = {"note": ["price", "price outage", "late"]}
+
+
+def thirds_words_display():
+    """The single words of THIRDS' "note" as displayed, rounded to 3 decimals.
+
+    "price" is in 2 rows of 3 (66.667%); "late" and "outage" in 1 (33.333%).
+    """
+    return ngram_table(
+        [
+            ("note", "price", 2, 66.667),
+            ("note", "late", 1, 33.333),
+            ("note", "outage", 1, 33.333),
+        ]
+    )
+
+
+def many_notes(n_rows):
+    """Make a dict of n_rows notes, "note", for the polars max_rows tests.
+
+    Row i reads "word<i mod 37> other<i mod 11>", so the counts of a random
+    sample of rows differ from those of all rows.
+    """
+    return {"note": [f"word{i % 37} other{i % 11}" for i in range(n_rows)]}
+
+
+# --- top_tfidf ---------------------------------------------------------------
+
+# Four rows: "red red blue", "blue green", a missing value and "the", which
+# has no words once the stop word goes. So 3 non-missing rows.
+COLOURS = {"note": ["red red blue", "blue green", None, "the"]}
+
+
+def tfidf_table(rows):
+    """Build a top_tfidf table from (column, ngram, tfidf_mean) rows, with a plain 0..n index."""
+    table = pd.DataFrame(rows, columns=["column", "ngram", "tfidf_mean"])
+    return table.astype({"column": "object", "ngram": "object", "tfidf_mean": "float64"})
+
+
+def colours_tfidf():
+    """The mean TF-IDF weight of each word of COLOURS' "note", worked by hand.
+
+    scikit-learn's default TF-IDF weight of a word in a row is its count in
+    the row times its idf, ln((1 + rows) / (1 + rows with the word)) + 1,
+    then each row's weights are scaled to a length of 1 (divided by the
+    square root of their sum of squares). There are 3 rows:
+    - idf: red and green are in 1 row, 1 + ln(4 / 2); blue in 2, 1 + ln(4 / 3).
+    - row 1: red 2 * idf(red), blue idf(blue), scaled.
+    - row 2: blue idf(blue), green idf(green), scaled.
+    - row 3 ("the"): no words, every weight 0.
+    The mean of each word is its sum over the 3 rows over 3: blue 0.320,
+    red 0.312, green 0.265. Blue comes first though red appears more often.
+    """
+    idf_once = 1 + math.log(4 / 2)
+    idf_twice = 1 + math.log(4 / 3)
+    row_1 = math.hypot(2 * idf_once, idf_twice)
+    row_2 = math.hypot(idf_twice, idf_once)
+    return tfidf_table(
+        [
+            ("note", "blue", (idf_twice / row_1 + idf_twice / row_2) / 3),
+            ("note", "red", 2 * idf_once / row_1 / 3),
+            ("note", "green", idf_once / row_2 / 3),
+        ]
+    )
+
+
+# Two rows: "dog cat" and "bird". Every word is in 1 row of 2, so all have
+# the same idf. Row 1 scales cat and dog to 1 / sqrt(2) each; row 2 scales
+# bird to 1. Means over 2 rows: bird 0.5, cat and dog 1 / (2 * sqrt(2)) each.
+PETS = {"note": ["dog cat", "bird"]}
+
+
+def pets_tfidf():
+    """The mean TF-IDF weights of PETS' "note": cat and dog tie, and cat sorts first."""
+    return tfidf_table(
+        [
+            ("note", "bird", 0.5),
+            ("note", "cat", 1 / (2 * math.sqrt(2))),
+            ("note", "dog", 1 / (2 * math.sqrt(2))),
+        ]
+    )
+
+
+def pets_tfidf_display():
+    """The mean TF-IDF weights of PETS' "note" as displayed, rounded to 3 decimals."""
+    return tfidf_table([("note", "bird", 0.5), ("note", "cat", 0.354), ("note", "dog", 0.354)])

@@ -21,6 +21,7 @@ from .target import (
     rank_features,
 )
 from .text import text_length_summary
+from .text import top_ngrams, top_tfidf
 
 __all__ = [
     "screen_pii",
@@ -43,4 +44,6 @@ __all__ = [
     "plot_target_rate_by_segment",
     "rank_features",
     "text_length_summary",
+    "top_ngrams",
+    "top_tfidf",
 ]
