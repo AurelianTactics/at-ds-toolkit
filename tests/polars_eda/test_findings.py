@@ -69,3 +69,20 @@ def test_findings_sentinels_replace_the_default_list(planted_sentinels_pl, findi
 
     expected = findings_table([("plan", "possible sentinel", "value 'n/a' in 1 of 12 rows (8.3%)")])
     pd.testing.assert_frame_equal(table, expected)
+
+
+# --- few distinct values -----------------------------------------------------
+
+
+def test_findings_names_a_numeric_column_with_3_to_10_distinct_values_with_the_line_to_treat_it_as_categorical(
+    few_distinct_pl, few_distinct_found
+):
+    table = polars_eda.findings(few_distinct_pl)
+
+    pd.testing.assert_frame_equal(table, few_distinct_found("polars"))
+
+
+def test_findings_max_distinct_moves_the_threshold(few_distinct_pl):
+    table = polars_eda.findings(few_distinct_pl, max_distinct=9)
+
+    assert table["column"].tolist() == ["rating"]

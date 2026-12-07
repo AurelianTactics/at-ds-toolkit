@@ -23,7 +23,8 @@ from data import correlations, dates, findings, missing, summaries, target, text
 from data.correlations import GAPS, RANKED  # noqa: E402
 from data.dates import NO_SIGNUPS, SIGNUP_TEXT, SIGNUP_TIMES, SIGNUPS  # noqa: E402
 from data.distributions import JOBS, WIDE  # noqa: E402
-from data.findings import CONSTANT, MOSTLY_MISSING, NEAR_CONSTANT, PLANTED_SENTINELS  # noqa: E402
+from data.findings import CONSTANT, FEW_DISTINCT, MOSTLY_MISSING, NEAR_CONSTANT  # noqa: E402
+from data.findings import PLANTED_SENTINELS  # noqa: E402
 from data.missing import SENTINELS  # noqa: E402
 from data.overview import CODES, ORDERS, PEOPLE  # noqa: E402
 from data.pii import (  # noqa: E402
@@ -325,6 +326,22 @@ def planted_sentinels_pl():
 def planted_sentinels_found():
     """The findings of PLANTED_SENTINELS, worked by hand in data/findings.py."""
     return findings.planted_sentinels_found()
+
+
+@pytest.fixture
+def few_distinct_pd():
+    return pd.DataFrame(FEW_DISTINCT)
+
+
+@pytest.fixture
+def few_distinct_pl():
+    return pl.DataFrame(FEW_DISTINCT)
+
+
+@pytest.fixture
+def few_distinct_found():
+    """Build the findings of FEW_DISTINCT for "pandas" or "polars", worked by hand in data/findings.py."""
+    return findings.few_distinct_found
 
 
 @pytest.fixture

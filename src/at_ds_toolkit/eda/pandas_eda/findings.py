@@ -33,6 +33,7 @@ def findings(
     rows += _near_constant(df, near_constant_pct)
     rows += _mostly_missing(df, mostly_missing_pct)
     rows += _possible_sentinels(df, sentinels)
+    rows += _few_distinct_values(df, max_distinct)
     table = pd.DataFrame(rows, columns=["column", "check", "detail"], dtype="object")
     display(table)
     return table
@@ -103,6 +104,22 @@ def _possible_sentinels(df: pd.DataFrame, sentinels: list) -> list[tuple]:
             continue
         for value, n in _top_counts(found, len(found)).items():
             rows.append((name, "possible sentinel", f"value {_value_text(value)} {_rows_text(n, len(df))}"))
+    return rows
+
+
+def _few_distinct_values(df: pd.DataFrame, max_distinct: int) -> list[tuple]:
+    """The few distinct values findings: numeric columns with 3 to max_distinct distinct values.
+
+    The detail gives the pandas line that would make the column a category
+    column, which every other function treats as categorical.
+    """
+    rows = []
+    for name in _numeric_columns(df):
+        n_distinct = df[name].nunique()
+        if 3 <= n_distinct <= max_distinct:
+            line = f'df["{name}"] = df["{name}"].astype("category")'
+            detail = f"{n_distinct} distinct values; to treat it as a categorical column: {line}"
+            rows.append((name, "few distinct values", detail))
     return rows
 
 

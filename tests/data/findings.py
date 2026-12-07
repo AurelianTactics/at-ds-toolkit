@@ -127,3 +127,52 @@ def planted_sentinels_found():
             ("status", "possible sentinel", "value '?' in 1 of 12 rows (8.3%)"),
         ]
     )
+
+
+# --- few distinct values -----------------------------------------------------
+
+# Twelve rows.
+# - "rating" (int): 1, 2 and 3, four times each: 3 distinct values, found.
+# - "stars" (float): 0.5 to 5.0 in steps of 0.5, with 2 NaNs: 10 distinct
+#   values, found at the default max_distinct=10 (not with max_distinct=9).
+# - "binary" (int): 0 and 1, only 2 distinct values: a near miss.
+# - "count" (int): 0 to 10, with 0 twice: 11 distinct values, a near miss.
+# - "grade" (string): 3 distinct values, but not numeric.
+FEW_DISTINCT = {
+    "rating": [1, 2, 3] * 4,
+    "stars": [0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0, float("nan"), float("nan")],
+    "binary": [0, 1] * 6,
+    "count": list(range(11)) + [0],
+    "grade": ["a", "b", "c"] * 4,
+}
+
+# The line of code in the detail is written for each package's library.
+CATEGORICAL_LINES = {
+    "pandas": {
+        "rating": 'df["rating"] = df["rating"].astype("category")',
+        "stars": 'df["stars"] = df["stars"].astype("category")',
+    },
+    "polars": {
+        "rating": 'df = df.with_columns(pl.col("rating").cast(pl.String))',
+        "stars": 'df = df.with_columns(pl.col("stars").cast(pl.String))',
+    },
+}
+
+
+def few_distinct_found(library):
+    """The findings of FEW_DISTINCT for library ("pandas" or "polars"), worked by hand above."""
+    lines = CATEGORICAL_LINES[library]
+    return findings_table(
+        [
+            (
+                "rating",
+                "few distinct values",
+                f"3 distinct values; to treat it as a categorical column: {lines['rating']}",
+            ),
+            (
+                "stars",
+                "few distinct values",
+                f"10 distinct values; to treat it as a categorical column: {lines['stars']}",
+            ),
+        ]
+    )

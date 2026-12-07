@@ -4,7 +4,7 @@ import pandas as pd
 import polars as pl
 from IPython.display import display
 
-from ._helpers import _missing_values_as_in_pandas, _top_counts
+from ._helpers import _missing_values_as_in_pandas, _numeric_columns, _top_counts
 
 # The sentinels looked for when the caller names none.
 DEFAULT_SENTINELS = [-999, 9999, "", "NA", "null", "none", "?", "unknown"]
@@ -39,6 +39,7 @@ def findings(
     rows += _near_constant(df, near_constant_pct)
     rows += _mostly_missing(df, mostly_missing_pct)
     rows += _possible_sentinels(df, sentinels)
+    rows += _few_distinct_values(df, max_distinct)
     table = pd.DataFrame(rows, columns=["column", "check", "detail"], dtype="object")
     display(table)
     return table
@@ -110,6 +111,23 @@ def _possible_sentinels(df: pl.DataFrame, sentinels: list) -> list[tuple]:
             continue
         for value, n in _top_counts(found, found.len()).iter_rows():
             rows.append((name, "possible sentinel", f"value {_value_text(value)} {_rows_text(n, df.height)}"))
+    return rows
+
+
+def _few_distinct_values(df: pl.DataFrame, max_distinct: int) -> list[tuple]:
+    """The few distinct values findings: numeric columns with 3 to max_distinct distinct values.
+
+    The detail gives the polars line that would make the column a string
+    column, which every other function treats as categorical. df's NaNs
+    must already be null.
+    """
+    rows = []
+    for name in _numeric_columns(df):
+        n_distinct = df[name].drop_nulls().n_unique()
+        if 3 <= n_distinct <= max_distinct:
+            line = f'df = df.with_columns(pl.col("{name}").cast(pl.String))'
+            detail = f"{n_distinct} distinct values; to treat it as a categorical column: {line}"
+            rows.append((name, "few distinct values", detail))
     return rows
 
 
