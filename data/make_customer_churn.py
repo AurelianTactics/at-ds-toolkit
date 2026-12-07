@@ -22,7 +22,18 @@ The mess, column by column:
 - ``country`` and ``data_version``: constant;
 - ``account_type`` and ``is_test``: near-constant;
 - ``churned``: the 0/1 target, about one customer in four;
-- 10 duplicate rows.
+- ``customer_id``: a key, unique but for a few ids reused on different
+  customers;
+- ``referral_source``: a handful of sources, each written several ways
+  (case, spaces at the end, a dash or underscore for a space), with some
+  missing values;
+- ``support_note``: a text column, about 30% missing, with ``none`` as a
+  sentinel; complaints (price, outages, cancelling) are more common among
+  churned customers. It holds no names, emails or phone numbers;
+- 10 duplicate rows, which repeat their ``customer_id`` too.
+
+The last three columns are drawn from a second seeded generator, so adding
+them left the values of the columns before them as they were.
 
 Missing values are written as empty fields.
 """
@@ -35,6 +46,7 @@ from pathlib import Path
 import numpy as np
 
 SEED = 2026
+SECOND_SEED = 2027
 N_UNIQUE_ROWS = 4990
 N_DUPLICATE_ROWS = 10
 
@@ -63,6 +75,37 @@ REGIONS = ["", "", "", ", North America Region", ", Europe, Middle East and Afri
 
 PLANS = ["basic", "standard", "premium", ""]
 PLAN_SHARES = [0.45, 0.30, 0.17, 0.08]
+
+N_REUSED_IDS = 6
+
+# Each source, then the other ways it is written. No source holds a word
+# that screen_pii takes for a PII column name (such as "social" or "email").
+REFERRAL_SOURCES = {
+    "Web Search": ["web search", "WEB SEARCH", "Web Search ", "web-search", "web_search"],
+    "Friend": ["friend", "FRIEND", "Friend "],
+    "Podcast": ["podcast", "Podcast "],
+    "Online Ad": ["online ad", "Online-Ad", "online_ad"],
+    "Partner Store": ["partner store", "Partner Store ", "partner-store"],
+}
+REFERRAL_SHARES = [0.35, 0.25, 0.15, 0.15, 0.10]
+
+# The pieces a support note is built from: "Customer <piece>." once or twice.
+COMPLAINTS = [
+    "said the price went up again",
+    "thinks the monthly price is too high",
+    "reported an outage in the evening",
+    "lost service during another outage",
+    "asked how to cancel before the renewal",
+    "wants to cancel the subscription",
+]
+REQUESTS = [
+    "asked how to update the billing details",
+    "wanted help setting up autopay",
+    "asked about adding a second user",
+    "requested a copy of the last invoice",
+    "said the new dashboard is easy to use",
+    "thanked the team for the quick help",
+]
 
 
 def with_missing(rng: np.random.Generator, values: list, share: float) -> list:
@@ -188,6 +231,58 @@ def customer_rows(rng: np.random.Generator, n: int) -> list[dict]:
     return [dict(zip(columns, values)) for values in zip(*columns.values())]
 
 
+def customer_ids(rng: np.random.Generator, n: int) -> list[str]:
+    """Make n customer ids, like C01234, unique but for N_REUSED_IDS ids each given to a second customer."""
+    ids = [f"C{number:05d}" for number in rng.permutation(n)]
+    reused = rng.choice(n, 2 * N_REUSED_IDS, replace=False)
+    for source, copy in zip(reused[:N_REUSED_IDS], reused[N_REUSED_IDS:]):
+        ids[copy] = ids[source]
+    return ids
+
+
+def referral_sources(rng: np.random.Generator, n: int) -> list[str | None]:
+    """Make n referral sources: mostly written the usual way, about 20% another way, about 5% missing."""
+    sources = rng.choice(list(REFERRAL_SOURCES), n, p=REFERRAL_SHARES)
+    written_otherwise = rng.random(n) < 0.2
+    values = [
+        str(rng.choice(REFERRAL_SOURCES[source])) if otherwise else str(source)
+        for source, otherwise in zip(sources, written_otherwise)
+    ]
+    return with_missing(rng, values, 0.05)
+
+
+def support_notes(rng: np.random.Generator, churned: list[int]) -> list[str | None]:
+    """Make one support note per customer.
+
+    About 30% are missing and about 5% the sentinel "none". The rest are one
+    or two sentences, each a complaint with chance 0.6 for a churned
+    customer and 0.15 for any other.
+    """
+    notes = []
+    for has_churned in churned:
+        n_sentences = rng.integers(1, 3)
+        complaint_chance = 0.6 if has_churned else 0.15
+        sentences = [
+            f"Customer {rng.choice(COMPLAINTS if rng.random() < complaint_chance else REQUESTS)}."
+            for _ in range(n_sentences)
+        ]
+        notes.append(" ".join(sentences))
+    sentinel = rng.random(len(notes)) < 0.05
+    notes = ["none" if is_sentinel else note for note, is_sentinel in zip(notes, sentinel)]
+    return with_missing(rng, notes, 0.3)
+
+
+def with_new_columns(rng: np.random.Generator, rows: list[dict]) -> list[dict]:
+    """Return rows with customer_id, referral_source and support_note added last, drawn from rng."""
+    ids = customer_ids(rng, len(rows))
+    sources = referral_sources(rng, len(rows))
+    notes = support_notes(rng, [row["churned"] for row in rows])
+    return [
+        {**row, "customer_id": id_, "referral_source": source, "support_note": note}
+        for row, id_, source, note in zip(rows, ids, sources, notes)
+    ]
+
+
 def with_duplicates(rng: np.random.Generator, rows: list[dict], n_duplicates: int) -> list[dict]:
     """Return rows with n_duplicates copies of random rows put back in at random places."""
     copies = rng.choice(len(rows), n_duplicates, replace=False)
@@ -211,7 +306,11 @@ def main() -> None:
     """Write the demo CSV, seeded, to the path given as the one argument, else to data/customer_churn.csv."""
     path = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).parent / "customer_churn.csv"
     rng = np.random.default_rng(SEED)
-    rows = with_duplicates(rng, customer_rows(rng, N_UNIQUE_ROWS), N_DUPLICATE_ROWS)
+    # The newer columns come from a second generator, so the first one makes the same draws as before.
+    second_rng = np.random.default_rng(SECOND_SEED)
+    rows = customer_rows(rng, N_UNIQUE_ROWS)
+    rows = with_new_columns(second_rng, rows)
+    rows = with_duplicates(rng, rows, N_DUPLICATE_ROWS)
     write_csv(rows, path)
 
 

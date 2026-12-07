@@ -33,7 +33,9 @@ A helper used by one topic module stays in that module. A helper used by several
 
 ## Demo data
 
-The demo notebooks run on `data/customer_churn.csv`: 5,000 synthetic customers with `churned` (0/1) as the target. It is messy on purpose: fake PII (`full_name`, `email`, `phone`, `dob`, and `contact`, a column of emails), a skewed `income` with a `-999` sentinel, `tenure_months`, a `job_title` with many long levels, `plan` with `""` sentinels, a boolean `autopay`, constant and near-constant columns, a `signup_date` datetime and duplicate rows. Every person in it is made up.
+The demo notebooks run on `data/customer_churn.csv`: 5,000 synthetic customers with `churned` (0/1) as the target. It is messy on purpose: fake PII (`full_name`, `email`, `phone`, `dob`, and `contact`, a column of emails), a skewed `income` with a `-999` sentinel, `tenure_months`, a `job_title` with many long levels, `plan` with `""` sentinels, a boolean `autopay`, constant and near-constant columns, a `signup_date` date column, a key `customer_id` with a few duplicate keys, a `referral_source` whose levels are written several ways (case, spaces at the end, a dash or underscore for a space) with some missing values, a `support_note` text column (about 30% missing, a `none` sentinel, complaints about price, outages and cancelling more common among churned customers) and duplicate rows. Every person in it is made up, and `support_note` holds no names, emails or phone numbers.
+
+`customer_id`, `referral_source` and `support_note` come last and are drawn from a second seeded generator, so adding them changed none of the values of the columns before them.
 
 The CSV is committed. To rebuild it, run `uv run python data/make_customer_churn.py`; it is seeded, so it writes the same CSV every time. pandas reads `""` as missing, so the pandas demo reads the CSV with `converters={"plan": str}` to keep `plan`'s sentinels.
 
@@ -56,7 +58,8 @@ tests/pandas_eda/test_<topic>.py        tests for the pandas package, one file p
 tests/polars_eda/test_<topic>.py        tests for the polars package, one file per topic module
 tests/parity/test_<topic>.py            parity tests, one file per topic module (none for distributions: plots only)
 tests/parity/test_public_functions.py   both packages' __all__ match, and list every public function
-tests/test_notebooks.py                 every public function is called in all four notebooks
+tests/test_notebooks.py                 every public function is called in all four notebooks,
+                                          which name their text columns and leave them out
 tests/test_demo_data.py                 the demo CSV is rebuilt exactly by its script, and holds its mess
 tests/data/<topic>.py                   hand-built test data with hand-worked expectations
 tests/conftest.py                       turns the test data into pandas and polars fixtures,
@@ -67,8 +70,8 @@ data/make_customer_churn.py             the seeded script that writes it (not pa
 
 notebooks/eda/pandas_demo.ipynb         every pandas function run on the customer-churn data
 notebooks/eda/polars_demo.ipynb         every polars function run on the customer-churn data
-notebooks/eda/pandas_blank.ipynb        load your own data, name its PII columns, target and segment, Run all
+notebooks/eda/pandas_blank.ipynb        load your own data, name its PII columns, target, segment and text columns, Run all
 notebooks/eda/polars_blank.ipynb        the same for polars
 ```
 
-Each notebook has one section per topic module, in the order above.
+Each notebook has one section per topic module, in the order above. The settings cell names the text columns in `text_columns` (`support_note` in the demos, `[]` in the blank notebooks). After the PII screen, `no_text_df` is the data without them, and every section but the text section runs on it, so a text column is not summarised or plotted as a categorical column.
