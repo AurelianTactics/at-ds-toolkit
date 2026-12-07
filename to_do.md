@@ -42,3 +42,9 @@
     * apply a mapping that consolidates levels
   * modelling (its own pandas-only package beside `eda`)
     * quick LightGBM and logistic fits, SHAP importance (`lightgbm` and `shap` are in the Snowflake runtime)
+* Deepcheck ideas, top kaggle notebooks, FE tools and auto and quick againsy target, build my why into each tool and other context like what to flag what i use it for what i see and how it helps me understand better
+* Design twice idea
+    * focus on an output (HTML) rather than notebooks and human review
+    * focus on learning for the DS / EDA runner rather than any sort of output
+    * Focus more on how the EDA relates to the model building/training pipelien and flagging things
+    * make more agentic and focus on flags / deterministic check an agent can discover for specific things (like an output, DS education, or for the model pipelin)
