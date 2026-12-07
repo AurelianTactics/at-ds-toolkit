@@ -45,6 +45,8 @@ generator for the same reason:
 - ``device_os`` and ``app_version``: missing in the same rows, about a
   fifth of them, as if both came from a second source that some
   customers are not in.
+- ``tenure_years``: ``tenure_months`` divided by 12, rounded to one
+  decimal, so it nearly copies ``tenure_months``.
 
 Missing values are written as empty fields.
 """
@@ -322,7 +324,13 @@ def with_eda_v5_columns(rng: np.random.Generator, rows: list[dict]) -> list[dict
     scores = exit_survey_scores(rng, [row["churned"] for row in rows])
     oses, versions = devices(rng, len(rows))
     return [
-        {**row, "exit_survey_score": score, "device_os": os_, "app_version": version}
+        {
+            **row,
+            "exit_survey_score": score,
+            "device_os": os_,
+            "app_version": version,
+            "tenure_years": round(row["tenure_months"] / 12, 1),
+        }
         for row, score, os_, version in zip(rows, scores, oses, versions)
     ]
 

@@ -74,7 +74,10 @@ def test_demo_data_has_every_listed_column(churn_pd):
 
 def test_the_columns_added_later_come_last_in_the_order_they_were_added(churn_pd, churn_pl):
     # Three from the second generator, then those EDA v5 added from the third.
-    added = ["customer_id", "referral_source", "support_note", "exit_survey_score", "device_os", "app_version"]
+    added = [
+        "customer_id", "referral_source", "support_note",
+        "exit_survey_score", "device_os", "app_version", "tenure_years",
+    ]
 
     assert list(churn_pd.columns[-len(added):]) == added
     assert churn_pl.columns[-len(added):] == added
@@ -234,3 +237,16 @@ def test_device_os_and_app_version_are_text_read_the_same_by_pandas_and_polars(c
 
         assert churn_pl.schema[name] == pl.String
         assert from_pandas == churn_pl[name].to_list()
+
+
+def test_tenure_years_is_tenure_months_over_12_to_one_decimal(churn_pd, churn_pl):
+    # Worked by hand: 0 months is 0.0 years, 13 is 1.1, 33 is 2.8 (2.75 rounded), 72 is 6.0.
+    years_for = {0: 0.0, 13: 1.1, 33: 2.8, 72: 6.0}
+    months = churn_pd["tenure_months"]
+
+    for month, years in years_for.items():
+        assert (churn_pd.loc[months == month, "tenure_years"] == years).all()
+    assert ((churn_pd["tenure_years"] - months / 12).abs() <= 0.05 + 1e-9).all()
+    assert churn_pl.schema["tenure_years"] == pl.Float64
+    # So the two nearly copy each other: a strongly correlated pair.
+    assert months.corr(churn_pd["tenure_years"]) > 0.99
