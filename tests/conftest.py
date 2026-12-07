@@ -23,7 +23,7 @@ from data import correlations, missing, summaries, target  # noqa: E402
 from data.correlations import GAPS, RANKED  # noqa: E402
 from data.distributions import JOBS, WIDE  # noqa: E402
 from data.missing import SENTINELS  # noqa: E402
-from data.overview import PEOPLE  # noqa: E402
+from data.overview import CODES, ORDERS, PEOPLE  # noqa: E402
 from data.pii import (  # noqa: E402
     ALL_MISSING,
     BOTH_REASONS,
@@ -37,6 +37,7 @@ from data.pii import (  # noqa: E402
     WORDS_THEN_EMAILS,
 )
 from data.summaries import LEVELS, NUMBERS, PASSENGERS, SIZE_ORDER, SIZES  # noqa: E402
+from data.summaries import PLAN_CATEGORIES, SIMILAR  # noqa: E402
 from data.target import AWKWARD, BY_TARGET, EMPTY_BUCKET, GAMES, NEGATIVE_ZERO, RATES, SEGMENTS  # noqa: E402
 
 CHURN_CSV = Path(__file__).parent.parent / "data" / "customer_churn.csv"
@@ -233,6 +234,26 @@ def single_row_pl():
     return pl.DataFrame(PEOPLE).head(1)
 
 
+@pytest.fixture
+def orders_pd():
+    return pd.DataFrame(ORDERS)
+
+
+@pytest.fixture
+def orders_pl():
+    return pl.DataFrame(ORDERS)
+
+
+@pytest.fixture
+def codes_pd():
+    return pd.DataFrame(CODES)
+
+
+@pytest.fixture
+def codes_pl():
+    return pl.DataFrame(CODES)
+
+
 # --- missing -----------------------------------------------------------------
 
 
@@ -378,6 +399,32 @@ def colour_by_size_all_pct():
 def age_by_colour_counts():
     """The cross table of CROSS, age in 2 buckets down and colour across, as counts, worked by hand in data/summaries.py."""
     return summaries.age_by_colour_counts()
+
+
+@pytest.fixture
+def similar_pd():
+    """SIMILAR, with "plan" a category column that has an unused category."""
+    df = pd.DataFrame(SIMILAR)
+    df["plan"] = pd.Categorical(df["plan"], categories=PLAN_CATEGORIES)
+    return df
+
+
+@pytest.fixture
+def similar_pl():
+    """SIMILAR, with "plan" an Enum column that has an unused category."""
+    return pl.DataFrame(SIMILAR).with_columns(pl.col("plan").cast(pl.Enum(PLAN_CATEGORIES)))
+
+
+@pytest.fixture
+def similar_found():
+    """The similar_levels table of SIMILAR, worked by hand in data/summaries.py."""
+    return summaries.similar_found()
+
+
+@pytest.fixture
+def similar_table():
+    """Build an expected similar_levels table from (column, shared_form, level, n) rows."""
+    return summaries.similar_table
 
 
 # --- correlations ------------------------------------------------------------

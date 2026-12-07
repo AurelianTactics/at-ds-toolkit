@@ -166,3 +166,30 @@ def test_target_rate_by_segment_parity_on_random_numbers(seed, random_numbers):
     table = polars_eda.target_rate_by_segment(pl.DataFrame(data), "y", "skewed", n_segments=n_segments)
 
     pd.testing.assert_frame_equal(table, expected)
+
+
+# --- plot_target_rate_by_segment ---------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "frame, target, segment, options",
+    [
+        ("segments", "y", "sex", {}),
+        ("segments", "y", "age", {"columns": ["deck", "pclass"], "n_segments": 2}),
+        ("churn", "churned", "plan", {}),  # the demo notebooks' data
+    ],
+)
+def test_plot_target_rate_by_segment_parity(frame, target, segment, options, request, shown_figures):
+    # The same figures: titles, levels (rows) and segments (columns), in order.
+    pandas_eda.plot_target_rate_by_segment(
+        request.getfixturevalue(f"{frame}_pd"), target, segment, **options
+    )
+    expected = [(f["titles"], f["xticklabels"], f["yticklabels"]) for f in shown_figures]
+    shown_figures.clear()
+
+    polars_eda.plot_target_rate_by_segment(
+        request.getfixturevalue(f"{frame}_pl"), target, segment, **options
+    )
+
+    assert [(f["titles"], f["xticklabels"], f["yticklabels"]) for f in shown_figures] == expected
+    assert len(expected) > 0

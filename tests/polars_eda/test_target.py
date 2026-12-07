@@ -613,3 +613,84 @@ def test_target_rate_by_segment_shows_negative_zero_as_zero(negative_zero_pl, se
         ],
     )
     pd.testing.assert_frame_equal(table, expected)
+
+
+# --- plot_target_rate_by_segment ---------------------------------------------
+
+
+def test_plot_target_rate_by_segment_shows_one_heatmap_per_feature_in_column_order(
+    segments_pl, shown_figures
+):
+    # Rows are each feature's levels, columns (all) then the segments f and m.
+    # The second panel of each figure is its colour bar.
+    polars_eda.plot_target_rate_by_segment(segments_pl, "y", "sex")
+
+    assert [figure["titles"][0] for figure in shown_figures] == ["deck", "age", "pclass"]
+    assert [figure["xticklabels"][:3] for figure in shown_figures] == [["(all)", "f", "m"]] * 3
+    assert shown_figures[2]["yticklabels"][:3] == ["1", "2", "3"]
+    assert plt.get_fignums() == []
+
+
+def test_plot_target_rate_by_segment_annotates_rate_and_n_and_leaves_cells_with_no_rows_blank(
+    segments_pl, shown_figures
+):
+    # by_sex_table in data/target.py, row by row: pclass 2 has no m rows and
+    # pclass 3 no f rows, so those two cells hold no text.
+    result = polars_eda.plot_target_rate_by_segment(segments_pl, "y", "sex", columns=["pclass"])
+
+    heatmap = shown_figures[0]["panels"][0]
+    assert [text.get_text() for text in heatmap.texts] == [
+        "1.00\nn=4", "1.00\nn=3", "1.00\nn=1",
+        "0.50\nn=2", "0.50\nn=2",
+        "0.00\nn=4", "0.00\nn=4",
+    ]  # fmt: skip
+    assert result is None
+
+
+def test_plot_target_rate_by_segment_figures_are_8_inches_wide_and_grow_with_the_levels(
+    segments_pl, shown_figures
+):
+    # deck has 5 levels, age 10 (9 values, then (missing)), pclass 3.
+    polars_eda.plot_target_rate_by_segment(segments_pl, "y", "sex")
+
+    widths = [figure["size"][0] for figure in shown_figures]
+    deck, age, pclass = [figure["size"][1] for figure in shown_figures]
+    assert widths == [8.0, 8.0, 8.0]
+    assert pclass < deck < age
+
+
+def test_plot_target_rate_by_segment_with_columns_draws_only_those_features_in_that_order(
+    segments_pl, shown_figures
+):
+    polars_eda.plot_target_rate_by_segment(segments_pl, "y", "sex", columns=["pclass", "deck"])
+
+    assert [figure["titles"][0] for figure in shown_figures] == ["pclass", "deck"]
+
+
+@pytest.mark.parametrize(
+    "target, segment, columns, message",
+    [
+        ("pclass", "sex", None, "Target 'pclass' must hold only 0/1 integers or True/False"),
+        ("y", "y", None, "Segment 'y' is the target"),
+        ("y", "cabin", None, "'cabin' is not in the DataFrame"),
+        ("y", "boarded", None, "'boarded' is not a categorical or numeric column"),
+        ("y", "sex", ["pclass", "sex"], "'sex' is the segment, so it cannot be a feature"),
+        ("y", "sex", ["boarded"], "'boarded' is not a categorical or numeric feature"),
+    ],
+)
+def test_plot_target_rate_by_segment_raises_the_errors_of_target_rate_by_segment(
+    segments_pl, shown_figures, target, segment, columns, message
+):
+    with pytest.raises(ValueError, match=message):
+        polars_eda.plot_target_rate_by_segment(segments_pl, target, segment, columns=columns)
+    assert shown_figures == []
+
+
+def test_plot_target_rate_by_segment_with_no_features_prints_a_message_and_draws_nothing(
+    segments_pl, capsys, shown_figures
+):
+    # The datetime boarded is never a feature, and the segment sex is not one.
+    polars_eda.plot_target_rate_by_segment(segments_pl.select("y", "sex", "boarded"), "y", "sex")
+
+    assert capsys.readouterr().out == "No features to plot.\n"
+    assert shown_figures == []

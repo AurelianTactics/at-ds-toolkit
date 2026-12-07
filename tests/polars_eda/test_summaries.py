@@ -379,3 +379,107 @@ def test_cross_table_displays_the_row_levels_as_a_column_rounded_to_3_decimals(
     out = capsys.readouterr().out
     assert out.strip() == colour_by_size_column_pct_display.to_string().strip()
     assert table.loc["red", "M"] == pytest.approx(100 / 3)  # returned indexed, at full precision
+
+
+# --- similar_levels ----------------------------------------------------------
+
+
+def similar_of(table, column):
+    """Read one column's (shared_form, level, n) rows from a similar_levels table, in order."""
+    rows = table[table["column"] == column]
+    return list(zip(rows["shared_form"], rows["level"], rows["n"]))
+
+
+def test_similar_levels_lists_levels_that_differ_by_case_spacing_or_punctuation_together(
+    similar_pl, similar_found
+):
+    table = polars_eda.similar_levels(similar_pl)
+
+    assert isinstance(table, pd.DataFrame)
+    pd.testing.assert_frame_equal(table, similar_found)
+
+
+def test_similar_levels_leaves_out_levels_that_match_no_other_level(similar_pl):
+    table = polars_eda.similar_levels(similar_pl)
+
+    assert not {"E-mail", "email", "Podcast", "Plus"} & set(table["level"])
+
+
+def test_similar_levels_orders_groups_by_total_rows_then_levels_by_n_with_ties_by_text(similar_pl):
+    table = polars_eda.similar_levels(similar_pl)
+
+    assert similar_of(table, "source") == [
+        ("web search", "Web Search", 3),
+        ("web search", "web-search", 2),
+        ("web search", "WEB_SEARCH ", 1),
+        ("friend", " Friend", 1),
+        ("friend", "friend", 1),
+        ("social media", "Social  Media", 1),
+        ("social media", "social media", 1),
+    ]
+
+
+def test_similar_levels_works_on_enum_and_boolean_columns_and_ignores_missing_values(similar_pl):
+    table = polars_eda.similar_levels(similar_pl, columns=["plan", "member", "notes"])
+
+    assert table["column"].unique().tolist() == ["plan"]
+    assert similar_of(table, "plan") == [
+        ("basic", "Basic", 6), ("basic", "basic", 1), ("pro", "Pro", 4), ("pro", "pro.", 1)
+    ]
+
+
+def test_similar_levels_works_on_a_categorical_column(similar_pl):
+    df = similar_pl.with_columns(pl.col("source").cast(pl.Categorical))
+
+    table = polars_eda.similar_levels(df, columns=["source"])
+
+    assert similar_of(table, "source")[:3] == [
+        ("web search", "Web Search", 3), ("web search", "web-search", 2), ("web search", "WEB_SEARCH ", 1)
+    ]
+
+
+def test_similar_levels_checks_only_the_named_columns(similar_pl):
+    table = polars_eda.similar_levels(similar_pl, columns=["source"])
+
+    assert table["column"].unique().tolist() == ["source"]
+    assert len(table) == 7
+
+
+@pytest.mark.parametrize(
+    ("column", "message"),
+    [("sourc", "'sourc' is not in the DataFrame"), ("visits", "'visits' is not a categorical column")],
+)
+def test_similar_levels_unknown_or_not_categorical_column_raises_naming_it(similar_pl, column, message):
+    with pytest.raises(ValueError, match=message):
+        polars_eda.similar_levels(similar_pl, columns=["source", column])
+
+
+def test_similar_levels_with_nothing_found_prints_so_and_returns_an_empty_table(
+    similar_pl, similar_table, capsys
+):
+    table = polars_eda.similar_levels(similar_pl, columns=["member", "notes"])
+
+    assert capsys.readouterr().out == "No column has similar levels.\n"
+    pd.testing.assert_frame_equal(table, similar_table([]))
+
+
+def test_similar_levels_with_no_rows_finds_nothing(similar_pl, similar_table):
+    table = polars_eda.similar_levels(similar_pl.head(0))
+
+    pd.testing.assert_frame_equal(table, similar_table([]))
+
+
+def test_similar_levels_does_not_change_the_data(similar_pl):
+    before = similar_pl.clone()
+
+    polars_eda.similar_levels(similar_pl)
+
+    assert similar_pl.equals(before)
+
+
+def test_similar_levels_displays_the_table_with_no_index_column_added(
+    similar_pl, similar_found, every_column_printed, capsys
+):
+    polars_eda.similar_levels(similar_pl)
+
+    assert capsys.readouterr().out.strip() == similar_found.to_string().strip()
