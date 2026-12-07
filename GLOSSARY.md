@@ -32,6 +32,10 @@ _Avoid_: Flag, alert, warning, issue
 A fixed rule that looks for one kind of finding and gives the same findings for the same data.
 _Avoid_: Test, validation, rule
 
+**Constant column**:
+A column with a single distinct non-missing value.
+_Avoid_: Single-valued column, zero-variance column
+
 ### Data
 
 **Missing**:

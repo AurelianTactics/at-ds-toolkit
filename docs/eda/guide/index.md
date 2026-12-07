@@ -21,6 +21,10 @@ A link to the function's catalogue entry closes the four parts. Anything after i
 - [`duplicate_keys`](overview.md#duplicate_keys): telling repeated rows from different rows that share a key.
 - [`guess_column_kinds`](overview.md#guess_column_kinds): checking each guessed kind, and when to overrule one.
 
+## [`findings`](findings.md)
+
+- [`findings`](findings.md#findings): what each check looks for, and what moving its threshold does.
+
 ## [`missing`](missing.md)
 
 - [`missing_summary`](missing.md#missing_summary): finding sentinels, and why missing values are rarely random.
