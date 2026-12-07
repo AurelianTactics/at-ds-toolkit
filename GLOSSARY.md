@@ -68,6 +68,10 @@ _Avoid_: Type, semantic type, role
 A column of integers or floats.
 _Avoid_: Continuous column, number column
 
+**Correlation**:
+How far two numeric columns rise and fall together, from -1 to 1.
+_Avoid_: Relationship, dependence
+
 **Categorical column**:
 A column of strings, categories, or booleans.
 _Avoid_: Discrete column, object column

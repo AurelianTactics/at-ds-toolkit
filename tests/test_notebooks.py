@@ -169,3 +169,17 @@ def test_each_call_runs_on_the_dataset_of_its_section(notebook_name, package):
             wrong.append(ast.unparse(call))
 
     assert wrong == []
+
+
+@pytest.mark.parametrize("notebook_name", ["pandas_demo.ipynb", "polars_demo.ipynb"])
+@pytest.mark.parametrize("function", ["top_correlations", "plot_correlation_heatmap"])
+def test_demo_notebook_calls_the_correlation_functions_with_spearman_too(notebook_name, function):
+    methods = [
+        ast.unparse(keyword.value)
+        for call in eda_calls(NOTEBOOKS_DIR / notebook_name)
+        if call.func.attr == function
+        for keyword in call.keywords
+        if keyword.arg == "method"
+    ]
+
+    assert "'spearman'" in methods
