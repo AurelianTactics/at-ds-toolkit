@@ -15,6 +15,7 @@ from ._helpers import (
     _check_columns,
     _check_columns_exist,
     _column_levels,
+    _cramers_v,
     _display_form,
     _missing_values_as_in_pandas,
     _numeric_columns,
@@ -535,35 +536,15 @@ def rank_features(
     for name in features:
         row_levels, order = _column_levels(known, name, top_n, n_buckets)
         counts = _level_counts(known[target], row_levels, order)
+        # The levels against the two classes: positive rows, then other-class rows.
+        by_class = np.column_stack([counts["n_positive"], counts["n"] - counts["n_positive"]])
         auc = _auc(known[target], known[name]) if name in numeric else float("nan")
-        rows.append([name, len(order), _cramers_v(counts), auc])
+        rows.append([name, len(order), _cramers_v(by_class), auc])
     table = pd.DataFrame(rows, columns=["feature", "n_levels", "cramers_v", "auc"])
     table = table.astype({"n_levels": "int64", "cramers_v": "float64", "auc": "float64"})
     table = table.sort_values("cramers_v", ascending=False, kind="stable", ignore_index=True)
     display(_display_form(table))
     return table
-
-
-def _cramers_v(counts: pd.DataFrame) -> float:
-    """Cramér's V of a feature's levels against the two classes, from its counts.
-
-    counts comes from _level_counts: n and n_positive at each level. The
-    table is each level's positive and other-class rows; chi-square is the
-    sum of (observed - expected)^2 / expected, where expected is the level's
-    rows times the class's share of all rows. V = sqrt(chi-square / rows),
-    with no bias correction. Levels with no rows are left out; fewer than
-    two levels or two classes left scores 0.
-    """
-    counts = counts[counts["n"] > 0]
-    observed = np.column_stack([counts["n_positive"], counts["n"] - counts["n_positive"]])
-    level_rows = observed.sum(axis=1)
-    class_rows = observed.sum(axis=0)
-    if len(level_rows) < 2 or (class_rows == 0).any():
-        return 0.0
-    n_rows = observed.sum()
-    expected = np.outer(level_rows, class_rows) / n_rows
-    chi_square = ((observed - expected) ** 2 / expected).sum()
-    return float(np.sqrt(chi_square / n_rows))
 
 
 def _auc(target: pl.Series, feature: pl.Series) -> float:

@@ -297,3 +297,28 @@ def _is_plain_index(index: pd.Index) -> bool:
         and index.name is None
         and index.equals(pd.RangeIndex(len(index)))
     )
+
+
+def _cramers_v(counts) -> float:
+    """Cramér's V of a table of counts, the levels of one column against the levels of another.
+
+    counts holds the rows at each pair of levels: one row per level of the
+    first column, one column per level of the second (a pandas DataFrame or
+    a 2-D numpy array, as in the pandas module). Levels with no rows are
+    left out first. Chi-square is the sum of (observed - expected)^2 /
+    expected, where expected is the row's total times the column's total
+    over all rows. V = sqrt(chi-square / (rows * (k - 1))), where k is the
+    smaller of the numbers of levels on the two sides, with no bias
+    correction. Returns a float from 0 to 1; fewer than two levels left on
+    either side scores 0.
+    """
+    observed = np.asarray(counts)
+    observed = observed[observed.sum(axis=1) > 0][:, observed.sum(axis=0) > 0]
+    if min(observed.shape) < 2:
+        return 0.0
+    row_totals = observed.sum(axis=1)
+    column_totals = observed.sum(axis=0)
+    n_rows = observed.sum()
+    expected = np.outer(row_totals, column_totals) / n_rows
+    chi_square = ((observed - expected) ** 2 / expected).sum()
+    return float(np.sqrt(chi_square / (n_rows * (min(observed.shape) - 1))))
