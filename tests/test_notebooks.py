@@ -210,3 +210,16 @@ def test_demo_notebook_calls_the_correlation_functions_with_spearman_too(noteboo
     ]
 
     assert "'spearman'" in methods
+
+
+@pytest.mark.parametrize("notebook_name", ["pandas_demo.ipynb", "polars_demo.ipynb"])
+def test_demo_notebook_shows_channel_and_offer_together(notebook_name):
+    # channel and offer say little alone and a lot together, so one demo call
+    # splits one of them by the other.
+    calls = [
+        ast.unparse(call)
+        for call in eda_calls(NOTEBOOKS_DIR / notebook_name)
+        if call.func.attr == "target_rate_by_segment"
+    ]
+
+    assert "eda.target_rate_by_segment(no_text_df, target, 'channel', columns=['offer'])" in calls
