@@ -5,7 +5,7 @@ same arguments (see ADR 0001).
 """
 
 from .pii import screen_pii
-from .overview import overview
+from .overview import overview, duplicate_keys
 from .missing import missing_summary
 from .summaries import numeric_summary, categorical_summary, level_counts
 from .correlations import top_correlations, plot_correlation_heatmap
@@ -15,6 +15,7 @@ from .target import plot_numeric_by_target, target_rate_table, target_rate_by_se
 __all__ = [
     "screen_pii",
     "overview",
+    "duplicate_keys",
     "missing_summary",
     "numeric_summary",
     "categorical_summary",
