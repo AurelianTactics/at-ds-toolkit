@@ -11,8 +11,6 @@ Each function has one entry, on the page of its topic module, in four parts:
 
 A link to the function's catalogue entry closes the four parts. Anything after it is the owner's own notes. Examples come from the customer-churn demo data (see [the EDA index](../index.md#demo-data)).
 
-Entries for the other topic modules are still to be written.
-
 ## [`pii`](pii.md)
 
 - [`screen_pii`](pii.md#screen_pii): hiding the PII columns, and the PII the screen cannot find.
