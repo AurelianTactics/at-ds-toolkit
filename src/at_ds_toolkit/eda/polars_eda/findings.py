@@ -19,18 +19,36 @@ def findings(
 ) -> pd.DataFrame:
     """Display and return the findings of a dataset: one row per finding, for the owner to look at first.
 
-    The table is long, with a plain 0..n index: ``column``, ``check`` and
-    ``detail`` (the numbers behind the finding). Its rows come in the order
-    of the checks below, then in column order:
+    Each check is a fixed rule. Its rows come in the order of the checks
+    below, then in column order:
 
     - ``constant``: the column has a single distinct non-missing value.
+    - ``near constant``: the column's most frequent value fills
+      ``near_constant_pct`` percent of all rows or more. A constant column is
+      not reported here as well.
+    - ``mostly missing``: ``mostly_missing_pct`` percent of the column's
+      rows or more are missing (null or NaN, as in pandas).
+    - ``possible sentinel``: the column holds a value from ``sentinels``
+      (None for the default: -999, 9999, "", "NA", "null", "none", "?" and
+      "unknown"), one finding per value as written. A number sentinel
+      counts only in a numeric column, and only when it is the column's
+      smallest or largest value. A text sentinel counts in a string or
+      category column, compared with spaces at the ends removed and in
+      lower case.
+    - ``few distinct values``: a numeric column has 3 to ``max_distinct``
+      distinct values. The detail gives the polars line that would treat it
+      as a categorical column, the one part of the table written
+      differently from the pandas module's.
 
-    Missing means null or NaN, as in pandas, and an integer column with
-    missing values is read as floats, as pandas stores it, so every detail
-    is the same text as the pandas module's.
+    The table is long, with a plain 0..n index: ``column``, ``check`` and
+    ``detail``, the numbers behind the finding (the value, its rows, its
+    percent of all rows), with numbers rounded to 3 decimals and percents to
+    1. An integer column with missing values is read as floats, as pandas
+    stores it, so that the text is the same as the pandas module's.
 
-    Displays the table whole, or prints ``No findings.`` when it is empty;
-    returns it either way, as a pandas DataFrame. df itself is not changed.
+    Displays the table whole, every detail uncut, or prints ``No findings.``
+    when it is empty; returns it either way, as a pandas DataFrame. df
+    itself is not changed.
     """
     if sentinels is None:
         sentinels = DEFAULT_SENTINELS
