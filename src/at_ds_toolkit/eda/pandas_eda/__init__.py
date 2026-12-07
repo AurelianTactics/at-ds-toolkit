@@ -21,6 +21,7 @@ from .target import (
     target_rate_by_segment,
     rank_features,
 )
+from .target import woe_table
 from .text import text_length_summary
 from .text import nmf_topics, top_ngrams, top_tfidf
 
@@ -48,6 +49,7 @@ __all__ = [
     "target_rate_by_segment",
     "plot_target_rate_by_segment",
     "rank_features",
+    "woe_table",
     "text_length_summary",
     "top_ngrams",
     "top_tfidf",

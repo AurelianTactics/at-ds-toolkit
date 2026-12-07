@@ -233,6 +233,32 @@ def test_rank_features_parity_on_random_numbers(seed, random_numbers):
     pd.testing.assert_frame_equal(table, expected)
 
 
+# --- woe_table ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "frame, target, options",
+    [
+        ("rates", "survived", {"top_n": 2, "n_buckets": 3}),  # every kind of level
+        ("rates", "survived", {}),  # default top_n and n_buckets
+        ("games", "won", {}),  # True/False target
+        ("people", "survived", {}),  # boolean target, features with null and NaN
+        ("empty", "survived", {}),  # no rows
+        ("empty_bucket", "y", {"n_buckets": 3}),  # a level with no rows
+        ("negative_zero", "y", {"n_buckets": 2}),  # -0.0 as a value and as a bucket edge
+        ("awkward", "y", {}),  # ties, skew, floats, gaps with null and NaN
+        ("churn", "churned", {}),  # the demo notebooks' data
+        ("churn", "churned", {"top_n": 3, "n_buckets": 4}),
+    ],
+)
+def test_woe_table_parity(frame, target, options, request):
+    expected = pandas_eda.woe_table(request.getfixturevalue(f"{frame}_pd"), target, **options)
+
+    table = polars_eda.woe_table(request.getfixturevalue(f"{frame}_pl"), target, **options)
+
+    pd.testing.assert_frame_equal(table, expected)
+
+
 # --- target_summary ----------------------------------------------------------
 
 

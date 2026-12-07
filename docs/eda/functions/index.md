@@ -57,7 +57,8 @@ Each topic module has one page, with one entry per function: its signature, then
 - [`target_rate_table`](target.md#target_rate_table): the target rate of each level of each feature.
 - [`target_rate_by_segment`](target.md#target_rate_by_segment): the target rate table, split by the levels of a segment.
 - [`plot_target_rate_by_segment`](target.md#plot_target_rate_by_segment): the target rate by segment as one heatmap per feature.
-- [`rank_features`](target.md#rank_features): each feature scored against the target, by Cramér's V and AUC.
+- [`rank_features`](target.md#rank_features): each feature scored against the target, by Cramér's V, AUC and information value.
+- [`woe_table`](target.md#woe_table): the weight of evidence of each level of each feature, and its part of the information value.
 
 ## [`text`](text.md)
 

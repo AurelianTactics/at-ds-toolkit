@@ -56,7 +56,8 @@ A link to the function's catalogue entry closes the four parts. Anything after i
 - [`target_rate_table`](target.md#target_rate_table): reading each level's target rate against the baseline and beside its `n`.
 - [`target_rate_by_segment`](target.md#target_rate_by_segment): spotting features that work together, segment by segment.
 - [`plot_target_rate_by_segment`](target.md#plot_target_rate_by_segment): reading the heatmap's colours against the baseline.
-- [`rank_features`](target.md#rank_features): what Cramér's V and AUC measure, and when a strong score is suspect.
+- [`rank_features`](target.md#rank_features): what Cramér's V, AUC and information value measure, and when a strong score is suspect.
+- [`woe_table`](target.md#woe_table): what weight of evidence and information value mean, and checking a level by hand.
 
 ## [`text`](text.md)
 

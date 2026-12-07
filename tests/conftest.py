@@ -761,8 +761,26 @@ def rates_ranking_display():
 
 @pytest.fixture
 def ranking():
-    """Build an expected feature ranking from (feature, n_levels, cramers_v, auc) rows."""
+    """Build an expected feature ranking from (feature, n_levels, cramers_v, auc, iv) rows."""
     return target.ranking
+
+
+@pytest.fixture
+def rates_woe():
+    """The weight of evidence table of RATES (top_n=2, n_buckets=3), worked by hand in data/target.py."""
+    return target.rates_woe()
+
+
+@pytest.fixture
+def rates_woe_display():
+    """The weight of evidence table of RATES (top_n=2, n_buckets=3) as displayed, worked by hand in data/target.py."""
+    return target.rates_woe_display()
+
+
+@pytest.fixture
+def woe_rows():
+    """Build an expected weight of evidence table from hand-worked rows."""
+    return target.woe_rows
 
 
 @pytest.fixture

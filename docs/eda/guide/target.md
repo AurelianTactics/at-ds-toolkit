@@ -133,18 +133,20 @@ What it shows and returns: [`plot_target_rate_by_segment` in the function catalo
 
 **What it is**
 
-Scores every feature against the target, strongest first, to say which target rate tables to read first. `cramers_v` (Cramér's V) measures how much the target rate changes from level to level, from 0 when every level has the same rate to 1 when each level holds one class only; `auc`, for numeric features, is the chance that a random positive-class row has a higher value than a random other-class row.
+Scores every feature against the target, strongest first, to say which target rate tables to read first. `cramers_v` (Cramér's V) measures how much the target rate changes from level to level, from 0 when every level has the same rate to 1 when each level holds one class only; `auc`, for numeric features, is the chance that a random positive-class row has a higher value than a random other-class row; `iv`, the information value, adds up how far apart the feature's levels hold the two classes (see `woe_table`).
 
 **What to look for**
 
 - The top few features: in the demo data `tenure_months` leads (0.197), then `plan` and `autopay`.
 - `auc` above 0.5: higher values go with the positive class; below 0.5, lower values do. The further from 0.5, the stronger: `tenure_months` scores 0.375, as churned customers have shorter tenure.
 - A clear `cramers_v` with `auc` near 0.5: the target rate rises and falls along the feature, as in a U shape.
+- `iv` as a second opinion on the order, read by the rule of thumb in `woe_table`'s entry: in the demo data `tenure_months` scores 0.293 (medium), `plan` 0.131 and `autopay` 0.121.
 
 **Traps**
 
 - Cramér's V tends to rise with the number of levels, and with levels of few rows: read it beside `n_levels`. In the demo data `customer_id` and `full_name` score above `income`.
-- A score close to perfect suggests the feature holds the answer, such as a value recorded after the target is known.
+- A score close to perfect suggests the feature holds the answer, such as a value recorded after the target is known. In the demo data `exit_survey_score`, asked only of customers who churned, scores a `cramers_v` of 1 and an `iv` of 15.3.
+- `iv` also rises with levels of few rows, for the same reason as Cramér's V.
 
 **Read more**
 
@@ -154,3 +156,31 @@ Scores every feature against the target, strongest first, to say which target ra
 - [scikit-learn: `roc_auc_score`](https://scikit-learn.org/stable/modules/generated/sklearn.metrics.roc_auc_score.html)
 
 What it shows and returns: [`rank_features` in the function catalogue](../functions/target.md#rank_features).
+
+## `woe_table`
+
+**What it is**
+
+Gives two scores on the levels of `target_rate_table`. A level's weight of evidence (`woe`) compares its share of the positive class's rows (`pct_positive`) with its share of the other class's rows (`pct_other`), as the natural log of the first over the second: 0 when the shares are equal (the level's target rate is the baseline), above 0 when the level leans towards the positive class, below 0 when it leans away. A `woe` of 0.69 means the level holds twice as large a share of the positive class as of the other; -0.69, half. The feature's information value (`iv` in `rank_features`) adds up, level by level, the gap between the two shares times its `woe` (`iv_part`): it is 0 when every level holds both classes in the same proportion and grows as the levels pull the classes apart. It answers "how far does each level, and the feature as a whole, separate the two classes?"
+
+**What to look for**
+
+- Check one row by hand to learn the calculation: `woe` is ln(`pct_positive` / `pct_other`), and `iv_part` is (`pct_positive` - `pct_other`) / 100 times `woe`. In the demo data customers without `autopay` hold 52.3% of the churned rows and 35.1% of the others: `woe` is ln(52.3 / 35.1) = 0.398, above 0 as they churn more, and `iv_part` is 0.172 × 0.398 = 0.068.
+- `woe` steady in sign and growing across a numeric feature's buckets: the target rate moves one way along it. `tenure_months` runs from about 0.4 in its short buckets down to -1.811 in `(42.0, 72.0]`.
+- The levels with the largest `iv_part`: they make up most of the feature's information value.
+- The feature's `iv`, read by a rule of thumb from credit scoring, with no theory behind it: under 0.02 the feature says next to nothing about the target, 0.02 to 0.1 a little, 0.1 to 0.3 a medium amount, 0.3 to 0.5 a lot, and over 0.5 it is too good to be true, so check it for leakage.
+
+**Traps**
+
+- A level where one class has no rows would have an infinite `woe`, so half a row is added to both of its counts. Its `woe` then depends on that half row and on the level's size, not only on the data: read it as "very large". In the demo data every level of `exit_survey_score` holds one class only, so its scores 1 to 5 get a `woe` from 5.8 to 7.9, its `(missing)` level -7.7, and the feature an `iv` of 15.3.
+- A level of few rows swings by chance, as in `target_rate_table`: read `woe` beside `n`.
+- `(other)` lumps levels together, and the buckets of a numeric feature are one choice among many: other buckets give other scores.
+- Credit scoring often writes weight of evidence the other way up, the good (other-class) share over the bad (positive-class) share. That flips the sign of every `woe` and leaves the information value the same.
+
+**Read more**
+
+- [Wikipedia: Kullback–Leibler divergence](https://en.wikipedia.org/wiki/Kullback%E2%80%93Leibler_divergence): the information value is its symmetric form (Jeffreys' divergence) between the two classes' shares across the levels.
+- [Wikipedia: Additive smoothing](https://en.wikipedia.org/wiki/Additive_smoothing), of which the added half row is an instance.
+- [Wikipedia: Leakage (machine learning)](https://en.wikipedia.org/wiki/Leakage_%28machine_learning%29)
+
+What it shows and returns: [`woe_table` in the function catalogue](../functions/target.md#woe_table).
