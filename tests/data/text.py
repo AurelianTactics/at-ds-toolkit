@@ -292,3 +292,40 @@ def pets_tfidf():
 def pets_tfidf_display():
     """The mean TF-IDF weights of PETS' "note" as displayed, rounded to 3 decimals."""
     return tfidf_table([("note", "bird", 0.5), ("note", "cat", 0.354), ("note", "dog", 0.354)])
+
+
+# --- nmf_topics --------------------------------------------------------------
+
+# Thirteen rows: two groups that share no words, and a few rows that belong
+# to no topic. "the" is an English stop word; no other word here is one.
+# - rows 1 to 6 are about money: "price" in all 6, "refund" in 4, "charge" in 2.
+# - rows 7 to 10 are about the network: "outage", "network" and "signal",
+#   each in 3 of the 4.
+# - row 11 is missing, so there are 12 non-missing rows.
+# - row 12, "the", has no words once the stop word goes, and row 13's
+#   "lonely" is in only 1 row, so it is left out: these two rows have no
+#   weight on any topic and belong to none.
+# - "score": integers, not strings, so it is not a text column.
+# So the money topic is the strongest topic of 6 rows (50% of 12) and the
+# network topic of 4 (33.333%).
+TOPICS = {
+    "note": [
+        "price refund charge",
+        "price refund",
+        "refund price",
+        "price charge",
+        "price refund",
+        "price",
+        "outage network",
+        "network signal",
+        "signal outage",
+        "outage network signal",
+        None,
+        "the",
+        "lonely",
+    ],
+    "score": list(range(13)),
+}
+
+MONEY_WORDS = {"price", "refund", "charge"}
+NETWORK_WORDS = {"outage", "network", "signal"}

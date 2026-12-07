@@ -11,6 +11,7 @@ or clears whole values only; it does not look inside them.
 import numpy as np
 import pandas as pd
 from IPython.display import display
+from sklearn.decomposition import NMF
 from sklearn.feature_extraction.text import CountVectorizer, TfidfVectorizer
 
 from ._helpers import _check_columns_exist, _display_form
@@ -192,6 +193,121 @@ def top_tfidf(
     table = _long_table(tables, {"column": "object", "ngram": "object", "tfidf_mean": "float64"})
     display(_display_form(table))
     return table
+
+
+def nmf_topics(
+    df: pd.DataFrame,
+    columns: list[str],
+    n_topics: int = 10,
+    top_n: int = 10,
+    n: int = 1,
+    stop_words: str | list[str] | None = "english",
+) -> pd.DataFrame:
+    """Display and return the topics of each text column, found by scikit-learn's NMF on TF-IDF weights.
+
+    ``columns`` names the text columns. Each must hold strings; a column
+    that is not in df, or holds anything else, raises a ValueError naming it.
+
+    Warning: text functions show words from the raw text, so PII written
+    inside a text column will be shown. ``screen_pii`` masks whole values
+    only.
+
+    N-grams are formed as in ``top_ngrams``: words split by scikit-learn's
+    default rule (lowercased, runs of two or more letters or digits), stop
+    words removed, then n-grams of exactly ``n`` words. ``stop_words`` is
+    ``"english"`` (scikit-learn's list), ``None`` or a list of words.
+    Missing values are ignored. N-grams found in fewer than 2 rows, or in
+    more than 95% of rows, are left out.
+
+    Per text column, its non-missing rows get scikit-learn's default TF-IDF
+    weights, and NMF splits them into ``n_topics`` topics. NMF starts from
+    the same point (an SVD of the weights, not a random one) and has a fixed
+    seed, so the same data always gives the same topics. A text column with
+    fewer than ``n_topics`` non-missing rows, or fewer than ``n_topics``
+    n-grams once those are left out, raises a ValueError naming it.
+
+    One long table with a plain 0..n index, per text column in the order
+    given, one row per topic:
+
+    - ``column``: the text column
+    - ``topic``: the topic's number, 1 to ``n_topics``
+    - ``ngrams``: the topic's ``top_n`` strongest n-grams, strongest first,
+      joined by ", " (ties go to the n-gram that sorts first as text). An
+      n-gram with no weight in the topic is not listed.
+    - ``n_rows``: the number of non-missing rows whose strongest topic it is
+    - ``pct_rows``: ``n_rows`` as a percent of the column's non-missing rows
+
+    A row with no weight on any topic (no n-gram kept) belongs to none, so
+    ``n_rows`` may add up to fewer than the non-missing rows. Only the
+    topics are returned, not each row's topic.
+
+    Displays the table rounded to 3 decimals; returns it at full precision.
+    """
+    _check_text_columns(df, columns)
+    tables = []
+    for name in columns:
+        values = _text_values(df[name])
+        tables.append(_column_topics(name, values, n_topics, top_n, n, stop_words))
+    table = _long_table(tables, _TOPIC_DTYPES)
+    display(_display_form(table))
+    return table
+
+
+_TOPIC_DTYPES = {"column": "object", "topic": "int64", "ngrams": "object", "n_rows": "int64", "pct_rows": "float64"}
+
+
+def _column_topics(
+    name: str, values: list[str], n_topics: int, top_n: int, n: int, stop_words: str | list[str] | None
+) -> pd.DataFrame:
+    """Return nmf_topics' table for one text column, named name, from its non-missing values.
+
+    Raises a ValueError naming the column when it has fewer than n_topics
+    values, or fewer than n_topics n-grams in 2 rows or more and in 95% of
+    rows or fewer.
+    """
+    n_ngrams = _n_topic_ngrams(values, n, stop_words)
+    if len(values) < n_topics or n_ngrams < n_topics:
+        raise ValueError(
+            f"Column {name!r} has too few rows or n-grams for {n_topics} topics: "
+            f"{len(values)} non-missing rows and {n_ngrams} n-grams in 2 rows or more and in 95% of rows or fewer."
+        )
+    vectorizer = TfidfVectorizer(**_ngram_settings(n, stop_words), min_df=2, max_df=0.95)
+    weights = vectorizer.fit_transform(values)
+    nmf = NMF(n_components=n_topics, init="nndsvda", random_state=0)
+    row_topics = nmf.fit_transform(weights)
+    # Each row's strongest topic, numbered from 1; a row with no weight on any topic gets none (0).
+    strongest = np.where(row_topics.max(axis=1) > 0, row_topics.argmax(axis=1) + 1, 0)
+    topics = range(1, n_topics + 1)
+    n_rows = [int((strongest == topic).sum()) for topic in topics]
+    ngrams = vectorizer.get_feature_names_out()
+    return pd.DataFrame(
+        {
+            "column": name,
+            "topic": list(topics),
+            "ngrams": [_strongest_ngrams(ngrams, topic_weights, top_n) for topic_weights in nmf.components_],
+            "n_rows": n_rows,
+            "pct_rows": [100 * count / len(values) for count in n_rows],
+        }
+    )
+
+
+def _n_topic_ngrams(values: list[str], n: int, stop_words: str | list[str] | None) -> int:
+    """Count the n-grams of values that nmf_topics keeps: those in 2 rows or more and in 95% of rows or fewer."""
+    if not _has_ngrams(values, n, stop_words):
+        return 0
+    counts = CountVectorizer(**_ngram_settings(n, stop_words)).fit_transform(values)
+    rows_with = np.asarray((counts > 0).sum(axis=0)).ravel()
+    return int(((rows_with >= 2) & (rows_with <= 0.95 * len(values))).sum())
+
+
+def _strongest_ngrams(ngrams: np.ndarray, weights: np.ndarray, top_n: int) -> str:
+    """Join by ", " the top_n n-grams with the most weight, strongest first, leaving out those with none.
+
+    Ties go to the n-gram that sorts first as text.
+    """
+    table = pd.DataFrame({"ngram": ngrams, "weight": weights})
+    table = table[table["weight"] > 0].sort_values(["weight", "ngram"], ascending=[False, True])
+    return ", ".join(table["ngram"].head(top_n))
 
 
 def _text_values(column: pd.Series) -> list[str]:
