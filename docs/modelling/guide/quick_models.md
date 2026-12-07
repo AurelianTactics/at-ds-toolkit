@@ -14,7 +14,7 @@ For each numeric feature, the one threshold that best separates the classes, fou
 - A threshold at a round or telling value, such as a contract length, a price step or a sentinel: it may say how the feature was made.
 - `n_below` and `n_above`: a cut with few rows on one side describes few customers, however large its gap.
 - `n_missing`: the cut says nothing about those rows. In the demo data `income` leaves out 140 missing rows.
-- A feature with no cut: a constant column (in the demo data `data_version`), a near-constant one whose rarer values hold fewer than `min_rows_pct` percent of the rows (`is_test`, 1 in 10 of 5,000 rows), or one present only in the rows of one class, as `exit_survey_score`, asked only of customers who churned, is. Its 3,841 missing rows are every customer who stayed: read `target_rate_table`, which shows `(missing)` as a level, and suspect leakage.
+- A feature with no cut: a constant column (in the demo data `data_version`), a near-constant one whose rarer values hold fewer than `min_rows_pct` percent of the rows (`is_test`, which is 1 in only 10 of 5,000 rows), or one present only in the rows of one class, as `exit_survey_score`, asked only of customers who churned, is. Its 3,841 missing rows are every customer who stayed: read `target_rate_table`, which shows `(missing)` as a level, and suspect leakage.
 - Then read `target_rate_table` for the top features, to see the whole shape around the cut.
 
 **Traps**
