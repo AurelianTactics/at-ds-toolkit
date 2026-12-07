@@ -21,6 +21,10 @@ Each topic module has one page, with one entry per function: its signature, then
 - [`overview`](overview.md#overview): the dataset's size, dtypes, non-missing counts, memory use and duplicate rows.
 - [`duplicate_keys`](overview.md#duplicate_keys): the key values that more than one row has.
 
+## [`findings`](findings.md)
+
+- [`findings`](findings.md#findings): one long table of what deserves attention first, from checks that each look at one column.
+
 ## [`missing`](missing.md)
 
 - [`missing_summary`](missing.md#missing_summary): the count and percent of missing values of each column, sentinels included.

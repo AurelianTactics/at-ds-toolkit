@@ -20,6 +20,10 @@ A link to the function's catalogue entry closes the four parts. Anything after i
 - [`overview`](overview.md#overview): reading the first look at a dataset, and what it cannot see.
 - [`duplicate_keys`](overview.md#duplicate_keys): telling repeated rows from different rows that share a key.
 
+## [`findings`](findings.md)
+
+- [`findings`](findings.md#findings): what each check looks for, and what moving its threshold does.
+
 ## [`missing`](missing.md)
 
 - [`missing_summary`](missing.md#missing_summary): finding sentinels, and why missing values are rarely random.

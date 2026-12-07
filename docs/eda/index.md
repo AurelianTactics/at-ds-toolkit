@@ -59,9 +59,10 @@ src/at_ds_toolkit/eda/pandas_eda/       EDA package for pandas
     __init__.py                         imports the public functions, lists them in __all__
     _helpers.py                         private helpers shared by several topic modules
     pii.py                              topic modules, in this order:
-    overview.py                           pii, overview, missing, summaries,
-    missing.py                            correlations, distributions, dates,
-    summaries.py                          target, text
+    overview.py                           pii, overview, findings, missing,
+    findings.py                           summaries, correlations, distributions,
+    missing.py                            dates, target, text
+    summaries.py
     correlations.py
     distributions.py
     dates.py
