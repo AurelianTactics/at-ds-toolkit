@@ -19,12 +19,20 @@ import pandas as pd  # noqa: E402
 import polars as pl  # noqa: E402
 import pytest  # noqa: E402
 
-from data import correlations, dates, missing, summaries, target, text  # noqa: E402
-from data.correlations import GAPS, RANKED  # noqa: E402
-from data.dates import NO_SIGNUPS, SIGNUP_TEXT, SIGNUP_TIMES, SIGNUPS  # noqa: E402
+from at_ds_toolkit.eda import pandas_eda, polars_eda  # noqa: E402
+
+from data import correlations, dates, findings, missing, summaries, target, text  # noqa: E402
+from data.correlations import CURVED, GAPS, RANK_GAPS, RANKED, SIDE_BY_SIDE, TIES  # noqa: E402
+from data.correlations import APART, ASSOCIATED, BUCKETED, BUCKETED_COUNTS  # noqa: E402
+from data.dates import CHURN_WORDS, CHURNS, NO_SIGNUPS, SIGNUP_TEXT, SIGNUP_TIMES, SIGNUPS  # noqa: E402
 from data.distributions import JOBS, WIDE  # noqa: E402
-from data.missing import SENTINELS  # noqa: E402
-from data.overview import CODES, ORDERS, PEOPLE  # noqa: E402
+from data.findings import CONSTANT, FEW_DISTINCT, MOSTLY_MISSING, NEAR_CONSTANT  # noqa: E402
+from data.findings import ALL_MISSING_COLUMN, NOTHING_TO_FIND, PLANTED_SENTINELS  # noqa: E402
+from data.findings import DUPLICATE_COLUMNS, MISSING_TOGETHER, SIMILAR_LEVELS, STRONG_CORRELATION  # noqa: E402
+from data.findings import CONSTANT_DATES, FAR_LEVELS, LEAKAGE  # noqa: E402
+from data.missing import SENTINELS, TOGETHER  # noqa: E402
+from data.overview import CODES, KEY_WITH_A_GAP, KINDS, ORDERS, PEOPLE, SPACED  # noqa: E402
+from data.overview import DOWNCAST, NULLABLE_INTEGERS  # noqa: E402
 from data.pii import (  # noqa: E402
     ALL_MISSING,
     BOTH_REASONS,
@@ -38,9 +46,10 @@ from data.pii import (  # noqa: E402
     WORDS_THEN_EMAILS,
 )
 from data.summaries import LEVELS, NUMBERS, PASSENGERS, SIZE_ORDER, SIZES  # noqa: E402
-from data.summaries import PLAN_CATEGORIES, SIMILAR  # noqa: E402
+from data.summaries import PLAN_CATEGORIES, RARE, SIMILAR, TAILS  # noqa: E402
 from data.target import AWKWARD, BY_TARGET, EMPTY_BUCKET, GAMES, NEGATIVE_ZERO, RATES, SEGMENTS  # noqa: E402
 from data.target import ALL_POSITIVES, LOW_BASELINE, NO_POSITIVES  # noqa: E402
+from data.target import CLASSES  # noqa: E402
 from data.text import COLOURS, NOTES, PETS, REVIEWS, THIRDS, TOPICS, many_notes  # noqa: E402
 
 CHURN_CSV = Path(__file__).parent.parent / "data" / "customer_churn.csv"
@@ -257,6 +266,293 @@ def codes_pl():
     return pl.DataFrame(CODES)
 
 
+@pytest.fixture
+def kinds_pd():
+    """KINDS, with "joined" as pandas datetimes at midnight (pandas has no date dtype)."""
+    return pd.DataFrame(KINDS).astype({"joined": "datetime64[ns]"})
+
+
+@pytest.fixture
+def kinds_pl():
+    """KINDS, with "joined" a polars Date column and "blank" of polars' Null dtype."""
+    return pl.DataFrame(KINDS)
+
+
+@pytest.fixture
+def spaced_pd():
+    return pd.DataFrame(SPACED)
+
+
+@pytest.fixture
+def spaced_pl():
+    return pl.DataFrame(SPACED)
+
+
+@pytest.fixture
+def key_with_a_gap_pd():
+    return pd.DataFrame(KEY_WITH_A_GAP)
+
+
+@pytest.fixture
+def key_with_a_gap_pl():
+    return pl.DataFrame(KEY_WITH_A_GAP)
+
+
+@pytest.fixture
+def downcast_pd():
+    """DOWNCAST, with "joined" as pandas datetimes at midnight and "small" as 8-bit integers."""
+    return pd.DataFrame(DOWNCAST).astype({"joined": "datetime64[ns]", "small": "int8"})
+
+
+@pytest.fixture
+def downcast_pl():
+    """DOWNCAST, with "joined" a polars Date column, "small" Int8 and "blank" of polars' Null dtype."""
+    return pl.DataFrame(DOWNCAST, schema_overrides={"small": pl.Int8})
+
+
+@pytest.fixture
+def nullable_integers_pd():
+    """NULLABLE_INTEGERS, as pandas' nullable Int64 columns."""
+    return pd.DataFrame(NULLABLE_INTEGERS).astype("Int64")
+
+
+@pytest.fixture
+def nullable_integers_pl():
+    """NULLABLE_INTEGERS, as polars Int64 columns with a null."""
+    return pl.DataFrame(NULLABLE_INTEGERS)
+
+
+# --- findings ----------------------------------------------------------------
+
+
+@pytest.fixture
+def leakage_pd():
+    return pd.DataFrame(LEAKAGE)
+
+
+@pytest.fixture
+def leakage_pl():
+    return pl.DataFrame(LEAKAGE)
+
+
+@pytest.fixture
+def leakage_found():
+    """The findings of LEAKAGE, worked by hand in data/findings.py."""
+    return findings.leakage_found()
+
+
+@pytest.fixture
+def far_levels_pd():
+    return pd.DataFrame(FAR_LEVELS)
+
+
+@pytest.fixture
+def far_levels_pl():
+    return pl.DataFrame(FAR_LEVELS)
+
+
+@pytest.fixture
+def far_levels_found():
+    """The findings of FAR_LEVELS, worked by hand in data/findings.py."""
+    return findings.far_levels_found()
+
+
+@pytest.fixture
+def constant_pd():
+    return pd.DataFrame(CONSTANT)
+
+
+@pytest.fixture
+def constant_pl():
+    return pl.DataFrame(CONSTANT)
+
+
+@pytest.fixture
+def constant_found():
+    """The findings of CONSTANT, worked by hand in data/findings.py."""
+    return findings.constant_found()
+
+
+@pytest.fixture
+def near_constant_pd():
+    return pd.DataFrame(NEAR_CONSTANT)
+
+
+@pytest.fixture
+def near_constant_pl():
+    return pl.DataFrame(NEAR_CONSTANT)
+
+
+@pytest.fixture
+def near_constant_found():
+    """The findings of NEAR_CONSTANT, worked by hand in data/findings.py."""
+    return findings.near_constant_found()
+
+
+@pytest.fixture
+def constant_dates_pd():
+    """CONSTANT_DATES, as pandas datetimes (pandas has no date dtype)."""
+    return pd.DataFrame(CONSTANT_DATES).astype("datetime64[ns]")
+
+
+@pytest.fixture
+def constant_dates_pl():
+    """CONSTANT_DATES, with "signed_up" and "renewed" polars Date columns."""
+    return pl.DataFrame(CONSTANT_DATES, schema_overrides={"signed_up": pl.Date, "renewed": pl.Date})
+
+
+@pytest.fixture
+def constant_dates_found():
+    """The findings of CONSTANT_DATES, worked by hand in data/findings.py."""
+    return findings.constant_dates_found()
+
+
+@pytest.fixture
+def mostly_missing_pd():
+    return pd.DataFrame(MOSTLY_MISSING)
+
+
+@pytest.fixture
+def mostly_missing_pl():
+    return pl.DataFrame(MOSTLY_MISSING)
+
+
+@pytest.fixture
+def mostly_missing_found():
+    """The findings of MOSTLY_MISSING, worked by hand in data/findings.py."""
+    return findings.mostly_missing_found()
+
+
+@pytest.fixture
+def planted_sentinels_pd():
+    """PLANTED_SENTINELS, with "status" a category column."""
+    return pd.DataFrame(PLANTED_SENTINELS).astype({"status": "category"})
+
+
+@pytest.fixture
+def planted_sentinels_pl():
+    """PLANTED_SENTINELS, with "status" a Categorical column."""
+    return pl.DataFrame(PLANTED_SENTINELS).with_columns(pl.col("status").cast(pl.Categorical))
+
+
+@pytest.fixture
+def planted_sentinels_found():
+    """The findings of PLANTED_SENTINELS, worked by hand in data/findings.py."""
+    return findings.planted_sentinels_found()
+
+
+@pytest.fixture
+def nothing_to_find_pd():
+    return pd.DataFrame(NOTHING_TO_FIND)
+
+
+@pytest.fixture
+def nothing_to_find_pl():
+    return pl.DataFrame(NOTHING_TO_FIND)
+
+
+@pytest.fixture
+def all_missing_column_pd():
+    return pd.DataFrame(ALL_MISSING_COLUMN)
+
+
+@pytest.fixture
+def all_missing_column_pl():
+    return pl.DataFrame(ALL_MISSING_COLUMN)
+
+
+@pytest.fixture
+def all_missing_column_found():
+    """The findings of ALL_MISSING_COLUMN, worked by hand in data/findings.py."""
+    return findings.all_missing_column_found()
+
+
+@pytest.fixture
+def few_distinct_pd():
+    return pd.DataFrame(FEW_DISTINCT)
+
+
+@pytest.fixture
+def few_distinct_pl():
+    return pl.DataFrame(FEW_DISTINCT)
+
+
+@pytest.fixture
+def few_distinct_found():
+    """Build the findings of FEW_DISTINCT for "pandas" or "polars", worked by hand in data/findings.py."""
+    return findings.few_distinct_found
+
+
+@pytest.fixture
+def similar_levels_pd():
+    return pd.DataFrame(SIMILAR_LEVELS)
+
+
+@pytest.fixture
+def similar_levels_pl():
+    return pl.DataFrame(SIMILAR_LEVELS)
+
+
+@pytest.fixture
+def similar_levels_found():
+    """The findings of SIMILAR_LEVELS, worked by hand in data/findings.py."""
+    return findings.similar_levels_found()
+
+
+@pytest.fixture
+def duplicate_columns_pd():
+    return pd.DataFrame(DUPLICATE_COLUMNS)
+
+
+@pytest.fixture
+def duplicate_columns_pl():
+    return pl.DataFrame(DUPLICATE_COLUMNS)
+
+
+@pytest.fixture
+def duplicate_columns_found():
+    """The findings of DUPLICATE_COLUMNS, worked by hand in data/findings.py."""
+    return findings.duplicate_columns_found()
+
+
+@pytest.fixture
+def strong_correlation_pd():
+    return pd.DataFrame(STRONG_CORRELATION)
+
+
+@pytest.fixture
+def strong_correlation_pl():
+    return pl.DataFrame(STRONG_CORRELATION)
+
+
+@pytest.fixture
+def strong_correlation_found():
+    """The findings of STRONG_CORRELATION, worked by hand in data/findings.py."""
+    return findings.strong_correlation_found()
+
+
+@pytest.fixture
+def missing_together_pd():
+    return pd.DataFrame(MISSING_TOGETHER)
+
+
+@pytest.fixture
+def missing_together_pl():
+    return pl.DataFrame(MISSING_TOGETHER)
+
+
+@pytest.fixture
+def missing_together_found():
+    """The findings of MISSING_TOGETHER, worked by hand in data/findings.py."""
+    return findings.missing_together_found()
+
+
+@pytest.fixture
+def findings_table():
+    """Build an expected findings table from (column, check, detail) rows."""
+    return findings.findings_table
+
+
 # --- missing -----------------------------------------------------------------
 
 
@@ -274,6 +570,28 @@ def sentinels_pl():
 def sentinels_display():
     """The missing summary of SENTINELS as displayed, worked by hand in data/missing.py."""
     return missing.sentinels_display()
+
+
+@pytest.fixture
+def together_pd():
+    return pd.DataFrame(TOGETHER)
+
+
+@pytest.fixture
+def together_pl():
+    return pl.DataFrame(TOGETHER)
+
+
+@pytest.fixture
+def together_with_sentinels():
+    """top_missing_together of TOGETHER with na_values=[-999], worked by hand in data/missing.py."""
+    return missing.together_with_sentinels()
+
+
+@pytest.fixture
+def together_without_sentinels():
+    """top_missing_together of TOGETHER without na_values, worked by hand in data/missing.py."""
+    return missing.together_without_sentinels()
 
 
 # --- summaries ---------------------------------------------------------------
@@ -303,6 +621,16 @@ def shirts_pl():
 
 
 @pytest.fixture
+def rare_pd():
+    return pd.DataFrame(RARE)
+
+
+@pytest.fixture
+def rare_pl():
+    return pl.DataFrame(RARE)
+
+
+@pytest.fixture
 def numbers_pd():
     return pd.DataFrame(NUMBERS)
 
@@ -310,6 +638,16 @@ def numbers_pd():
 @pytest.fixture
 def numbers_pl():
     return pl.DataFrame(NUMBERS)
+
+
+@pytest.fixture
+def tails_pd():
+    return pd.DataFrame(TAILS)
+
+
+@pytest.fixture
+def tails_pl():
+    return pl.DataFrame(TAILS)
 
 
 @pytest.fixture
@@ -459,6 +797,101 @@ def gaps_display():
     return correlations.gaps_display()
 
 
+@pytest.fixture
+def curved_pd():
+    return pd.DataFrame(CURVED)
+
+
+@pytest.fixture
+def curved_pl():
+    return pl.DataFrame(CURVED)
+
+
+@pytest.fixture
+def ties_pd():
+    return pd.DataFrame(TIES)
+
+
+@pytest.fixture
+def ties_pl():
+    return pl.DataFrame(TIES)
+
+
+@pytest.fixture
+def rank_gaps_pd():
+    return pd.DataFrame(RANK_GAPS)
+
+
+@pytest.fixture
+def rank_gaps_pl():
+    return pl.DataFrame(RANK_GAPS)
+
+
+@pytest.fixture
+def side_by_side_pd():
+    return pd.DataFrame(SIDE_BY_SIDE)
+
+
+@pytest.fixture
+def side_by_side_pl():
+    return pl.DataFrame(SIDE_BY_SIDE)
+
+
+@pytest.fixture
+def associated_pd():
+    return pd.DataFrame(ASSOCIATED)
+
+
+@pytest.fixture
+def associated_pl():
+    return pl.DataFrame(ASSOCIATED)
+
+
+@pytest.fixture
+def bucketed_pd():
+    return pd.DataFrame(BUCKETED)
+
+
+@pytest.fixture
+def bucketed_pl():
+    return pl.DataFrame(BUCKETED)
+
+
+@pytest.fixture
+def bucketed_counts():
+    """The cross table counts of BUCKETED's city and age, worked by hand in data/correlations.py."""
+    return BUCKETED_COUNTS
+
+
+@pytest.fixture
+def apart_pd():
+    return pd.DataFrame(APART)
+
+
+@pytest.fixture
+def apart_pl():
+    return pl.DataFrame(APART)
+
+
+@pytest.fixture
+def shown_heatmap():
+    """Read the column order and the annotated values of a shown lower-triangle heatmap.
+
+    Takes one figure recorded by ``shown_figures``. The heatmap's columns
+    are the order without its last column, and its rows the order without
+    its first. Returns (order, sorted annotated values).
+    """
+
+    def read(figure):
+        ax = figure["panels"][0]
+        columns = [label.get_text() for label in ax.get_xticklabels()]
+        rows = [label.get_text() for label in ax.get_yticklabels()]
+        assert rows[:-1] == columns[1:]
+        return columns + rows[-1:], sorted(text.get_text() for text in ax.texts)
+
+    return read
+
+
 # --- distributions -----------------------------------------------------------
 
 
@@ -590,6 +1023,23 @@ def churn_pl():
     return pl.read_csv(CHURN_CSV, try_parse_dates=True)
 
 
+# The demo notebooks' PII columns and text column.
+CHURN_PII_COLUMNS = ["full_name", "email", "phone", "dob", "contact"]
+CHURN_TEXT_COLUMNS = ["support_note"]
+
+
+@pytest.fixture
+def churn_no_text_pd(churn_pd):
+    """The demo data as the demo notebooks make no_text_df: PII masked, the text column dropped."""
+    return pandas_eda.screen_pii(churn_pd, CHURN_PII_COLUMNS).drop(columns=CHURN_TEXT_COLUMNS)
+
+
+@pytest.fixture
+def churn_no_text_pl(churn_pl):
+    """The demo data as the demo notebooks make no_text_df: PII masked, the text column dropped."""
+    return polars_eda.screen_pii(churn_pl, CHURN_PII_COLUMNS).drop(CHURN_TEXT_COLUMNS)
+
+
 @pytest.fixture
 def random_numbers():
     """Make a dict of 301 random rows from a seed (see data/target.py)."""
@@ -686,8 +1136,48 @@ def rates_ranking_display():
 
 @pytest.fixture
 def ranking():
-    """Build an expected feature ranking from (feature, n_levels, cramers_v, auc) rows."""
+    """Build an expected feature ranking from (feature, n_levels, cramers_v, auc, iv) rows."""
     return target.ranking
+
+
+@pytest.fixture
+def rates_woe():
+    """The weight of evidence table of RATES (top_n=2, n_buckets=3), worked by hand in data/target.py."""
+    return target.rates_woe()
+
+
+@pytest.fixture
+def rates_woe_display():
+    """The weight of evidence table of RATES (top_n=2, n_buckets=3) as displayed, worked by hand in data/target.py."""
+    return target.rates_woe_display()
+
+
+@pytest.fixture
+def woe_rows():
+    """Build an expected weight of evidence table from hand-worked rows."""
+    return target.woe_rows
+
+
+@pytest.fixture
+def classes_pd():
+    return pd.DataFrame(CLASSES)
+
+
+@pytest.fixture
+def classes_pl():
+    return pl.DataFrame(CLASSES)
+
+
+@pytest.fixture
+def classes_summary():
+    """The target summary of CLASSES, worked by hand in data/target.py."""
+    return target.classes_summary()
+
+
+@pytest.fixture
+def class_table():
+    """Build an expected target summary from (class, n, pct) rows."""
+    return target.class_table
 
 
 # --- dates -------------------------------------------------------------------
@@ -764,6 +1254,57 @@ def signups_by_month_and_plan():
 def no_rows_counts_table():
     """The empty counts table without a segment, worked by hand in data/dates.py."""
     return dates.no_rows_table()
+
+
+@pytest.fixture
+def churns_pd():
+    """CHURNS, with signed_up as pandas datetimes at midnight; churned is 0.0/1.0 floats with NaN."""
+    return pd.DataFrame(CHURNS).astype({"signed_up": "datetime64[ns]"})
+
+
+@pytest.fixture
+def churns_pl():
+    """CHURNS, with signed_up a polars Date column; churned is integers with nulls."""
+    return pl.DataFrame(CHURNS)
+
+
+@pytest.fixture
+def churn_words_pd():
+    return pd.DataFrame(CHURN_WORDS).astype({"signed_up": "datetime64[ns]"})
+
+
+@pytest.fixture
+def churn_words_pl():
+    return pl.DataFrame(CHURN_WORDS)
+
+
+@pytest.fixture
+def rates_by_period():
+    """The target rates of CHURNS for each period, worked by hand in data/dates.py."""
+    return {
+        "week": dates.churns_by_week(),
+        "month": dates.churns_by_month(),
+        "quarter": dates.churns_by_quarter(),
+        "year": dates.churns_by_year(),
+    }
+
+
+@pytest.fixture
+def churns_by_day_first_four():
+    """The first four rows of CHURNS by day, worked by hand in data/dates.py."""
+    return dates.churns_by_day_first_four()
+
+
+@pytest.fixture
+def churns_first_three_by_month():
+    """The first three rows of CHURNS by month, a single period, worked by hand in data/dates.py."""
+    return dates.churns_first_three_by_month()
+
+
+@pytest.fixture
+def no_rates_table():
+    """The empty target rate over time table, worked by hand in data/dates.py."""
+    return dates.no_rates_table()
 
 
 # --- text --------------------------------------------------------------------

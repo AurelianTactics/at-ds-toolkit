@@ -1,9 +1,9 @@
-"""Missing summary of a pandas DataFrame."""
+"""Missing values of a pandas DataFrame: per column, and pairs of columns missing together."""
 
 import pandas as pd
 from IPython.display import display
 
-from ._helpers import _display_form
+from ._helpers import _display_form, _missing_pairs
 
 
 def missing_summary(df: pd.DataFrame, na_values: list | None = None) -> pd.DataFrame:
@@ -35,14 +35,51 @@ def missing_summary(df: pd.DataFrame, na_values: list | None = None) -> pd.DataF
     return summary
 
 
+def top_missing_together(
+    df: pd.DataFrame, n: int = 10, na_values: list | None = None
+) -> pd.DataFrame:
+    """Display and return the pairs of columns most often missing in the same rows.
+
+    Up to ``n`` rows with ``column_a``, ``column_b``, ``correlation`` and
+    ``n_both_missing``, ordered by absolute correlation, strongest first,
+    so a strong negative value (one column filled when the other is not)
+    is shown too (ties keep dataset order). Each pair appears once, with
+    ``column_a`` the column that comes first in ``df``.
+
+    ``correlation`` is the Pearson correlation of the two columns'
+    missing-or-not values (1 for missing, 0 for present) over all rows.
+    ``n_both_missing`` is the number of rows where both are missing.
+
+    Missing means null, NaN or NaT, plus any sentinel listed in
+    ``na_values``, as in ``missing_summary``. Columns with no missing
+    values, or with every value missing, are left out. With fewer than two
+    columns left the table is empty but has the usual columns.
+
+    Displays the table rounded to 3 decimals; returns it at full precision.
+    Its index is a plain 0..n, so no index column is added.
+    """
+    if na_values is not None:
+        df = _sentinels_to_missing(df, na_values)
+    pairs = _missing_pairs(df)
+    ranked = pairs.sort_values("correlation", key=abs, ascending=False, kind="stable")
+    ranked = ranked.head(n).reset_index(drop=True)
+    display(_display_form(ranked))
+    return ranked
+
+
 def _sentinels_to_missing(df: pd.DataFrame, na_values: list) -> pd.DataFrame:
     """Return a copy of df with every sentinel in na_values replaced by NaN.
 
     Boolean columns are left alone: a sentinel such as ``True`` or ``1``
-    never turns a boolean value into missing.
+    never turns a boolean value into missing. A category column (as
+    downcast makes) is read as its plain values first, since pandas
+    deprecates replacing values in a category.
     """
     df = df.copy()
     for name in df.columns:
-        if not pd.api.types.is_bool_dtype(df[name]):
-            df[name] = df[name].replace(na_values, float("nan"))
+        column = df[name]
+        if isinstance(column.dtype, pd.CategoricalDtype):
+            column = column.astype(object)
+        if not pd.api.types.is_bool_dtype(column):
+            df[name] = column.replace(na_values, float("nan"))
     return df

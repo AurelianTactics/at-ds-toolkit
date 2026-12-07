@@ -52,3 +52,62 @@ Checks a key: the column, or columns taken together, meant to identify each row 
 No further reading.
 
 What it shows and returns: [`duplicate_keys` in the function catalogue](../functions/overview.md#duplicate_keys).
+
+## `guess_column_kinds`
+
+**What it is**
+
+A guess of each column's kind: numeric, categorical, date, text or key, with the reason for it. It is the one place where kinds are guessed ([ADR 0003](../../adr/0003-column-kinds-are-guessed-in-one-place.md)): the notebooks use it for the text columns, the key and the date column unless you name them, and every other function still treats a column by its dtype. It answers "what does each column look like it is, and why?"
+
+**What to look for**
+
+- Every `text`, `key` and `date` row, since the notebook acts on them: text columns get the text section and are left out of the others, each key is checked by `duplicate_keys`, and the first date column gets the dates section. In the demo data that is `support_note` (its notes average 10.8 words), `customer_id` (99.7% of rows hold a distinct value; the rest are its duplicate keys) and `signup_date`.
+- A column you know to be a key that is not guessed as one: fewer than 95% of its rows hold a distinct value, so it has many duplicate keys or missing values. Name it in `key_columns` and read `duplicate_keys`.
+- A numeric column that is really a set of codes, such as a 0/1 flag or a region number: it is guessed numeric by its dtype. The guess cannot change the data; turn it into strings yourself if you want it treated as categorical.
+- A `reason` close to its threshold: a nudge to the data would change the kind.
+
+**Traps**
+
+- The thresholds are rules of thumb. Raising `min_words` makes fewer columns text; lowering it lets short labels in. Lowering `min_distinct_pct` finds keys with more duplicate keys, but also near-unique columns that are not keys, such as a masked email (94.1% distinct in the demo data, just under 95%).
+- A categorical column with long levels, such as `job_title`, can look like text: its titles average 6.3 words, so it stays categorical at 8, but lower `min_words` to 6 and it becomes a text column and leaves every other section. Look at `level_counts`: text has few repeated values, a categorical column has a short list of levels that repeat.
+- Dates stored as text are not a date column: only a date dtype is. Parse them when you load the data.
+- A key made of several columns is never guessed, and a guessed key is always one column: name a key of several columns in `key_columns`.
+- PII columns are guessed on their stand-ins after the screen, so a masked name or email is guessed as what its stand-ins look like. Only you decide which columns are PII.
+- An integer key with a missing value is read by pandas as floats, so it is guessed numeric, not a key.
+
+**Read more**
+
+- [Wikipedia: Statistical data type](https://en.wikipedia.org/wiki/Statistical_data_type), on the kinds a column of data can be.
+- [pandas: `api.types.infer_dtype`](https://pandas.pydata.org/docs/reference/api/pandas.api.types.infer_dtype.html), which tells a column of strings from a column of mixed values.
+
+What it shows and returns: [`guess_column_kinds` in the function catalogue](../functions/overview.md#guess_column_kinds).
+
+## `downcast`
+
+**What it is**
+
+A copy of the dataset, downcast: each column stored in a smaller dtype that holds exactly the same values, where one exists. A 64-bit integer column whose values all fit in 32 bits takes half the memory, and a string column whose values repeat is stored as a category: each distinct string once, and a small number per row that points at it. It answers "how much memory does this data need, without changing a value?"
+
+**What to look for**
+
+- The memory before and after. The demo data drops from 4.4 MB to 1.7 MB in pandas: most of it is strings, and 11 of its string columns repeat enough to become categories. On data that is mostly floats, little changes.
+- A string column you expected to become a category that did not: more than half of its non-missing values are distinct, so it is close to a key or holds free text. `categorical_summary` shows its distinct values.
+- A 64-bit integer column that stays 64-bit: a value lies beyond about ±2.1 billion. Often a key, a timestamp in nanoseconds, or a sentinel such as `99999999999`.
+- Nothing else: every other function gives the same table on the downcast data, which a test checks on the demo data. If a summary ever differs, that is a bug.
+
+**Traps**
+
+- Floats are left alone on purpose. A 32-bit float holds only about 7 significant digits, so most 64-bit floats change when stored in it: `0.1` becomes `0.100000001`, and an income of `123456789.5` loses its last digits. Means, sums and correlations would shift in their last places, and telling which columns would survive means checking every value. Floats are left as they are, so no value is ever rounded.
+- Arithmetic on a 32-bit column stays 32-bit in your own code: multiplying two large values can overflow without an error. Cast it back with `astype("int64")` (polars: `cast(pl.Int64)`) before such sums.
+- A category accepts only its own levels: in pandas, setting a value to a string it has never held raises an error. Add the level, or turn the column back into plain values with `astype(object)`, first.
+- `max_distinct_pct` is a rule of thumb. Raise it and columns closer to a key become categories, each saving less, since a category of nearly unique strings still stores every string once. Lower it and only columns with a few levels are touched.
+- The copy is made before the old data is let go, so for a moment both are in memory. On data close to the memory limit, load fewer columns instead.
+- pandas holds an integer column with missing values as floats, so it is left alone (a nullable `Int64` column is downcast to `Int32`); polars holds it as integers with nulls, so it is downcast. The memory sizes also differ: pandas counts every string, polars gives its estimate. The two packages print different lines on the same data.
+
+**Read more**
+
+- [Wikipedia: Single-precision floating-point format](https://en.wikipedia.org/wiki/Single-precision_floating-point_format), on why a 32-bit float holds about 7 digits.
+- [pandas: Scaling to large datasets](https://pandas.pydata.org/docs/user_guide/scale.html), on using efficient dtypes.
+- [pandas: Categorical data](https://pandas.pydata.org/docs/user_guide/categorical.html)
+
+What it shows and returns: [`downcast` in the function catalogue](../functions/overview.md#downcast).

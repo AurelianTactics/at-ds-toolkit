@@ -15,12 +15,14 @@ from ._helpers import (
     _display_form,
     _missing_values_as_in_pandas,
     _numeric_columns,
+    _pair_counts,
+    _similar_levels_of_column,
     _top_counts,
     _zero_without_sign,
 )
 
 
-def categorical_summary(df: pl.DataFrame) -> pd.DataFrame:
+def categorical_summary(df: pl.DataFrame, rare_pct: float = 1) -> pd.DataFrame:
     """Display and return the categorical summary: one row per categorical column.
 
     Categorical columns are string, category and boolean columns. The table
@@ -30,19 +32,24 @@ def categorical_summary(df: pl.DataFrame) -> pd.DataFrame:
     - ``top``: the most frequent non-missing value; on a tie, the value that
       sorts first as text, whatever the declared order of the categories
     - ``top_pct``: the percent of all rows (0 to 100) holding ``top``
+    - ``n_rare``: the number of rare levels, the distinct non-missing
+      values each held by less than ``rare_pct`` percent (0 to 100) of all
+      rows
 
-    For an all-missing column, ``n_unique`` is 0 and ``top`` and ``top_pct``
-    are missing. With no categorical columns, or no rows, the table is empty.
+    For an all-missing column, ``n_unique`` and ``n_rare`` are 0 and ``top``
+    and ``top_pct`` are missing. With no categorical columns, or no rows,
+    the table is empty.
 
     Displays the table with its index as columns (a ``column`` column),
     rounded to 3 decimals; returns it indexed, at full precision.
     """
     columns = _categorical_columns(df) if df.height > 0 else []
-    names, n_unique, top, top_pct = [], [], [], []
+    names, n_unique, top, top_pct, n_rare = [], [], [], [], []
     for name in columns:
         counts = _top_counts(df[name], 1)
         names.append(name)
         n_unique.append(df[name].drop_nulls().n_unique())
+        n_rare.append(_count_rare_levels(df[name], rare_pct))
         if counts.height == 0:
             top.append(None)
             top_pct.append(float("nan"))
@@ -52,10 +59,16 @@ def categorical_summary(df: pl.DataFrame) -> pd.DataFrame:
             top_pct.append(top_count / df.height * 100)
 
     summary = pd.DataFrame(
-        {"n_unique": n_unique, "top": top, "top_pct": top_pct}, index=names
-    ).astype({"n_unique": "int64", "top": "object", "top_pct": "float64"})
+        {"n_unique": n_unique, "top": top, "top_pct": top_pct, "n_rare": n_rare}, index=names
+    ).astype({"n_unique": "int64", "top": "object", "top_pct": "float64", "n_rare": "int64"})
     display(_display_form(summary))
     return summary
+
+
+def _count_rare_levels(column: pl.Series, rare_pct: float) -> int:
+    """Count the distinct non-missing values of column each held by less than rare_pct percent of all its rows."""
+    counts = _top_counts(column, column.len())["count"]
+    return int((counts / column.len() * 100 < rare_pct).sum())
 
 
 def numeric_summary(df: pl.DataFrame, percentiles: list[float] | None = None) -> pd.DataFrame:
@@ -65,9 +78,19 @@ def numeric_summary(df: pl.DataFrame, percentiles: list[float] | None = None) ->
     indexed by column name. The columns match pandas ``describe``: count of
     non-missing values, mean, std, min, the percentiles and max, then
     ``n_zeros`` (values equal to zero) and ``n_unique`` (distinct
-    non-missing values). As in pandas, null and NaN both count as missing,
-    std is the sample standard deviation, and percentiles use linear
-    interpolation.
+    non-missing values), then:
+
+    - ``skew``: the sample skewness, as pandas ``skew`` gives it. Above 0,
+      the column has a long tail of large values; below 0, of small ones.
+      0 for a column with a single distinct value, missing with fewer than
+      three values.
+    - ``n_outliers``: the outliers, values more than 1.5 times the
+      interquartile range (75% less 25%) below the first quartile or above
+      the third, with quartiles by linear interpolation, whatever the
+      requested percentiles. The values a box plot marks.
+
+    As in pandas, null and NaN both count as missing, std is the sample
+    standard deviation, and percentiles use linear interpolation.
 
     ``percentiles`` are fractions between 0 and 1, as in ``describe``,
     e.g. ``[0.01, 0.99]``. The default is ``[0.25, 0.5, 0.75]``. Only the
@@ -88,7 +111,7 @@ def numeric_summary(df: pl.DataFrame, percentiles: list[float] | None = None) ->
     else:
         rows = {name: _numeric_statistics(df[name], percentiles) for name in names}
         summary = pd.DataFrame.from_dict(rows, orient="index", dtype="float64")
-        summary = summary.astype({"n_zeros": "int64", "n_unique": "int64"})
+        summary = summary.astype({"n_zeros": "int64", "n_unique": "int64", "n_outliers": "int64"})
     display(_display_form(summary).astype({"count": "int64"}))
     return summary
 
@@ -98,8 +121,8 @@ def _numeric_statistics(column: pl.Series, percentiles: list[float]) -> dict:
 
     Returns a dict from table column name to value, in table order: count,
     mean, std, min, the percentiles (sorted and labelled as ``describe``
-    does, e.g. '25%'), max, n_zeros, n_unique. Statistics that do not exist
-    (the mean of no values, the std of one value) are None.
+    does, e.g. '25%'), max, n_zeros, n_unique, skew, n_outliers. Statistics
+    that do not exist (the mean of no values, the std of one value) are None.
     """
     values = column.fill_nan(None).drop_nulls()
     statistics = {
@@ -113,7 +136,32 @@ def _numeric_statistics(column: pl.Series, percentiles: list[float]) -> dict:
     statistics["max"] = values.max()
     statistics["n_zeros"] = (values == 0).sum()
     statistics["n_unique"] = values.n_unique()
+    statistics["skew"] = _skew(values)
+    statistics["n_outliers"] = _count_outliers(values)
     return statistics
+
+
+def _skew(values: pl.Series) -> float | None:
+    """The sample skewness of values (no missing), as pandas ``skew`` gives it.
+
+    None with fewer than three values. 0 for a single distinct value, as in
+    pandas, where polars gives NaN.
+    """
+    if values.len() < 3:
+        return None
+    if values.n_unique() == 1:
+        return 0.0
+    return values.skew(bias=False)
+
+
+def _count_outliers(values: pl.Series) -> int:
+    """Count the values (no missing) more than 1.5 interquartile ranges below the first quartile or above the third."""
+    if values.len() == 0:
+        return 0
+    q1 = values.quantile(0.25, interpolation="linear")
+    q3 = values.quantile(0.75, interpolation="linear")
+    spread = q3 - q1
+    return ((values < q1 - 1.5 * spread) | (values > q3 + 1.5 * spread)).sum()
 
 
 def _percentile_labels(percentiles: list[float]) -> list[str]:
@@ -127,7 +175,7 @@ def _numeric_summary_columns(percentiles: list[float]) -> list[str]:
     if 0.5 not in percentiles:
         # pandas 2 describe always adds the median; show only the requested percentiles.
         describe_names = describe_names.drop("50%")
-    return list(describe_names) + ["n_zeros", "n_unique"]
+    return list(describe_names) + ["n_zeros", "n_unique", "skew", "n_outliers"]
 
 
 def level_counts(df: pl.DataFrame, columns: list[str] | None = None, top_n: int = 10) -> pd.DataFrame:
@@ -265,24 +313,6 @@ def cross_table(
     return table
 
 
-def _pair_counts(
-    row_levels: pl.Series, column_levels: pl.Series, row_order: list[str], column_order: list[str]
-) -> pd.DataFrame:
-    """Count the rows at each pair of levels: one row per level of row_order, one column per level of column_order.
-
-    row_levels and column_levels hold each row's level of the two columns,
-    in the same row order. Counted in polars; returned as a pandas
-    DataFrame. A pair of levels with no rows gets 0.
-    """
-    pairs = pl.DataFrame({"row": row_levels, "column": column_levels})
-    counted = pairs.group_by("row", "column").len()
-    pair_index = pd.MultiIndex.from_arrays([counted["row"].to_list(), counted["column"].to_list()])
-    counts = pd.Series(counted["len"].to_numpy(), index=pair_index).unstack(fill_value=0)
-    counts = counts.reindex(index=row_order, columns=column_order, fill_value=0)
-    counts.columns.name = None
-    return counts.astype("int64")
-
-
 def similar_levels(df: pl.DataFrame, columns: list[str] | None = None) -> pd.DataFrame:
     """Display and return the levels of categorical columns that are the same thing written differently.
 
@@ -322,35 +352,3 @@ def similar_levels(df: pl.DataFrame, columns: list[str] | None = None) -> pd.Dat
     else:
         display(table)
     return table
-
-
-def _similar_levels_of_column(column: pl.Series) -> list[tuple]:
-    """One column's (column, shared_form, level, n) rows of the similar_levels table, in order.
-
-    The rows are named by column.name. See similar_levels for the shared
-    form, which levels are kept and their order.
-    """
-    counts = column.drop_nulls().rename("value").value_counts()
-    levels = pl.DataFrame(
-        {
-            # Python's str writes each value as pandas does (True, not polars' "true").
-            "level": [str(value) for value in counts["value"].to_list()],
-            "n": counts["count"].to_list(),
-        },
-        schema={"level": pl.String, "n": pl.Int64},
-    )
-    # Lowercase, make each run of non-letters and non-digits ([\W_]) one space, strip the ends.
-    shared_form = pl.col("level").str.to_lowercase().str.replace_all(r"[\W_]+", " ").str.strip_chars(" ")
-    levels = (
-        levels.with_columns(shared_form=shared_form)
-        .with_columns(
-            n_levels=pl.len().over("shared_form"),
-            group_n=pl.col("n").sum().over("shared_form"),
-        )
-        .filter(pl.col("n_levels") > 1)
-        .sort(["group_n", "shared_form", "n", "level"], descending=[True, False, True, False])
-    )
-    return [
-        (column.name, form, level, n)
-        for form, level, n in levels.select("shared_form", "level", "n").iter_rows()
-    ]

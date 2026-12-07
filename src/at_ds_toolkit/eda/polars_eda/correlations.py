@@ -1,16 +1,26 @@
-"""Correlations between the numeric columns of a polars DataFrame: a table and a heatmap."""
+"""Correlations between the numeric columns, and associations between all columns, of a polars DataFrame."""
 
 import matplotlib.pyplot as plt
 import pandas as pd
 import polars as pl
-import polars.selectors as cs
 import seaborn as sns
 from IPython.display import display
+from scipy.cluster.hierarchy import leaves_list, linkage
+from scipy.spatial.distance import squareform
 
-from ._helpers import _display_form, _numeric_columns
+from ._helpers import (
+    _categorical_and_numeric_columns,
+    _column_levels,
+    _correlation_pairs,
+    _cramers_v,
+    _display_form,
+    _missing_values_as_in_pandas,
+    _pair_counts,
+    _show_and_close,
+)
 
 
-def top_correlations(df: pl.DataFrame, n: int = 10) -> pd.DataFrame:
+def top_correlations(df: pl.DataFrame, n: int = 10, method: str = "pearson") -> pd.DataFrame:
     """Display and return the most strongly correlated pairs of numeric columns.
 
     Up to ``n`` rows with ``column_a``, ``column_b`` and ``correlation``,
@@ -19,71 +29,189 @@ def top_correlations(df: pl.DataFrame, n: int = 10) -> pd.DataFrame:
     Each pair appears once, with ``column_a`` the column that comes first
     in ``df``.
 
-    Correlation is Pearson, computed in polars on all rows, for each pair
-    from the rows where both values are present (null and NaN both count as
-    missing, as in pandas). Numeric columns are integer or float columns
-    (booleans are not numeric). Constant columns, and pairs whose
-    correlation is undefined, are left out. With fewer than two usable
+    ``method`` is ``"pearson"`` (how close the pair is to a straight line)
+    or ``"spearman"`` (the Pearson correlation of the ranks, ties sharing
+    their average rank, so a pair that rises steadily but not in a straight
+    line scores 1). Any other method raises a ValueError. Either is computed
+    in polars on all rows, for each pair from the rows where both values are
+    present (null and NaN both count as missing, as in pandas); Spearman
+    ranks within those rows, as pandas does. Numeric columns are integer or
+    float columns (booleans are not numeric). Constant columns, and pairs
+    whose correlation is undefined, are left out. With fewer than two usable
     numeric columns the table is empty but has the usual columns.
 
     Displays the table rounded to 3 decimals; returns it at full precision,
     as a pandas DataFrame. Its index is a plain 0..n, so no index column is
     added.
     """
-    pairs = _correlation_pairs(df)
+    pairs = _correlation_pairs(df, method)
     ranked = pairs.sort_values("correlation", key=abs, ascending=False, kind="stable")
     ranked = ranked.head(n).reset_index(drop=True)
     display(_display_form(ranked))
     return ranked
 
 
-def plot_correlation_heatmap(df: pl.DataFrame) -> None:
+def plot_correlation_heatmap(
+    df: pl.DataFrame, method: str = "pearson", cluster: bool = True
+) -> None:
     """Draw a heatmap of the correlations between numeric columns, each pair once.
 
     Shows the lower triangle only, annotated, on a fixed colour scale from
-    -1 to 1. The values are the ones ``top_correlations`` ranks: Pearson,
-    computed in polars on all rows, from the rows where both values are
-    present. Constant columns are left out; a pair whose correlation is
-    undefined is a blank cell. With nothing to plot, prints a one-line
-    message and draws nothing.
+    -1 to 1, titled with the method ("Pearson correlation" or "Spearman
+    correlation"). The values are the ones ``top_correlations`` ranks with
+    the same ``method``, computed in polars on all rows; any other method
+    raises a ValueError. Constant columns are left out; a pair whose
+    correlation is undefined is a blank cell. With nothing to plot, prints a
+    one-line message and draws nothing.
 
-    Returns nothing.
+    With ``cluster=True`` the columns are ordered so that columns that go
+    together sit side by side, and a group of columns that measure one
+    thing shows as a block: scipy's hierarchical clustering with average
+    linkage, on 1 minus the absolute correlation (an undefined pair counts
+    as no correlation). With ``cluster=False`` they are in dataset order.
+    The values drawn are the same either way.
+
+    Shows the figure, then closes it. Returns nothing.
     """
-    pairs = _correlation_pairs(df)
+    pairs = _correlation_pairs(df, method)
     if pairs.empty:
         print("No pair of numeric columns has a correlation to plot.")
         return
     used = set(pairs["column_a"]) | set(pairs["column_b"])
     names = [name for name in df.columns if name in used]
-    # Rows from the second column on, columns up to the second to last:
-    # each pair's cell sits on or below the diagonal.
-    matrix = pd.DataFrame(float("nan"), index=names[1:], columns=names[:-1])
-    for column_a, column_b, correlation in pairs.itertuples(index=False):
-        matrix.loc[column_b, column_a] = correlation
+    if cluster:
+        names = _clustered_order(pairs, names)
+    matrix = _lower_triangle(pairs, names)
 
-    plt.figure(figsize=(8, 6))
-    sns.heatmap(matrix, vmin=-1, vmax=1, center=0, cmap="vlag", annot=True, fmt=".2f")
-    plt.title("Pearson correlation")
+    fig, ax = plt.subplots(figsize=(8, 6))
+    sns.heatmap(matrix, vmin=-1, vmax=1, center=0, cmap="vlag", annot=True, fmt=".2f", ax=ax)
+    ax.set_title(f"{method.capitalize()} correlation")
+    _show_and_close(fig)
 
 
-def _correlation_pairs(df: pl.DataFrame) -> pd.DataFrame:
-    """The Pearson correlation of each pair of numeric columns, in dataset order.
+def _clustered_order(pairs: pd.DataFrame, names: list[str]) -> list[str]:
+    """``names`` reordered so that columns that go together sit side by side.
 
-    Computed in polars on all rows. One row per pair (``column_a`` before
-    ``column_b`` in ``df``), from the rows where both values are present:
-    ``pl.corr`` skips rows with a null, so NaN is turned into null first.
-    Pairs whose correlation is undefined (NaN, or None when no rows
-    overlap), including every pair with a constant column, are left out.
-    Returned as a pandas DataFrame.
+    The order of the leaves of scipy's hierarchical clustering with average
+    linkage, where the distance between two columns is 1 minus the absolute
+    value of their correlation in ``pairs``. A pair missing from ``pairs``
+    (undefined) is at distance 1, as if not correlated at all.
     """
-    names = _numeric_columns(df)
-    # Turn NaN into missing (null) so polars matches pandas.
-    numeric = df.select(names).with_columns(cs.float().fill_nan(None))
+    distance = pd.DataFrame(1.0, index=names, columns=names)
+    for column_a, column_b, correlation in pairs.itertuples(index=False):
+        distance.loc[column_a, column_b] = 1 - abs(correlation)
+        distance.loc[column_b, column_a] = 1 - abs(correlation)
+    for name in names:
+        distance.loc[name, name] = 0.0
+    tree = linkage(squareform(distance.to_numpy()), method="average")
+    return [names[i] for i in leaves_list(tree)]
+
+
+def _lower_triangle(pairs: pd.DataFrame, names: list[str]) -> pd.DataFrame:
+    """The matrix a lower-triangle heatmap draws: each pair's value once, in the order of names.
+
+    pairs holds one row per pair: its two columns, then its value. The rows
+    are names from the second on, the columns names up to the second to
+    last, so each pair's cell sits below the diagonal, in the row of
+    whichever of its two columns comes later in names. A cell with no pair
+    is missing, drawn blank.
+    """
+    position = {name: i for i, name in enumerate(names)}
+    matrix = pd.DataFrame(float("nan"), index=names[1:], columns=names[:-1])
+    for column_a, column_b, value in pairs.itertuples(index=False):
+        first, last = sorted([column_a, column_b], key=position.get)
+        matrix.loc[last, first] = value
+    return matrix
+
+
+def top_associations(
+    df: pl.DataFrame, n: int = 10, top_n: int = 10, n_buckets: int = 10
+) -> pd.DataFrame:
+    """Display and return the most strongly associated pairs of categorical and numeric columns.
+
+    Up to ``n`` rows with ``column_a``, ``column_b`` and ``cramers_v``,
+    strongest first (ties keep dataset order). Each pair appears once, with
+    ``column_a`` the column that comes first in ``df``.
+
+    The association of a pair is the plain Cramér's V (no bias correction,
+    as in ``rank_features``) of the cross table of the two columns' levels,
+    from 0 (no association) to 1, counted in polars on all rows. The levels
+    follow the rules of ``cross_table`` with the same ``top_n`` and
+    ``n_buckets``: a categorical column's ``top_n`` most frequent values,
+    then ``(other)``; a numeric column's values, or its ``n_buckets``
+    equal-frequency buckets; then ``(missing)`` (null and NaN both count as
+    missing, as in pandas). So ``cross_table(df, column_a, column_b,
+    percent=None)`` shows the counts behind each value. Every categorical
+    and numeric column takes part; date columns are left out. A column with
+    a single level scores 0 with every other column. With fewer than two
+    such columns the table is empty but has the usual columns.
+
+    Displays the table rounded to 3 decimals; returns it at full precision,
+    as a pandas DataFrame. Its index is a plain 0..n, so no index column is
+    added.
+    """
+    pairs = _association_pairs(df, top_n, n_buckets)
+    ranked = pairs.sort_values("cramers_v", ascending=False, kind="stable")
+    ranked = ranked.head(n).reset_index(drop=True)
+    display(_display_form(ranked))
+    return ranked
+
+
+def plot_association_heatmap(
+    df: pl.DataFrame, top_n: int = 10, n_buckets: int = 10, cluster: bool = True
+) -> None:
+    """Draw a heatmap of the associations between categorical and numeric columns, each pair once.
+
+    Shows the lower triangle only, annotated, on a fixed colour scale from 0
+    to 1, titled "Association (Cramér's V)". The values are the ones
+    ``top_associations`` ranks with the same ``top_n`` and ``n_buckets``,
+    counted in polars on all rows: every categorical and numeric column
+    takes part, date columns are left out. With fewer than two such
+    columns, prints a one-line message and draws nothing.
+
+    With ``cluster=True`` the columns are ordered as in
+    ``plot_correlation_heatmap``, so that columns that go together sit side
+    by side: scipy's hierarchical clustering with average linkage, on 1
+    minus the association. With ``cluster=False`` they are in dataset order.
+    The values drawn are the same either way.
+
+    Shows the figure, then closes it. Returns nothing.
+    """
+    pairs = _association_pairs(df, top_n, n_buckets)
+    if pairs.empty:
+        print("Fewer than two categorical or numeric columns: no association to plot.")
+        return
+    names = _categorical_and_numeric_columns(df)
+    if cluster:
+        names = _clustered_order(pairs, names)
+    matrix = _lower_triangle(pairs, names)
+
+    # Grows with the number of columns, so the annotations stay readable.
+    side = max(6, 0.5 * len(names))
+    fig, ax = plt.subplots(figsize=(side + 2, side))
+    sns.heatmap(matrix, vmin=0, vmax=1, cmap="Blues", annot=True, fmt=".2f", ax=ax)
+    ax.set_title("Association (Cramér's V)")
+    _show_and_close(fig)
+
+
+def _association_pairs(df: pl.DataFrame, top_n: int, n_buckets: int) -> pd.DataFrame:
+    """The Cramér's V of each pair of categorical and numeric columns, in dataset order.
+
+    One row per pair (``column_a`` before ``column_b`` in ``df``), from the
+    counts of the pair's levels as ``cross_table`` makes them. Returned as
+    a pandas DataFrame.
+    """
+    # Store missing values as pandas would, so both packages form the same levels.
+    df = _missing_values_as_in_pandas(df)
+    names = _categorical_and_numeric_columns(df)
+    levels = {name: _column_levels(df, name, top_n, n_buckets) for name in names}
     rows = []
     for i, column_a in enumerate(names):
         for column_b in names[i + 1 :]:
-            correlation = numeric.select(pl.corr(column_a, column_b)).item()
-            if not pd.isna(correlation):
-                rows.append((column_a, column_b, correlation))
-    table = pd.DataFrame(rows, columns=["column_a", "column_b", "correlation"])
-    return table.astype({"correlation": "float64"})
+            a_levels, a_order = levels[column_a]
+            b_levels, b_order = levels[column_b]
+            counts = _pair_counts(a_levels, b_levels, a_order, b_order)
+            rows.append((column_a, column_b, _cramers_v(counts)))
+    pairs = pd.DataFrame(rows, columns=["column_a", "column_b", "cramers_v"])
+    return pairs.astype({"cramers_v": "float64"})
+

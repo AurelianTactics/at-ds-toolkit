@@ -1,4 +1,4 @@
-"""Overview of a polars DataFrame: its size, column types, duplicate rows and duplicate keys."""
+"""Overview of a polars DataFrame: its size, column types, duplicate rows, duplicate keys and column kinds, and a downcast copy."""
 
 import pandas as pd
 import polars as pl
@@ -6,6 +6,10 @@ import polars.selectors as cs
 from IPython.display import display
 
 from ._helpers import _check_columns_exist, _display_form, _missing_values_as_in_pandas, _n_missing
+
+# The smallest and largest values a 32-bit integer holds.
+INT32_MIN = -(2**31)
+INT32_MAX = 2**31 - 1
 
 
 def overview(df: pl.DataFrame) -> None:
@@ -78,6 +82,110 @@ def duplicate_keys(df: pl.DataFrame, columns: list[str], top_n: int = 10) -> pd.
         print(f"Rows left out for a missing key value: {n_left_out}")
     display(_display_form(table))
     return table
+
+
+def guess_column_kinds(df: pl.DataFrame, min_words: int = 8, min_distinct_pct: float = 95) -> pd.DataFrame:
+    """Display and return one guessed kind per column, with the reason for it, as a pandas DataFrame.
+
+    Each column gets exactly one kind; the first rule that matches wins:
+
+    1. a date dtype (Date or Datetime) is ``date``;
+    2. a string column whose non-missing values average ``min_words`` words
+       or more is ``text`` (words are the pieces between spaces);
+    3. an integer or string column whose distinct values number at least
+       ``min_distinct_pct`` percent of all rows is ``key`` (never on a
+       dataset with no rows);
+    4. an integer or float column is ``numeric``;
+    5. anything else is ``categorical``.
+
+    As in pandas, an integer column with missing values counts as floats,
+    so it is never a key, and NaN counts as missing. Nothing in df is
+    changed.
+
+    The table is indexed by column name, in column order: ``kind`` and
+    ``reason``, a short fixed phrase with the number behind the guess.
+
+    Displays the table (in display form, starting with a ``column`` column)
+    and returns it.
+    """
+    # Store values as pandas would, so both packages guess the same kinds.
+    as_in_pandas = _missing_values_as_in_pandas(df)
+    rows = [
+        _guess_kind(as_in_pandas[name], df.height, min_words, min_distinct_pct)
+        for name in df.columns
+    ]
+    table = pd.DataFrame(rows, index=pd.Index(df.columns, dtype=object), columns=["kind", "reason"])
+    display(_display_form(table))
+    return table
+
+
+def _guess_kind(
+    column: pl.Series, n_rows: int, min_words: int, min_distinct_pct: float
+) -> tuple[str, str]:
+    """Guess one column's kind by the rules of guess_column_kinds; return (kind, reason)."""
+    if column.dtype == pl.Date or column.dtype == pl.Datetime:
+        return "date", "date dtype"
+    is_string = column.dtype == pl.String
+    if is_string:
+        # A word is a run of characters that are not spaces; None when no value is present.
+        mean_words = column.drop_nulls().str.count_matches(r"\S+").mean()
+        if mean_words is not None and mean_words >= min_words:
+            return "text", f"values average {mean_words:.1f} words"
+    is_integer = column.dtype.is_integer()
+    n_distinct = column.drop_nulls().n_unique()
+    if (is_string or is_integer) and n_rows > 0 and n_distinct * 100 >= min_distinct_pct * n_rows:
+        return "key", f"distinct values number {n_distinct / n_rows * 100:.1f}% of rows"
+    if is_integer or column.dtype.is_float():
+        return "numeric", "integer or float dtype"
+    return "categorical", "no other kind fits"
+
+
+def downcast(df: pl.DataFrame, max_distinct_pct: float = 50) -> pl.DataFrame:
+    """Return a copy of df with its columns downcast: in smaller dtypes that hold exactly the same values.
+
+    Two rules, and nothing else is changed:
+
+    - a 64-bit integer column (Int64) becomes 32-bit (Int32) when every
+      non-missing value fits;
+    - a string column becomes a category (Categorical) when its distinct
+      values number at most ``max_distinct_pct`` percent of its
+      non-missing rows.
+
+    Floats, booleans, dates, smaller integers and every other column are
+    left alone. A string column with no non-missing value is left alone. An
+    integer column with missing values keeps its nulls; pandas stores it as
+    floats and leaves it alone (unless it is pandas' nullable Int64), so the
+    two packages may downcast different columns, but the values are the
+    same. df itself is not changed.
+
+    Prints one line: how many columns were downcast, of which sort, and the
+    estimated memory use before and after. Shows no table.
+
+    Returns the copy as a polars DataFrame, to be passed to the other
+    polars functions.
+    """
+    casts = []
+    n_integer = 0
+    n_string = 0
+    for name in df.columns:
+        column = df[name]
+        if column.dtype == pl.Int64 and column.is_between(INT32_MIN, INT32_MAX).all():
+            casts.append(pl.col(name).cast(pl.Int32))
+            n_integer += 1
+        elif column.dtype == pl.String:
+            n_non_missing = column.len() - column.null_count()
+            n_distinct = column.drop_nulls().n_unique()
+            if n_non_missing > 0 and n_distinct * 100 <= max_distinct_pct * n_non_missing:
+                casts.append(pl.col(name).cast(pl.Categorical))
+                n_string += 1
+    result = df.with_columns(casts)
+    print(
+        f"Downcast {n_integer + n_string} of {df.width} columns:"
+        f" {n_integer} integer to 32-bit, {n_string} string to category."
+        f" Memory: {_format_bytes(df.estimated_size())} before,"
+        f" {_format_bytes(result.estimated_size())} after."
+    )
+    return result
 
 
 def _format_bytes(n_bytes: float) -> str:

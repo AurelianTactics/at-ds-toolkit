@@ -3,6 +3,8 @@
 The empty and single-row frames in conftest.py are cut from PEOPLE.
 """
 
+from datetime import date
+
 import pandas as pd
 
 NAN = float("nan")
@@ -58,3 +60,147 @@ def orders_by_customer_and_day():
 # A numeric key whose order as text differs from its order as numbers:
 # 9, 10 and 2 each appear twice, 7 once. As text "10" < "2" < "9".
 CODES = {"code": [9, 10, 2, 9, 10, 7, 2]}
+
+
+# --- guess_column_kinds ------------------------------------------------------
+
+# Twenty orders, one column per kind and a column on each side of each
+# threshold (min_words=8, min_distinct_pct=95, so a key needs 19 distinct
+# values in its 20 rows). "joined" becomes a date column in conftest.py.
+EIGHT_WORDS = "the parcel came late and the box tore"  # 8 words
+SEVEN_WORDS = "the parcel came late and box tore"  # 7 words
+KINDS = {
+    # 19 distinct strings in 20 rows: 95% -> key.
+    "customer": [f"c{i:02d}" for i in range(19)] + ["c00"],
+    # 18 distinct strings in 20 rows: 90% -> categorical.
+    "shop": [f"s{i:02d}" for i in range(18)] + ["s00", "s01"],
+    # 19 distinct integers in 20 rows: 95% -> key.
+    "order": list(range(1, 20)) + [1],
+    # 18 distinct integers in 20 rows: 90% -> numeric.
+    "store": list(range(1, 19)) + [1, 2],
+    # 20 distinct floats: a float column is never a key -> numeric.
+    "price": [i + 0.5 for i in range(20)],
+    # 20 distinct dates -> date (a date column is never a key).
+    "joined": [date(2024, 1, 1 + i) for i in range(20)],
+    # 20 distinct notes of 9 words each ("order", its number, then 7 more):
+    # average 9.0 -> text, not key, since the text rule comes first.
+    "note": [f"order {i} arrived late and the box was torn" for i in range(20)],
+    # 8 words and 7 words in turn: average 7.5 -> categorical.
+    "remark": [EIGHT_WORDS, SEVEN_WORDS] * 10,
+    # 19 notes of 8 words and one missing value: the average of the
+    # non-missing values is 8.0 -> text. (Counting the missing value as
+    # 0 words would give 7.6.)
+    "summary": [EIGHT_WORDS] * 19 + [None],
+    # Booleans -> categorical.
+    "paid": [True, False] * 10,
+    # Every value missing -> categorical.
+    "blank": [None] * 20,
+}
+
+
+def kinds_guessed():
+    """The kinds of KINDS with the default thresholds, worked by hand above."""
+    rows = {
+        "customer": ("key", "distinct values number 95.0% of rows"),
+        "shop": ("categorical", "no other kind fits"),
+        "order": ("key", "distinct values number 95.0% of rows"),
+        "store": ("numeric", "integer or float dtype"),
+        "price": ("numeric", "integer or float dtype"),
+        "joined": ("date", "date dtype"),
+        "note": ("text", "values average 9.0 words"),
+        "remark": ("categorical", "no other kind fits"),
+        "summary": ("text", "values average 8.0 words"),
+        "paid": ("categorical", "no other kind fits"),
+        "blank": ("categorical", "no other kind fits"),
+    }
+    return pd.DataFrame.from_dict(rows, orient="index", columns=["kind", "reason"])
+
+
+# Words are the pieces between spaces: runs of spaces, and spaces at the
+# ends, make no empty words. 4 words and 8 words: average 6.0.
+SPACED = {"note": ["  one  two   three four  ", "five six seven eight nine ten eleven twelve"]}
+
+# An integer key with one missing value: pandas stores it as floats, so it
+# is numeric, not a key, though 19 of its 20 rows hold distinct values.
+KEY_WITH_A_GAP = {"order": list(range(1, 20)) + [None]}
+
+
+# --- downcast ----------------------------------------------------------------
+
+# Ten rows, one column per rule of downcast (max_distinct_pct=50, so a
+# string column needs at most half as many distinct values as non-missing
+# rows). "joined" becomes a date column and "small" an 8-bit integer
+# column in conftest.py.
+DOWNCAST = {
+    # The smallest and largest 32-bit integers, and values between: fits.
+    "fits": [-(2**31), 2**31 - 1, 0, 1, 2, 3, 4, 5, 6, 7],
+    # One value one past the largest 32-bit integer: does not fit.
+    "too_big": [2**31, 0, 1, 2, 3, 4, 5, 6, 7, 8],
+    # An integer column with a missing value: floats in pandas, so left
+    # alone; integers with a null in polars, which fit.
+    "with_gap": [1, 2, 3, 4, 5, 6, 7, 8, 9, None],
+    # 5 distinct strings in 10 rows: 50% -> category.
+    "plan": ["a", "b", "c", "d", "e"] * 2,
+    # 6 distinct strings in 10 rows: 60% -> left alone.
+    "city": ["p", "q", "r", "s", "t", "u", "p", "q", "r", "s"],
+    # 4 distinct strings in 6 non-missing rows: 67% -> left alone, though
+    # they are only 40% of all 10 rows.
+    "colour": ["red", "blue", "green", "grey", "red", "blue", None, None, None, None],
+    # Floats, booleans and dates with few distinct values: left alone.
+    "price": [1.5, 2.5] * 5,
+    "paid": [True, False] * 5,
+    "joined": [date(2024, 1, 1), date(2024, 1, 2)] * 5,
+    # Small integers, already narrower than 64 bits: left alone.
+    "small": [1, 2] * 5,
+    # Every value missing: no strings, so left alone.
+    "blank": [None] * 10,
+}
+
+# Ten rows of integers with a missing value, made pandas' nullable Int64 in
+# conftest.py (polars holds them as Int64 with a null).
+# - "fits": 1 to 9 and a missing value: becomes 32-bit, the missing value kept.
+# - "too_big": one past the largest 32-bit integer: stays 64-bit.
+NULLABLE_INTEGERS = {
+    "fits": [1, 2, 3, 4, 5, 6, 7, 8, 9, None],
+    "too_big": [2**31, 1, 2, 3, 4, 5, 6, 7, 8, None],
+}
+
+# Every public function that returns a table, called as the demo notebooks
+# call it on no_text_df, the demo data without its text column. Downcasting
+# must give the same table. Each call is (function name, arguments, keyword
+# arguments), the data coming first.
+TABLE_CALLS_ON_THE_DEMO_DATA = [
+    ("duplicate_keys", (["customer_id"],), {}),
+    ("guess_column_kinds", (), {}),
+    ("findings", (), {}),
+    ("missing_summary", (), {}),
+    ("missing_summary", (), {"na_values": [-999, ""]}),
+    ("top_missing_together", (), {"na_values": [-999, ""]}),
+    ("numeric_summary", (), {}),
+    ("categorical_summary", (), {}),
+    ("level_counts", (), {}),
+    ("level_counts", (), {"columns": ["plan", "job_title", "income"], "top_n": 3}),
+    ("similar_levels", (), {}),
+    ("cross_table", ("plan", "referral_source"), {}),
+    ("cross_table", ("income", "account_type"), {"percent": None, "n_buckets": 4}),
+    ("top_correlations", (), {}),
+    ("top_correlations", (), {"method": "spearman"}),
+    ("top_associations", (), {}),
+    ("plot_counts_over_time", ("signup_date",), {}),
+    ("plot_counts_over_time", ("signup_date",), {"period": "quarter", "segment": "plan"}),
+    ("plot_target_rate_over_time", ("churned", "signup_date"), {}),
+    ("target_summary", ("churned",), {}),
+    ("plot_numeric_by_target", ("churned",), {}),
+    ("rank_features", ("churned",), {}),
+    ("target_rate_table", ("churned",), {}),
+    ("woe_table", ("churned",), {}),
+    ("target_rate_by_segment", ("churned", "plan"), {}),
+]
+
+# The public functions that return a table but are not called on downcast
+# data, with the reason. The text topic module's functions are left out too:
+# they run on the text columns, which the notebooks never downcast.
+NOT_CALLED_ON_DOWNCAST_DATA = {
+    "screen_pii": "runs before downcast, and returns the dataset itself",
+    "downcast": "makes the downcast data",
+}

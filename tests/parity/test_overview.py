@@ -1,4 +1,4 @@
-"""Parity tests for overview and duplicate_keys.
+"""Parity tests for overview, duplicate_keys and guess_column_kinds.
 
 The same hand-built data fed to both packages gives the same summary.
 Floats are compared with pandas' default tolerance.
@@ -7,6 +7,7 @@ Floats are compared with pandas' default tolerance.
 import re
 
 import pandas as pd
+import polars as pl
 import pytest
 
 from at_ds_toolkit.eda import pandas_eda, polars_eda
@@ -81,3 +82,84 @@ def test_duplicate_keys_parity(frame, columns, options, request, capsys):
 
     pd.testing.assert_frame_equal(actual, expected)
     assert actual_out == expected_out
+
+
+# --- guess_column_kinds ---
+
+
+@pytest.mark.parametrize(
+    ("frame", "options"),
+    [
+        ("kinds", {}),  # one column per kind, each side of each threshold
+        ("kinds", {"min_words": 9, "min_distinct_pct": 90}),
+        ("spaced", {"min_words": 6}),  # runs of spaces make no empty words
+        ("key_with_a_gap", {}),  # an integer column with a missing value: floats in pandas
+        ("people", {}),  # a null and a NaN, a boolean, an all-missing column
+        ("empty", {}),
+        ("churn", {}),  # the demo data, before the PII screen
+    ],
+)
+def test_guess_column_kinds_parity(frame, options, request, capsys):
+    expected = pandas_eda.guess_column_kinds(request.getfixturevalue(f"{frame}_pd"), **options)
+    expected_out = capsys.readouterr().out
+
+    actual = polars_eda.guess_column_kinds(request.getfixturevalue(f"{frame}_pl"), **options)
+    actual_out = capsys.readouterr().out
+
+    pd.testing.assert_frame_equal(actual, expected)
+    assert actual_out == expected_out
+
+
+def test_guess_column_kinds_parity_on_the_demo_data_after_the_pii_screen(churn_pd, churn_pl):
+    pii_columns = ["full_name", "email", "phone", "dob", "contact"]
+    expected = pandas_eda.guess_column_kinds(pandas_eda.screen_pii(churn_pd, pii_columns))
+
+    actual = polars_eda.guess_column_kinds(polars_eda.screen_pii(churn_pl, pii_columns))
+
+    pd.testing.assert_frame_equal(actual, expected)
+
+
+# --- downcast ---
+
+
+def pandas_missing_rows_and_values(column: pd.Series) -> tuple[list[bool], list]:
+    """Which rows of a pandas column are missing, and its non-missing values in row order."""
+    return column.isna().tolist(), column.dropna().tolist()
+
+
+def polars_missing_rows_and_values(column: pl.Series) -> tuple[list[bool], list]:
+    """Which rows of a polars column are missing, and its non-missing values in row order.
+
+    As in pandas, NaN counts as missing, and dates are read as datetimes.
+    """
+    if column.dtype == pl.Date:
+        column = column.cast(pl.Datetime("ns"))
+    missing = column.is_null()
+    if column.dtype.is_float():
+        missing = missing | column.is_nan()
+    return missing.to_list(), column.filter(~missing).to_list()
+
+
+@pytest.mark.parametrize(
+    ("frame", "options"),
+    [
+        ("downcast", {}),  # one column per rule, each side of each threshold
+        ("downcast", {"max_distinct_pct": 60}),
+        ("nullable_integers", {}),  # pandas' nullable Int64, polars Int64 with a null
+        ("people", {}),  # a null and a NaN, a boolean, an all-missing column
+        ("empty", {}),
+        ("single_row", {}),
+    ],
+)
+def test_downcast_parity_same_values_and_same_missing_rows(frame, options, request):
+    # The dtypes may differ (pandas holds an integer column with missing
+    # values as floats and leaves it alone), so only values are compared.
+    expected = pandas_eda.downcast(request.getfixturevalue(f"{frame}_pd"), **options)
+
+    actual = polars_eda.downcast(request.getfixturevalue(f"{frame}_pl"), **options)
+
+    assert actual.columns == list(expected.columns)
+    for name in actual.columns:
+        assert polars_missing_rows_and_values(actual[name]) == pandas_missing_rows_and_values(
+            expected[name]
+        ), name

@@ -30,3 +30,33 @@ Counts the rows in each period of a date column, such as each month, and draws t
 - [polars: `Expr.dt.truncate`](https://docs.pola.rs/api/python/stable/reference/expressions/api/polars.Expr.dt.truncate.html)
 
 What it shows and returns: [`plot_counts_over_time` in the function catalogue](../functions/dates.md#plot_counts_over_time).
+
+## `plot_target_rate_over_time`
+
+**What it is**
+
+Gives the target rate of the rows in each period of a date column, such as each month, as a line over the baseline, with the rows of each period as bars below it. It answers "does the target rate move with the calendar, and should a model be checked on later rows than it learned from?"
+
+**What to look for**
+
+- A trend, a steady rise or fall: the world, or the customers, changing. A model learned on the earlier rows will be wrong by the drift on the later ones.
+- A step, the rate moving to a new level and staying there: a change of definition, of product or price, of how the target is recorded, or of which rows are kept. Find out what happened on that date before using rows from both sides.
+- A drop in the last periods: often rows whose target is not known yet, such as customers who signed up too recently to have churned. They are not a fall in the rate; leave out the periods too recent to have a known target.
+- Any of these is a reason to validate a model by time: learn on the earlier periods and test on the later ones, not on a random split, which mixes the periods and hides the drift.
+- In the demo data, the monthly rate wanders between 0.136 and 0.348 around the baseline of 0.232, with no trend: about 70 rows a month gives that much noise.
+
+**Traps**
+
+- A period with few rows swings by chance; read its bar before its rate. A rate of 0 or 1 over a handful of rows means little.
+- A gap in the line is a period with no rows, not a rate of 0.
+- The period changes what is visible: by day almost every rate is noise; by year a step is smoothed into a slope. Try more than one.
+- The baseline includes rows with a missing date, which are in no period; read the printed counts of rows left out.
+- The first and last periods may be partly covered, and hold few rows.
+
+**Read more**
+
+- [Wikipedia: Concept drift](https://en.wikipedia.org/wiki/Concept_drift), the target's relationship to the data changing over time.
+- [scikit-learn: Time Series Split](https://scikit-learn.org/stable/modules/cross_validation.html#time-series-split), validating on later rows than those learned from.
+- [Wikipedia: Base rate](https://en.wikipedia.org/wiki/Base_rate), the share each period's rate is read against.
+
+What it shows and returns: [`plot_target_rate_over_time` in the function catalogue](../functions/dates.md#plot_target_rate_over_time).

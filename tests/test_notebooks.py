@@ -4,11 +4,18 @@ The notebooks are read as JSON and never run. A function counts as called
 when a code cell calls it as ``eda.<name>(...)``, the notebooks' import alias
 for their library's package. Calls inside comments or strings do not count.
 
-Each notebook also names its text columns in ``text_columns``, and every
-section but the text section runs on ``no_text_df``, the dataset without them.
+Each notebook's settings cell leaves ``text_columns``, ``key_columns`` and
+``date_column`` as None, so the guess of ``guess_column_kinds`` is used, and
+the polars notebooks set ``max_rows`` once and pass it to every function that
+samples. ``screen_pii`` and ``guess_column_kinds`` run on ``data_df``, the
+whole screened dataset, the text section on ``data_df`` too, with its text
+columns, and every other section on ``no_text_df``, the dataset without them.
+The settings cell sets ``downcast = True``, and ``no_text_df`` is downcast as
+it is made, only when that setting is True.
 """
 
 import ast
+import inspect
 import json
 from pathlib import Path
 
@@ -25,29 +32,32 @@ NOTEBOOKS = [
     ("polars_blank.ipynb", polars_eda),
 ]
 
-TEXT_COLUMNS = [
-    ("pandas_demo.ipynb", ["support_note"]),
-    ("polars_demo.ipynb", ["support_note"]),
-    ("pandas_blank.ipynb", []),
-    ("polars_blank.ipynb", []),
-]
+POLARS_NOTEBOOKS = ["polars_demo.ipynb", "polars_blank.ipynb"]
+
+# The functions that run on the whole screened dataset.
+ON_THE_WHOLE_DATASET = {"screen_pii", "guess_column_kinds"}
 
 
-def code_cell_nodes(notebook_path: Path) -> list[ast.AST]:
-    """Every node of the Python in the notebook's code cells, cell by cell.
+def code_cell_trees(notebook_path: Path) -> list[ast.Module]:
+    """The Python of each of the notebook's code cells, parsed, in order.
 
     Lines starting with ``%`` (IPython magics such as ``%autoreload 2``) are
     dropped before each cell is parsed as Python.
     """
     notebook = json.loads(notebook_path.read_text(encoding="utf-8"))
-    nodes = []
+    trees = []
     for cell in notebook["cells"]:
         if cell["cell_type"] != "code":
             continue
         source = "".join(cell["source"])
         lines = [line for line in source.splitlines() if not line.lstrip().startswith("%")]
-        nodes.extend(ast.walk(ast.parse("\n".join(lines))))
-    return nodes
+        trees.append(ast.parse("\n".join(lines)))
+    return trees
+
+
+def code_cell_nodes(notebook_path: Path) -> list[ast.AST]:
+    """Every node of the Python in the notebook's code cells, cell by cell."""
+    return [node for tree in code_cell_trees(notebook_path) for node in ast.walk(tree)]
 
 
 def eda_calls(notebook_path: Path) -> list[ast.Call]:
@@ -67,14 +77,28 @@ def called_eda_functions(notebook_path: Path) -> set[str]:
     return {call.func.attr for call in eda_calls(notebook_path)}
 
 
-def assigned_values(notebook_path: Path, name: str) -> list:
-    """The values assigned to the variable name in the notebook's code cells, read as Python literals."""
-    return [
-        ast.literal_eval(node.value)
-        for node in code_cell_nodes(notebook_path)
+def assignments(tree: ast.AST) -> dict[str, ast.expr]:
+    """The value assigned to each plain variable name in tree; the last one wins."""
+    return {
+        target.id: node.value
+        for node in ast.walk(tree)
         if isinstance(node, ast.Assign)
-        and any(isinstance(target, ast.Name) and target.id == name for target in node.targets)
-    ]
+        for target in node.targets
+        if isinstance(target, ast.Name)
+    }
+
+
+def settings(notebook_path: Path) -> dict[str, ast.expr]:
+    """The assignments of the settings cell: the first code cell that sets ``target``."""
+    for tree in code_cell_trees(notebook_path):
+        if "target" in assignments(tree):
+            return assignments(tree)
+    raise AssertionError(f"{notebook_path.name} has no settings cell.")
+
+
+def names_in(node: ast.AST) -> set[str]:
+    """The variable names used anywhere in node."""
+    return {child.id for child in ast.walk(node) if isinstance(child, ast.Name)}
 
 
 @pytest.mark.parametrize(
@@ -88,25 +112,114 @@ def test_notebook_calls_every_public_function(notebook_name, package):
     assert not_called == []
 
 
-@pytest.mark.parametrize(
-    ("notebook_name", "text_columns"), TEXT_COLUMNS, ids=[name for name, _ in TEXT_COLUMNS]
-)
-def test_notebook_names_its_text_columns_once(notebook_name, text_columns):
-    assert assigned_values(NOTEBOOKS_DIR / notebook_name, "text_columns") == [text_columns]
+@pytest.mark.parametrize("notebook_name", [name for name, _ in NOTEBOOKS])
+def test_settings_cell_leaves_the_guessed_settings_as_none(notebook_name):
+    values = settings(NOTEBOOKS_DIR / notebook_name)
+
+    for name in ["text_columns", "key_columns", "date_column"]:
+        assert name in values, f"the settings cell does not set {name}"
+        assert ast.literal_eval(values[name]) is None, f"{name} is not None"
+
+
+@pytest.mark.parametrize("notebook_name", POLARS_NOTEBOOKS)
+def test_polars_settings_cell_sets_max_rows(notebook_name):
+    values = settings(NOTEBOOKS_DIR / notebook_name)
+
+    assert ast.literal_eval(values["max_rows"]) == 100_000
+
+
+@pytest.mark.parametrize("notebook_name", POLARS_NOTEBOOKS)
+def test_polars_notebook_passes_max_rows_to_every_function_that_samples(notebook_name):
+    sampling = {
+        name
+        for name in polars_eda.__all__
+        if "max_rows" in inspect.signature(getattr(polars_eda, name)).parameters
+    }
+    calls = [call for call in eda_calls(NOTEBOOKS_DIR / notebook_name) if call.func.attr in sampling]
+
+    passed_the_setting = {
+        call.func.attr
+        for call in calls
+        for keyword in call.keywords
+        if keyword.arg == "max_rows" and ast.unparse(keyword.value) == "max_rows"
+    }
+    without_max_rows = [
+        ast.unparse(call) for call in calls if "max_rows" not in [k.arg for k in call.keywords]
+    ]
+
+    assert len(sampling) == 5
+    assert passed_the_setting == sampling
+    assert without_max_rows == []
 
 
 @pytest.mark.parametrize(
     ("notebook_name", "package"), NOTEBOOKS, ids=[name for name, _ in NOTEBOOKS]
 )
-def test_every_section_but_pii_and_text_runs_without_the_text_columns(notebook_name, package):
-    # screen_pii runs on the whole dataset, and the text section on the dataset with its text columns.
-    calls = [
-        call
-        for call in eda_calls(NOTEBOOKS_DIR / notebook_name)
-        if call.func.attr != "screen_pii"
-        and not getattr(package, call.func.attr).__module__.endswith(".text")
+def test_each_call_runs_on_the_dataset_of_its_section(notebook_name, package):
+    wrong = []
+    for call in eda_calls(NOTEBOOKS_DIR / notebook_name):
+        name = call.func.attr
+        first_argument = call.args[0]
+        if name in ON_THE_WHOLE_DATASET:
+            right = ast.unparse(first_argument) == "data_df"
+        elif getattr(package, name).__module__.endswith(".text"):
+            # The text section may filter the rows first, e.g. data_df[data_df[target] == 1].
+            right = "data_df" in names_in(first_argument) and "no_text_df" not in names_in(first_argument)
+        else:
+            right = ast.unparse(first_argument) == "no_text_df"
+        if not right:
+            wrong.append(ast.unparse(call))
+
+    assert wrong == []
+
+
+@pytest.mark.parametrize("notebook_name", [name for name, _ in NOTEBOOKS])
+def test_settings_cell_downcasts_by_default(notebook_name):
+    values = settings(NOTEBOOKS_DIR / notebook_name)
+
+    assert "downcast" in values, "the settings cell does not set downcast"
+    assert ast.literal_eval(values["downcast"]) is True
+
+
+@pytest.mark.parametrize("notebook_name", [name for name, _ in NOTEBOOKS])
+def test_no_text_df_is_downcast_as_it_is_made_only_when_the_setting_is_true(notebook_name):
+    trees = code_cell_trees(NOTEBOOKS_DIR / notebook_name)
+    [cell] = [tree for tree in trees if "no_text_df" in assignments(tree)]
+    statements = [ast.unparse(statement) for statement in cell.body]
+    downcast_calls = [
+        call for call in eda_calls(NOTEBOOKS_DIR / notebook_name) if call.func.attr == "downcast"
     ]
 
-    first_arguments = {ast.unparse(call.args[0]) for call in calls}
+    # The cell drops the text columns, then downcasts what is left, so a text
+    # column is never made a category.
+    assert len(statements) == 2
+    assert statements[0].startswith("no_text_df = data_df.drop(")
+    assert statements[1] == "if downcast:\n    no_text_df = eda.downcast(no_text_df)"
+    assert len(downcast_calls) == 1
 
-    assert first_arguments == {"no_text_df"}
+
+@pytest.mark.parametrize("notebook_name", ["pandas_demo.ipynb", "polars_demo.ipynb"])
+@pytest.mark.parametrize("function", ["top_correlations", "plot_correlation_heatmap"])
+def test_demo_notebook_calls_the_correlation_functions_with_spearman_too(notebook_name, function):
+    methods = [
+        ast.unparse(keyword.value)
+        for call in eda_calls(NOTEBOOKS_DIR / notebook_name)
+        if call.func.attr == function
+        for keyword in call.keywords
+        if keyword.arg == "method"
+    ]
+
+    assert "'spearman'" in methods
+
+
+@pytest.mark.parametrize("notebook_name", ["pandas_demo.ipynb", "polars_demo.ipynb"])
+def test_demo_notebook_shows_channel_and_offer_together(notebook_name):
+    # channel and offer say little alone and a lot together, so one demo call
+    # splits one of them by the other.
+    calls = [
+        ast.unparse(call)
+        for call in eda_calls(NOTEBOOKS_DIR / notebook_name)
+        if call.func.attr == "target_rate_by_segment"
+    ]
+
+    assert "eda.target_rate_by_segment(no_text_df, target, 'channel', columns=['offer'])" in calls

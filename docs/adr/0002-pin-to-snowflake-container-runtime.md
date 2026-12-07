@@ -1,6 +1,6 @@
 # Pin Python and packages to the Snowflake Container Runtime
 
-The toolkit is used in Snowflake notebooks (Container Runtime 3.0, CPU image, Python 3.12) as well as locally, so Python is fixed at 3.12 and every runtime package is pinned with `==` to the version that runtime ships: pandas 2.3.3, numpy 2.3.5, polars 2.0.0, scikit-learn 1.9.1, seaborn 0.13.2, matplotlib 3.11.2, ipython 9.17.1. What is tested locally is then what runs in Snowflake, and installing the toolkit there replaces none of Snowflake's own packages. We chose this over pinning the newest releases (pandas 3 would replace Snowflake's pandas and could break its packages) and over loose version ranges (tests would no longer run on the versions used in Snowflake).
+The toolkit is used in Snowflake notebooks (Container Runtime 3.0, CPU image, Python 3.12) as well as locally, so Python is fixed at 3.12 and every runtime package is pinned with `==` to the version that runtime ships: pandas 2.3.3, numpy 2.3.5, polars 2.0.0, scikit-learn 1.9.1, scipy 1.15.3, seaborn 0.13.2, matplotlib 3.11.2, ipython 9.17.1. What is tested locally is then what runs in Snowflake, and installing the toolkit there replaces none of Snowflake's own packages. We chose this over pinning the newest releases (pandas 3 would replace Snowflake's pandas and could break its packages) and over loose version ranges (tests would no longer run on the versions used in Snowflake).
 
 ## Consequences
 

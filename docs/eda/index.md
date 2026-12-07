@@ -14,9 +14,9 @@ How to read what a function shows (what it is, what to look for, how it can misl
 - **pandas is the reference.** The owner knows pandas well and polars little, so the pandas version is the one that gets read and checked first.
 - **Where pandas and polars differ, make the polars version behave like pandas** if that is simple (for example, NaN counts as missing).
 - **The mirror rule** ([ADR 0001](../adr/0001-mirrored-pandas-and-polars-packages.md)): every EDA function is written twice, in plain pandas and in plain polars, with the same name and arguments, in the topic module of the same name. Parity tests, not shared code, keep the two in agreement. The rule covers EDA only; other areas default to pandas only.
-- **polars summaries are returned as pandas DataFrames**, so results read the same whichever library is used. The one exception is `screen_pii`: the polars version returns a polars DataFrame, because it returns the dataset itself, screened, to be passed to every other polars function ([ADR 0001](../adr/0001-mirrored-pandas-and-polars-packages.md)).
+- **polars summaries are returned as pandas DataFrames**, so results read the same whichever library is used. The two exceptions are `screen_pii` and `downcast`: their polars versions return a polars DataFrame, because they return the dataset itself, screened or downcast, to be passed to every other polars function ([ADR 0001](../adr/0001-mirrored-pandas-and-polars-packages.md)).
 - **Five polars functions take `max_rows=100_000`**, their one extra argument ([ADR 0001](../adr/0001-mirrored-pandas-and-polars-packages.md)): `plot_numeric_distributions` and `plot_numeric_by_target` plot, `top_ngrams` and `top_tfidf` count, and `nmf_topics` finds topics, from a seeded random sample of larger data, and say "(sample of N of M rows)". Every other polars function uses all rows.
-- **Text columns are named by the caller.** A text column is never found by guesswork: every function of the `text` topic module takes the text columns in `columns`, and a named column that is not in the data, or does not hold strings, raises a ValueError. To anything else a text column is a categorical column, so the notebooks leave the text columns out of every other section.
+- **Column kinds are guessed in one place, and the caller overrules** ([ADR 0003](../adr/0003-column-kinds-are-guessed-in-one-place.md)). Only `guess_column_kinds` guesses a column's kind (numeric, categorical, date, text or key), and the notebooks use its guess for the text columns, the key and the date column unless the owner names them: None means "use the guess", and a list, even an empty one, means "use exactly this". No other function guesses: each takes its columns as arguments and treats a column by its dtype. Every function of the `text` topic module takes the text columns in `columns`, and a named column that is not in the data, or does not hold strings, raises a ValueError. To anything else a text column is a categorical column, so the notebooks leave the text columns out of every other section. A guess never changes the data, PII columns are never guessed (the owner names them for `screen_pii`), and a key of several columns is never guessed.
 - **Pins move together only when Snowflake upgrades its runtime**, with the test suite re-run on the new versions ([ADR 0002](../adr/0002-pin-to-snowflake-container-runtime.md)).
 
 Use the vocabulary in [`GLOSSARY.md`](../../GLOSSARY.md). Keep each function short and plain, with a docstring that says what is shown and what is returned (see [`CLAUDE.md`](../../CLAUDE.md)).
@@ -29,7 +29,7 @@ Pick the topic module the function belongs to (see the layout below), here calle
 2. Write its mirror in the polars topic module of the same name, `src/at_ds_toolkit/eda/polars_eda/<topic>.py`, with the same name and arguments.
 3. Add it to both packages' `__all__`: import it from the topic module in `pandas_eda/__init__.py` and `polars_eda/__init__.py`, and list it in each `__all__`. A test fails if the two lists differ.
 4. Test each on hand-built frames with edge cases (empty, all missing, constant, single row, mixed types), in `tests/pandas_eda/test_<topic>.py` and `tests/polars_eda/test_<topic>.py`. Put the hand-built data, with the expected values worked out by hand beside it, in `tests/data/<topic>.py`, and turn it into pandas and polars fixtures in `tests/conftest.py`. Tests call the function through the package (`pandas_eda.fn(...)`), never through a topic module. Plot functions get a smoke test only.
-5. Add a parity test in `tests/parity/test_<topic>.py` that feeds the same data to both packages and compares the results.
+5. Add a parity test in `tests/parity/test_<topic>.py` that feeds the same data to both packages and compares the results. If it returns a table, also add a call to `TABLE_CALLS_ON_THE_DEMO_DATA` in `tests/data/overview.py`, which checks that `downcast` changes none of its tables; a test fails if it is missing.
 6. Add a cell that calls it to all four EDA notebooks in `notebooks/eda/`, in the section for its topic module. A test fails if a public function is missing from any of them.
 7. Add its docs: its entry in the [function catalogue](functions/index.md), on the topic page of its topic module, `docs/eda/functions/<topic>.md`; its entry in the [reading guide](guide/index.md), on the guide page of the same name, `docs/eda/guide/<topic>.md`; and a line for it, under its topic module, in each of the two indexes, `docs/eda/functions/index.md` and `docs/eda/guide/index.md`. A test fails if any of the four is missing.
 
@@ -39,7 +39,16 @@ A helper used by one topic module stays in that module. A helper used by several
 
 The demo notebooks run on `data/customer_churn.csv`: 5,000 synthetic customers with `churned` (0/1) as the target. It is messy on purpose: fake PII (`full_name`, `email`, `phone`, `dob`, and `contact`, a column of emails), a skewed `income` with a `-999` sentinel, `tenure_months`, a `job_title` with many long levels, `plan` with `""` sentinels, a boolean `autopay`, constant and near-constant columns, a `signup_date` date column, a key `customer_id` with a few duplicate keys, a `referral_source` whose levels are written several ways (case, spaces at the end, a dash or underscore for a space) with some missing values, a `support_note` text column (about 30% missing, a `none` sentinel, complaints about price, outages and cancelling more common among churned customers) and duplicate rows. Every person in it is made up, and `support_note` holds no names, emails or phone numbers.
 
-`customer_id`, `referral_source` and `support_note` come last and are drawn from a second seeded generator, so adding them changed none of the values of the columns before them.
+`customer_id`, `referral_source` and `support_note` come next and are drawn from a second seeded generator, so adding them changed none of the values of the columns before them.
+
+Six columns come last, added for EDA v5 so that its functions have something to find. They are drawn from a third seeded generator, so they too changed no earlier value:
+
+| Column | What it holds | What it is for |
+| --- | --- | --- |
+| `exit_survey_score` | A whole number from 1 to 5 for churned customers, missing for everyone else. | A feature that leaks the target: the leakage finding, a too-good `iv`, and a column that is mostly missing and has few distinct values. The demo notebooks leave it in so the leakage finding shows. |
+| `device_os`, `app_version` | `iOS` or `Android`, and an app version such as `5.1.0`, both missing in the same rows, about a fifth of them. | Two columns missing together, for `top_missing_together` and the missing together finding. |
+| `tenure_years` | `tenure_months` divided by 12, rounded to one decimal. | A near copy of `tenure_months`, for the strong correlation finding and the ordered correlation heatmap. |
+| `channel`, `offer` | `web` or `store`, and `discount` or `bundle`. The target rate is low (about 7%) where a discount meets the web or a bundle meets the store, and high (about 42%) in the other two cells. | Two features that say little alone (each scores a `cramers_v` under 0.05 in `rank_features`) and a lot together, for the by-segment target rate tables and the pair scan of the quick models spec. |
 
 The CSV is committed. To rebuild it, run `uv run python data/make_customer_churn.py`; it is seeded, so it writes the same CSV every time. pandas reads `""` as missing, so the pandas demo reads the CSV with `converters={"plan": str}` to keep `plan`'s sentinels.
 
@@ -50,9 +59,10 @@ src/at_ds_toolkit/eda/pandas_eda/       EDA package for pandas
     __init__.py                         imports the public functions, lists them in __all__
     _helpers.py                         private helpers shared by several topic modules
     pii.py                              topic modules, in this order:
-    overview.py                           pii, overview, missing, summaries,
-    missing.py                            correlations, distributions, dates,
-    summaries.py                          target, text
+    overview.py                           pii, overview, findings, missing,
+    findings.py                           summaries, correlations, distributions,
+    missing.py                            dates, target, text
+    summaries.py
     correlations.py
     distributions.py
     dates.py
@@ -64,8 +74,9 @@ tests/pandas_eda/test_<topic>.py        tests for the pandas package, one file p
 tests/polars_eda/test_<topic>.py        tests for the polars package, one file per topic module
 tests/parity/test_<topic>.py            parity tests, one file per topic module (none for distributions: plots only)
 tests/parity/test_public_functions.py   both packages' __all__ match, and list every public function
-tests/test_notebooks.py                 every public function is called in all four notebooks,
-                                          which name their text columns and leave them out
+tests/test_notebooks.py                 every public function is called in all four notebooks, whose
+                                          settings cell names the settings, and each call runs on the
+                                          dataset of its section
 tests/test_docs.py                      every public function has one entry on its topic page and one
                                           line in the index, in both the catalogue and the guide; each
                                           guide entry has its four parts; and the docs' links lead to files
@@ -79,7 +90,7 @@ data/make_customer_churn.py             the seeded script that writes it (not pa
 
 notebooks/eda/pandas_demo.ipynb         every pandas function run on the customer-churn data
 notebooks/eda/polars_demo.ipynb         every polars function run on the customer-churn data
-notebooks/eda/pandas_blank.ipynb        load your own data, name its PII columns, target, segment and text columns, Run all
+notebooks/eda/pandas_blank.ipynb        load your own data, name its PII columns, target and segment, Run all
 notebooks/eda/polars_blank.ipynb        the same for polars
 
 docs/eda/index.md                       this page
@@ -91,4 +102,4 @@ docs/eda/guide/index.md                 the reading guide: what it is for, the f
 docs/eda/guide/<topic>.md               one page per topic module: how to read each function's result
 ```
 
-Each notebook has one section per topic module, in the order above. The settings cell names the text columns in `text_columns` (`support_note` in the demos, `[]` in the blank notebooks). After the PII screen, `no_text_df` is the data without them, and every section but the text section runs on it, so a text column is not summarised or plotted as a categorical column. The settings cell also names the date column for the dates section in `date_column` (`signup_date` in the demos, None in the blank notebooks, where the dates cell then skips itself). It names the key in `key_columns` (`["customer_id"]` in the demos, None in the blank notebooks, where the `duplicate_keys` cell then skips itself).
+Each notebook has one section per topic module, in the order above. The settings cell holds `text_columns`, `key_columns` and `date_column`, each None in all four notebooks, so the guess is used, and `downcast = True`; the polars notebooks' settings cell also sets `max_rows = 100_000` and passes it to each of the five functions that sample (a single call can still be given its own `max_rows`). After the PII screen, the overview section runs `guess_column_kinds` on the screened data, `data_df`; then one cell fills each of the three settings still None from the guess, and prints what is used and whether it was guessed or named. A list, even an empty one, is used exactly as given. Each guessed key is checked by `duplicate_keys` on its own, and a named key as named; with no key the cell prints one line and skips. The first guessed date column, in column order, is used for the dates section, and any others are printed; with no date column the dates cell of the blank notebooks skips itself. In the demos the guess gives `support_note`, `customer_id` and `signup_date`. Then `no_text_df` is the data without the text columns, passed through `downcast` when the `downcast` setting is True (the text columns are dropped first, so they stay strings for the text section), and every section but the text section runs on it, so a text column is not summarised or plotted as a categorical column.

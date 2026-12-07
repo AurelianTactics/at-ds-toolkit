@@ -29,3 +29,50 @@ With no duplicate keys the table is empty but has its columns. An unknown column
 The polars version prints the same lines; as in pandas, NaN counts as missing and an integer key column with missing values is shown as floats.
 
 How to read it: [`duplicate_keys` in the reading guide](../guide/overview.md#duplicate_keys).
+
+## `guess_column_kinds`
+
+```python
+guess_column_kinds(df, min_words=8, min_distinct_pct=95)
+```
+
+Shows (in display form, starting with a `column` column) and returns one guessed kind per column, indexed by column name, in column order: `kind` and `reason`. The notebooks use the guess for the text columns, the key and the date column unless the owner names them ([ADR 0003](../../adr/0003-column-kinds-are-guessed-in-one-place.md)).
+
+Each column gets exactly one kind; the first rule that matches wins:
+
+| Kind | Rule | `reason` |
+| --- | --- | --- |
+| `date` | a date dtype | `date dtype` |
+| `text` | a string column whose non-missing values average `min_words` words or more (words are the pieces between spaces) | `values average 10.8 words` |
+| `key` | an integer or string column whose distinct values number at least `min_distinct_pct` percent of all rows; never on a dataset with no rows | `distinct values number 99.7% of rows` |
+| `numeric` | an integer or float column | `integer or float dtype` |
+| `categorical` | anything else | `no other kind fits` |
+
+The numbers in `reason` are rounded to 1 decimal. A string column is one whose non-missing values are all strings, so a category column is categorical. An integer column with missing values is stored by pandas as floats, so it is never a key. Changes nothing in `df`.
+
+The polars version returns the same table, as a pandas DataFrame; as in pandas, an integer column with missing values counts as floats and NaN counts as missing.
+
+How to read it: [`guess_column_kinds` in the reading guide](../guide/overview.md#guess_column_kinds).
+
+## `downcast`
+
+```python
+downcast(df, max_distinct_pct=50)
+```
+
+Returns a copy of `df`, downcast: stored in smaller dtypes that hold exactly the same values. Two rules, and nothing else changes:
+
+| Column | Becomes | When |
+| --- | --- | --- |
+| a 64-bit integer column | 32-bit | every non-missing value fits (from -2,147,483,648 to 2,147,483,647) |
+| a string column | a category | its distinct values number at most `max_distinct_pct` percent of its non-missing rows |
+
+Floats, booleans, dates, smaller integers and every other column are left alone. A string column is one whose non-missing values are all strings; a column with no non-missing value is not one. An integer column with missing values is stored by pandas as floats, so it is left alone, unless it is pandas' nullable `Int64`, which becomes `Int32` and keeps its missing values. Changes nothing in `df`.
+
+Prints one line and shows no table, e.g. `Downcast 15 of 24 columns: 4 integer to 32-bit, 11 string to category. Memory: 4.4 MB before, 1.7 MB after.` The memory counts every string, as `overview` does.
+
+The notebooks downcast `no_text_df` as they make it, when the `downcast` setting is True (the default): the text columns are dropped first, so they stay strings for the text section. Every other function gives the same table on the downcast data as on the original.
+
+The polars version follows the same rules (Int64 to Int32, String to Categorical) and returns a polars DataFrame, to be passed to the other polars functions. An integer column with missing values holds nulls in polars, so it is downcast when its values fit. The memory is polars' estimate, as in `overview`, so the two packages print different sizes.
+
+How to read it: [`downcast` in the reading guide](../guide/overview.md#downcast).

@@ -6,6 +6,7 @@ check that the script rebuilds the committed CSV exactly, and that the CSV,
 read as the demo notebooks read it, holds the mess the toolkit is built for.
 """
 
+import hashlib
 import re
 import subprocess
 import sys
@@ -25,6 +26,13 @@ GENERATOR = DATA_DIR / "make_customer_churn.py"
 
 EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[a-z]+")
 
+# One CSV field as written: quoted (a "" inside is one quote) or not.
+FIELD = r'(?:"(?:[^"]|"")*"|[^,"]*)'
+# The first 19 fields of a line: the columns the CSV had before EDA v5 added six.
+FIRST_19_FIELDS = re.compile(rf"{FIELD}(?:,{FIELD}){{18}}")
+# The SHA-256 of the committed CSV's text before EDA v5, when it had those 19 columns only.
+FIRST_19_COLUMNS_SHA256 = "11d6c5714e09f489e4d921a7b2e523e615aca253e257bddde089ca79a695f6c5"
+
 
 def make_csv(path):
     """Run the generator script, writing its CSV to path, and return the CSV's text."""
@@ -39,6 +47,14 @@ def test_generator_rebuilds_the_committed_csv(tmp_path):
     assert first == second
     # read_text turns \r\n into \n, so a checkout with Windows line endings matches too.
     assert first == CHURN_CSV.read_text(encoding="utf-8")
+
+
+def test_the_first_19_columns_are_as_they_were_before_eda_v5():
+    # Each line cut to its first 19 fields, as written, quotes and all, so "" stays apart from missing.
+    lines = CHURN_CSV.read_text(encoding="utf-8").splitlines()
+    first_19 = "\n".join(FIRST_19_FIELDS.match(line).group(0) for line in lines)
+
+    assert hashlib.sha256(first_19.encode("utf-8")).hexdigest() == FIRST_19_COLUMNS_SHA256
 
 
 def test_demo_data_has_exactly_5000_rows(churn_pd, churn_pl):
@@ -56,11 +72,16 @@ def test_demo_data_has_every_listed_column(churn_pd):
     assert set(listed) <= set(churn_pd.columns)
 
 
-def test_the_three_newest_columns_come_last_in_order(churn_pd, churn_pl):
-    newest = ["customer_id", "referral_source", "support_note"]
+def test_the_columns_added_later_come_last_in_the_order_they_were_added(churn_pd, churn_pl):
+    # Three from the second generator, then those EDA v5 added from the third.
+    added = [
+        "customer_id", "referral_source", "support_note",
+        "exit_survey_score", "device_os", "app_version", "tenure_years",
+        "channel", "offer",
+    ]
 
-    assert list(churn_pd.columns[-3:]) == newest
-    assert churn_pl.columns[-3:] == newest
+    assert list(churn_pd.columns[-len(added):]) == added
+    assert churn_pl.columns[-len(added):] == added
 
 
 def test_income_uses_minus_999_as_a_sentinel(churn_pd, churn_pl):
@@ -185,3 +206,71 @@ def test_screen_pii_suggests_no_column_once_the_demo_pii_columns_are_named(churn
     polars_eda.screen_pii(churn_pl, pii_columns)
 
     assert capsys.readouterr().out == "No other column looks like PII.\n" * 2
+
+
+def test_exit_survey_score_is_1_to_5_for_churned_customers_and_missing_for_the_rest(churn_pd, churn_pl):
+    scores = churn_pd["exit_survey_score"]
+    has_churned = churn_pd["churned"] == 1
+
+    assert scores.notna().equals(has_churned)
+    assert set(scores.dropna()) == {1, 2, 3, 4, 5}
+    assert churn_pl.schema["exit_survey_score"] == pl.Int64
+
+
+def test_exit_survey_score_is_mostly_missing_and_leaks_the_target(churn_pd):
+    ranked = pandas_eda.rank_features(churn_pd, "churned", columns=["exit_survey_score"])
+
+    assert churn_pd["exit_survey_score"].isna().mean() > 0.5
+    # Its (missing) level holds every customer who stayed, so its levels tell the classes apart.
+    assert ranked.loc[0, "cramers_v"] > 0.9
+
+
+def test_device_os_and_app_version_are_missing_in_the_same_rows_about_a_fifth_of_them(churn_pd):
+    missing_os = churn_pd["device_os"].isna()
+
+    assert missing_os.equals(churn_pd["app_version"].isna())
+    assert 0.15 < missing_os.mean() < 0.25
+
+
+def test_device_os_and_app_version_are_text_read_the_same_by_pandas_and_polars(churn_pd, churn_pl):
+    for name in ["device_os", "app_version"]:
+        from_pandas = [None if pd.isna(value) else value for value in churn_pd[name]]
+
+        assert churn_pl.schema[name] == pl.String
+        assert from_pandas == churn_pl[name].to_list()
+
+
+def test_tenure_years_is_tenure_months_over_12_to_one_decimal(churn_pd, churn_pl):
+    # Worked by hand: 0 months is 0.0 years, 13 is 1.1, 33 is 2.8 (2.75 rounded), 72 is 6.0.
+    years_for = {0: 0.0, 13: 1.1, 33: 2.8, 72: 6.0}
+    months = churn_pd["tenure_months"]
+
+    for month, years in years_for.items():
+        assert (churn_pd.loc[months == month, "tenure_years"] == years).all()
+    assert ((churn_pd["tenure_years"] - months / 12).abs() <= 0.05 + 1e-9).all()
+    assert churn_pl.schema["tenure_years"] == pl.Float64
+    # So the two nearly copy each other: a strongly correlated pair.
+    assert months.corr(churn_pd["tenure_years"]) > 0.99
+
+
+def test_channel_and_offer_each_have_two_levels_and_no_missing_values(churn_pd, churn_pl):
+    assert set(churn_pd["channel"]) == {"web", "store"}
+    assert set(churn_pd["offer"]) == {"discount", "bundle"}
+    assert churn_pl.schema["channel"] == pl.String
+    assert churn_pl.schema["offer"] == pl.String
+
+
+def test_channel_and_offer_say_little_alone(churn_pd):
+    ranked = pandas_eda.rank_features(churn_pd, "churned", columns=["channel", "offer"])
+
+    assert (ranked["cramers_v"] < 0.05).all()
+
+
+def test_channel_and_offer_say_a_lot_together(churn_pd):
+    rates = churn_pd.groupby(["channel", "offer"])["churned"].mean()
+    low = [rates["web", "discount"], rates["store", "bundle"]]
+    high = [rates["web", "bundle"], rates["store", "discount"]]
+
+    # A discount on the web or a bundle in the store keeps customers; the other two cells lose them.
+    assert max(low) < min(high)
+    assert rates.max() - rates.min() >= 0.30

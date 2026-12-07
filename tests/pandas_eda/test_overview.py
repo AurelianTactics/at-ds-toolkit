@@ -1,12 +1,15 @@
 """Tests for overview in pandas_eda."""
 
+import inspect
 import re
+import warnings
 
 import pandas as pd
 import pytest
 
 from at_ds_toolkit.eda import pandas_eda
-from data.overview import orders_by_customer, orders_by_customer_and_day
+from data.overview import kinds_guessed, orders_by_customer, orders_by_customer_and_day
+from data.overview import NOT_CALLED_ON_DOWNCAST_DATA, TABLE_CALLS_ON_THE_DEMO_DATA
 
 
 def non_missing_count(out, column):
@@ -145,3 +148,234 @@ def test_duplicate_keys_on_single_row(single_row_pd):
 def test_duplicate_keys_unknown_column_raises_naming_it(orders_pd):
     with pytest.raises(ValueError, match="'shop'"):
         pandas_eda.duplicate_keys(orders_pd, ["customer", "shop"])
+
+
+# --- guess_column_kinds ---
+
+
+def test_guess_column_kinds_gives_each_column_one_kind_and_its_reason(kinds_pd):
+    table = pandas_eda.guess_column_kinds(kinds_pd)
+
+    pd.testing.assert_frame_equal(table, kinds_guessed())
+
+
+def test_guess_column_kinds_takes_its_thresholds_as_arguments(kinds_pd):
+    table = pandas_eda.guess_column_kinds(kinds_pd, min_words=9, min_distinct_pct=90)
+
+    # 8 words is now too few: "summary" is categorical. "note" is still text.
+    assert table.loc["summary", "kind"] == "categorical"
+    assert table.loc["note", "kind"] == "text"
+    # 18 distinct values in 20 rows is now enough: "shop" and "store" are keys.
+    assert table.loc["shop"].tolist() == ["key", "distinct values number 90.0% of rows"]
+    assert table.loc["store"].tolist() == ["key", "distinct values number 90.0% of rows"]
+
+
+def test_guess_column_kinds_text_comes_before_key(kinds_pd):
+    # The 20 distinct notes are a key once 9 words are too few for text.
+    table = pandas_eda.guess_column_kinds(kinds_pd, min_words=10)
+
+    assert table.loc["note"].tolist() == ["key", "distinct values number 100.0% of rows"]
+
+
+def test_guess_column_kinds_counts_words_between_runs_of_spaces(spaced_pd):
+    table = pandas_eda.guess_column_kinds(spaced_pd, min_words=6)
+
+    assert table.loc["note"].tolist() == ["text", "values average 6.0 words"]
+
+
+def test_guess_column_kinds_integer_key_with_a_missing_value_is_numeric(key_with_a_gap_pd):
+    table = pandas_eda.guess_column_kinds(key_with_a_gap_pd)
+
+    assert table.loc["order"].tolist() == ["numeric", "integer or float dtype"]
+
+
+def test_guess_column_kinds_on_empty_dataframe_guesses_no_key_and_no_text(empty_pd):
+    table = pandas_eda.guess_column_kinds(empty_pd)
+
+    expected = pd.DataFrame(
+        {
+            "kind": ["categorical", "numeric", "numeric", "categorical", "categorical"],
+            "reason": ["no other kind fits", "integer or float dtype", "integer or float dtype"]
+            + ["no other kind fits"] * 2,
+        },
+        index=["name", "age", "fare", "survived", "notes"],
+    )
+    pd.testing.assert_frame_equal(table, expected)
+
+
+def test_guess_column_kinds_changes_nothing_in_the_data(kinds_pd):
+    before = kinds_pd.copy()
+
+    pandas_eda.guess_column_kinds(kinds_pd)
+
+    pd.testing.assert_frame_equal(kinds_pd, before)
+
+
+def test_guess_column_kinds_displays_the_table_with_a_column_column(
+    kinds_pd, every_column_printed, capsys
+):
+    pandas_eda.guess_column_kinds(kinds_pd)
+
+    out = capsys.readouterr().out
+    shown = kinds_guessed().rename_axis("column").reset_index()
+    assert out.strip() == shown.to_string().strip()
+
+
+def test_guess_column_kinds_on_the_demo_data_after_the_pii_screen(churn_pd):
+    screened = pandas_eda.screen_pii(churn_pd, ["full_name", "email", "phone", "dob", "contact"])
+
+    table = pandas_eda.guess_column_kinds(screened)
+
+    assert table.loc["support_note", "kind"] == "text"
+    assert table.loc["customer_id", "kind"] == "key"
+    assert table.loc["signup_date", "kind"] == "date"
+    assert table.loc["job_title", "kind"] == "categorical"
+
+
+# --- downcast ---
+
+
+def test_downcast_stores_an_integer_column_that_fits_as_32_bit(downcast_pd):
+    result = pandas_eda.downcast(downcast_pd)
+
+    assert result["fits"].dtype == "int32"
+    assert result["fits"].tolist() == downcast_pd["fits"].tolist()
+
+
+def test_downcast_keeps_64_bits_when_a_value_does_not_fit_in_32(downcast_pd):
+    result = pandas_eda.downcast(downcast_pd)
+
+    assert result["too_big"].dtype == "int64"
+
+
+def test_downcast_stores_a_nullable_integer_column_that_fits_as_32_bit(nullable_integers_pd):
+    result = pandas_eda.downcast(nullable_integers_pd)
+
+    assert result["fits"].dtype == "Int32"
+    assert result["fits"].tolist() == [1, 2, 3, 4, 5, 6, 7, 8, 9, pd.NA]
+    assert result["too_big"].dtype == "Int64"
+
+
+def test_downcast_stores_strings_as_a_category_at_half_distinct_values(downcast_pd):
+    result = pandas_eda.downcast(downcast_pd)
+
+    assert result["plan"].dtype == "category"
+    assert result["plan"].tolist() == downcast_pd["plan"].tolist()
+
+
+def test_downcast_leaves_strings_alone_above_half_distinct_values(downcast_pd):
+    result = pandas_eda.downcast(downcast_pd)
+
+    assert result["city"].dtype == "object"
+
+
+def test_downcast_counts_distinct_strings_against_the_non_missing_rows(downcast_pd):
+    result = pandas_eda.downcast(downcast_pd)
+
+    # 4 distinct values in 6 non-missing rows (67%), though only 40% of all 10 rows.
+    assert result["colour"].dtype == "object"
+
+
+def test_downcast_max_distinct_pct_moves_the_string_threshold(downcast_pd):
+    result = pandas_eda.downcast(downcast_pd, max_distinct_pct=40)
+
+    assert result["plan"].dtype == "object"
+    assert pandas_eda.downcast(downcast_pd, max_distinct_pct=60)["city"].dtype == "category"
+
+
+def test_downcast_leaves_floats_booleans_dates_small_integers_and_missing_alone(downcast_pd):
+    result = pandas_eda.downcast(downcast_pd)
+
+    for name in ["with_gap", "price", "paid", "joined", "small", "blank"]:
+        assert result[name].dtype == downcast_pd[name].dtype, name
+
+
+def test_downcast_holds_exactly_the_same_values(downcast_pd):
+    result = pandas_eda.downcast(downcast_pd)
+
+    # Cast back to the original dtypes, the copy is the original.
+    pd.testing.assert_frame_equal(result.astype(downcast_pd.dtypes.to_dict()), downcast_pd)
+
+
+def test_downcast_returns_a_copy_and_leaves_df_unchanged(downcast_pd):
+    before = downcast_pd.copy()
+
+    result = pandas_eda.downcast(downcast_pd)
+
+    pd.testing.assert_frame_equal(downcast_pd, before)
+    assert result is not downcast_pd
+
+
+def test_downcast_prints_one_line_with_the_columns_changed_and_the_memory(downcast_pd, capsys):
+    pandas_eda.downcast(downcast_pd)
+
+    out = capsys.readouterr().out
+    assert re.fullmatch(
+        r"Downcast 2 of 11 columns: 1 integer to 32-bit, 1 string to category\."
+        r" Memory: \d+\.\d (bytes|KB) before, \d+\.\d (bytes|KB) after\.\n",
+        out,
+    )
+
+
+def test_downcast_on_empty_dataframe_changes_nothing(empty_pd, capsys):
+    result = pandas_eda.downcast(empty_pd)
+
+    pd.testing.assert_frame_equal(result, empty_pd)
+    assert capsys.readouterr().out.startswith(
+        "Downcast 0 of 5 columns: 0 integer to 32-bit, 0 string to category."
+    )
+
+
+# --- downcast changes no summary ---
+
+
+def assert_same_table(after: pd.DataFrame, before: pd.DataFrame) -> None:
+    """Assert that the table from the downcast data is the table from the original.
+
+    A column of the table that holds the data's own values (such as the
+    target's classes) takes its dtype from the data, so it may be 32-bit
+    where it was 64-bit; it is widened back before the two are compared.
+    """
+    widened = after.astype({name: "int64" for name in after.columns if after[name].dtype == "int32"})
+    pd.testing.assert_frame_equal(widened, before)
+
+
+def test_downcast_demo_data_has_columns_of_both_sorts_to_downcast(churn_no_text_pd):
+    result = pandas_eda.downcast(churn_no_text_pd)
+
+    assert result["churned"].dtype == "int32"
+    assert result["plan"].dtype == "category"
+
+
+def test_every_function_that_returns_a_table_is_called_on_downcast_data():
+    returns_a_table = {
+        name
+        for name in pandas_eda.__all__
+        if inspect.signature(getattr(pandas_eda, name)).return_annotation is pd.DataFrame
+        and not getattr(pandas_eda, name).__module__.endswith(".text")
+    }
+    called = {name for name, _, _ in TABLE_CALLS_ON_THE_DEMO_DATA}
+
+    assert sorted(returns_a_table - called) == sorted(NOT_CALLED_ON_DOWNCAST_DATA)
+
+
+@pytest.mark.parametrize(
+    ("name", "args", "kwargs"),
+    TABLE_CALLS_ON_THE_DEMO_DATA,
+    ids=[f"{name}-{i}" for i, (name, _, _) in enumerate(TABLE_CALLS_ON_THE_DEMO_DATA)],
+)
+def test_downcast_changes_no_summary_of_the_demo_data(name, args, kwargs, churn_no_text_pd):
+    function = getattr(pandas_eda, name)
+    with warnings.catch_warnings(record=True) as warned_before:
+        warnings.simplefilter("always")
+        before = function(churn_no_text_pd, *args, **kwargs)
+    downcast_df = pandas_eda.downcast(churn_no_text_pd)
+
+    with warnings.catch_warnings(record=True) as warned_after:
+        warnings.simplefilter("always")
+        after = function(downcast_df, *args, **kwargs)
+
+    assert_same_table(after, before)
+    # Nor does it bring a warning (such as pandas' warnings on categories).
+    new_warnings = {str(w.message) for w in warned_after} - {str(w.message) for w in warned_before}
+    assert new_warnings == set()

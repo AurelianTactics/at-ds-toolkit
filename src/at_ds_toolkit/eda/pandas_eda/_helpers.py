@@ -1,7 +1,11 @@
 """Helpers shared by several pandas_eda topic modules."""
 
+import math
+
 import matplotlib.pyplot as plt
+import numpy as np
 import pandas as pd
+from sklearn.metrics import roc_auc_score
 
 # Names of the levels that are not one of a column's own values.
 OTHER = "(other)"
@@ -76,6 +80,69 @@ def _top_counts(column: pd.Series, top_n: int) -> pd.Series:
     return counts.head(top_n)
 
 
+def _similar_levels_of_column(column: pd.Series) -> list[tuple]:
+    """One column's (column, shared_form, level, n) rows of the similar_levels table, in order.
+
+    The rows are named by column.name. See similar_levels for the shared
+    form, which levels are kept and their order.
+    """
+    counts = column.dropna().astype(object).map(str).value_counts()
+    levels = pd.DataFrame({"level": counts.index, "n": counts.to_numpy()})
+    # Lowercase, make each run of non-letters and non-digits ([\W_]) one space, strip the ends.
+    levels["shared_form"] = (
+        levels["level"].str.lower().str.replace(r"[\W_]+", " ", regex=True).str.strip(" ")
+    )
+    by_form = levels.groupby("shared_form")
+    levels["n_levels"] = by_form["level"].transform("size")
+    levels["group_n"] = by_form["n"].transform("sum")
+    levels = levels[levels["n_levels"] > 1].sort_values(
+        ["group_n", "shared_form", "n", "level"], ascending=[False, True, False, True]
+    )
+    return [
+        (column.name, form, level, n)
+        for form, level, n in zip(levels["shared_form"], levels["level"], levels["n"])
+    ]
+
+
+def _missing_pairs(df: pd.DataFrame) -> pd.DataFrame:
+    """The correlation of the missing rows of each pair of columns, in dataset order.
+
+    One row per pair (``column_a`` before ``column_b`` in ``df``):
+    ``correlation``, the Pearson correlation of the two columns'
+    missing-or-not values over all rows, and ``n_both_missing``. Missing
+    means null, NaN or NaT. Columns with no missing values, or with every
+    value missing, are left out.
+    """
+    is_missing = df.isna()
+    n_rows = len(df)
+    n_missing = is_missing.sum()
+    names = [name for name in df.columns if 0 < n_missing[name] < n_rows]
+    rows = []
+    for i, column_a in enumerate(names):
+        for column_b in names[i + 1 :]:
+            n_both = int((is_missing[column_a] & is_missing[column_b]).sum())
+            correlation = _missing_correlation(
+                n_rows, int(n_missing[column_a]), int(n_missing[column_b]), n_both
+            )
+            rows.append((column_a, column_b, correlation, n_both))
+    pairs = pd.DataFrame(rows, columns=["column_a", "column_b", "correlation", "n_both_missing"])
+    return pairs.astype({"correlation": "float64", "n_both_missing": "int64"})
+
+
+def _missing_correlation(n_rows: int, n_a: int, n_b: int, n_both: int) -> float:
+    """The Pearson correlation of two missing-or-not columns, from their counts.
+
+    For two columns of 0s and 1s, Pearson's formula comes down to
+    (n_rows * n_both - n_a * n_b) / sqrt(n_a * (n_rows - n_a) * n_b * (n_rows - n_b)),
+    where n_a and n_b count each column's missing values and n_both the
+    rows where both are missing. Working from whole-number counts gives the
+    same value in both packages, so pairs that tie stay tied, and two
+    columns missing in exactly the same rows give exactly 1.
+    """
+    spread = math.sqrt(n_a * (n_rows - n_a) * n_b * (n_rows - n_b))
+    return (n_rows * n_both - n_a * n_b) / spread
+
+
 def _column_levels(
     df: pd.DataFrame, name: str, top_n: int, n_buckets: int
 ) -> tuple[pd.Series, list[str]]:
@@ -145,6 +212,20 @@ def _zero_without_sign(column: pd.Series) -> pd.Series:
     return column
 
 
+def _pair_counts(
+    row_levels: pd.Series, column_levels: pd.Series, row_order: list[str], column_order: list[str]
+) -> pd.DataFrame:
+    """Count the rows at each pair of levels: one row per level of row_order, one column per level of column_order.
+
+    row_levels and column_levels hold each row's level of the two columns,
+    with the same index. A pair of levels with no rows gets 0.
+    """
+    counts = row_levels.groupby([row_levels, column_levels]).size().unstack(fill_value=0)
+    counts = counts.reindex(index=row_order, columns=column_order, fill_value=0)
+    counts.columns.name = None
+    return counts.astype("int64")
+
+
 def _display_form(table: pd.DataFrame) -> pd.DataFrame:
     """Return a copy of table shaped to display where the index is hidden (as in Snowflake).
 
@@ -178,3 +259,139 @@ def _is_plain_index(index: pd.Index) -> bool:
         and index.name is None
         and index.equals(pd.RangeIndex(len(index)))
     )
+
+
+def _cramers_v(counts) -> float:
+    """Cramér's V of a table of counts, the levels of one column against the levels of another.
+
+    counts holds the rows at each pair of levels: one row per level of the
+    first column, one column per level of the second (a pandas DataFrame or
+    a 2-D numpy array). Levels with no rows are left out first. Chi-square
+    is the sum of (observed - expected)^2 / expected, where expected is the
+    row's total times the column's total over all rows. V = sqrt(chi-square
+    / (rows * (k - 1))), where k is the smaller of the numbers of levels on
+    the two sides, with no bias correction. Returns a float from 0 to 1;
+    fewer than two levels left on either side scores 0.
+    """
+    observed = np.asarray(counts)
+    observed = observed[observed.sum(axis=1) > 0][:, observed.sum(axis=0) > 0]
+    if min(observed.shape) < 2:
+        return 0.0
+    row_totals = observed.sum(axis=1)
+    column_totals = observed.sum(axis=0)
+    n_rows = observed.sum()
+    expected = np.outer(row_totals, column_totals) / n_rows
+    chi_square = ((observed - expected) ** 2 / expected).sum()
+    return float(np.sqrt(chi_square / (n_rows * (min(observed.shape) - 1))))
+
+
+def _auc(target: pd.Series, feature: pd.Series) -> float:
+    """The chance that a positive-class row has a higher feature value than an other-class row.
+
+    Ties count half (scikit-learn's ROC AUC). target holds 0/1 integers;
+    rows where the feature is missing are left out. Missing (NaN) when
+    either class has no rows with a value.
+    """
+    present = feature.notna()
+    if target[present].nunique() < 2:
+        return float("nan")
+    return float(roc_auc_score(target[present], feature[present]))
+
+
+def _check_target(df: pd.DataFrame, target: str) -> None:
+    """Raise a ValueError unless target is a column of df that holds only 0/1 or True/False.
+
+    Missing values aside. 0.0/1.0 floats, which pandas makes of 0/1
+    integers with missing values, count too. The error names the target.
+    """
+    _check_columns_exist(df, [target])
+    if not df[target].dropna().isin([0, 1]).all():
+        raise ValueError(f"Target {target!r} must hold only 0/1 integers or True/False.")
+
+
+def _rows_with_known_target(df: pd.DataFrame, target: str) -> pd.DataFrame:
+    """Return the rows of df where target is known, with target as 0/1 integers.
+
+    So the target's sum counts the positive class. Check the target with
+    _check_target first.
+    """
+    known = df[df[target].notna()].copy()
+    known[target] = known[target].astype("int64")
+    return known
+
+
+def _categorical_and_numeric_columns(df: pd.DataFrame) -> list[str]:
+    """Name the columns that can be features or a segment, in column order.
+
+    These are the categorical and numeric columns; date columns are left out.
+    """
+    usable = _categorical_columns(df) + _numeric_columns(df)
+    return [name for name in df.columns if name in usable]
+
+
+def _target_features(df: pd.DataFrame, target: str, columns: list[str] | None) -> list[str]:
+    """Name the features to show against target.
+
+    By default, every categorical and numeric column other than target, in
+    column order; date columns are never features. With ``columns``,
+    those features, after checking each is one of them.
+    """
+    features = [name for name in _categorical_and_numeric_columns(df) if name != target]
+    if columns is None:
+        return features
+    _check_columns(df, columns, features, "categorical or numeric feature")
+    return list(columns)
+
+
+def _level_counts(target: pd.Series, row_levels: pd.Series, order: list[str]) -> pd.DataFrame:
+    """Count the rows (n) and positive-class rows (n_positive) at each level.
+
+    target holds 0/1 integers and row_levels each row's level, with the same
+    index. Returns one row per level of order, in that order; a level with
+    no rows gets 0.
+    """
+    counts = target.groupby(row_levels).agg(["size", "sum"])
+    counts = counts.reindex(order, fill_value=0).astype("int64")
+    counts.columns = ["n", "n_positive"]
+    return counts
+
+
+def _score_feature(known: pd.DataFrame, target: str, name: str, top_n: int, n_buckets: int):
+    """Score one feature against the target, as rank_features does; return (counts, cramers_v, auc).
+
+    known holds the rows with a known target, as 0/1 integers. The feature
+    is turned into levels as _column_levels does, with top_n and n_buckets.
+    counts is _level_counts' table of n and n_positive at each level;
+    cramers_v is the Cramér's V of the levels against the two classes; auc
+    is _auc of the feature's values, or missing for a feature that is not
+    numeric.
+    """
+    row_levels, order = _column_levels(known, name, top_n, n_buckets)
+    counts = _level_counts(known[target], row_levels, order)
+    # The levels against the two classes: positive rows, then other-class rows.
+    by_class = np.column_stack([counts["n_positive"], counts["n"] - counts["n_positive"]])
+    auc = _auc(known[target], known[name]) if name in _numeric_columns(known) else float("nan")
+    return counts, _cramers_v(by_class), auc
+
+
+def _correlation_pairs(df: pd.DataFrame, method: str = "pearson") -> pd.DataFrame:
+    """The correlation of each pair of numeric columns, in dataset order.
+
+    ``method`` is "pearson" or "spearman"; any other raises a ValueError.
+    One row per pair (``column_a`` before ``column_b`` in ``df``), from the
+    rows where both values are present (pandas ranks within them for
+    Spearman). Pairs whose correlation is undefined (NaN), including every
+    pair with a constant column, are left out.
+    """
+    if method not in ("pearson", "spearman"):
+        raise ValueError(f"method must be 'pearson' or 'spearman', not {method!r}.")
+    matrix = df[_numeric_columns(df)].corr(method=method)
+    names = list(matrix.columns)
+    rows = []
+    for i, column_a in enumerate(names):
+        for column_b in names[i + 1 :]:
+            correlation = matrix.loc[column_a, column_b]
+            if not pd.isna(correlation):
+                rows.append((column_a, column_b, correlation))
+    pairs = pd.DataFrame(rows, columns=["column_a", "column_b", "correlation"])
+    return pairs.astype({"correlation": "float64"})

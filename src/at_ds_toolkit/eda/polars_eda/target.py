@@ -8,18 +8,23 @@ import polars.selectors as cs
 import seaborn as sns
 from IPython.display import display
 from matplotlib.colors import TwoSlopeNorm
-from sklearn.metrics import roc_auc_score
 
 from ._helpers import (
-    _categorical_columns,
+    MISSING,
+    _categorical_and_numeric_columns,
     _check_columns,
     _check_columns_exist,
+    _check_target,
     _column_levels,
     _display_form,
+    _level_counts,
     _missing_values_as_in_pandas,
     _numeric_columns,
+    _rows_with_known_target,
+    _score_feature,
     _sample_rows,
     _show_and_close,
+    _target_features,
     _with_sample_note,
 )
 
@@ -131,6 +136,60 @@ def _means_and_medians_by_class(df: pl.DataFrame, target: str, columns: list[str
         )
         parts.append(part)
     return pd.concat(parts, ignore_index=True)
+
+
+def target_summary(df: pl.DataFrame, target: str) -> pd.DataFrame:
+    """Display and return the rows of each class of a binary target, and print the baseline, as a pandas DataFrame.
+
+    Shows how balanced the target is. ``target`` follows the rules of
+    target_rate_table: it must hold only 0/1 integers or True/False,
+    missing values aside, and 1/True is the positive class; anything else
+    raises a ValueError naming the target. As in pandas, null and NaN both
+    count as missing.
+
+    The table is indexed by ``class``: the classes found, ``"0"`` then
+    ``"1"`` (False is shown as 0 and True as 1), then ``(missing)`` when the
+    target is missing in some rows. A target with a single class gives one
+    class row. The columns are plain numbers:
+
+    - ``n``: the rows of the class
+    - ``pct``: ``n`` as a percent (0 to 100) of all rows, missing target included
+
+    Then prints one line with the baseline target rate, the rows of the
+    positive class over the rows with a known target, and the counts
+    behind it, such as ``Baseline target rate: 0.286 (2 rows of the
+    positive class / 7 rows with a known target)``. With no rows with a
+    known target the baseline is missing, and the line says so.
+
+    Displays the table with ``class`` as its first column, rounded to 3
+    decimals; returns it indexed, at full precision.
+    """
+    df = _missing_values_as_in_pandas(df)
+    _check_target(df, target)
+    known = _rows_with_known_target(df, target)
+    counts = known.group_by(target).len().sort(target)
+    classes = [str(value) for value in counts[target]]
+    n = counts["len"].to_list()
+    n_missing = df.height - known.height
+    if n_missing > 0:
+        classes.append(MISSING)
+        n.append(n_missing)
+    table = pd.DataFrame({"n": n}, index=pd.Index(classes, dtype="object", name="class"))
+    table = table.astype({"n": "int64"})
+    table["pct"] = table["n"] / df.height * 100
+    display(_display_form(table))
+    print(_baseline_line(int(known[target].sum()), known.height))
+    return table
+
+
+def _baseline_line(n_positive: int, n_known: int) -> str:
+    """The printed line of target_summary: the baseline target rate and the counts behind it."""
+    if n_known == 0:
+        return "Baseline target rate: missing, no rows with a known target."
+    return (
+        f"Baseline target rate: {n_positive / n_known:.3f} "
+        f"({n_positive:,} rows of the positive class / {n_known:,} rows with a known target)"
+    )
 
 
 def target_rate_table(
@@ -383,56 +442,6 @@ def _draw_target_rate_heatmaps(table: pd.DataFrame, segment: str) -> None:
         _show_and_close(fig)
 
 
-def _check_target(df: pl.DataFrame, target: str) -> None:
-    """Raise a ValueError unless target is a column of df that holds only 0/1 or True/False.
-
-    Missing values aside: the target must be boolean, or integers or floats
-    that are all 0 or 1. The error names the target. NaN must already be
-    null (see _missing_values_as_in_pandas).
-    """
-    _check_columns_exist(df, [target])
-    values = df[target].drop_nulls()
-    if values.dtype.is_integer() or values.dtype.is_float():
-        binary = ((values == 0) | (values == 1)).all()
-    else:
-        binary = values.dtype in (pl.Boolean, pl.Null)
-    if not binary:
-        raise ValueError(f"Target {target!r} must hold only 0/1 integers or True/False.")
-
-
-def _rows_with_known_target(df: pl.DataFrame, target: str) -> pl.DataFrame:
-    """Return the rows of df where target is known, with target as 0/1 integers.
-
-    So the target's sum counts the positive class. Check the target with
-    _check_target first.
-    """
-    known = df.filter(pl.col(target).is_not_null())
-    return known.with_columns(pl.col(target).cast(pl.Int64))
-
-
-def _categorical_and_numeric_columns(df: pl.DataFrame) -> list[str]:
-    """Name the columns that can be features or a segment, in column order.
-
-    These are the categorical and numeric columns; datetimes are left out.
-    """
-    usable = _categorical_columns(df) + _numeric_columns(df)
-    return [name for name in df.columns if name in usable]
-
-
-def _target_features(df: pl.DataFrame, target: str, columns: list[str] | None) -> list[str]:
-    """Name the features to show against target.
-
-    By default, every categorical and numeric column other than target, in
-    column order; datetime columns are never features. With ``columns``,
-    those features, after checking each is one of them.
-    """
-    features = [name for name in _categorical_and_numeric_columns(df) if name != target]
-    if columns is None:
-        return features
-    _check_columns(df, columns, features, "categorical or numeric feature")
-    return list(columns)
-
-
 def _feature_levels(
     known: pl.DataFrame, features: list[str], top_n: int, n_buckets: int
 ) -> dict[str, tuple[pl.Series, list[str]]]:
@@ -472,23 +481,6 @@ def _n_and_target_rate(counts: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame({"n": counts["n"], "target_rate": counts["n_positive"] / counts["n"]})
 
 
-def _level_counts(target: pl.Series, row_levels: pl.Series, order: list[str]) -> pd.DataFrame:
-    """Count the rows (n) and positive-class rows (n_positive) at each level.
-
-    target holds 0/1 integers and row_levels each row's level, in the same
-    row order. Counted in polars; returned as a pandas DataFrame with one
-    row per level of order, in that order. A level with no rows gets 0.
-    """
-    rows = pl.DataFrame({"level": row_levels, "target": target})
-    counts = rows.group_by("level").agg(n=pl.len(), n_positive=pl.col("target").sum())
-    levels = pl.DataFrame({"level": order}, schema={"level": pl.String})
-    counts = levels.join(counts, on="level", how="left", maintain_order="left").fill_null(0)
-    return pd.DataFrame(
-        {"n": counts["n"].to_numpy(), "n_positive": counts["n_positive"].to_numpy()},
-        index=pd.Index(order, name="level"),
-    ).astype("int64")
-
-
 def rank_features(
     df: pl.DataFrame,
     target: str,
@@ -521,6 +513,9 @@ def rank_features(
       when higher values go with the positive class, below 0.5 when lower
       values do. Missing for a categorical feature, and when either class
       has no rows with a value.
+    - ``iv``: the information value, the sum of the ``iv_part`` that
+      woe_table shows at each of the feature's levels. 0 or more; 0 for a
+      target with a single class.
 
     Rows are ordered by ``cramers_v``, strongest first; ties keep column
     order. Displays the table rounded to 3 decimals; returns it at full
@@ -530,50 +525,104 @@ def rank_features(
     _check_target(df, target)
     known = _rows_with_known_target(df, target)
     features = _target_features(df, target, columns)
-    numeric = _numeric_columns(known)
+    n_positive_rows = int(known[target].sum())
+    n_other_rows = known.height - n_positive_rows
     rows = []
     for name in features:
-        row_levels, order = _column_levels(known, name, top_n, n_buckets)
-        counts = _level_counts(known[target], row_levels, order)
-        auc = _auc(known[target], known[name]) if name in numeric else float("nan")
-        rows.append([name, len(order), _cramers_v(counts), auc])
-    table = pd.DataFrame(rows, columns=["feature", "n_levels", "cramers_v", "auc"])
-    table = table.astype({"n_levels": "int64", "cramers_v": "float64", "auc": "float64"})
+        counts, cramers_v, auc = _score_feature(known, target, name, top_n, n_buckets)
+        # Missing iv_parts (a single-class target, a level with no rows) add nothing.
+        iv = _woe_and_iv_part(counts, n_positive_rows, n_other_rows)["iv_part"].sum()
+        rows.append([name, len(counts), cramers_v, auc, iv])
+    table = pd.DataFrame(rows, columns=["feature", "n_levels", "cramers_v", "auc", "iv"])
+    table = table.astype(
+        {"n_levels": "int64", "cramers_v": "float64", "auc": "float64", "iv": "float64"}
+    )
     table = table.sort_values("cramers_v", ascending=False, kind="stable", ignore_index=True)
     display(_display_form(table))
     return table
 
 
-def _cramers_v(counts: pd.DataFrame) -> float:
-    """Cramér's V of a feature's levels against the two classes, from its counts.
+def woe_table(
+    df: pl.DataFrame,
+    target: str,
+    columns: list[str] | None = None,
+    top_n: int = 10,
+    n_buckets: int = 10,
+) -> pd.DataFrame:
+    """Display and return the weight of evidence of each level of each feature, as a pandas DataFrame.
 
-    counts comes from _level_counts: n and n_positive at each level. The
-    table is each level's positive and other-class rows; chi-square is the
-    sum of (observed - expected)^2 / expected, where expected is the level's
-    rows times the class's share of all rows. V = sqrt(chi-square / rows),
-    with no bias correction. Levels with no rows are left out; fewer than
-    two levels or two classes left scores 0.
+    The target, the features and their levels are those of
+    target_rate_table: a binary 0/1 or True/False ``target`` (anything else
+    raises a ValueError), rows with a missing target left out, the
+    categorical and numeric features other than the target (or only the
+    named ``columns``), and levels formed with ``top_n`` and ``n_buckets``,
+    ``(other)`` and ``(missing)`` included, shown as text. As in pandas,
+    null and NaN both count as missing.
+
+    The table is indexed by (``feature``, ``level``), with no ``(all rows)``
+    row. The columns are plain numbers:
+
+    - ``n``: the rows at the level
+    - ``n_positive``: the rows at the level whose target is the positive class
+    - ``pct_positive``: ``n_positive`` as a percent (0 to 100) of all the
+      positive class's rows
+    - ``pct_other``: the level's other-class rows as a percent of all the
+      other class's rows
+    - ``woe``: the weight of evidence, the natural log of ``pct_positive``
+      over ``pct_other``. Above 0, the level leans towards the positive class.
+    - ``iv_part``: the level's part of the feature's information value, the
+      difference of the two shares, as fractions, times ``woe``:
+      (``pct_positive`` - ``pct_other``) / 100 * ``woe``.
+
+    A level where both classes have rows can be checked by hand from these
+    columns. A level where one class has no rows would get an infinite
+    ``woe``, so half a row is added to both of its counts for ``woe`` and
+    ``iv_part`` only; its counts and percents are shown as counted. A level
+    with no rows (an empty bucket) gets a missing ``woe`` and ``iv_part``.
+    A target with a single class (or no rows) gives a missing ``woe`` and
+    ``iv_part`` at every level. rank_features shows each feature's
+    information value, the sum of its ``iv_part``, as ``iv``.
+
+    Displays the table with its index as columns (``feature`` and
+    ``level``), rounded to 3 decimals; returns it indexed, at full
+    precision.
     """
-    counts = counts[counts["n"] > 0]
-    observed = np.column_stack([counts["n_positive"], counts["n"] - counts["n_positive"]])
-    level_rows = observed.sum(axis=1)
-    class_rows = observed.sum(axis=0)
-    if len(level_rows) < 2 or (class_rows == 0).any():
-        return 0.0
-    n_rows = observed.sum()
-    expected = np.outer(level_rows, class_rows) / n_rows
-    chi_square = ((observed - expected) ** 2 / expected).sum()
-    return float(np.sqrt(chi_square / n_rows))
+    df = _missing_values_as_in_pandas(df)
+    _check_target(df, target)
+    known = _rows_with_known_target(df, target)
+    features = _target_features(df, target, columns)
+    feature_levels = _feature_levels(known, features, top_n, n_buckets)
+    every_row = pl.Series([True] * known.height, dtype=pl.Boolean)
+    counts = _counts_at_each_level(known[target], feature_levels, every_row)
+    n_rows, n_positive_rows = counts.loc[(ALL_ROWS, ALL_ROWS)]
+    counts = counts.drop(index=ALL_ROWS, level="feature")
+    table = _woe_and_iv_part(counts, n_positive_rows, n_rows - n_positive_rows)
+    display(_display_form(table))
+    return table
 
 
-def _auc(target: pl.Series, feature: pl.Series) -> float:
-    """The chance that a positive-class row has a higher feature value than an other-class row.
+def _woe_and_iv_part(counts: pd.DataFrame, n_positive_rows: int, n_other_rows: int) -> pd.DataFrame:
+    """Add pct_positive, pct_other, woe and iv_part to counts, as woe_table shows them.
 
-    Ties count half (scikit-learn's ROC AUC). target holds 0/1 integers;
-    rows where the feature is missing are left out (NaN must already be
-    null). Missing (NaN) when either class has no rows with a value.
+    counts is a pandas DataFrame of n and n_positive at each level (from
+    _level_counts or _counts_at_each_level); n_positive_rows and
+    n_other_rows are the rows of each class over all levels. A level where
+    exactly one class has no rows gets half a row added to both of its
+    counts for woe and iv_part only. With a class that has no rows at all,
+    woe and iv_part are missing.
     """
-    present = feature.is_not_null()
-    if target.filter(present).n_unique() < 2:
-        return float("nan")
-    return float(roc_auc_score(target.filter(present).to_numpy(), feature.filter(present).to_numpy()))
+    n_other = counts["n"] - counts["n_positive"]
+    table = counts.copy()
+    table["pct_positive"] = counts["n_positive"] / n_positive_rows * 100
+    table["pct_other"] = n_other / n_other_rows * 100
+    if n_positive_rows == 0 or n_other_rows == 0:
+        table["woe"] = float("nan")
+        table["iv_part"] = float("nan")
+        return table
+    one_class_only = (counts["n_positive"] == 0) != (n_other == 0)
+    added = one_class_only * 0.5
+    positive_share = (counts["n_positive"] + added) / n_positive_rows
+    other_share = (n_other + added) / n_other_rows
+    table["woe"] = np.log(positive_share / other_share)
+    table["iv_part"] = (positive_share - other_share) * table["woe"]
+    return table

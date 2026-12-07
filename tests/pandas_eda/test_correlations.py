@@ -1,4 +1,4 @@
-"""Tests for top_correlations and plot_correlation_heatmap in pandas_eda."""
+"""Tests for the correlation and association functions in pandas_eda."""
 
 import matplotlib.pyplot as plt
 import pandas as pd
@@ -126,14 +126,137 @@ def test_top_correlations_displays_the_table_rounded_to_3_decimals(
     assert "e+" not in out and "e-" not in out
 
 
+# --- top_correlations with method="spearman" ----------------------------------
+
+
+def test_top_correlations_spearman_is_1_for_a_curved_but_steadily_rising_pair(curved_pd):
+    summary = pandas_eda.top_correlations(curved_pd, method="spearman")
+
+    pd.testing.assert_frame_equal(summary, correlation_table([("x", "cube", 1.0)]))
+
+
+def test_top_correlations_pearson_is_below_1_for_a_curved_pair(curved_pd):
+    summary = pandas_eda.top_correlations(curved_pd, method="pearson")
+
+    expected = correlation_table([("x", "cube", 304 / (10 * 10390) ** 0.5)])
+    pd.testing.assert_frame_equal(summary, expected)
+
+
+def test_top_correlations_spearman_gives_tied_values_their_average_rank(ties_pd):
+    summary = pandas_eda.top_correlations(ties_pd, method="spearman")
+
+    pd.testing.assert_frame_equal(summary, correlation_table([("x", "tied", 3 / 10**0.5)]))
+
+
+def test_top_correlations_spearman_ranks_within_the_rows_where_both_values_are_present(
+    rank_gaps_pd,
+):
+    summary = pandas_eda.top_correlations(rank_gaps_pd, method="spearman")
+
+    pd.testing.assert_frame_equal(summary, correlation_table([("a", "b", 1.0)]))
+
+
+def test_top_correlations_spearman_equals_pearson_on_columns_that_are_already_ranks(ranked_pd):
+    summary = pandas_eda.top_correlations(ranked_pd, method="spearman")
+
+    expected = correlation_table([("x", "neg", -0.9), ("pos", "neg", -0.7), ("x", "pos", 0.6)])
+    pd.testing.assert_frame_equal(summary, expected)
+
+
+def test_top_correlations_spearman_leaves_out_a_constant_column():
+    df = pd.DataFrame({"x": [1, 2, 3, 4], "constant": [5, 5, 5, 5], "y": [1, 4, 9, 16]})
+
+    summary = pandas_eda.top_correlations(df, method="spearman")
+
+    pd.testing.assert_frame_equal(summary, correlation_table([("x", "y", 1.0)]))
+
+
+def test_top_correlations_with_an_unknown_method_raises_naming_it(ranked_pd):
+    with pytest.raises(ValueError, match="kendall"):
+        pandas_eda.top_correlations(ranked_pd, method="kendall")
+
+
 # --- plot_correlation_heatmap -------------------------------------------------
 
 
+@pytest.mark.parametrize("cluster", [True, False])
+@pytest.mark.parametrize("method", ["pearson", "spearman"])
 @pytest.mark.parametrize("frame", ["ranked_pd", "gaps_pd", "people_pd", "numbers_pd"])
-def test_plot_correlation_heatmap_draws_and_returns_nothing(frame, request):
+def test_plot_correlation_heatmap_draws_and_returns_nothing(frame, method, cluster, request, shown_figures):
     df = request.getfixturevalue(frame)
 
-    assert pandas_eda.plot_correlation_heatmap(df) is None
+    assert pandas_eda.plot_correlation_heatmap(df, method=method, cluster=cluster) is None
+
+
+def test_plot_correlation_heatmap_shows_one_figure_and_closes_it(ranked_pd, shown_figures):
+    pandas_eda.plot_correlation_heatmap(ranked_pd)
+
+    assert len(shown_figures) == 1
+    assert plt.get_fignums() == []
+
+
+@pytest.mark.parametrize("method", ["pearson", "spearman"])
+def test_plot_correlation_heatmap_title_names_the_method(ranked_pd, method, shown_figures):
+    pandas_eda.plot_correlation_heatmap(ranked_pd, method=method)
+
+    # The heatmap, then its colour bar.
+    assert shown_figures[0]["titles"][0] == f"{method.capitalize()} correlation"
+
+
+def test_plot_correlation_heatmap_with_an_unknown_method_raises_naming_it(ranked_pd):
+    with pytest.raises(ValueError, match="kendall"):
+        pandas_eda.plot_correlation_heatmap(ranked_pd, method="kendall")
+
+
+def test_plot_correlation_heatmap_puts_columns_that_go_together_side_by_side(
+    side_by_side_pd, shown_figures, shown_heatmap
+):
+    pandas_eda.plot_correlation_heatmap(side_by_side_pd)
+
+    order, _ = shown_heatmap(shown_figures[0])
+    assert sorted(order) == ["a", "c", "zigzag"]
+    assert abs(order.index("a") - order.index("c")) == 1
+
+
+def test_plot_correlation_heatmap_without_cluster_keeps_dataset_order(
+    side_by_side_pd, shown_figures, shown_heatmap
+):
+    pandas_eda.plot_correlation_heatmap(side_by_side_pd, cluster=False)
+
+    order, _ = shown_heatmap(shown_figures[0])
+    assert order == ["a", "zigzag", "c"]
+
+
+def test_plot_correlation_heatmap_draws_the_same_values_in_either_order(
+    side_by_side_pd, shown_figures, shown_heatmap
+):
+    pandas_eda.plot_correlation_heatmap(side_by_side_pd, cluster=False)
+    pandas_eda.plot_correlation_heatmap(side_by_side_pd, cluster=True)
+
+    _, in_dataset_order = shown_heatmap(shown_figures[0])
+    _, clustered = shown_heatmap(shown_figures[1])
+    # -0.293, -0.098 and 0.943 (see data/correlations.py), each pair once.
+    assert clustered == in_dataset_order == ["-0.10", "-0.29", "0.94"]
+
+
+def test_plot_correlation_heatmap_orders_columns_with_an_undefined_pair(shown_figures, shown_heatmap):
+    # "early" and "late" share only row 2, so their correlation is undefined.
+    nan = float("nan")
+    df = pd.DataFrame({"early": [1, 2, 3, nan], "late": [nan, nan, 5, 4], "x": [1, 2, 3, 4]})
+
+    pandas_eda.plot_correlation_heatmap(df)
+
+    order, _ = shown_heatmap(shown_figures[0])
+    assert sorted(order) == ["early", "late", "x"]
+
+
+def test_plot_correlation_heatmap_puts_tenure_months_beside_tenure_years_in_the_demo_data(
+    churn_pd, shown_figures, shown_heatmap
+):
+    pandas_eda.plot_correlation_heatmap(churn_pd)
+
+    order, _ = shown_heatmap(shown_figures[0])
+    assert abs(order.index("tenure_months") - order.index("tenure_years")) == 1
 
 
 @pytest.mark.parametrize(
@@ -154,3 +277,145 @@ def test_plot_correlation_heatmap_with_one_numeric_column_prints_a_message(capsy
     pandas_eda.plot_correlation_heatmap(df)
 
     assert len(capsys.readouterr().out.strip().splitlines()) == 1
+
+
+# --- top_associations ---------------------------------------------------------
+
+
+def association_table(rows):
+    """The expected top_associations table: one (column_a, column_b, cramers_v) per row."""
+    table = pd.DataFrame(rows, columns=["column_a", "column_b", "cramers_v"])
+    return table.astype({"cramers_v": "float64"})
+
+
+def test_top_associations_ranks_every_pair_strongest_first_ties_in_dataset_order(associated_pd):
+    summary = pandas_eda.top_associations(associated_pd)
+
+    third = (1 / 3) ** 0.5
+    expected = association_table(
+        [
+            ("a", "copy", 1.0),
+            ("a", "num", third),
+            ("copy", "num", third),
+            ("a", "constant", 0.0),
+            ("copy", "constant", 0.0),
+            ("num", "constant", 0.0),
+        ]
+    )
+    pd.testing.assert_frame_equal(summary, expected)
+
+
+def test_top_associations_is_cramers_v_of_the_pairs_cross_table(bucketed_pd, bucketed_counts):
+    counts = pandas_eda.cross_table(bucketed_pd, "city", "age", percent=None, top_n=1, n_buckets=2)
+
+    summary = pandas_eda.top_associations(bucketed_pd, top_n=1, n_buckets=2)
+
+    # The cross table's counts (see data/correlations.py), (other) and (missing) included ...
+    assert list(counts.index) == ["Oslo", "(other)", "(missing)"]
+    assert counts.drop(columns="n").to_numpy().tolist() == bucketed_counts
+    # ... give chi-square 4/3 over 6 rows: V = sqrt((4/3) / 6) = sqrt(2) / 3.
+    pd.testing.assert_frame_equal(summary, association_table([("city", "age", 2**0.5 / 3)]))
+
+
+def test_top_associations_n_smaller_than_the_number_of_pairs_keeps_the_strongest(associated_pd):
+    summary = pandas_eda.top_associations(associated_pd, n=2)
+
+    expected = association_table([("a", "copy", 1.0), ("a", "num", (1 / 3) ** 0.5)])
+    pd.testing.assert_frame_equal(summary, expected)
+
+
+def test_top_associations_an_all_missing_column_scores_0():
+    df = pd.DataFrame({"a": ["x", "x", "y", "y"], "gone": [None, None, None, None]})
+
+    summary = pandas_eda.top_associations(df)
+
+    pd.testing.assert_frame_equal(summary, association_table([("a", "gone", 0.0)]))
+
+
+@pytest.mark.parametrize(
+    "columns",
+    [
+        {"a": ["x", "y"]},
+        {"a": ["x", "y"], "when": pd.to_datetime(["2024-01-01", "2024-02-01"])},
+    ],
+    ids=["one column", "the other column a date"],
+)
+def test_top_associations_with_fewer_than_two_usable_columns_is_empty(columns):
+    summary = pandas_eda.top_associations(pd.DataFrame(columns))
+
+    pd.testing.assert_frame_equal(summary, association_table([]))
+
+
+def test_top_associations_with_no_rows_scores_every_pair_0(associated_pd):
+    summary = pandas_eda.top_associations(associated_pd.head(0))
+
+    assert summary["cramers_v"].tolist() == [0.0] * 6
+
+
+def test_top_associations_displays_the_table_rounded_to_3_decimals(associated_pd, capsys):
+    pandas_eda.top_associations(associated_pd, n=2)
+
+    expected = pd.DataFrame({"column_a": ["a", "a"], "column_b": ["copy", "num"], "cramers_v": [1.0, 0.577]})
+    assert capsys.readouterr().out.strip() == expected.to_string().strip()
+
+
+# --- plot_association_heatmap -------------------------------------------------
+
+
+@pytest.mark.parametrize("cluster", [True, False])
+@pytest.mark.parametrize("frame", ["associated_pd", "bucketed_pd", "people_pd", "churn_pd"])
+def test_plot_association_heatmap_draws_and_returns_nothing(frame, cluster, request, shown_figures):
+    df = request.getfixturevalue(frame)
+
+    assert pandas_eda.plot_association_heatmap(df, cluster=cluster) is None
+
+
+def test_plot_association_heatmap_shows_one_figure_and_closes_it(associated_pd, shown_figures):
+    pandas_eda.plot_association_heatmap(associated_pd)
+
+    assert len(shown_figures) == 1
+    # The heatmap, then its colour bar.
+    assert shown_figures[0]["titles"][0] == "Association (Cramér's V)"
+    assert plt.get_fignums() == []
+
+
+def test_plot_association_heatmap_draws_each_pair_once_on_a_fixed_0_to_1_scale(
+    associated_pd, shown_figures, shown_heatmap
+):
+    pandas_eda.plot_association_heatmap(associated_pd, cluster=False)
+
+    order, values = shown_heatmap(shown_figures[0])
+    # The values of top_associations: 1, sqrt(1/3) twice and 0 three times.
+    assert order == ["a", "copy", "num", "constant"]
+    assert values == ["0.00", "0.00", "0.00", "0.58", "0.58", "1.00"]
+    assert shown_figures[0]["panels"][0].collections[0].get_clim() == (0, 1)
+
+
+def test_plot_association_heatmap_puts_columns_that_go_together_side_by_side(
+    apart_pd, shown_figures, shown_heatmap
+):
+    pandas_eda.plot_association_heatmap(apart_pd)
+
+    order, _ = shown_heatmap(shown_figures[0])
+    assert sorted(order) == ["a", "c", "unrelated"]
+    assert abs(order.index("a") - order.index("c")) == 1
+
+
+def test_plot_association_heatmap_without_cluster_keeps_dataset_order(
+    apart_pd, shown_figures, shown_heatmap
+):
+    pandas_eda.plot_association_heatmap(apart_pd, cluster=False)
+
+    order, _ = shown_heatmap(shown_figures[0])
+    assert order == ["a", "unrelated", "c"]
+
+
+def test_plot_association_heatmap_with_fewer_than_two_columns_prints_a_message(
+    shown_figures, capsys
+):
+    df = pd.DataFrame({"a": ["x", "y"], "when": pd.to_datetime(["2024-01-01", "2024-02-01"])})
+
+    pandas_eda.plot_association_heatmap(df)
+
+    assert len(capsys.readouterr().out.strip().splitlines()) == 1
+    assert shown_figures == []

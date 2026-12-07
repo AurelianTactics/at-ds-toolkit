@@ -1,4 +1,6 @@
-"""Hand-built data for the correlation tests."""
+"""Hand-built data for the correlation and association tests."""
+
+from datetime import datetime
 
 import pandas as pd
 
@@ -50,3 +52,113 @@ def gaps_display():
             "correlation": [-1.0, -0.891, 0.6],
         }
     )
+
+
+# --- Spearman ----------------------------------------------------------------
+# Spearman is the Pearson correlation of the ranks, ties sharing their
+# average rank, ranked within the rows where both values are present.
+
+# "cube" is x cubed: it rises at every step, but not in a straight line.
+# Its ranks are x's ranks, so Spearman is 1.
+# Pearson is not 1: x deviates from 3 by -2 -1 0 1 2 (squares sum to 10),
+# cube from 45 by -44 -37 -18 19 80 (squares sum to 10390); the products
+# sum to 88 + 37 + 0 + 19 + 160 = 304, so 304 / sqrt(10 * 10390), about 0.943.
+CURVED = {
+    "x": [1, 2, 3, 4, 5],
+    "cube": [1, 8, 27, 64, 125],
+}
+
+# "tied" has two pairs of ties, which share their average rank:
+# 1 1 2 3 3 ranks as 1.5 1.5 3 4.5 4.5, deviating from 3 by
+# -1.5 -1.5 0 1.5 1.5 (squares sum to 9). x's ranks deviate by -2 -1 0 1 2
+# (squares sum to 10). The products sum to 3 + 1.5 + 0 + 1.5 + 3 = 9,
+# so 9 / sqrt(9 * 10) = 3 / sqrt(10), about 0.949.
+TIES = {
+    "x": [1, 2, 3, 4, 5],
+    "tied": [1, 1, 2, 3, 3],
+}
+
+# "a" is missing in row 5 (a NaN in polars too) and "b" in row 2 (a null
+# in polars). The pair uses rows 0, 1, 3 and 4: there a is 1 2 4 5 and b is
+# 10 20 30 50, both ranking as 1 2 3 4, so Spearman is 1.
+# Ranking each column on all of its own values first would give a the
+# ranks 1 2 4 5 and b the ranks 1 2 3 4 in those rows, and not 1.
+RANK_GAPS = {
+    "a": [1.0, 2.0, 3.0, 4.0, 5.0, NAN],
+    "b": [10, 20, None, 30, 50, 60],
+}
+
+
+# --- heatmap order -------------------------------------------------------------
+
+# "a" and "c" go together, with "zigzag" between them in dataset order.
+# a deviates from 3.5 by -2.5 -1.5 -0.5 0.5 1.5 2.5 (squares sum to 17.5)
+# and c by -2.5 -1.5 -0.5 0.5 2.5 1.5 (the same, last two swapped). The
+# products sum to 6.25 + 2.25 + 0.25 + 0.25 + 3.75 + 3.75 = 16.5, so a, c
+# is 16.5 / 17.5, about 0.943. zigzag deviates from 1.5 by
+# 0.5 -0.5 0.5 -0.5 0.5 -0.5 (squares sum to 1.5): with a the products sum
+# to -1.5, so -1.5 / sqrt(17.5 * 1.5), about -0.293; with c they sum to
+# -0.5, so about -0.098. Ordered by 1 minus the absolute correlation, a and
+# c are closest and sit side by side; zigzag goes at one end.
+SIDE_BY_SIDE = {
+    "a": [1, 2, 3, 4, 5, 6],
+    "zigzag": [2, 1, 2, 1, 2, 1],
+    "c": [1, 2, 3, 4, 6, 5],
+}
+
+
+# --- associations ----------------------------------------------------------------
+# The association of a pair is the plain Cramér's V of the cross table of
+# the two columns' levels: chi-square is the sum over the cells of
+# (observed - expected)^2 / expected, with expected = row total * column
+# total / rows, and V = sqrt(chi-square / (rows * (k - 1))), k the smaller
+# number of levels.
+
+# Four rows. "copy" is a copy of "a", so a, copy is 1: each of the 4 cells
+# is 2 or 0 against an expected 1, so chi-square is 4 and
+# V = sqrt(4 / (4 * 1)) = 1.
+# "num" (numeric, 2 distinct values, so each value is a level) against a:
+#   x: 1 -> 1, 2 -> 1;  y: 1 -> 2, 2 -> 0.
+#   Row totals 2 and 2, column totals 3 and 1, so expected is 1.5 and 0.5
+#   in each row. chi-square = 2 * (0.5^2 / 1.5 + 0.5^2 / 0.5) = 4 / 3, and
+#   V = sqrt((4 / 3) / 4) = sqrt(1 / 3), about 0.577. copy, num is the same.
+# "constant" has a single level, so it scores 0 with every column.
+# "signed_up" is a date column, so it is left out.
+# Ranked: (a, copy) 1; then (a, num) and (copy, num), tied, in dataset
+# order; then the three pairs with constant, 0, in dataset order.
+ASSOCIATED = {
+    "a": ["x", "x", "y", "y"],
+    "copy": ["x", "x", "y", "y"],
+    "signed_up": [datetime(2024, 1, 1), datetime(2024, 2, 1), datetime(2024, 3, 1), datetime(2024, 4, 1)],
+    "num": [1, 2, 1, 1],
+    "constant": ["k", "k", "k", "k"],
+}
+
+# Six rows, checked against cross_table(df, "city", "age", percent=None,
+# top_n=1, n_buckets=2). city's one top level is Oslo; Rome and Lima are
+# (other); the last row is (missing). age has 6 distinct values, more than
+# 2, so it is cut into 2 equal-frequency buckets at its median, 35:
+# 10, 20, 30 in the low bucket and 40, 50, 60 in the high one.
+#              low  high  total
+#   Oslo         2     1      3     (10, 20 | 40)
+#   (other)      1     1      2     (Rome 30 | Lima 50)
+#   (missing)    0     1      1     (60)
+#   total        3     3      6
+# Expected: Oslo 1.5 and 1.5, (other) 1 and 1, (missing) 0.5 and 0.5.
+# chi-square = 2 * 0.5^2 / 1.5 + 0 + 2 * 0.5^2 / 0.5 = 1/3 + 1 = 4/3,
+# k = 2, so V = sqrt((4/3) / 6) = sqrt(2) / 3, about 0.471.
+BUCKETED = {
+    "city": ["Oslo", "Oslo", "Oslo", "Rome", "Lima", None],
+    "age": [10, 20, 40, 30, 50, 60],
+}
+BUCKETED_COUNTS = [[2, 1], [1, 1], [0, 1]]
+
+# "a" and "c" go together (c is a copy of a, so 1), with "unrelated"
+# between them in dataset order. unrelated against a (or c): each level of
+# a has one p and one q, so every cell is 1 against an expected 1, and V is
+# 0. Clustered, a and c sit side by side.
+APART = {
+    "a": ["x", "x", "y", "y"],
+    "unrelated": ["p", "q", "p", "q"],
+    "c": ["x", "x", "y", "y"],
+}
