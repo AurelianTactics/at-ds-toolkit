@@ -5,7 +5,7 @@ import pandas as pd
 import seaborn as sns
 from IPython.display import display
 
-from ._helpers import _display_form, _numeric_columns
+from ._helpers import _correlation_pairs, _display_form
 
 
 def top_correlations(df: pd.DataFrame, n: int = 10) -> pd.DataFrame:
@@ -59,22 +59,3 @@ def plot_correlation_heatmap(df: pd.DataFrame) -> None:
     plt.figure(figsize=(8, 6))
     sns.heatmap(matrix, vmin=-1, vmax=1, center=0, cmap="vlag", annot=True, fmt=".2f")
     plt.title("Pearson correlation")
-
-
-def _correlation_pairs(df: pd.DataFrame) -> pd.DataFrame:
-    """The Pearson correlation of each pair of numeric columns, in dataset order.
-
-    One row per pair (``column_a`` before ``column_b`` in ``df``), from the
-    rows where both values are present. Pairs whose correlation is
-    undefined (NaN), including every pair with a constant column, are left out.
-    """
-    matrix = df[_numeric_columns(df)].corr()
-    names = list(matrix.columns)
-    rows = []
-    for i, column_a in enumerate(names):
-        for column_b in names[i + 1 :]:
-            correlation = matrix.loc[column_a, column_b]
-            if not pd.isna(correlation):
-                rows.append((column_a, column_b, correlation))
-    pairs = pd.DataFrame(rows, columns=["column_a", "column_b", "correlation"])
-    return pairs.astype({"correlation": "float64"})

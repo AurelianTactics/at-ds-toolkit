@@ -11,15 +11,20 @@ from matplotlib.colors import TwoSlopeNorm
 from sklearn.metrics import roc_auc_score
 
 from ._helpers import (
-    _categorical_columns,
+    _categorical_and_numeric_columns,
     _check_columns,
     _check_columns_exist,
+    _check_target,
     _column_levels,
+    _cramers_v,
     _display_form,
+    _level_counts,
     _missing_values_as_in_pandas,
     _numeric_columns,
+    _rows_with_known_target,
     _sample_rows,
     _show_and_close,
+    _target_features,
     _with_sample_note,
 )
 
@@ -383,56 +388,6 @@ def _draw_target_rate_heatmaps(table: pd.DataFrame, segment: str) -> None:
         _show_and_close(fig)
 
 
-def _check_target(df: pl.DataFrame, target: str) -> None:
-    """Raise a ValueError unless target is a column of df that holds only 0/1 or True/False.
-
-    Missing values aside: the target must be boolean, or integers or floats
-    that are all 0 or 1. The error names the target. NaN must already be
-    null (see _missing_values_as_in_pandas).
-    """
-    _check_columns_exist(df, [target])
-    values = df[target].drop_nulls()
-    if values.dtype.is_integer() or values.dtype.is_float():
-        binary = ((values == 0) | (values == 1)).all()
-    else:
-        binary = values.dtype in (pl.Boolean, pl.Null)
-    if not binary:
-        raise ValueError(f"Target {target!r} must hold only 0/1 integers or True/False.")
-
-
-def _rows_with_known_target(df: pl.DataFrame, target: str) -> pl.DataFrame:
-    """Return the rows of df where target is known, with target as 0/1 integers.
-
-    So the target's sum counts the positive class. Check the target with
-    _check_target first.
-    """
-    known = df.filter(pl.col(target).is_not_null())
-    return known.with_columns(pl.col(target).cast(pl.Int64))
-
-
-def _categorical_and_numeric_columns(df: pl.DataFrame) -> list[str]:
-    """Name the columns that can be features or a segment, in column order.
-
-    These are the categorical and numeric columns; datetimes are left out.
-    """
-    usable = _categorical_columns(df) + _numeric_columns(df)
-    return [name for name in df.columns if name in usable]
-
-
-def _target_features(df: pl.DataFrame, target: str, columns: list[str] | None) -> list[str]:
-    """Name the features to show against target.
-
-    By default, every categorical and numeric column other than target, in
-    column order; datetime columns are never features. With ``columns``,
-    those features, after checking each is one of them.
-    """
-    features = [name for name in _categorical_and_numeric_columns(df) if name != target]
-    if columns is None:
-        return features
-    _check_columns(df, columns, features, "categorical or numeric feature")
-    return list(columns)
-
-
 def _feature_levels(
     known: pl.DataFrame, features: list[str], top_n: int, n_buckets: int
 ) -> dict[str, tuple[pl.Series, list[str]]]:
@@ -470,23 +425,6 @@ def _n_and_target_rate(counts: pd.DataFrame) -> pd.DataFrame:
     A level with no rows gets a missing rate (0 / 0).
     """
     return pd.DataFrame({"n": counts["n"], "target_rate": counts["n_positive"] / counts["n"]})
-
-
-def _level_counts(target: pl.Series, row_levels: pl.Series, order: list[str]) -> pd.DataFrame:
-    """Count the rows (n) and positive-class rows (n_positive) at each level.
-
-    target holds 0/1 integers and row_levels each row's level, in the same
-    row order. Counted in polars; returned as a pandas DataFrame with one
-    row per level of order, in that order. A level with no rows gets 0.
-    """
-    rows = pl.DataFrame({"level": row_levels, "target": target})
-    counts = rows.group_by("level").agg(n=pl.len(), n_positive=pl.col("target").sum())
-    levels = pl.DataFrame({"level": order}, schema={"level": pl.String})
-    counts = levels.join(counts, on="level", how="left", maintain_order="left").fill_null(0)
-    return pd.DataFrame(
-        {"n": counts["n"].to_numpy(), "n_positive": counts["n_positive"].to_numpy()},
-        index=pd.Index(order, name="level"),
-    ).astype("int64")
 
 
 def rank_features(
@@ -535,35 +473,15 @@ def rank_features(
     for name in features:
         row_levels, order = _column_levels(known, name, top_n, n_buckets)
         counts = _level_counts(known[target], row_levels, order)
+        # The levels against the two classes: positive rows, then other-class rows.
+        by_class = np.column_stack([counts["n_positive"], counts["n"] - counts["n_positive"]])
         auc = _auc(known[target], known[name]) if name in numeric else float("nan")
-        rows.append([name, len(order), _cramers_v(counts), auc])
+        rows.append([name, len(order), _cramers_v(by_class), auc])
     table = pd.DataFrame(rows, columns=["feature", "n_levels", "cramers_v", "auc"])
     table = table.astype({"n_levels": "int64", "cramers_v": "float64", "auc": "float64"})
     table = table.sort_values("cramers_v", ascending=False, kind="stable", ignore_index=True)
     display(_display_form(table))
     return table
-
-
-def _cramers_v(counts: pd.DataFrame) -> float:
-    """Cramér's V of a feature's levels against the two classes, from its counts.
-
-    counts comes from _level_counts: n and n_positive at each level. The
-    table is each level's positive and other-class rows; chi-square is the
-    sum of (observed - expected)^2 / expected, where expected is the level's
-    rows times the class's share of all rows. V = sqrt(chi-square / rows),
-    with no bias correction. Levels with no rows are left out; fewer than
-    two levels or two classes left scores 0.
-    """
-    counts = counts[counts["n"] > 0]
-    observed = np.column_stack([counts["n_positive"], counts["n"] - counts["n_positive"]])
-    level_rows = observed.sum(axis=1)
-    class_rows = observed.sum(axis=0)
-    if len(level_rows) < 2 or (class_rows == 0).any():
-        return 0.0
-    n_rows = observed.sum()
-    expected = np.outer(level_rows, class_rows) / n_rows
-    chi_square = ((observed - expected) ** 2 / expected).sum()
-    return float(np.sqrt(chi_square / n_rows))
 
 
 def _auc(target: pl.Series, feature: pl.Series) -> float:
