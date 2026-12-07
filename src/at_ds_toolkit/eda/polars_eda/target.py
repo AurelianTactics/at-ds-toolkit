@@ -7,6 +7,7 @@ import polars as pl
 import polars.selectors as cs
 import seaborn as sns
 from IPython.display import display
+from matplotlib.colors import TwoSlopeNorm
 from sklearn.metrics import roc_auc_score
 
 from ._helpers import (
@@ -335,8 +336,10 @@ def plot_target_rate_by_segment(
     One figure per feature, in column order, titled with the feature's
     name: its rows are the feature's levels, its columns ``(all)`` then the
     segments. Each cell is annotated with its target rate and its ``n``; a
-    cell with ``n`` 0 is blank. The colours run from 0 to 1, diverging
-    around the overall target rate (the ``(all rows)`` baseline). Each
+    cell with ``n`` 0 is blank. The colours diverge around the overall
+    target rate (the ``(all rows)`` baseline): blue from 0 up to it, red
+    from it up to 1, each side reaching its full colour, so a level far
+    below a low baseline stands out as much as one far above it. Each
     figure is 8 inches wide and grows taller with its number of levels; it
     is shown and closed before the next is drawn. With no features, prints
     a one-line message and draws nothing.
@@ -354,6 +357,11 @@ def _draw_target_rate_heatmaps(table: pd.DataFrame, segment: str) -> None:
         print("No features to plot.")
         return
     baseline = table.loc[(ALL_ROWS, ALL_ROWS), (ALL_SEGMENTS, "target_rate")]
+    # Blue from 0 up to the baseline, red from the baseline up to 1, each side
+    # to its own end colour. TwoSlopeNorm needs 0 < baseline < 1; at a
+    # baseline of 0 or 1 every rate equals it, so the empty side is stretched
+    # past the scale to keep the baseline's colour neutral.
+    colours = TwoSlopeNorm(vcenter=baseline, vmin=0 if baseline > 0 else -1, vmax=1 if baseline < 1 else 2)
     for name in features:
         rates = table.loc[name].xs("target_rate", axis=1, level="statistic")
         counts = table.loc[name].xs("n", axis=1, level="statistic")
@@ -361,9 +369,7 @@ def _draw_target_rate_heatmaps(table: pd.DataFrame, segment: str) -> None:
         fig, ax = plt.subplots(figsize=(8, 1.5 + 0.5 * len(rates)))
         sns.heatmap(
             rates,
-            vmin=0,
-            vmax=1,
-            center=baseline,
+            norm=colours,
             cmap="vlag",
             annot=labels,
             fmt="",

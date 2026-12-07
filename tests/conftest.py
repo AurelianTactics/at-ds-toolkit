@@ -40,6 +40,7 @@ from data.pii import (  # noqa: E402
 from data.summaries import LEVELS, NUMBERS, PASSENGERS, SIZE_ORDER, SIZES  # noqa: E402
 from data.summaries import PLAN_CATEGORIES, SIMILAR  # noqa: E402
 from data.target import AWKWARD, BY_TARGET, EMPTY_BUCKET, GAMES, NEGATIVE_ZERO, RATES, SEGMENTS  # noqa: E402
+from data.target import ALL_POSITIVES, LOW_BASELINE, NO_POSITIVES  # noqa: E402
 from data.text import COLOURS, NOTES, PETS, REVIEWS, THIRDS, TOPICS, many_notes  # noqa: E402
 
 CHURN_CSV = Path(__file__).parent.parent / "data" / "customer_churn.csv"
@@ -609,6 +610,36 @@ def segments_pd():
 @pytest.fixture
 def segments_pl():
     return pl.DataFrame(SEGMENTS)
+
+
+@pytest.fixture
+def low_baseline_pd():
+    return pd.DataFrame(LOW_BASELINE)
+
+
+@pytest.fixture
+def low_baseline_pl():
+    return pl.DataFrame(LOW_BASELINE)
+
+
+@pytest.fixture
+def no_positives_pd():
+    return pd.DataFrame(NO_POSITIVES)
+
+
+@pytest.fixture
+def no_positives_pl():
+    return pl.DataFrame(NO_POSITIVES)
+
+
+@pytest.fixture
+def all_positives_pd():
+    return pd.DataFrame(ALL_POSITIVES)
+
+
+@pytest.fixture
+def all_positives_pl():
+    return pl.DataFrame(ALL_POSITIVES)
 
 
 @pytest.fixture

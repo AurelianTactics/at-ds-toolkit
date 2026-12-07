@@ -417,6 +417,23 @@ def by_deck_display():
     )
 
 
+# --- plot_target_rate_by_segment ---------------------------------------------
+
+# Eight rows with a low baseline: 2 of 8 have y 1, so 0.25. Level "a" of "f"
+# (rows 0-5) has rate 0, far below it; level "b" (rows 6-7) has rate 1, far
+# above it. "s" splits the rows into u and v.
+LOW_BASELINE = {
+    "y": [0, 0, 0, 0, 0, 0, 1, 1],
+    "f": ["a", "a", "a", "a", "a", "a", "b", "b"],
+    "s": ["u", "v", "u", "v", "u", "v", "u", "v"],
+}
+
+# Every target 0 or every target 1, so the baseline is 0 or 1 and every
+# level's rate equals it.
+NO_POSITIVES = {"y": [0, 0, 0, 0], "f": ["a", "a", "b", "b"], "s": ["u", "v", "u", "v"]}
+ALL_POSITIVES = {"y": [1, 1, 1, 1], "f": ["a", "a", "b", "b"], "s": ["u", "v", "u", "v"]}
+
+
 # --- rank_features -----------------------------------------------------------
 
 # RATES ranked against survived with top_n=2 and n_buckets=3, on the levels
