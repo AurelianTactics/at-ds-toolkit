@@ -201,27 +201,27 @@ def test_plot_correlation_heatmap_with_an_unknown_method_raises_naming_it(ranked
 
 
 def test_plot_correlation_heatmap_puts_columns_that_go_together_side_by_side(
-    together_pd, heatmap_order
+    side_by_side_pd, heatmap_order
 ):
-    pandas_eda.plot_correlation_heatmap(together_pd)
+    pandas_eda.plot_correlation_heatmap(side_by_side_pd)
 
     order = heatmap_order()
     assert sorted(order) == ["a", "c", "zigzag"]
     assert abs(order.index("a") - order.index("c")) == 1
 
 
-def test_plot_correlation_heatmap_without_cluster_keeps_dataset_order(together_pd, heatmap_order):
-    pandas_eda.plot_correlation_heatmap(together_pd, cluster=False)
+def test_plot_correlation_heatmap_without_cluster_keeps_dataset_order(side_by_side_pd, heatmap_order):
+    pandas_eda.plot_correlation_heatmap(side_by_side_pd, cluster=False)
 
     assert heatmap_order() == ["a", "zigzag", "c"]
 
 
 def test_plot_correlation_heatmap_draws_the_same_values_in_either_order(
-    together_pd, heatmap_values
+    side_by_side_pd, heatmap_values
 ):
-    pandas_eda.plot_correlation_heatmap(together_pd, cluster=False)
+    pandas_eda.plot_correlation_heatmap(side_by_side_pd, cluster=False)
     in_dataset_order = heatmap_values()
-    pandas_eda.plot_correlation_heatmap(together_pd, cluster=True)
+    pandas_eda.plot_correlation_heatmap(side_by_side_pd, cluster=True)
 
     # -0.293, -0.098 and 0.943 (see data/correlations.py), each pair once.
     assert heatmap_values() == in_dataset_order == ["-0.10", "-0.29", "0.94"]

@@ -98,7 +98,7 @@ RANK_GAPS = {
 # to -1.5, so -1.5 / sqrt(17.5 * 1.5), about -0.293; with c they sum to
 # -0.5, so about -0.098. Ordered by 1 minus the absolute correlation, a and
 # c are closest and sit side by side; zigzag goes at one end.
-TOGETHER = {
+SIDE_BY_SIDE = {
     "a": [1, 2, 3, 4, 5, 6],
     "zigzag": [2, 1, 2, 1, 2, 1],
     "c": [1, 2, 3, 4, 6, 5],

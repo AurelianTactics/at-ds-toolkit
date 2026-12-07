@@ -20,7 +20,7 @@ import polars as pl  # noqa: E402
 import pytest  # noqa: E402
 
 from data import correlations, dates, missing, summaries, target, text  # noqa: E402
-from data.correlations import CURVED, GAPS, RANK_GAPS, RANKED, TIES, TOGETHER  # noqa: E402
+from data.correlations import CURVED, GAPS, RANK_GAPS, RANKED, SIDE_BY_SIDE, TIES  # noqa: E402
 from data.dates import NO_SIGNUPS, SIGNUP_TEXT, SIGNUP_TIMES, SIGNUPS  # noqa: E402
 from data.distributions import JOBS, WIDE  # noqa: E402
 from data.missing import SENTINELS, TOGETHER  # noqa: E402
@@ -513,13 +513,13 @@ def rank_gaps_pl():
 
 
 @pytest.fixture
-def together_pd():
-    return pd.DataFrame(TOGETHER)
+def side_by_side_pd():
+    return pd.DataFrame(SIDE_BY_SIDE)
 
 
 @pytest.fixture
-def together_pl():
-    return pl.DataFrame(TOGETHER)
+def side_by_side_pl():
+    return pl.DataFrame(SIDE_BY_SIDE)
 
 
 @pytest.fixture
