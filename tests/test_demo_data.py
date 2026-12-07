@@ -36,7 +36,7 @@ def test_generator_rebuilds_the_committed_csv(tmp_path):
     assert first == CHURN_CSV.read_text(encoding="utf-8")
 
 
-def test_demo_data_has_about_5000_rows(churn_pd, churn_pl):
+def test_demo_data_has_exactly_5000_rows(churn_pd, churn_pl):
     assert len(churn_pd) == 5000
     assert churn_pl.height == 5000
 
