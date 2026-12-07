@@ -7,9 +7,12 @@ import pytest
 from at_ds_toolkit.eda import polars_eda
 from data.text import (
     COLOURS,
+    MONEY_WORDS,
+    NETWORK_WORDS,
     PETS,
     REVIEWS,
     THIRDS,
+    TOPICS,
     colours_tfidf,
     many_notes,
     ngram_table,
@@ -238,6 +241,140 @@ def test_top_tfidf_gives_the_same_sample_every_run():
 
 def test_top_tfidf_uses_all_rows_up_to_max_rows(capsys):
     polars_eda.top_tfidf(pl.DataFrame(many_notes(100)), ["note"], max_rows=100)
+
+    out = capsys.readouterr().out
+    assert "sample" not in out
+
+
+# --- nmf_topics --------------------------------------------------------------
+
+
+def topic_with(table, ngram):
+    """Return the one row of an nmf_topics table whose n-grams include ngram."""
+    rows = table[table["ngrams"].str.split(", ").apply(lambda ngrams: ngram in ngrams)]
+    assert len(rows) == 1
+    return rows.iloc[0]
+
+
+def test_nmf_topics_finds_two_groups_that_share_no_words():
+    table = polars_eda.nmf_topics(pl.DataFrame(TOPICS), ["note"], n_topics=2)
+
+    assert isinstance(table, pd.DataFrame)
+    assert table.columns.tolist() == ["column", "topic", "ngrams", "n_rows", "pct_rows"]
+    assert table.index.tolist() == [0, 1]
+    assert table["column"].tolist() == ["note", "note"]
+    assert table["topic"].tolist() == [1, 2]
+    money = topic_with(table, "price")
+    network = topic_with(table, "outage")
+    assert set(money["ngrams"].split(", ")) == MONEY_WORDS
+    assert set(network["ngrams"].split(", ")) == NETWORK_WORDS
+    assert (money["n_rows"], money["pct_rows"]) == (6, pytest.approx(50.0))
+    assert (network["n_rows"], network["pct_rows"]) == (4, pytest.approx(100 * 4 / 12))
+
+
+def test_nmf_topics_rows_with_no_weight_on_any_topic_belong_to_none():
+    # 12 non-missing rows, but "the" and "lonely" have no n-gram kept.
+    table = polars_eda.nmf_topics(pl.DataFrame(TOPICS), ["note"], n_topics=2)
+
+    assert table["n_rows"].sum() == 10
+
+
+def test_nmf_topics_gives_the_same_table_on_a_second_run():
+    first = polars_eda.nmf_topics(pl.DataFrame(TOPICS), ["note"], n_topics=3)
+
+    second = polars_eda.nmf_topics(pl.DataFrame(TOPICS), ["note"], n_topics=3)
+
+    pd.testing.assert_frame_equal(first, second)
+
+
+def test_nmf_topics_lists_the_strongest_ngrams_first_and_keeps_the_top_n():
+    # "price" is in all 6 money rows, "refund" in 4 and "charge" in 2.
+    table = polars_eda.nmf_topics(pl.DataFrame(TOPICS), ["note"], n_topics=2, top_n=2)
+
+    assert topic_with(table, "price")["ngrams"] == "price, refund"
+
+
+def test_nmf_topics_with_n_2_gives_topics_of_word_pairs():
+    # Pairs in 2 rows or more: "price refund" (rows 1, 2, 5), "outage network" (7, 10), "network signal" (8, 10).
+    table = polars_eda.nmf_topics(pl.DataFrame(TOPICS), ["note"], n_topics=2, n=2)
+
+    pairs = {pair for ngrams in table["ngrams"] for pair in ngrams.split(", ")}
+    assert pairs == {"price refund", "outage network", "network signal"}
+
+
+def test_nmf_topics_puts_several_columns_in_one_table():
+    df = pl.DataFrame(TOPICS).with_columns(again=pl.col("note"))
+
+    table = polars_eda.nmf_topics(df, ["note", "again"], n_topics=2)
+
+    assert table.index.tolist() == [0, 1, 2, 3]
+    assert table["column"].tolist() == ["note", "note", "again", "again"]
+    assert table["topic"].tolist() == [1, 2, 1, 2]
+
+
+def test_nmf_topics_column_with_fewer_rows_than_topics_raises():
+    # 12 non-missing rows.
+    with pytest.raises(ValueError, match="'note' has too few rows or n-grams for 13 topics"):
+        polars_eda.nmf_topics(pl.DataFrame(TOPICS), ["note"], n_topics=13)
+
+
+def test_nmf_topics_column_with_fewer_ngrams_than_topics_raises():
+    # 6 words are kept: "lonely" is in 1 row only.
+    with pytest.raises(ValueError, match="'note' has too few rows or n-grams for 7 topics"):
+        polars_eda.nmf_topics(pl.DataFrame(TOPICS), ["note"], n_topics=7)
+
+
+def test_nmf_topics_all_missing_column_raises():
+    df = pl.DataFrame({"note": [None] * 3})
+
+    with pytest.raises(ValueError, match="'note' has too few rows or n-grams"):
+        polars_eda.nmf_topics(df, ["note"], n_topics=1)
+
+
+def test_nmf_topics_unknown_column_raises():
+    with pytest.raises(ValueError, match="'nots'"):
+        polars_eda.nmf_topics(pl.DataFrame(TOPICS), ["note", "nots"], n_topics=2)
+
+
+def test_nmf_topics_column_that_does_not_hold_strings_raises():
+    with pytest.raises(ValueError, match="'score' is not a text column"):
+        polars_eda.nmf_topics(pl.DataFrame(TOPICS), ["note", "score"], n_topics=2)
+
+
+def test_nmf_topics_displays_the_table_rounded_to_3_decimals(every_column_printed, capsys):
+    polars_eda.nmf_topics(pl.DataFrame(TOPICS), ["note"], n_topics=2)
+
+    out = capsys.readouterr().out
+    assert "33.333" in out
+    assert "33.3333" not in out
+
+
+def test_nmf_topics_samples_a_frame_larger_than_max_rows(capsys):
+    polars_eda.nmf_topics(pl.DataFrame(many_notes(1_000)), ["note"], n_topics=5, max_rows=100)
+
+    out = capsys.readouterr().out
+    assert out.splitlines()[0] == "(sample of 100 of 1,000 rows)"
+
+
+def test_nmf_topics_counts_only_the_sampled_rows():
+    table = polars_eda.nmf_topics(pl.DataFrame(many_notes(1_000)), ["note"], n_topics=5, max_rows=100)
+
+    # Out of 100 sampled rows, each row is 1% of rows.
+    assert table["n_rows"].sum() <= 100
+    assert table["pct_rows"].tolist() == pytest.approx(table["n_rows"].tolist())
+
+
+def test_nmf_topics_gives_the_same_sample_every_run():
+    df = pl.DataFrame(many_notes(1_000))
+
+    first = polars_eda.nmf_topics(df, ["note"], n_topics=5, max_rows=100)
+    second = polars_eda.nmf_topics(df, ["note"], n_topics=5, max_rows=100)
+
+    pd.testing.assert_frame_equal(second, first)
+
+
+def test_nmf_topics_uses_all_rows_up_to_max_rows(capsys):
+    polars_eda.nmf_topics(pl.DataFrame(many_notes(100)), ["note"], n_topics=5, max_rows=100)
 
     out = capsys.readouterr().out
     assert "sample" not in out
