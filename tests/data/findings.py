@@ -53,6 +53,50 @@ def leakage_found():
     )
 
 
+# --- level far from baseline -------------------------------------------------
+
+# Four hundred rows, target "churned": 1 in the first 80 rows, 0 in the other
+# 320, so the baseline is 80 / 400 = 0.2. At the default level_ratio=2 a
+# level is far at a target rate of 0.4 or more, or 0.1 or less.
+# - "region": "south" in 100 rows (45 churned, rate 0.45, far), "east" in
+#   100 rows (5 churned, 0.05, far) and "north" in 200 rows (30 churned,
+#   0.15, not far). One finding: south is the farthest from the baseline
+#   (0.25 off against east's 0.15), and 1 more level qualifies.
+# - "plan": "pro" in 99 rows (45 churned, 0.455) is far by its rate but one
+#   row short of min_level_rows=100: a near miss. "basic" in 301 rows (35
+#   churned, 0.116) is not far.
+# - "referrer": missing in 100 rows (48 churned, 0.48), so its (missing)
+#   level is far; "ad" and "friend" in 150 rows each (16 churned each,
+#   0.107) are not.
+# Every Cramér's V is far under 0.9, so nothing is possible leakage.
+FAR_LEVELS = {
+    "churned": [1] * 80 + [0] * 320,
+    "region": ["south"] * 45 + ["east"] * 5 + ["north"] * 30 + ["south"] * 55 + ["east"] * 95 + ["north"] * 170,
+    "plan": ["pro"] * 45 + ["basic"] * 35 + ["pro"] * 54 + ["basic"] * 266,
+    "referrer": [None] * 48 + ["ad"] * 16 + ["friend"] * 16 + [None] * 52 + ["ad"] * 134 + ["friend"] * 134,
+}
+
+
+def far_levels_found():
+    """The findings of FAR_LEVELS, worked by hand above."""
+    return findings_table(
+        [
+            (
+                "region",
+                "level far from baseline",
+                "level 'south' has a target rate of 0.45 against a baseline of 0.2, "
+                "in 100 of 400 rows (25.0%); 1 more level qualifies",
+            ),
+            (
+                "referrer",
+                "level far from baseline",
+                "level '(missing)' has a target rate of 0.48 against a baseline of 0.2, "
+                "in 100 of 400 rows (25.0%); no other level qualifies",
+            ),
+        ]
+    )
+
+
 # --- constant ----------------------------------------------------------------
 
 # Ten rows.

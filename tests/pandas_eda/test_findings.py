@@ -34,6 +34,56 @@ def test_findings_leakage_cramers_v_moves_the_threshold_and_the_detail_gives_eve
     assert table["detail"].tolist()[1] == "cramers_v 0.894 (0.89 or more)"
 
 
+# --- level far from baseline -------------------------------------------------
+
+
+def test_findings_names_a_feature_with_a_level_of_100_rows_at_double_or_half_the_baseline(
+    far_levels_pd, far_levels_found
+):
+    table = pandas_eda.findings(far_levels_pd, "churned")
+
+    pd.testing.assert_frame_equal(table, far_levels_found)
+
+
+def test_findings_min_level_rows_moves_the_threshold(far_levels_pd):
+    table = pandas_eda.findings(far_levels_pd, "churned", min_level_rows=99)
+
+    assert table["column"].tolist() == ["region", "plan", "referrer"]
+    assert table["detail"].tolist()[1] == (
+        "level 'pro' has a target rate of 0.455 against a baseline of 0.2, "
+        "in 99 of 400 rows (24.8%); no other level qualifies"
+    )
+
+
+def test_findings_level_ratio_moves_the_threshold(far_levels_pd):
+    # At 1.5, far means a rate of 0.3 or more, or 0.133 or less: basic (0.116),
+    # ad and friend (0.107) join.
+    table = pandas_eda.findings(far_levels_pd, "churned", level_ratio=1.5)
+
+    assert table["column"].tolist() == ["region", "plan", "referrer"]
+    assert table["detail"].tolist()[2] == (
+        "level '(missing)' has a target rate of 0.48 against a baseline of 0.2, "
+        "in 100 of 400 rows (25.0%); 2 more levels qualify"
+    )
+
+
+def test_findings_top_n_forms_the_levels_so_other_counts_as_a_level(far_levels_pd):
+    # With top_n=2, region's levels are north, east (ties go to the value that
+    # sorts first) and (other), which holds south's 100 rows.
+    table = pandas_eda.findings(far_levels_pd, "churned", top_n=2)
+
+    assert table["detail"].tolist()[0] == (
+        "level '(other)' has a target rate of 0.45 against a baseline of 0.2, "
+        "in 100 of 400 rows (25.0%); 1 more level qualifies"
+    )
+
+
+def test_findings_with_a_target_of_one_class_finds_no_level_far_from_baseline(far_levels_pd):
+    table = pandas_eda.findings(far_levels_pd.assign(churned=0), "churned")
+
+    assert "level far from baseline" not in table["check"].tolist()
+
+
 # --- constant ----------------------------------------------------------------
 
 

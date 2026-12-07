@@ -26,6 +26,8 @@ def findings(
     target: str | None = None,
     leakage_auc: float = 0.95,
     leakage_cramers_v: float = 0.9,
+    min_level_rows: int = 100,
+    level_ratio: float = 2,
     top_n: int = 10,
     n_buckets: int = 10,
     near_constant_pct: float = 99,
@@ -72,6 +74,7 @@ def findings(
         known = _rows_with_known_target(df, target)
         features = _target_features(df, target, None)
         rows += _possible_leakage(known, target, features, leakage_auc, leakage_cramers_v, top_n, n_buckets)
+        rows += _levels_far_from_baseline(known, target, features, min_level_rows, level_ratio, top_n, n_buckets)
     rows += _constant(df)
     rows += _near_constant(df, near_constant_pct)
     rows += _mostly_missing(df, mostly_missing_pct)
@@ -124,6 +127,59 @@ def _possible_leakage(
         if scores:
             rows.append((name, "possible leakage", "; ".join(scores)))
     return rows
+
+
+def _levels_far_from_baseline(
+    known: pd.DataFrame,
+    target: str,
+    features: list[str],
+    min_level_rows: int,
+    level_ratio: float,
+    top_n: int,
+    n_buckets: int,
+) -> list[tuple]:
+    """The level far from baseline findings: one per feature with a far level, in column order.
+
+    known holds the rows with a known target, as 0/1 integers. A level of
+    target_rate_table (formed with top_n and n_buckets, (other) and
+    (missing) included) is far when it has min_level_rows rows or more and
+    its target rate is level_ratio times the baseline or more, or the
+    baseline divided by level_ratio or less. The detail names the far level
+    whose rate is the farthest from the baseline (the first in level order
+    on a tie) and says how many more levels are far. A target with a single
+    class, or no rows, has no far level: every rate is the baseline.
+    """
+    n_positive = int(known[target].sum())
+    if n_positive == 0 or n_positive == len(known):
+        return []
+    baseline = n_positive / len(known)
+    rows = []
+    for name in features:
+        row_levels, order = _column_levels(known, name, top_n, n_buckets)
+        counts = _level_counts(known[target], row_levels, order)
+        rates = counts["n_positive"] / counts["n"]
+        is_far = (counts["n"] >= min_level_rows) & (
+            (rates >= level_ratio * baseline) | (rates <= baseline / level_ratio)
+        )
+        if not is_far.any():
+            continue
+        level = (rates[is_far] - baseline).abs().idxmax()
+        detail = (
+            f"level {_value_text(level)} has a target rate of {_value_text(rates[level])} "
+            f"against a baseline of {_value_text(baseline)}, {_rows_text(counts.loc[level, 'n'], len(known))}; "
+            f"{_more_levels_text(int(is_far.sum()) - 1)}"
+        )
+        rows.append((name, "level far from baseline", detail))
+    return rows
+
+
+def _more_levels_text(n_more: int) -> str:
+    """Say how many more levels are far, such as '1 more level qualifies'."""
+    if n_more == 0:
+        return "no other level qualifies"
+    if n_more == 1:
+        return "1 more level qualifies"
+    return f"{n_more} more levels qualify"
 
 
 def _constant(df: pd.DataFrame) -> list[tuple]:
