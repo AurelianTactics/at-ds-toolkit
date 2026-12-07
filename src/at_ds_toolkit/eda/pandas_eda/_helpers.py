@@ -307,3 +307,22 @@ def _counts_per_period(
     table.index = pd.DatetimeIndex(all_periods.start_time, freq=None, name="period")
     table.columns = pd.Index(order)
     return table.astype("int64")
+
+
+def _correlation_pairs(df: pd.DataFrame) -> pd.DataFrame:
+    """The Pearson correlation of each pair of numeric columns, in dataset order.
+
+    One row per pair (``column_a`` before ``column_b`` in ``df``), from the
+    rows where both values are present. Pairs whose correlation is
+    undefined (NaN), including every pair with a constant column, are left out.
+    """
+    matrix = df[_numeric_columns(df)].corr()
+    names = list(matrix.columns)
+    rows = []
+    for i, column_a in enumerate(names):
+        for column_b in names[i + 1 :]:
+            correlation = matrix.loc[column_a, column_b]
+            if not pd.isna(correlation):
+                rows.append((column_a, column_b, correlation))
+    pairs = pd.DataFrame(rows, columns=["column_a", "column_b", "correlation"])
+    return pairs.astype({"correlation": "float64"})
