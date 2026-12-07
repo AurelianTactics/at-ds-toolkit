@@ -6,7 +6,7 @@ Part of the [reading guide](index.md), which explains the four parts of an entry
 
 **What it is**
 
-The PII screen, run before anything is shown. It masks the PII columns the owner names, giving each distinct value a stand-in such as `email_1` [pseudonymization], or clears them. It also prints the other columns whose names or values look like PII. It answers "could any column still identify a person?"
+The PII screen, run before anything is shown: it masks the PII columns the owner names, giving each distinct value a stand-in such as `email_1` [pseudonymization], or clears them. It also prints the other columns whose names or values look like PII, to answer "could any column still identify a person?"
 
 **What to look for**
 
@@ -16,12 +16,12 @@ The PII screen, run before anything is shown. It masks the PII columns the owner
 **Traps**
 
 - It masks whole values only. PII inside a longer value, such as a phone number in a note, is not found or hidden, and the text functions show it.
-- A column it does not suggest may still be a PII column. It checks names against a word list, and a text column's first 1,000 values for emails, SSNs and phone numbers; names in a column called `holder` pass. Only the owner decides.
+- A column it does not suggest may still be a PII column: it checks names against a word list, and a text column's first 1,000 values for emails, SSNs and phone numbers, so names in a column called `holder` pass. Only the owner decides.
 - A masked column is text: a masked `dob` is no longer a date column.
 
 **Read more**
 
 - [Wikipedia: Personal data](https://en.wikipedia.org/wiki/Personal_data), on personally identifiable information.
-- [Wikipedia: Pseudonymization](https://en.wikipedia.org/wiki/Pseudonymization), the name used elsewhere for masking.
+- [Wikipedia: Pseudonymization](https://en.wikipedia.org/wiki/Pseudonymization)
 
 What it shows and returns: [`screen_pii` in the function catalogue](../functions/pii.md#screen_pii).

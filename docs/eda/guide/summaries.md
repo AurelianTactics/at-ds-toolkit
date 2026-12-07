@@ -6,7 +6,7 @@ Part of the [reading guide](index.md), which explains the four parts of an entry
 
 **What it is**
 
-The usual statistics of each numeric column [summary statistics]: how many values it has, their mean and spread (standard deviation), the minimum, percentiles and maximum, then how many are zero and how many are distinct. It answers "what range does each number take, and is it plausible?"
+The usual statistics of each numeric column [summary statistics]: how many values it has, their mean and spread [standard deviation], the minimum, percentiles and maximum, then how many are zero and how many are distinct. It answers "what range does each number take, and is it plausible?"
 
 **What to look for**
 
@@ -64,7 +64,7 @@ The counts of each column's levels [a frequency table]: its `top_n` most frequen
 
 **What to look for**
 
-- A sentinel among the frequent values: `-999` is `income`'s most frequent value (195 rows), `plan` has an empty level (419), `support_note` has `none` (195). Name them in `missing_summary`'s `na_values`.
+- A sentinel among the frequent values: `-999` is `income`'s most frequent value (195 rows), `plan` has a `""` level (419), `support_note` has `none` (195). Name them in `missing_summary`'s `na_values`.
 - A large `(other)`: the column has many levels beyond the top ones, such as `job_title`'s 58% of rows. Raise `top_n`, or group its levels.
 - One level written several ways, such as `Friend`, `friend` and `Friend `: run `similar_levels`.
 - The size of `(missing)`, which is never cut off.
@@ -72,13 +72,13 @@ The counts of each column's levels [a frequency table]: its `top_n` most frequen
 **Traps**
 
 - `(other)` is one row for many levels, perhaps hundreds.
-- `(missing)` holds nulls and NaNs only: `level_counts` takes no sentinels, so `-999` is a level of its own.
+- `(missing)` holds only values already missing: `level_counts` takes no `na_values`, so `-999` is a level of its own.
 - A numeric column's levels are single values, not ranges, so with many values each holds few rows. `cross_table` buckets them.
 - `pct` is a percent of all rows, missing values included.
 
 **Read more**
 
-- [Wikipedia: Frequency (statistics)](https://en.wikipedia.org/wiki/Frequency_(statistics)), on frequency tables.
+- [Wikipedia: Frequency (statistics)](https://en.wikipedia.org/wiki/Frequency_(statistics))
 - [pandas: `Series.value_counts`](https://pandas.pydata.org/docs/reference/api/pandas.Series.value_counts.html)
 - [polars: `Series.value_counts`](https://docs.pola.rs/api/python/stable/reference/series/api/polars.Series.value_counts.html)
 
@@ -92,13 +92,13 @@ The cross table of two columns [a contingency table]: one row per level of `row`
 
 **What to look for**
 
-- What a cell means, which `percent` sets. With `"row"`, the default, each row adds up to 100: in the demo data, `cross_table(df, "plan", "churned")` shows 30.2% of `basic` customers churned, against about 17% on `standard` and `premium`. With `"column"`, each column adds up to 100: of the churned customers, 59.4% are on `basic`. With `"all"` the whole table adds up to 100; with `None` the cells are counts.
+- What a cell means, which `percent` sets. With `"row"`, the default, each row adds up to 100: in the demo data, `cross_table(df, "plan", "churned")` shows 30.2% of `basic` customers churned, against about 17% on `standard` and `premium`. With `"column"`, each column does: 59.4% of churned customers are on `basic`. With `"all"` the whole table does; with `None` the cells are counts.
 - `(other)`, all levels beyond `top_n` taken together, and `(missing)`, the rows with no value.
 
 **Traps**
 
 - A row percent and a column percent are different claims. Check `percent` before reading a cell.
-- A row percent on a small `n` (the row level's rows) swings with a few rows.
+- A row percent over few rows swings by chance.
 - A numeric column is cut into equal-frequency buckets, and a sentinel joins the lowest: `income`'s first is `(-999.001, 19090.0]`.
 - A sentinel is a level of its own, such as `plan`'s `""`.
 
@@ -123,7 +123,7 @@ Finds the levels of a categorical column that are the same thing written differe
 **Traps**
 
 - It catches case, spaces and punctuation only: `E-mail` and `email` do not match, and nor do typos, abbreviations or synonyms. Read `level_counts` for those.
-- An empty table is not proof that the levels are clean.
+- A table with no rows is not proof that the levels are clean.
 - It only reports: merging the levels is up to you.
 
 **Read more**

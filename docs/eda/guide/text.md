@@ -43,7 +43,7 @@ Counts the n-grams of each text column, single words by default or runs of `n` w
 
 **Traps**
 
-- A count favours n-grams found everywhere. Read counts for what is said most; read `top_tfidf` for what sets some rows apart.
+- A count favours n-grams found everywhere; read `top_tfidf` for what sets some rows apart.
 - Stop words are never shown. scikit-learn's list holds `none`, so the demo sentinel is hidden here; `text_length_summary` finds it.
 - Spellings are not joined: `cancel` and `cancelled` are two n-grams.
 - The polars version counts a sample of large data; see the catalogue.
@@ -61,7 +61,7 @@ What it shows and returns: [`top_ngrams` in the function catalogue](../functions
 
 **What it is**
 
-Ranks the n-grams of each text column by their mean TF-IDF weight (term frequency–inverse document frequency). A count says only how often an n-gram is written; a TF-IDF weight is high where the n-gram is frequent in a row but found in few rows, and low where it is in nearly every row. It answers "which n-grams mark out some rows from the rest?"
+Ranks the n-grams of each text column by their mean TF-IDF weight [term frequency–inverse document frequency]. A count says only how often an n-gram is written; a TF-IDF weight is high where the n-gram is frequent in a row but found in few rows, and low where it is in nearly every row. It answers "which n-grams mark out some rows from the rest?"
 
 **What to look for**
 
@@ -91,8 +91,8 @@ Finds topics: groups of n-grams that tend to appear together in the same rows. N
 
 **What to look for**
 
-- Each topic's n-grams. A topic has no name: you name it from them. One demo topic reads `lost, service, outage`: outages.
-- `pct_rows`: the share of rows a topic is the strongest in. Topics are numbered, not ranked.
+- Each topic's n-grams, from which you name it: one demo topic reads `lost, service, outage`, so outages.
+- `pct_rows`: the share of rows a topic is the strongest in.
 - `n_rows` adding up to fewer than the non-missing rows: the rest belong to no topic, such as the demo data's 195 `none` notes (a stop word).
 - A topic that may explain the target, such as outages: compare `top_ngrams` across its classes.
 

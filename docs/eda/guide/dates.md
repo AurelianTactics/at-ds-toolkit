@@ -10,21 +10,21 @@ Counts the rows in each period of a date column, such as each month, and draws t
 
 **What to look for**
 
-- A gap, periods at or near 0: a feed that stopped, or files never loaded.
+- A gap, periods at or near 0: a feed that stopped, or files not loaded.
 - A spike: a load run twice, a backfill, or a real event. `duplicate_keys` finds repeats.
 - A trend, a steady rise or fall: growth, or old rows deleted. The demo data has none, at about 70 signups a month.
-- A pattern that repeats, such as a dip each December (seasonality).
+- A pattern that repeats, such as a dip each December [seasonality].
 - With a `segment`, a line that starts, stops or changes its share: a level added or retired.
 
 **Traps**
 
-- The period changes what is visible: by day the demo data has 235 days with no signups, noise rather than gaps, while by year a gap of a few weeks would vanish. Try more than one period.
-- The first and last periods may cover only part of a period: data that ends on 10 March gives a March that looks like a fall. The demo data's first week starts on 2018-12-31, a day before its data does.
+- The period changes what is visible: by day the demo data has 235 days with no signups, noise rather than gaps; by year a gap of a few weeks would vanish. Try more than one.
+- The first and last periods may be partly covered: data that ends on 10 March gives a March that looks like a fall.
 - Rows with a missing date are in no period; read the printed count of them.
 
 **Read more**
 
-- [Wikipedia: Time series](https://en.wikipedia.org/wiki/Time_series), on trends and seasonal patterns.
+- [Wikipedia: Time series](https://en.wikipedia.org/wiki/Time_series)
 - [Wikipedia: Seasonality](https://en.wikipedia.org/wiki/Seasonality)
 - [pandas: `Series.dt.to_period`](https://pandas.pydata.org/docs/reference/api/pandas.Series.dt.to_period.html)
 - [polars: `Expr.dt.truncate`](https://docs.pola.rs/api/python/stable/reference/expressions/api/polars.Expr.dt.truncate.html)

@@ -19,12 +19,12 @@ Counts the missing values of each column, as a number and as a percent of all ro
 
 - An unnamed sentinel looks present. `level_counts` shows `-999` as `income`'s most frequent value, a sign worth following.
 - A column with no missing values is not in the table.
-- Missing values are rarely random. The rows with gaps can differ from the rest, so dropping or filling them can bias what follows.
+- Missing values are rarely random: the rows with gaps can differ from the rest, so dropping or filling them can bias what follows.
 
 **Read more**
 
 - [Wikipedia: Missing data](https://en.wikipedia.org/wiki/Missing_data), on why values go missing.
 - [pandas: Working with missing data](https://pandas.pydata.org/docs/user_guide/missing_data.html)
-- [polars: Missing data](https://docs.pola.rs/user-guide/expressions/missing-data/), on missing values and NaN in polars.
+- [polars: Missing data](https://docs.pola.rs/user-guide/expressions/missing-data/)
 
 What it shows and returns: [`missing_summary` in the function catalogue](../functions/missing.md#missing_summary).
