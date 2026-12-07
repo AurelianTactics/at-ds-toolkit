@@ -19,10 +19,11 @@ The first look at a dataset as a whole: its rows and columns, each column's dtyp
 
 - A sentinel counts as present: the 195 `-999`s in `income` are non-missing here. `missing_summary` counts them once they are named in `na_values`.
 - Two rows for the same customer that differ in one column are not duplicate rows; `duplicate_keys` finds them.
-- A dtype says how a column is stored, not what it means: a 0/1 column such as `churned` is a numeric column, so it is summarised and correlated as numbers, though it holds two classes.
+- A dtype says how a column is stored, not what it means: the 0/1 `churned` is a numeric column, so it is summarised as numbers, though it holds two classes.
 
 **Read more**
 
+- [Wikipedia: Data profiling](https://en.wikipedia.org/wiki/Data_profiling), on the first checks of a dataset.
 - [pandas: `DataFrame.info`](https://pandas.pydata.org/docs/reference/api/pandas.DataFrame.info.html)
 - [pandas: `DataFrame.duplicated`](https://pandas.pydata.org/docs/reference/api/pandas.DataFrame.duplicated.html)
 
@@ -32,7 +33,7 @@ What it shows and returns: [`overview` in the function catalogue](../functions/o
 
 **What it is**
 
-Checks a key: the column, or columns taken together, meant to identify each row (a primary key, in database terms). It lists the duplicate keys, the key values that more than one row has, and how many rows have each. It answers "does each row stand for one thing?"
+Checks a key: the column, or columns taken together, meant to identify each row [a primary key]. It lists the duplicate keys, the key values that more than one row has, and how many rows have each. It answers "does each row stand for one thing?"
 
 **What to look for**
 

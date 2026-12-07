@@ -17,8 +17,8 @@ Draws, for each numeric feature, one violin per class of the target: a smoothed 
 
 **Traps**
 
-- A violin is smoothed: it can reach past the lowest or highest value, and blurs a feature with few distinct values, such as the 0/1 `is_test`.
-- A long tail squashes the rest: `income` reaches 392,700, so most of its values sit in a thin band.
+- A violin is smoothed, so it blurs a feature with few distinct values, such as the 0/1 `is_test`.
+- A long tail squashes the rest: `income` reaches 392,700, so most of its values are squeezed into a small part of the plot.
 - The polars version plots a sample of large data (above `max_rows`, as each title says) while its table uses all rows.
 
 **Read more**
@@ -38,12 +38,12 @@ Gives the target rate (the share of rows in the positive class) at each level of
 
 - Each level's `target_rate` against the baseline, beside its `n`. In the demo data the baseline is 0.232; customers without `autopay` churn at 0.310 (1,955 rows).
 - A steady rise or fall across a numeric feature's buckets: `tenure_months` falls from about 0.31 to 0.047 in `(42.0, 72.0]`.
-- A `(missing)` level far from the baseline: being missing goes with the target, so why values are missing is worth a look: a signal in itself, or a sign of how the data was gathered.
+- A `(missing)` level far from the baseline: being missing goes with the target, either as a signal in itself or as a sign of how the data was gathered.
 - Which features to read first: ask `rank_features`.
 
 **Traps**
 
-- A target rate that rests on few rows swings by chance. `customer_id`'s levels hold 2 rows each, so their rates of 0 and 1 mean nothing.
+- A target rate that rests on few rows swings by chance: `customer_id`'s levels hold 2 rows each, so their rates of 0, 0.5 and 1 mean nothing.
 - `(other)` lumps levels together and can hide one that differs.
 - A sentinel is a real value here: `income`'s `-999` sits in its lowest bucket.
 
@@ -63,12 +63,12 @@ The levels and target rates of `target_rate_table`, repeated within each segment
 **What to look for**
 
 - The `(all rows)` row: each segment's own target rate. In the demo data the `basic` plan churns at 0.302, `standard` and `premium` at about 0.17.
-- A level's rate in each segment, set against that segment's own rate. The same gap in every segment: the two features act separately. A gap that grows, shrinks or flips between segments: the two features work together (an interaction), and neither tells the whole story alone. In the demo data customers without `autopay` churn more in every plan.
+- A level's rate in each segment, set against that segment's own rate. The same gap in every segment: the two features act separately. A gap that grows, shrinks or flips between segments: the two features work together [an interaction], and neither tells the whole story alone. In the demo data customers without `autopay` churn more in every plan.
 - `plot_target_rate_by_segment` draws the same table as heatmaps.
 
 **Traps**
 
-- Splitting divides the rows: a cell's `n` is far smaller than its level's, so read every rate beside its `n`. A cell with `n` 0 has no rate.
+- Each segment holds only some of the rows: a cell's `n` is far smaller than its level's, so read every rate beside its `n`. A cell with `n` 0 has no rate.
 - Many cells means some differ by chance: one striking cell is a lead, not a finding.
 
 **Read more**
@@ -94,7 +94,7 @@ Draws the table of `target_rate_by_segment` as one heatmap per feature: a row pe
 
 - Colours compare each cell with the baseline over all rows, not with its segment's own rate, so a high-rate segment looks red throughout.
 - The two sides differ in scale: blue spans 0 to the baseline, red the baseline to 1. With the demo's baseline of 0.232, a fall of 0.1 looks deeper than a rise of 0.1.
-- A deep colour can rest on a few rows: read the cell's `n`. A cell with `n` 0 is blank.
+- A deep colour can rest on a few rows: read the cell's `n`.
 
 **Read more**
 
@@ -108,19 +108,18 @@ What it shows and returns: [`plot_target_rate_by_segment` in the function catalo
 
 **What it is**
 
-Scores every feature against the target, strongest first, to say which target rate tables to read first. `cramers_v` (Cramér's V) measures how much the target rate changes from level to level: 0 when every level has the same rate, 1 when each level holds one class only. `auc`, for numeric features, is the chance that a random positive-class row has a higher value than a random other-class row.
+Scores every feature against the target, strongest first, to say which target rate tables to read first. `cramers_v` (Cramér's V) measures how much the target rate changes from level to level, from 0 when every level has the same rate to 1 when each level holds one class only; `auc`, for numeric features, is the chance that a random positive-class row has a higher value than a random other-class row.
 
 **What to look for**
 
-- The top few features. In the demo data `tenure_months` leads (0.197), then `plan` and `autopay`.
-- `auc` above 0.5: higher values go with the positive class; below 0.5, lower values do; at 0.5, no order. The further from 0.5, the stronger: `tenure_months` scores 0.375, as churned customers have shorter tenure.
+- The top few features: in the demo data `tenure_months` leads (0.197), then `plan` and `autopay`.
+- `auc` above 0.5: higher values go with the positive class; below 0.5, lower values do. The further from 0.5, the stronger: `tenure_months` scores 0.375, as churned customers have shorter tenure.
 - A clear `cramers_v` with `auc` near 0.5: the target rate rises and falls along the feature, as in a U shape.
 
 **Traps**
 
 - Cramér's V tends to rise with the number of levels, and with levels of few rows: read it beside `n_levels`. In the demo data `customer_id` and `full_name` score above `income`.
-- `auc` is given for numeric features only.
-- A score close to perfect is a reason to suspect the feature holds the target's answer (a value recorded after the outcome, say), not to celebrate.
+- A score close to perfect suggests the feature holds the answer, such as a value recorded after the target is known.
 
 **Read more**
 
