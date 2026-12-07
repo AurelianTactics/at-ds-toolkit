@@ -23,6 +23,14 @@ def test_text_length_summary_with_no_rows_has_a_row_per_column_with_n_0(notes_pl
     pd.testing.assert_frame_equal(summary, length_table({"note": nothing, "tag": nothing}))
 
 
+def test_text_length_summary_all_missing_float_column_has_n_0(length_table):
+    df = pl.DataFrame({"note": [float("nan"), None, float("nan")]})
+
+    summary = polars_eda.text_length_summary(df, ["note"])
+
+    pd.testing.assert_frame_equal(summary, length_table({"note": [0, 0] + [float("nan")] * 8}))
+
+
 def test_text_length_summary_unknown_column_raises(notes_pl):
     with pytest.raises(ValueError, match="'nots'"):
         polars_eda.text_length_summary(notes_pl, ["note", "nots"])

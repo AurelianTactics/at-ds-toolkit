@@ -46,6 +46,9 @@ def text_length_summary(df: pd.DataFrame, columns: list[str]) -> pd.DataFrame:
     rows = {}
     for name in columns:
         values = df[name].dropna()
+        if len(values) == 0:
+            # A column with no values may be of any dtype (pandas reads an empty CSV column as floats).
+            values = pd.Series([], dtype=object)
         chars = values.str.len()
         words = values.str.count(r"\S+")
         rows[name] = [

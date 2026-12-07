@@ -22,6 +22,15 @@ def test_text_length_summary_with_no_rows_has_a_row_per_column_with_n_0(notes_pd
     pd.testing.assert_frame_equal(summary, length_table({"note": nothing, "tag": nothing}))
 
 
+def test_text_length_summary_all_missing_float_column_has_n_0(length_table):
+    # pandas reads a CSV column with no values as floats, all NaN.
+    df = pd.DataFrame({"note": [float("nan")] * 3})
+
+    summary = pandas_eda.text_length_summary(df, ["note"])
+
+    pd.testing.assert_frame_equal(summary, length_table({"note": [0, 0] + [float("nan")] * 8}))
+
+
 def test_text_length_summary_unknown_column_raises(notes_pd):
     with pytest.raises(ValueError, match="'nots'"):
         pandas_eda.text_length_summary(notes_pd, ["note", "nots"])
