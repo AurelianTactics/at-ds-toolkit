@@ -4,7 +4,14 @@ import matplotlib.pyplot as plt
 import pandas as pd
 import seaborn as sns
 
-from ._helpers import _categorical_columns, _check_columns, _cut_label, _numeric_columns, _top_counts
+from ._helpers import (
+    _categorical_columns,
+    _check_columns,
+    _cut_label,
+    _numeric_columns,
+    _show_and_close,
+    _top_counts,
+)
 
 
 def plot_numeric_distributions(df: pd.DataFrame, columns: list[str] | None = None) -> None:
@@ -33,9 +40,7 @@ def plot_numeric_distributions(df: pd.DataFrame, columns: list[str] | None = Non
         fig, ax = plt.subplots(figsize=(8, 4))
         sns.histplot(x=values, ax=ax)
         ax.set_title(name if len(values) > 0 else f"{name} (all missing)")
-        fig.tight_layout()
-        plt.show()
-        plt.close(fig)
+        _show_and_close(fig)
 
 
 def plot_categorical_distributions(
@@ -76,6 +81,4 @@ def plot_categorical_distributions(
             ax.set_xlabel("Count")
         else:
             ax.set_title(f"{name} (all missing)")
-        fig.tight_layout()
-        plt.show()
-        plt.close(fig)
+        _show_and_close(fig)

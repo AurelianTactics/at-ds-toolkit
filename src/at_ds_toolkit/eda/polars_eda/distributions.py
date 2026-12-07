@@ -9,9 +9,10 @@ from ._helpers import (
     _check_columns,
     _cut_label,
     _numeric_columns,
-    _sample_note,
     _sample_rows,
+    _show_and_close,
     _top_counts,
+    _with_sample_note,
 )
 
 
@@ -49,12 +50,8 @@ def plot_numeric_distributions(
         fig, ax = plt.subplots(figsize=(8, 4))
         sns.histplot(x=values, ax=ax)
         title = name if len(values) > 0 else f"{name} (all missing)"
-        if sample.height < df.height:
-            title = f"{title} ({_sample_note(sample.height, df.height)})"
-        ax.set_title(title)
-        fig.tight_layout()
-        plt.show()
-        plt.close(fig)
+        ax.set_title(_with_sample_note(title, sample.height, df.height))
+        _show_and_close(fig)
 
 
 def plot_categorical_distributions(
@@ -96,6 +93,4 @@ def plot_categorical_distributions(
             ax.set_xlabel("Count")
         else:
             ax.set_title(f"{name} (all missing)")
-        fig.tight_layout()
-        plt.show()
-        plt.close(fig)
+        _show_and_close(fig)

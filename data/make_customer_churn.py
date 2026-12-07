@@ -71,7 +71,7 @@ def with_missing(rng: np.random.Generator, values: list, share: float) -> list:
     return [None if gone else value for value, gone in zip(values, missing)]
 
 
-def full_names(rng: np.random.Generator, n: int) -> tuple[list[str], list[str]]:
+def first_and_last_names(rng: np.random.Generator, n: int) -> tuple[list[str], list[str]]:
     """Make n first names and n last names."""
     firsts = [str(name) for name in rng.choice(FIRST_NAMES, n)]
     lasts = [str(name) for name in rng.choice(LAST_NAMES, n)]
@@ -163,7 +163,7 @@ def churned(rng: np.random.Generator, tenure: np.ndarray, plans: list[str], auto
 
 def customer_rows(rng: np.random.Generator, n: int) -> list[dict]:
     """Make n customers, one dict per row, with the columns in order."""
-    firsts, lasts = full_names(rng, n)
+    firsts, lasts = first_and_last_names(rng, n)
     tenure = np.minimum(rng.geometric(1 / 18, n) - 1, 72)
     plans = [str(plan) for plan in rng.choice(PLANS, n, p=PLAN_SHARES)]
     autopay = rng.random(n) < 0.6
@@ -208,6 +208,7 @@ def write_csv(rows: list[dict], path: Path) -> None:
 
 
 def main() -> None:
+    """Write the demo CSV, seeded, to the path given as the one argument, else to data/customer_churn.csv."""
     path = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).parent / "customer_churn.csv"
     rng = np.random.default_rng(SEED)
     rows = with_duplicates(rng, customer_rows(rng, N_UNIQUE_ROWS), N_DUPLICATE_ROWS)

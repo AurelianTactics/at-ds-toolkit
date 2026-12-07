@@ -27,6 +27,20 @@ MASKED_EMAIL = ["email_1", "email_2", None, "email_1", "email_3"]
 MASKED_ZIP = ["zip_1", "zip_2", "zip_1", "zip_3", "zip_2"]
 MASKED_DOB = ["dob_1", "dob_2", "dob_1", None, "dob_3"]
 
+# A float column with a NaN and a None, both missing (pandas stores the
+# None as NaN too): 1.5 (1), NaN stays missing, 2.5 (2), None stays
+# missing, 1.5 again (1).
+SCORES = {"score": [1.5, float("nan"), 2.5, None, 1.5]}
+MASKED_SCORE = ["score_1", None, "score_2", None, "score_1"]
+
+# A column with every value missing, of no particular type: masked, it stays all missing.
+ALL_MISSING = {"email": [None, None, None]}
+MASKED_ALL_MISSING = [None, None, None]
+
+# Names, for a category column (polars Categorical): Ann (1), Bob (2), missing, Ann again (1).
+NAMES = ["Ann", "Bob", None, "Ann"]
+MASKED_NAMES = ["name_1", "name_2", None, "name_1"]
+
 # --- Suggestions ---------------------------------------------------------------
 # Every column not named is checked, and each one that looks like PII is
 # printed on its own line with its reasons, in column order.
@@ -61,6 +75,10 @@ PII_NAMES = [
     ("server_IP", "name has the word 'ip'"),
     ("ip-v4", "name has the word 'ip'"),
 ]
+
+# The values of the one text column put under each of those names: plain
+# words, so only the name can make the column look like PII.
+PLAIN_WORDS = ["a", "b", "c"]
 
 # Nothing here looks like PII: "ship" and "tip" hold the letters "ip" but
 # not the word, and no value is an email, a phone number or an SSN.

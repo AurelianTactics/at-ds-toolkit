@@ -32,6 +32,16 @@ def test_screen_pii_parity_on_customers(customers_pd, customers_pl, method):
 
 
 @pytest.mark.parametrize("method", ["mask", "clear"])
+def test_screen_pii_parity_on_a_column_named_twice(customers_pd, customers_pl, method):
+    columns = ["email", "zip", "email"]
+
+    pd.testing.assert_frame_equal(
+        as_pandas_text(polars_eda.screen_pii(customers_pl, columns, method=method), ["email", "zip"]),
+        pandas_eda.screen_pii(customers_pd, columns, method=method)[["email", "zip"]],
+    )
+
+
+@pytest.mark.parametrize("method", ["mask", "clear"])
 def test_screen_pii_parity_on_the_demo_data(churn_pd, churn_pl, method):
     pd.testing.assert_frame_equal(
         as_pandas_text(polars_eda.screen_pii(churn_pl, CHURN_PII, method=method), CHURN_PII),
@@ -39,22 +49,18 @@ def test_screen_pii_parity_on_the_demo_data(churn_pd, churn_pl, method):
     )
 
 
-def test_screen_pii_parity_on_a_float_column_with_nan():
-    data = {"score": [1.5, float("nan"), 2.5, None, 1.5]}
-
+def test_screen_pii_parity_on_a_float_column_with_nan(scores_pd, scores_pl):
     pd.testing.assert_frame_equal(
-        as_pandas_text(polars_eda.screen_pii(pl.DataFrame(data), ["score"]), ["score"]),
-        pandas_eda.screen_pii(pd.DataFrame(data), ["score"]),
+        as_pandas_text(polars_eda.screen_pii(scores_pl, ["score"]), ["score"]),
+        pandas_eda.screen_pii(scores_pd, ["score"]),
     )
 
 
 @pytest.mark.parametrize("method", ["mask", "clear"])
-def test_screen_pii_parity_on_an_all_missing_column(method):
-    data = {"email": [None, None, None]}
-
+def test_screen_pii_parity_on_an_all_missing_column(all_missing_pd, all_missing_pl, method):
     pd.testing.assert_frame_equal(
-        as_pandas_text(polars_eda.screen_pii(pl.DataFrame(data), ["email"], method=method), ["email"]),
-        pandas_eda.screen_pii(pd.DataFrame(data), ["email"], method=method),
+        as_pandas_text(polars_eda.screen_pii(all_missing_pl, ["email"], method=method), ["email"]),
+        pandas_eda.screen_pii(all_missing_pd, ["email"], method=method),
     )
 
 

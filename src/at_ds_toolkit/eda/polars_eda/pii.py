@@ -4,6 +4,8 @@ import re
 
 import polars as pl
 
+from ._helpers import _check_columns_exist
+
 # A column name that contains one of these words (case ignored) looks like PII.
 PII_WORDS = [
     "name", "email", "phone", "mobile", "ssn", "social", "dob", "birth",
@@ -32,7 +34,8 @@ def screen_pii(df: pl.DataFrame, columns: list[str], method: str = "mask") -> pl
       column keeps its name.
 
     Only the owner decides which columns are PII; the other columns are
-    returned as they are. ``df`` itself is not changed.
+    returned as they are. A column named twice is screened once. ``df``
+    itself is not changed.
 
     It also prints the other columns (those not in ``columns``) that look
     like PII, one line each with its reasons, in column order, for the
@@ -51,9 +54,9 @@ def screen_pii(df: pl.DataFrame, columns: list[str], method: str = "mask") -> pl
     """
     if method not in ("mask", "clear"):
         raise ValueError(f"method must be 'mask' or 'clear', not {method!r}.")
-    for name in columns:
-        if name not in df.columns:
-            raise ValueError(f"Column {name!r} is not in the DataFrame.")
+    _check_columns_exist(df, columns)
+    # A column named twice is screened once, as in pandas (with_columns refuses a name twice).
+    columns = list(dict.fromkeys(columns))
 
     if method == "mask":
         screened = df.with_columns([_mask(df[name]) for name in columns])
