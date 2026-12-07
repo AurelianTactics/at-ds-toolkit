@@ -471,6 +471,9 @@ def rank_features(
       when higher values go with the positive class, below 0.5 when lower
       values do. Missing for a categorical feature, and when either class
       has no rows with a value.
+    - ``iv``: the information value, the sum of the ``iv_part`` that
+      woe_table shows at each of the feature's levels. 0 or more; 0 for a
+      target with a single class.
 
     Rows are ordered by ``cramers_v``, strongest first; ties keep column
     order. Displays the table rounded to 3 decimals; returns it at full
@@ -480,14 +483,20 @@ def rank_features(
     known = _rows_with_known_target(df, target)
     features = _target_features(df, target, columns)
     numeric = _numeric_columns(known)
+    n_positive_rows = int(known[target].sum())
+    n_other_rows = len(known) - n_positive_rows
     rows = []
     for name in features:
         row_levels, order = _column_levels(known, name, top_n, n_buckets)
         counts = _level_counts(known[target], row_levels, order)
         auc = _auc(known[target], known[name]) if name in numeric else float("nan")
-        rows.append([name, len(order), _cramers_v(counts), auc])
-    table = pd.DataFrame(rows, columns=["feature", "n_levels", "cramers_v", "auc"])
-    table = table.astype({"n_levels": "int64", "cramers_v": "float64", "auc": "float64"})
+        # Missing iv_parts (a single-class target, a level with no rows) add nothing.
+        iv = _woe_and_iv_part(counts, n_positive_rows, n_other_rows)["iv_part"].sum()
+        rows.append([name, len(order), _cramers_v(counts), auc, iv])
+    table = pd.DataFrame(rows, columns=["feature", "n_levels", "cramers_v", "auc", "iv"])
+    table = table.astype(
+        {"n_levels": "int64", "cramers_v": "float64", "auc": "float64", "iv": "float64"}
+    )
     table = table.sort_values("cramers_v", ascending=False, kind="stable", ignore_index=True)
     display(_display_form(table))
     return table

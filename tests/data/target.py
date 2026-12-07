@@ -455,21 +455,36 @@ ALL_POSITIVES = {"y": [1, 1, 1, 1], "f": ["a", "a", "b", "b"], "s": ["u", "v", "
 # - sibsp: positives 0 0 2 0 0, negatives 1 1 0 1 2. Of the 25 pairs, each 0
 #   ties one negative (0.5) and beats none: 4 * 0.5 = 2; the 2 beats four
 #   and ties one: 4.5. auc = 6.5 / 25 = 0.26.
-# Strongest first: fare, deck, sibsp, alone.
+# iv, the information value: the sum of the feature's iv_part, worked level
+# by level for the weight of evidence table below (see rates_woe):
+# - fare:  1.2 ln 7 + 0.2 ln 2 + 0.2 ln 3 = 2.693
+# - deck:  0.6 ln 7 + 0.2 ln 2 + 0.4 ln 5 = 1.950
+# - sibsp: 0.6 ln 4 + 0.6 ln 7 = 1.999
+# - alone: 1.2 ln 4 = 1.664
+# Strongest first (by cramers_v): fare, deck, sibsp, alone.
 def ranking(rows):
-    """A feature ranking from (feature, n_levels, cramers_v, auc) rows."""
-    table = pd.DataFrame(rows, columns=["feature", "n_levels", "cramers_v", "auc"])
-    return table.astype({"n_levels": "int64", "cramers_v": "float64", "auc": "float64"})
+    """A feature ranking from (feature, n_levels, cramers_v, auc, iv) rows."""
+    table = pd.DataFrame(rows, columns=["feature", "n_levels", "cramers_v", "auc", "iv"])
+    return table.astype(
+        {"n_levels": "int64", "cramers_v": "float64", "auc": "float64", "iv": "float64"}
+    )
 
 
 def rates_ranking():
     """RATES ranked against survived (top_n=2, n_buckets=3), worked by hand above."""
+    ln2, ln3, ln4, ln5, ln7 = np.log(2), np.log(3), np.log(4), np.log(5), np.log(7)
     return pd.DataFrame(
         {
             "feature": ["fare", "deck", "sibsp", "alone"],
             "n_levels": [4, 4, 3, 2],
             "cramers_v": [(11 / 15) ** 0.5, (8 / 15) ** 0.5, 0.48**0.5, 0.6],
             "auc": [0.05, NAN, 0.26, NAN],
+            "iv": [
+                1.2 * ln7 + 0.2 * ln2 + 0.2 * ln3,
+                0.6 * ln7 + 0.2 * ln2 + 0.4 * ln5,
+                0.6 * ln4 + 0.6 * ln7,
+                1.2 * ln4,
+            ],
         }
     )
 
@@ -482,6 +497,7 @@ def rates_ranking_display():
             "n_levels": [4, 4, 3, 2],
             "cramers_v": [0.856, 0.730, 0.693, 0.6],
             "auc": [0.05, NAN, 0.26, NAN],
+            "iv": [2.693, 1.95, 1.999, 1.664],
         }
     )
 
@@ -518,7 +534,7 @@ def rates_ranking_display():
 #
 # The information value of each feature, the sum of its iv_part:
 # - deck:  0.6 ln 7 + 0.2 ln 2 + 0.4 ln 5 = 1.1676 + 0.1386 + 0.6438 = 1.950
-# - fare:  1.2 ln 7 + 0.2 ln 2 + 0.2 ln 3 = 2.3351 + 0.1386 + 0.2197 = 2.691
+# - fare:  1.2 ln 7 + 0.2 ln 2 + 0.2 ln 3 = 2.3351 + 0.1386 + 0.2197 = 2.693
 # - sibsp: 0.6 ln 4 + 0.6 ln 7 = 0.8318 + 1.1676 = 1.999
 # - alone: 1.2 ln 4 = 1.664
 LN2, LN3, LN4, LN5, LN7 = np.log(2), np.log(3), np.log(4), np.log(5), np.log(7)

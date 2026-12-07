@@ -704,18 +704,23 @@ def test_rank_features_counts_missing_as_a_level(rates_pd, ranking):
     # (row 10, whose target is missing, is left out). Levels 1.0 (5 rows,
     # 0 positive) and (missing) (5, 5): chi-square 4 * (2.5^2/5 + 2.5^2/5)
     # = 10, V = sqrt(10 / 10) = 1. auc is missing: no positive row has a value.
+    # iv: each level holds one class only, so half a row is added to both of
+    # its counts. 1.0: 0.5/5 and 5.5/5, woe ln(1/11), iv_part (0.1 - 1.1) *
+    # -ln 11 = ln 11; (missing) the other way round, ln 11 too: iv 2 ln 11.
     paid = [float("nan"), 1.0, float("nan"), float("nan"), 1.0, 1.0, float("nan"), 1.0, 1.0]
     df = rates_pd.assign(paid=paid + [float("nan"), 1.0])
 
     table = pandas_eda.rank_features(df, "survived", columns=["paid"])
 
-    pd.testing.assert_frame_equal(table, ranking([("paid", 2, 1.0, float("nan"))]))
+    expected = ranking([("paid", 2, 1.0, float("nan"), 2 * math.log(11))])
+    pd.testing.assert_frame_equal(table, expected)
 
 
 def test_rank_features_scores_single_level_features_0_and_keeps_column_order_on_ties(
     rates_pd, ranking
 ):
-    # Each of these has one level, so scores 0; the order given is kept.
+    # Each of these has one level, so scores 0 (iv too: the level holds 100%
+    # of each class, woe ln 1 = 0); the order given is kept.
     # seats is 7 in both classes, all ties: auc 0.5. weight has no values: auc missing.
     df = rates_pd.assign(country="UK", seats=7, cabin=None, weight=float("nan"))
 
@@ -725,10 +730,10 @@ def test_rank_features_scores_single_level_features_0_and_keeps_column_order_on_
 
     expected = ranking(
         [
-            ("seats", 1, 0.0, 0.5),
-            ("country", 1, 0.0, float("nan")),
-            ("weight", 1, 0.0, float("nan")),
-            ("cabin", 1, 0.0, float("nan")),
+            ("seats", 1, 0.0, 0.5, 0.0),
+            ("country", 1, 0.0, float("nan"), 0.0),
+            ("weight", 1, 0.0, float("nan"), 0.0),
+            ("cabin", 1, 0.0, float("nan"), 0.0),
         ]
     )
     pd.testing.assert_frame_equal(table, expected)
@@ -749,12 +754,13 @@ def test_rank_features_gives_an_auc_above_half_when_higher_values_go_with_the_po
 ):
     # fare negated: the buckets hold the same rows, so V is unchanged, and the
     # one pair of 20 where the positive was higher becomes the one where it
-    # is lower: auc = 19/20.
+    # is lower: auc = 19/20. iv is unchanged too (see data/target.py).
     df = rates_pd.assign(fare=-rates_pd["fare"])
 
     table = pandas_eda.rank_features(df, "survived", columns=["fare"], n_buckets=3)
 
-    pd.testing.assert_frame_equal(table, ranking([("fare", 4, (11 / 15) ** 0.5, 0.95)]))
+    iv = 1.2 * math.log(7) + 0.2 * math.log(2) + 0.2 * math.log(3)
+    pd.testing.assert_frame_equal(table, ranking([("fare", 4, (11 / 15) ** 0.5, 0.95, iv)]))
 
 
 def test_rank_features_with_a_target_of_one_class_scores_0_with_no_auc(rates_pd, ranking):
@@ -764,10 +770,10 @@ def test_rank_features_with_a_target_of_one_class_scores_0_with_no_auc(rates_pd,
 
     expected = ranking(
         [
-            ("deck", 4, 0.0, float("nan")),
-            ("fare", 4, 0.0, float("nan")),
-            ("sibsp", 3, 0.0, float("nan")),
-            ("alone", 2, 0.0, float("nan")),
+            ("deck", 4, 0.0, float("nan"), 0.0),
+            ("fare", 4, 0.0, float("nan"), 0.0),
+            ("sibsp", 3, 0.0, float("nan"), 0.0),
+            ("alone", 2, 0.0, float("nan"), 0.0),
         ]
     )
     pd.testing.assert_frame_equal(table, expected)
@@ -797,7 +803,7 @@ def test_rank_features_on_an_empty_frame_scores_every_feature_0(rates_pd, rankin
     table = pandas_eda.rank_features(rates_pd.head(0), "survived")
 
     expected = ranking(
-        [(name, 0, 0.0, float("nan")) for name in ["deck", "fare", "sibsp", "alone"]]
+        [(name, 0, 0.0, float("nan"), 0.0) for name in ["deck", "fare", "sibsp", "alone"]]
     )
     pd.testing.assert_frame_equal(table, expected)
 
