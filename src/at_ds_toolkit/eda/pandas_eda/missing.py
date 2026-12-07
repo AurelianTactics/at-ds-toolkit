@@ -1,4 +1,6 @@
-"""Missing summary of a pandas DataFrame."""
+"""Missing values of a pandas DataFrame: per column, and pairs of columns missing together."""
+
+import math
 
 import pandas as pd
 from IPython.display import display
@@ -33,6 +35,65 @@ def missing_summary(df: pd.DataFrame, na_values: list | None = None) -> pd.DataF
     summary = summary.sort_values("n_missing", ascending=False, kind="stable")
     display(_display_form(summary))
     return summary
+
+
+def top_missing_together(
+    df: pd.DataFrame, n: int = 10, na_values: list | None = None
+) -> pd.DataFrame:
+    """Display and return the pairs of columns most often missing in the same rows.
+
+    Up to ``n`` rows with ``column_a``, ``column_b``, ``correlation`` and
+    ``n_both_missing``, ordered by absolute correlation, strongest first,
+    so a strong negative value (one column filled when the other is not)
+    is shown too (ties keep dataset order). Each pair appears once, with
+    ``column_a`` the column that comes first in ``df``.
+
+    ``correlation`` is the Pearson correlation of the two columns'
+    missing-or-not values (1 for missing, 0 for present) over all rows.
+    ``n_both_missing`` is the number of rows where both are missing.
+
+    Missing means null, NaN or NaT, plus any sentinel listed in
+    ``na_values``, as in ``missing_summary``. Columns with no missing
+    values, or with every value missing, are left out. With fewer than two
+    columns left the table is empty but has the usual columns.
+
+    Displays the table rounded to 3 decimals; returns it at full precision.
+    Its index is a plain 0..n, so no index column is added.
+    """
+    if na_values is not None:
+        df = _sentinels_to_missing(df, na_values)
+    is_missing = df.isna()
+    n_rows = len(df)
+    n_missing = is_missing.sum()
+    names = [name for name in df.columns if 0 < n_missing[name] < n_rows]
+    rows = []
+    for i, column_a in enumerate(names):
+        for column_b in names[i + 1 :]:
+            n_both = int((is_missing[column_a] & is_missing[column_b]).sum())
+            correlation = _missing_correlation(
+                n_rows, int(n_missing[column_a]), int(n_missing[column_b]), n_both
+            )
+            rows.append((column_a, column_b, correlation, n_both))
+    pairs = pd.DataFrame(rows, columns=["column_a", "column_b", "correlation", "n_both_missing"])
+    pairs = pairs.astype({"correlation": "float64", "n_both_missing": "int64"})
+    ranked = pairs.sort_values("correlation", key=abs, ascending=False, kind="stable")
+    ranked = ranked.head(n).reset_index(drop=True)
+    display(_display_form(ranked))
+    return ranked
+
+
+def _missing_correlation(n_rows: int, n_a: int, n_b: int, n_both: int) -> float:
+    """The Pearson correlation of two missing-or-not columns, from their counts.
+
+    For two columns of 0s and 1s, Pearson's formula comes down to
+    (n_rows * n_both - n_a * n_b) / sqrt(n_a * (n_rows - n_a) * n_b * (n_rows - n_b)),
+    where n_a and n_b count each column's missing values and n_both the
+    rows where both are missing. Working from whole-number counts gives the
+    same value in both packages, so pairs that tie stay tied, and two
+    columns missing in exactly the same rows give exactly 1.
+    """
+    spread = math.sqrt(n_a * (n_rows - n_a) * n_b * (n_rows - n_b))
+    return (n_rows * n_both - n_a * n_b) / spread
 
 
 def _sentinels_to_missing(df: pd.DataFrame, na_values: list) -> pd.DataFrame:

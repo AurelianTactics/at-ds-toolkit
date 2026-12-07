@@ -40,3 +40,34 @@ def test_missing_summary_parity_on_empty_dataframe(empty_pd, empty_pl):
         polars_eda.missing_summary(empty_pl),
         pandas_eda.missing_summary(empty_pd),
     )
+
+
+def test_top_missing_together_parity_with_sentinels(together_pd, together_pl):
+    pd.testing.assert_frame_equal(
+        polars_eda.top_missing_together(together_pl, na_values=[-999]),
+        pandas_eda.top_missing_together(together_pd, na_values=[-999]),
+    )
+
+
+def test_top_missing_together_parity_with_mixed_sentinels(sentinels_pd, sentinels_pl):
+    pd.testing.assert_frame_equal(
+        polars_eda.top_missing_together(sentinels_pl, na_values=[-999, ""]),
+        pandas_eda.top_missing_together(sentinels_pd, na_values=[-999, ""]),
+    )
+
+
+def test_top_missing_together_parity_on_empty_dataframe(empty_pd, empty_pl):
+    pd.testing.assert_frame_equal(
+        polars_eda.top_missing_together(empty_pl),
+        pandas_eda.top_missing_together(empty_pd),
+    )
+
+
+def test_top_missing_together_parity_on_the_demo_data(churn_pd, churn_pl):
+    # plan's "" sentinels are text in both reads, so they count only through na_values.
+    na_values = [-999, "", "none"]
+
+    pd.testing.assert_frame_equal(
+        polars_eda.top_missing_together(churn_pl, n=1000, na_values=na_values),
+        pandas_eda.top_missing_together(churn_pd, n=1000, na_values=na_values),
+    )

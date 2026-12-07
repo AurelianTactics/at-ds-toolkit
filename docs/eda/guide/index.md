@@ -23,6 +23,7 @@ A link to the function's catalogue entry closes the four parts. Anything after i
 ## [`missing`](missing.md)
 
 - [`missing_summary`](missing.md#missing_summary): finding sentinels, and why missing values are rarely random.
+- [`top_missing_together`](missing.md#top_missing_together): finding columns missing for the same reason, such as a failed join.
 
 ## [`summaries`](summaries.md)
 
@@ -48,6 +49,7 @@ A link to the function's catalogue entry closes the four parts. Anything after i
 
 ## [`target`](target.md)
 
+- [`target_summary`](target.md#target_summary): reading the baseline, and what an uneven target means for every later target rate.
 - [`plot_numeric_by_target`](target.md#plot_numeric_by_target): comparing the classes' violins, one numeric feature at a time.
 - [`target_rate_table`](target.md#target_rate_table): reading each level's target rate against the baseline and beside its `n`.
 - [`target_rate_by_segment`](target.md#target_rate_by_segment): spotting features that work together, segment by segment.

@@ -231,3 +231,28 @@ def test_rank_features_parity_on_random_numbers(seed, random_numbers):
     table = polars_eda.rank_features(pl.DataFrame(data), "y", n_buckets=seed + 1)
 
     pd.testing.assert_frame_equal(table, expected)
+
+
+# --- target_summary ----------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "frame, target",
+    [
+        ("classes", "churned"),  # two classes and a missing target
+        ("games", "won"),  # True/False target
+        ("people", "survived"),  # boolean target
+        ("no_positives", "y"),  # a single class
+        ("empty", "survived"),  # no rows
+        ("awkward", "y"),  # a missing target in the last row
+        ("churn", "churned"),  # the demo notebooks' data
+    ],
+)
+def test_target_summary_parity(frame, target, request, capsys):
+    expected = pandas_eda.target_summary(request.getfixturevalue(f"{frame}_pd"), target)
+    expected_out = capsys.readouterr().out
+
+    table = polars_eda.target_summary(request.getfixturevalue(f"{frame}_pl"), target)
+
+    pd.testing.assert_frame_equal(table, expected)
+    assert capsys.readouterr().out == expected_out

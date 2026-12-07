@@ -104,6 +104,10 @@ _Avoid_: Bin, band, interval
 The share of a group's rows whose target is the positive class.
 _Avoid_: Target score, hit rate, conversion
 
+**Baseline**:
+The target rate of all rows with a known target, the number every other target rate is read against.
+_Avoid_: Base rate, prior, average rate
+
 **Weight of evidence (WoE)**:
 A score for one level of a feature: the log of the level's share of the positive class's rows over its share of the other class's rows. Above 0, the level leans towards the positive class.
 _Avoid_: Evidence weight, log odds

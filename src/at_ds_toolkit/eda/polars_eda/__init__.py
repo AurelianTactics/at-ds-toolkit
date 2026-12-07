@@ -7,13 +7,14 @@ pandas, and summaries are returned as pandas DataFrames.
 
 from .pii import screen_pii
 from .overview import overview, duplicate_keys
-from .missing import missing_summary
+from .missing import missing_summary, top_missing_together
 from .summaries import numeric_summary, categorical_summary, level_counts
 from .summaries import cross_table
 from .summaries import similar_levels
 from .correlations import top_correlations, plot_correlation_heatmap
 from .distributions import plot_numeric_distributions, plot_categorical_distributions
 from .dates import plot_counts_over_time
+from .target import target_summary
 from .target import (
     plot_numeric_by_target,
     plot_target_rate_by_segment,
@@ -29,6 +30,7 @@ __all__ = [
     "overview",
     "duplicate_keys",
     "missing_summary",
+    "top_missing_together",
     "numeric_summary",
     "categorical_summary",
     "level_counts",
@@ -39,6 +41,7 @@ __all__ = [
     "plot_numeric_distributions",
     "plot_categorical_distributions",
     "plot_counts_over_time",
+    "target_summary",
     "plot_numeric_by_target",
     "target_rate_table",
     "target_rate_by_segment",
