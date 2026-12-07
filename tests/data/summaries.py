@@ -212,3 +212,66 @@ def first_three_levels_display():
             "pct": [66.667, 33.333, 66.667, 33.333, 66.667, 33.333, 66.667, 33.333, 100.0, 100.0],
         }
     )
+
+
+# --- similar_levels ----------------------------------------------------------
+
+# Fourteen rows for similar_levels. A level's shared form is its text
+# lowercased, each run of characters other than letters and digits made one
+# space, then stripped of spaces at the ends.
+# - "source" (string), with one missing value, which is not a level:
+#   - "Web Search" 3, "web-search" 2 and "WEB_SEARCH " 1 differ by case,
+#     punctuation and a space at the end: one group, "web search", 6 rows.
+#   - "social media" 1 and "Social  Media" 1 (two spaces) share "social
+#     media"; "friend" 1 and " Friend" 1 (a space at the start) share
+#     "friend". Both groups have 2 rows, so "friend" (sorts first) comes
+#     first, though "social media" appears first in the data. Within each,
+#     the levels tie at 1 and the one that sorts first as text comes first:
+#     " Friend" (a space sorts before letters), "Social  Media" (capitals
+#     sort before small letters), though neither appears first in the data.
+#   - "E-mail" ("e mail") and "email" do not match; "Podcast" matches nothing.
+# - "plan" (category, with an unused category "BASIC" and one missing value):
+#   "Basic" 6 and "basic" 1 make "basic", 7 rows; "Pro" 4 and "pro." 1 make
+#   "pro", 5 rows; "Plus" matches nothing.
+# - "member" (boolean): True and False never match.
+# - "visits" (int) is not categorical.
+# - "notes": missing in every row, so it has no levels.
+SIMILAR = {
+    "source": [
+        "Web Search", "web-search", "Web Search", "WEB_SEARCH ", "web-search", "Web Search",
+        "social media", "friend", "Social  Media", " Friend", "E-mail", "email", None, "Podcast",
+    ],
+    "plan": [
+        "Basic", "Pro", "basic", "Basic", "Pro", "Pro", "pro.",
+        "Basic", "Plus", "Basic", "Pro", "Basic", None, "Basic",
+    ],
+    "member": [True, False] * 7,
+    "visits": list(range(1, 15)),
+    "notes": [None] * 14,
+}
+PLAN_CATEGORIES = ["Pro", "pro.", "Plus", "basic", "Basic", "BASIC"]
+
+
+def similar_table(rows):
+    """Build a similar_levels table from (column, shared_form, level, n) rows, with its dtypes."""
+    table = pd.DataFrame(rows, columns=["column", "shared_form", "level", "n"])
+    return table.astype({"column": "object", "shared_form": "object", "level": "object", "n": "int64"})
+
+
+def similar_found():
+    """The similar_levels table of SIMILAR, worked by hand above."""
+    return similar_table(
+        [
+            ("source", "web search", "Web Search", 3),
+            ("source", "web search", "web-search", 2),
+            ("source", "web search", "WEB_SEARCH ", 1),
+            ("source", "friend", " Friend", 1),
+            ("source", "friend", "friend", 1),
+            ("source", "social media", "Social  Media", 1),
+            ("source", "social media", "social media", 1),
+            ("plan", "basic", "Basic", 6),
+            ("plan", "basic", "basic", 1),
+            ("plan", "pro", "Pro", 4),
+            ("plan", "pro", "pro.", 1),
+        ]
+    )
