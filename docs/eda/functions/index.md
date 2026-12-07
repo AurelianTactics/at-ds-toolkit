@@ -25,7 +25,7 @@ Each topic module has one page, with one entry per function: its signature, then
 
 ## [`findings`](findings.md)
 
-- [`findings`](findings.md#findings): one long table of what deserves attention first, from checks on single columns and on pairs of columns.
+- [`findings`](findings.md#findings): one long table of what deserves attention first, from checks against the target, on single columns and on pairs of columns.
 
 ## [`missing`](missing.md)
 

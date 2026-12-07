@@ -32,6 +32,10 @@ def test_with_pandas_lines_rewrites_the_polars_line():
 @pytest.mark.parametrize(
     ("frame", "options"),
     [
+        ("leakage", {"target": "churned"}),
+        ("leakage", {"target": "churned", "leakage_auc": 0.93, "leakage_cramers_v": 0.89}),
+        ("far_levels", {"target": "churned"}),
+        ("far_levels", {"target": "churned", "min_level_rows": 99, "level_ratio": 1.5, "top_n": 2}),
         ("constant", {}),
         ("near_constant", {}),
         ("near_constant", {"near_constant_pct": 98}),
@@ -51,6 +55,7 @@ def test_with_pandas_lines_rewrites_the_polars_line():
         ("all_missing_column", {}),
         ("empty", {}),
         ("churn", {}),  # the demo notebooks' data
+        ("churn", {"target": "churned"}),
     ],
 )
 def test_findings_parity(frame, options, request):

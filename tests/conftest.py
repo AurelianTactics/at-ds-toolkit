@@ -29,6 +29,7 @@ from data.distributions import JOBS, WIDE  # noqa: E402
 from data.findings import CONSTANT, FEW_DISTINCT, MOSTLY_MISSING, NEAR_CONSTANT  # noqa: E402
 from data.findings import ALL_MISSING_COLUMN, NOTHING_TO_FIND, PLANTED_SENTINELS  # noqa: E402
 from data.findings import DUPLICATE_COLUMNS, MISSING_TOGETHER, SIMILAR_LEVELS, STRONG_CORRELATION  # noqa: E402
+from data.findings import FAR_LEVELS, LEAKAGE  # noqa: E402
 from data.missing import SENTINELS, TOGETHER  # noqa: E402
 from data.overview import CODES, KEY_WITH_A_GAP, KINDS, ORDERS, PEOPLE, SPACED  # noqa: E402
 from data.overview import DOWNCAST  # noqa: E402
@@ -310,6 +311,38 @@ def downcast_pl():
 
 
 # --- findings ----------------------------------------------------------------
+
+
+@pytest.fixture
+def leakage_pd():
+    return pd.DataFrame(LEAKAGE)
+
+
+@pytest.fixture
+def leakage_pl():
+    return pl.DataFrame(LEAKAGE)
+
+
+@pytest.fixture
+def leakage_found():
+    """The findings of LEAKAGE, worked by hand in data/findings.py."""
+    return findings.leakage_found()
+
+
+@pytest.fixture
+def far_levels_pd():
+    return pd.DataFrame(FAR_LEVELS)
+
+
+@pytest.fixture
+def far_levels_pl():
+    return pl.DataFrame(FAR_LEVELS)
+
+
+@pytest.fixture
+def far_levels_found():
+    """The findings of FAR_LEVELS, worked by hand in data/findings.py."""
+    return findings.far_levels_found()
 
 
 @pytest.fixture

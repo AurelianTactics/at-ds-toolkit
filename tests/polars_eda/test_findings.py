@@ -1,8 +1,120 @@
 """Tests for findings in polars_eda."""
 
 import pandas as pd
+import pytest
 
 from at_ds_toolkit.eda import polars_eda
+from data.findings import TARGET_CHECKS_SKIPPED
+
+
+# --- possible leakage --------------------------------------------------------
+
+
+def test_findings_names_a_feature_whose_auc_or_cramers_v_is_too_good_possible_leakage(
+    leakage_pl, leakage_found
+):
+    table = polars_eda.findings(leakage_pl, "churned")
+
+    pd.testing.assert_frame_equal(table, leakage_found)
+
+
+def test_findings_leakage_auc_moves_both_auc_thresholds(leakage_pl):
+    table = polars_eda.findings(leakage_pl, "churned", leakage_auc=0.93)
+
+    assert table["column"].tolist() == ["score", "near_score", "risk", "near_risk", "channel"]
+    assert table["detail"].tolist()[1] == "auc 0.94 (0.93 or more)"
+    assert table["detail"].tolist()[3] == "auc 0.06 (0.07 or less)"
+
+
+def test_findings_leakage_cramers_v_moves_the_threshold_and_the_detail_gives_every_score_set_off(
+    leakage_pl,
+):
+    table = polars_eda.findings(leakage_pl, "churned", leakage_cramers_v=0.89)
+
+    assert table["column"].tolist() == ["score", "near_score", "risk", "near_risk", "channel"]
+    assert table["detail"].tolist()[0] == "auc 0.96 (0.95 or more); cramers_v 0.894 (0.89 or more)"
+    assert table["detail"].tolist()[1] == "cramers_v 0.894 (0.89 or more)"
+
+
+# --- level far from baseline -------------------------------------------------
+
+
+def test_findings_names_a_feature_with_a_level_of_100_rows_at_double_or_half_the_baseline(
+    far_levels_pl, far_levels_found
+):
+    table = polars_eda.findings(far_levels_pl, "churned")
+
+    pd.testing.assert_frame_equal(table, far_levels_found)
+
+
+def test_findings_min_level_rows_moves_the_threshold(far_levels_pl):
+    table = polars_eda.findings(far_levels_pl, "churned", min_level_rows=99)
+
+    assert table["column"].tolist() == ["region", "plan", "referrer"]
+    assert table["detail"].tolist()[1] == (
+        "level 'pro' has a target rate of 0.455 against a baseline of 0.2, "
+        "in 99 of 400 rows (24.8%); no other level qualifies"
+    )
+
+
+def test_findings_level_ratio_moves_the_threshold(far_levels_pl):
+    # At 1.5, far means a rate of 0.3 or more, or 0.133 or less: basic (0.116),
+    # ad and friend (0.107) join.
+    table = polars_eda.findings(far_levels_pl, "churned", level_ratio=1.5)
+
+    assert table["column"].tolist() == ["region", "plan", "referrer"]
+    assert table["detail"].tolist()[2] == (
+        "level '(missing)' has a target rate of 0.48 against a baseline of 0.2, "
+        "in 100 of 400 rows (25.0%); 2 more levels qualify"
+    )
+
+
+def test_findings_top_n_forms_the_levels_so_other_counts_as_a_level(far_levels_pl):
+    # With top_n=2, region's levels are north, east (ties go to the value that
+    # sorts first) and (other), which holds south's 100 rows (rate 0.08).
+    table = polars_eda.findings(far_levels_pl, "churned", top_n=2)
+
+    assert table["detail"].tolist()[0] == (
+        "level '(other)' has a target rate of 0.08 against a baseline of 0.2, "
+        "in 100 of 400 rows (25.0%); 1 more level qualifies"
+    )
+
+
+def test_findings_with_a_target_of_one_class_finds_no_level_far_from_baseline(far_levels_pl):
+    table = polars_eda.findings(far_levels_pl.with_columns(churned=0), "churned")
+
+    assert "level far from baseline" not in table["check"].tolist()
+
+
+# --- the target --------------------------------------------------------------
+
+
+def test_findings_with_no_target_prints_that_the_target_checks_were_skipped(leakage_pl, capsys):
+    table = polars_eda.findings(leakage_pl)
+
+    assert capsys.readouterr().out == f"{TARGET_CHECKS_SKIPPED}\nNo findings.\n"
+    assert table.empty
+
+
+def test_findings_with_a_target_prints_no_skipped_line(leakage_pl, capsys):
+    polars_eda.findings(leakage_pl.select("churned", "near_score"), "churned")
+
+    assert capsys.readouterr().out == "No findings.\n"
+
+
+def test_findings_with_a_target_that_is_not_binary_raises_the_error_of_target_rate_table(
+    nothing_to_find_pl,
+):
+    with pytest.raises(ValueError, match="Target 'id' must hold only 0/1 integers or True/False."):
+        polars_eda.findings(nothing_to_find_pl, "id")
+
+
+def test_findings_with_a_target_does_not_change_the_data(far_levels_pl):
+    before = far_levels_pl.clone()
+
+    polars_eda.findings(far_levels_pl, "churned")
+
+    assert far_levels_pl.equals(before)
 
 
 # --- constant ----------------------------------------------------------------
@@ -163,14 +275,14 @@ def test_findings_with_nothing_found_prints_so_and_returns_an_empty_table(
 ):
     table = polars_eda.findings(nothing_to_find_pl)
 
-    assert capsys.readouterr().out == "No findings.\n"
+    assert capsys.readouterr().out == f"{TARGET_CHECKS_SKIPPED}\nNo findings.\n"
     pd.testing.assert_frame_equal(table, findings_table([]))
 
 
 def test_findings_with_no_rows_finds_nothing(empty_pl, findings_table, capsys):
     table = polars_eda.findings(empty_pl)
 
-    assert capsys.readouterr().out == "No findings.\n"
+    assert capsys.readouterr().out == f"{TARGET_CHECKS_SKIPPED}\nNo findings.\n"
     pd.testing.assert_frame_equal(table, findings_table([]))
 
 
@@ -197,7 +309,7 @@ def test_findings_displays_the_whole_table_with_no_index_column_added(
 
     # Each detail is shown whole, never cut short with "...".
     with pd.option_context("display.max_colwidth", None):
-        assert capsys.readouterr().out.strip() == table.to_string().strip()
+        assert capsys.readouterr().out.strip() == f"{TARGET_CHECKS_SKIPPED}\n{table.to_string()}".strip()
 
 
 # --- the demo data -----------------------------------------------------------
@@ -226,3 +338,14 @@ def test_findings_on_the_demo_data_finds_its_planted_mess(churn_pl):
     sentinels = table[table["check"] == "possible sentinel"]
     income = sentinels[sentinels["column"] == "income"]
     assert "value -999.0 in 195 of 5,000 rows (3.9%)" in income["detail"].tolist()
+
+
+def test_findings_on_the_demo_data_finds_the_leaking_exit_survey_score_with_its_far_missing_level(
+    churn_pl,
+):
+    table = polars_eda.findings(churn_pl, "churned")
+
+    exit_survey = table[table["column"] == "exit_survey_score"]
+    assert exit_survey["check"].tolist()[:2] == ["possible leakage", "level far from baseline"]
+    assert exit_survey["detail"].tolist()[1].startswith("level '(missing)' has a target rate of 0.0 ")
+    assert "churned" not in table[table["check"].isin(["possible leakage", "level far from baseline"])]["column"].tolist()

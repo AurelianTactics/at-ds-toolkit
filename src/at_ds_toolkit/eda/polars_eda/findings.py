@@ -1,16 +1,24 @@
 """Findings of a polars DataFrame: what deserves attention first."""
 
+import numpy as np
 import pandas as pd
 import polars as pl
 from IPython.display import display
 
 from ._helpers import (
+    _auc,
     _categorical_columns,
+    _check_target,
+    _column_levels,
     _correlation_pairs,
+    _cramers_v,
+    _level_counts,
     _missing_pairs,
     _missing_values_as_in_pandas,
     _numeric_columns,
+    _rows_with_known_target,
     _similar_levels_of_column,
+    _target_features,
     _top_counts,
 )
 
@@ -20,6 +28,13 @@ DEFAULT_SENTINELS = [-999, 9999, "", "NA", "null", "none", "?", "unknown"]
 
 def findings(
     df: pl.DataFrame,
+    target: str | None = None,
+    leakage_auc: float = 0.95,
+    leakage_cramers_v: float = 0.9,
+    min_level_rows: int = 100,
+    level_ratio: float = 2,
+    top_n: int = 10,
+    n_buckets: int = 10,
     near_constant_pct: float = 99,
     mostly_missing_pct: float = 50,
     sentinels: list | None = None,
@@ -32,6 +47,18 @@ def findings(
     Each check is a fixed rule. Its rows come in the order of the checks
     below, then in column order:
 
+    - ``possible leakage`` (with a target only): a feature's ``auc`` is
+      ``leakage_auc`` or more, or 1 - ``leakage_auc`` or less, or its
+      ``cramers_v`` is ``leakage_cramers_v`` or more, each as rank_features
+      computes it. The detail gives each score that set it off.
+    - ``level far from baseline`` (with a target only): a feature has a
+      level of target_rate_table, formed with ``top_n`` and ``n_buckets``
+      (``(other)`` and ``(missing)`` included), of ``min_level_rows`` rows
+      or more whose target rate is ``level_ratio`` times the baseline or
+      more, or the baseline divided by ``level_ratio`` or less. One finding
+      per feature: the detail names the level farthest from the baseline,
+      with its target rate, the baseline and its rows, and says how many
+      more levels qualify.
     - ``constant``: the column has a single distinct non-missing value.
     - ``near constant``: the column's most frequent value fills
       ``near_constant_pct`` percent of all rows or more. A constant column is
@@ -72,6 +99,12 @@ def findings(
     1. An integer column with missing values is read as floats, as pandas
     stores it, so that the text is the same as the pandas module's.
 
+    ``target`` follows the rules of target_rate_table: a binary 0/1 or
+    True/False column (anything else raises its ValueError), rows with a
+    missing target left out of the target checks, and the target never
+    reported as a feature. With no target, the two target checks are
+    skipped and one printed line says so.
+
     Displays the table whole, every detail uncut, or prints ``No findings.``
     when it is empty; returns it either way, as a pandas DataFrame. df
     itself is not changed.
@@ -79,7 +112,16 @@ def findings(
     if sentinels is None:
         sentinels = DEFAULT_SENTINELS
     df = _missing_values_as_in_pandas(df)
-    rows = _constant(df)
+    rows = []
+    if target is None:
+        print("No target given, so the possible leakage and level far from baseline checks were skipped.")
+    else:
+        _check_target(df, target)
+        known = _rows_with_known_target(df, target)
+        features = _target_features(df, target, None)
+        rows += _possible_leakage(known, target, features, leakage_auc, leakage_cramers_v, top_n, n_buckets)
+        rows += _levels_far_from_baseline(known, target, features, min_level_rows, level_ratio, top_n, n_buckets)
+    rows += _constant(df)
     rows += _near_constant(df, near_constant_pct)
     rows += _mostly_missing(df, mostly_missing_pct)
     rows += _possible_sentinels(df, sentinels)
@@ -96,6 +138,104 @@ def findings(
         with pd.option_context("display.max_colwidth", None):
             display(table)
     return table
+
+
+def _possible_leakage(
+    known: pl.DataFrame,
+    target: str,
+    features: list[str],
+    leakage_auc: float,
+    leakage_cramers_v: float,
+    top_n: int,
+    n_buckets: int,
+) -> list[tuple]:
+    """The possible leakage findings: features whose rank_features scores are too good, in column order.
+
+    known holds the rows with a known target, as 0/1 integers, with NaN
+    already null. A feature is found when its auc is leakage_auc or more, or
+    1 - leakage_auc or less, or its cramers_v is leakage_cramers_v or more,
+    each score computed as rank_features computes it, on the levels formed
+    with top_n and n_buckets. The detail gives each score that set it off
+    and its threshold.
+    """
+    numeric = _numeric_columns(known)
+    rows = []
+    for name in features:
+        row_levels, order = _column_levels(known, name, top_n, n_buckets)
+        counts = _level_counts(known[target], row_levels, order)
+        # The levels against the two classes: positive rows, then other-class rows.
+        by_class = np.column_stack([counts["n_positive"], counts["n"] - counts["n_positive"]])
+        cramers_v = _cramers_v(by_class)
+        auc = _auc(known[target], known[name]) if name in numeric else float("nan")
+        scores = []
+        if auc >= leakage_auc:
+            scores.append(f"auc {_value_text(auc)} ({_value_text(leakage_auc)} or more)")
+        if auc <= 1 - leakage_auc:
+            scores.append(f"auc {_value_text(auc)} ({_value_text(1 - leakage_auc)} or less)")
+        if cramers_v >= leakage_cramers_v:
+            scores.append(f"cramers_v {_value_text(cramers_v)} ({_value_text(leakage_cramers_v)} or more)")
+        if scores:
+            rows.append((name, "possible leakage", "; ".join(scores)))
+    return rows
+
+
+def _levels_far_from_baseline(
+    known: pl.DataFrame,
+    target: str,
+    features: list[str],
+    min_level_rows: int,
+    level_ratio: float,
+    top_n: int,
+    n_buckets: int,
+) -> list[tuple]:
+    """The level far from baseline findings: one per feature with a far level, in column order.
+
+    known holds the rows with a known target, as 0/1 integers, with NaN
+    already null. A level of target_rate_table (formed with top_n and
+    n_buckets, (other) and (missing) included) is far when it has
+    min_level_rows rows or more and its target rate is level_ratio times
+    the baseline or more, or the baseline divided by level_ratio or less.
+    The detail names the far level farthest from the baseline, as a ratio
+    in the same terms as the rule (its rate over the baseline, or the
+    baseline over its rate, whichever is larger, so a rate of 0 is the
+    farthest of all; the first in level order on a tie), and says how many
+    more levels are far. A target with a single class, or no rows, has no
+    far level: every rate is the baseline.
+    """
+    n_positive = int(known[target].sum())
+    if n_positive == 0 or n_positive == known.height:
+        return []
+    baseline = n_positive / known.height
+    rows = []
+    for name in features:
+        row_levels, order = _column_levels(known, name, top_n, n_buckets)
+        # A pandas table of n and n_positive at each level, in level order.
+        counts = _level_counts(known[target], row_levels, order)
+        rates = counts["n_positive"] / counts["n"]
+        is_far = (counts["n"] >= min_level_rows) & (
+            (rates >= level_ratio * baseline) | (rates <= baseline / level_ratio)
+        )
+        if not is_far.any():
+            continue
+        # A rate of 0 makes baseline / rate infinite: the farthest a level can be.
+        how_far = np.maximum(rates[is_far] / baseline, baseline / rates[is_far])
+        level = how_far.idxmax()
+        detail = (
+            f"level {_value_text(level)} has a target rate of {_value_text(rates[level])} "
+            f"against a baseline of {_value_text(baseline)}, {_rows_text(counts.loc[level, 'n'], known.height)}; "
+            f"{_more_levels_text(int(is_far.sum()) - 1)}"
+        )
+        rows.append((name, "level far from baseline", detail))
+    return rows
+
+
+def _more_levels_text(n_more: int) -> str:
+    """Say how many more levels are far, such as '1 more level qualifies'."""
+    if n_more == 0:
+        return "no other level qualifies"
+    if n_more == 1:
+        return "1 more level qualifies"
+    return f"{n_more} more levels qualify"
 
 
 def _constant(df: pl.DataFrame) -> list[tuple]:
