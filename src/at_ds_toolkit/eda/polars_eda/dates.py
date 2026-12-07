@@ -5,20 +5,20 @@ import pandas as pd
 import polars as pl
 
 from ._helpers import (
-    PERIOD_CODES,
     _categorical_columns,
     _check_columns,
-    _check_date_column,
-    _check_period,
+    _check_columns_exist,
     _check_target,
     _column_levels,
-    _counts_per_period,
     _cut_label,
     _missing_values_as_in_pandas,
     _numeric_columns,
     _rows_with_known_target,
     _show_and_close,
 )
+
+# The polars code of each period. polars starts a "1w" week on Monday.
+PERIOD_CODES = {"day": "1d", "week": "1w", "month": "1mo", "quarter": "1q", "year": "1y"}
 
 # About how many days each period lasts, to size the bars of the row counts.
 PERIOD_DAYS = {"day": 1, "week": 7, "month": 30, "quarter": 91, "year": 365}
@@ -178,3 +178,50 @@ def _draw_target_rate_over_time(table: pd.DataFrame, baseline: float, title: str
     rows_ax.bar(table.index, table["n"], width=0.8 * PERIOD_DAYS[period])
     rows_ax.set_ylabel("rows")
     _show_and_close(fig)
+
+
+def _check_period(period: str) -> None:
+    """Raise a ValueError unless period is one of the periods of PERIOD_CODES.
+
+    These are day, week, month, quarter and year. The error names the
+    period and lists the ones allowed.
+    """
+    if period not in PERIOD_CODES:
+        raise ValueError(f"Period {period!r} is not one of {', '.join(PERIOD_CODES)}.")
+
+
+def _check_date_column(df: pl.DataFrame, column: str) -> None:
+    """Raise a ValueError unless column is a column of df that holds dates (Date or Datetime).
+
+    Text that looks like dates is never guessed at: the error says to parse
+    it first.
+    """
+    _check_columns_exist(df, [column])
+    dtype = df.schema[column]
+    if not (dtype == pl.Date or dtype == pl.Datetime):
+        raise ValueError(
+            f"Column {column!r} is not a date column; parse it into dates first, "
+            "such as with str.to_date."
+        )
+
+
+def _counts_per_period(dates: pl.Series, period_code: str, groups: pl.Series, order: list[str]) -> pd.DataFrame:
+    """Count the rows of each group in each period of dates, in polars.
+
+    dates holds no missing values; groups holds each row's group, in the
+    same row order, and order lists the groups. Returns a pandas DataFrame
+    with one row per period from the first to the last, indexed by its first
+    day (``period``), and one column per group of order; a period or group
+    with no rows gets 0.
+    """
+    # A date's period starts on the first day of its period (Monday for a week).
+    starts = dates.cast(pl.Date).dt.truncate(period_code)
+    all_starts = pl.date_range(starts.min(), starts.max(), interval=period_code, eager=True)
+    rows = pl.DataFrame({"period": starts, "group": groups})
+    counts = {}
+    for group in order:
+        in_group = rows.filter(pl.col("group") == group)["period"].value_counts()
+        in_group = all_starts.to_frame("period").join(in_group, on="period", how="left", maintain_order="left")
+        counts[group] = in_group["count"].fill_null(0).to_numpy()
+    index = pd.DatetimeIndex(pd.to_datetime(all_starts.to_list()), name="period")
+    return pd.DataFrame(counts, index=index).astype("int64")
