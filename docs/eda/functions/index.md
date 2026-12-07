@@ -27,8 +27,8 @@ Each topic module has one page, with one entry per function: its signature, then
 
 ## [`summaries`](summaries.md)
 
-- [`numeric_summary`](summaries.md#numeric_summary): the `describe` statistics of each numeric column, with zeros and distinct values.
-- [`categorical_summary`](summaries.md#categorical_summary): the distinct values and most frequent value of each categorical column.
+- [`numeric_summary`](summaries.md#numeric_summary): the `describe` statistics of each numeric column, with zeros, distinct values, skew and outliers.
+- [`categorical_summary`](summaries.md#categorical_summary): the distinct values, most frequent value and rare levels of each categorical column.
 - [`level_counts`](summaries.md#level_counts): the counts of each column's most frequent levels.
 - [`cross_table`](summaries.md#cross_table): the cross table of two columns, as percents or counts.
 - [`similar_levels`](summaries.md#similar_levels): the levels of a categorical column that are the same thing written differently.
