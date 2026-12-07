@@ -7,6 +7,7 @@ pandas, and summaries are returned as pandas DataFrames.
 
 from .pii import screen_pii
 from .overview import overview, duplicate_keys, guess_column_kinds
+from .overview import downcast
 from .missing import missing_summary, top_missing_together
 from .summaries import numeric_summary, categorical_summary, level_counts
 from .summaries import cross_table
@@ -31,6 +32,7 @@ __all__ = [
     "overview",
     "duplicate_keys",
     "guess_column_kinds",
+    "downcast",
     "missing_summary",
     "top_missing_together",
     "numeric_summary",
