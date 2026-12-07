@@ -33,3 +33,5 @@ testpaths = ["tests"]
 addopts = ["--import-mode=importlib"]
 # Puts tests/ on the import path so conftest.py can import the data modules.
 pythonpath = ["tests"]
+# seaborn 0.13.2's heatmap calls matplotlib's set_bad, which warns of a coming deprecation; not our code.
+filterwarnings = ["ignore:The set_bad function will be deprecated:PendingDeprecationWarning:seaborn.matrix"]
