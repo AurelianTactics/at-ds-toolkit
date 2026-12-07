@@ -694,3 +694,134 @@ def test_plot_target_rate_by_segment_with_no_features_prints_a_message_and_draws
 
     assert capsys.readouterr().out == "No features to plot.\n"
     assert shown_figures == []
+
+
+# --- rank_features -----------------------------------------------------------
+
+
+def test_rank_features_scores_each_feature_on_the_levels_of_target_rate_table(
+    rates_pl, rates_ranking
+):
+    # Cramér's V on the levels rates_table shows for the same data, (missing)
+    # and (other) included; auc for the numeric features only (fare with a
+    # NaN, which counts as missing, and a value below 0.5; sibsp with ties).
+    # Strongest first.
+    # Worked by hand in data/target.py.
+    table = polars_eda.rank_features(rates_pl, "survived", top_n=2, n_buckets=3)
+
+    pd.testing.assert_frame_equal(table, rates_ranking)
+
+
+def test_rank_features_displays_the_table_rounded_to_3_decimals(
+    rates_pl, rates_ranking, rates_ranking_display, capsys
+):
+    table = polars_eda.rank_features(rates_pl, "survived", top_n=2, n_buckets=3)
+
+    assert capsys.readouterr().out.strip() == rates_ranking_display.to_string().strip()
+    pd.testing.assert_frame_equal(table, rates_ranking)
+
+
+def test_rank_features_counts_missing_as_a_level(rates_pl, ranking):
+    # paid is 1.0 on the 5 rows of class 0 and missing (null or NaN) on the
+    # 5 of class 1 (row 10, whose target is missing, is left out). Levels
+    # 1.0 (5 rows, 0 positive) and (missing) (5, 5): chi-square
+    # 4 * (2.5^2/5 + 2.5^2/5) = 10, V = sqrt(10 / 10) = 1. auc is missing:
+    # no positive row has a value.
+    paid = [None, 1.0, float("nan"), None, 1.0, 1.0, float("nan"), 1.0, 1.0, None, 1.0]
+    df = rates_pl.with_columns(paid=pl.Series(paid))
+
+    table = polars_eda.rank_features(df, "survived", columns=["paid"])
+
+    pd.testing.assert_frame_equal(table, ranking([("paid", 2, 1.0, float("nan"))]))
+
+
+def test_rank_features_scores_single_level_features_0_and_keeps_column_order_on_ties(
+    rates_pl, ranking
+):
+    # Each of these has one level, so scores 0; the order given is kept.
+    # seats is 7 in both classes, all ties: auc 0.5. weight has no values: auc missing.
+    df = rates_pl.with_columns(
+        country=pl.lit("UK"), seats=pl.lit(7), cabin=pl.lit(None), weight=pl.lit(float("nan"))
+    )
+
+    table = polars_eda.rank_features(
+        df, "survived", columns=["seats", "country", "weight", "cabin"]
+    )
+
+    expected = ranking(
+        [
+            ("seats", 1, 0.0, 0.5),
+            ("country", 1, 0.0, float("nan")),
+            ("weight", 1, 0.0, float("nan")),
+            ("cabin", 1, 0.0, float("nan")),
+        ]
+    )
+    pd.testing.assert_frame_equal(table, expected)
+
+
+def test_rank_features_puts_the_strongest_first_whatever_the_column_order(rates_pl):
+    df = rates_pl.with_columns(country=pl.lit("UK"))
+
+    table = polars_eda.rank_features(
+        df, "survived", columns=["country", "alone", "sibsp", "fare"], top_n=2, n_buckets=3
+    )
+
+    assert list(table["feature"]) == ["fare", "sibsp", "alone", "country"]
+
+
+def test_rank_features_gives_an_auc_above_half_when_higher_values_go_with_the_positive_class(
+    rates_pl, ranking
+):
+    # fare negated: the buckets hold the same rows, so V is unchanged, and the
+    # one pair of 20 where the positive was higher becomes the one where it
+    # is lower: auc = 19/20.
+    df = rates_pl.with_columns(-pl.col("fare"))
+
+    table = polars_eda.rank_features(df, "survived", columns=["fare"], n_buckets=3)
+
+    pd.testing.assert_frame_equal(table, ranking([("fare", 4, (11 / 15) ** 0.5, 0.95)]))
+
+
+def test_rank_features_with_a_target_of_one_class_scores_0_with_no_auc(rates_pl, ranking):
+    df = rates_pl.with_columns(pl.col("survived") * 0)
+
+    table = polars_eda.rank_features(df, "survived", top_n=2, n_buckets=3)
+
+    expected = ranking(
+        [
+            ("deck", 4, 0.0, float("nan")),
+            ("fare", 4, 0.0, float("nan")),
+            ("sibsp", 3, 0.0, float("nan")),
+            ("alone", 2, 0.0, float("nan")),
+        ]
+    )
+    pd.testing.assert_frame_equal(table, expected)
+
+
+@pytest.mark.parametrize("target", ["deck", "sibsp", "fare"])
+def test_rank_features_rejects_a_target_that_is_not_binary(rates_pl, target):
+    with pytest.raises(ValueError, match=f"Target '{target}' must hold only 0/1 integers or True/False"):
+        polars_eda.rank_features(rates_pl, target)
+
+
+@pytest.mark.parametrize(
+    "target, columns, message",
+    [
+        ("died", None, "'died' is not in the DataFrame"),
+        ("survived", ["deck", "cabin"], "'cabin' is not in the DataFrame"),
+        ("survived", ["boarded"], "'boarded' is not a categorical or numeric feature"),
+        ("survived", ["survived"], "'survived' is not a categorical or numeric feature"),
+    ],
+)
+def test_rank_features_names_a_column_it_cannot_use(rates_pl, target, columns, message):
+    with pytest.raises(ValueError, match=message):
+        polars_eda.rank_features(rates_pl, target, columns=columns)
+
+
+def test_rank_features_on_an_empty_frame_scores_every_feature_0(rates_pl, ranking):
+    table = polars_eda.rank_features(rates_pl.head(0), "survived")
+
+    expected = ranking(
+        [(name, 0, 0.0, float("nan")) for name in ["deck", "fare", "sibsp", "alone"]]
+    )
+    pd.testing.assert_frame_equal(table, expected)

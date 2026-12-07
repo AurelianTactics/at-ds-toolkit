@@ -193,3 +193,41 @@ def test_plot_target_rate_by_segment_parity(frame, target, segment, options, req
 
     assert [(f["titles"], f["xticklabels"], f["yticklabels"]) for f in shown_figures] == expected
     assert len(expected) > 0
+
+
+# --- rank_features -----------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "frame, target, options",
+    [
+        ("rates", "survived", {"top_n": 2, "n_buckets": 3}),  # every kind of level
+        ("rates", "survived", {}),  # default top_n and n_buckets
+        ("games", "won", {}),  # True/False target
+        ("people", "survived", {}),  # boolean target, features with null and NaN
+        ("empty", "survived", {}),  # no rows
+        ("negative_zero", "y", {"n_buckets": 2}),  # -0.0 as a value and as a bucket edge
+        ("awkward", "y", {}),  # ties, skew, floats, gaps with null and NaN
+        ("awkward", "y", {"n_buckets": 3}),
+        ("churn", "churned", {}),  # the demo notebooks' data
+        ("churn", "churned", {"top_n": 3, "n_buckets": 4}),
+    ],
+)
+def test_rank_features_parity(frame, target, options, request):
+    expected = pandas_eda.rank_features(request.getfixturevalue(f"{frame}_pd"), target, **options)
+
+    table = polars_eda.rank_features(request.getfixturevalue(f"{frame}_pl"), target, **options)
+
+    pd.testing.assert_frame_equal(table, expected)
+
+
+@pytest.mark.parametrize("seed", range(10))
+def test_rank_features_parity_on_random_numbers(seed, random_numbers):
+    # 301 random rows with 1 to 10 buckets: the same buckets give the same V.
+    data = random_numbers(seed)
+
+    expected = pandas_eda.rank_features(pd.DataFrame(data), "y", n_buckets=seed + 1)
+
+    table = polars_eda.rank_features(pl.DataFrame(data), "y", n_buckets=seed + 1)
+
+    pd.testing.assert_frame_equal(table, expected)

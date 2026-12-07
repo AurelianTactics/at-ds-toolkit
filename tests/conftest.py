@@ -595,6 +595,24 @@ def segment_table():
     return target.segment_table
 
 
+@pytest.fixture
+def rates_ranking():
+    """RATES ranked against survived (top_n=2, n_buckets=3), worked by hand in data/target.py."""
+    return target.rates_ranking()
+
+
+@pytest.fixture
+def rates_ranking_display():
+    """RATES ranked against survived (top_n=2, n_buckets=3) as displayed, worked by hand in data/target.py."""
+    return target.rates_ranking_display()
+
+
+@pytest.fixture
+def ranking():
+    """Build an expected feature ranking from (feature, n_levels, cramers_v, auc) rows."""
+    return target.ranking
+
+
 # --- dates -------------------------------------------------------------------
 
 

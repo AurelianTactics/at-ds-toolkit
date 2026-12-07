@@ -17,6 +17,7 @@ from .target import (
     plot_target_rate_by_segment,
     target_rate_table,
     target_rate_by_segment,
+    rank_features,
 )
 from .text import text_length_summary
 
@@ -38,5 +39,6 @@ __all__ = [
     "target_rate_table",
     "target_rate_by_segment",
     "plot_target_rate_by_segment",
+    "rank_features",
     "text_length_summary",
 ]
