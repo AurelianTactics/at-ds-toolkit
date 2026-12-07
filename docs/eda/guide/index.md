@@ -13,6 +13,10 @@ A link to the function's catalogue entry closes the four parts. Anything after i
 
 Entries for the other topic modules are still to be written.
 
+## [`pii`](pii.md)
+
+- [`screen_pii`](pii.md#screen_pii): hiding the PII columns, and the PII the screen cannot find.
+
 ## [`overview`](overview.md)
 
 - [`overview`](overview.md#overview): reading the first look at a dataset, and what it cannot see.
