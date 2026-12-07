@@ -3,7 +3,8 @@
 The hand-built data lives in tests/data, one module per topic, with the
 expected values worked out by hand beside it. Each dataset becomes a pandas
 fixture (``*_pd``) and a polars fixture (``*_pl``) built from the same data,
-so the hand-worked expectations apply to both.
+so the hand-worked expectations apply to both. The modelling package is
+pandas only (ADR 0001), so its datasets have a pandas fixture only.
 """
 
 from pathlib import Path
@@ -51,6 +52,8 @@ from data.target import AWKWARD, BY_TARGET, EMPTY_BUCKET, GAMES, NEGATIVE_ZERO, 
 from data.target import ALL_POSITIVES, LOW_BASELINE, NO_POSITIVES  # noqa: E402
 from data.target import CLASSES  # noqa: E402
 from data.text import COLOURS, NOTES, PETS, REVIEWS, THIRDS, TOPICS, many_notes  # noqa: E402
+from data import quick_models  # noqa: E402
+from data.quick_models import SLIVER, SPLITS  # noqa: E402
 
 CHURN_CSV = Path(__file__).parent.parent / "data" / "customer_churn.csv"
 
@@ -1404,3 +1407,28 @@ def notes_100_pl():
 def notes_1000_pl():
     """many_notes(1_000): more rows than the polars max_rows tests sample."""
     return pl.DataFrame(many_notes(1_000))
+
+
+# --- quick_models ------------------------------------------------------------
+
+
+@pytest.fixture
+def splits_pd():
+    return pd.DataFrame(SPLITS)
+
+
+@pytest.fixture
+def splits_splits():
+    """The best single splits of SPLITS against churned, worked by hand in data/quick_models.py."""
+    return quick_models.splits_splits()
+
+
+@pytest.fixture
+def splits():
+    """Build an expected best single splits table from rows."""
+    return quick_models.splits
+
+
+@pytest.fixture
+def sliver_pd():
+    return pd.DataFrame(SLIVER)

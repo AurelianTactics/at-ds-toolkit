@@ -1,0 +1,94 @@
+"""Hand-built data for the quick models tests, with expected values."""
+
+from datetime import datetime
+
+import pandas as pd
+
+NAN = float("nan")
+
+# --- best_single_splits ------------------------------------------------------
+
+# Eleven customers with the target "churned" (missing in row 10, which is
+# left out). The depth-1 tree picks the cut with the lowest weighted Gini
+# impurity, 2 p (1 - p) on each side weighted by the side's share of rows.
+# Thresholds are midpoints of whole numbers, so they are exact.
+#
+# - "tenure" (no missing values): rows 0-9 hold 1 to 10, churned
+#   1 1 1 0 1 0 0 0 0 0 (4 of 10). Cut at 3.5: 3 rows all 1 (Gini 0) and 7
+#   rows with one 1 (Gini 2 (1/7)(6/7) = 12/49), weighted 0.7 * 12/49 = 0.171.
+#   Cut at 4.5: 4 rows with three 1s (0.375) and 6 with one (0.278),
+#   weighted 0.15 + 0.167 = 0.317. Cut at 5.5: 5 rows with four 1s
+#   (2 * 0.8 * 0.2 = 0.32) and 5 rows all 0 (0), weighted 0.16, the lowest.
+#   Below 5.5: n 5, rate 0.8. Above: n 5, rate 0. rate_gap 0.8. n_missing 0.
+# - "calls" (missing in rows 3 and 9): rows 0 1 2 4 5 6 7 8 hold
+#   6 5 4 3 2 1 2 1, churned 1 1 1 1 0 0 0 0. Cut at 2.5 (between 2 and 3)
+#   separates the classes: below n 4, rate 0; above n 4, rate 1; rate_gap 1.
+#   n_missing 2 (row 10's missing target does not count).
+# - "flat" holds one value, so cannot be split: missing everywhere but
+#   feature and n_missing (0), and last.
+# - "plan" (text), "paperless" (boolean, so categorical) and "joined"
+#   (datetime) are not numeric features.
+#
+# Sharpest first: calls (1.0), tenure (0.8), then flat.
+SPLITS = {
+    "churned": [1, 1, 1, 0, 1, 0, 0, 0, 0, 0, None],
+    "tenure": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 1],
+    "calls": [6, 5, 4, None, 3, 2, 1, 2, 1, None, 9],
+    "flat": [7] * 11,
+    "plan": ["a", "b", "a", "b", "a", "b", "a", "b", "a", "b", "a"],
+    "paperless": [True, False] * 5 + [True],
+    "joined": [datetime(2024, 1, 1)] * 11,
+}
+
+# Twenty rows of "x" (1 to 20) whose only churned row is x = 1.
+# - With at least 5% (1 row) on each side, the cut at 1.5 separates the
+#   classes: below n 1, rate 1; above n 19, rate 0; rate_gap 1.
+# - With at least 25% (5 rows) on each side, the cut is at k.5 with k from
+#   5 to 15 rows below, holding the churned row: weighted Gini
+#   (k / 20) * 2 (1/k)(1 - 1/k) = (k - 1) / (10 k), lowest at k = 5 (0.08).
+#   Below 5.5: n 5, rate 0.2. Above: n 15, rate 0. rate_gap 0.2.
+# - With at least 60% on each side, no cut is possible.
+SLIVER = {
+    "churned": [1] + [0] * 19,
+    "x": list(range(1, 21)),
+}
+
+
+def splits(rows):
+    """A best single splits table from (feature, threshold, n_below,
+    target_rate_below, n_above, target_rate_above, rate_gap, n_missing) rows."""
+    table = pd.DataFrame(
+        rows,
+        columns=[
+            "feature",
+            "threshold",
+            "n_below",
+            "target_rate_below",
+            "n_above",
+            "target_rate_above",
+            "rate_gap",
+            "n_missing",
+        ],
+    )
+    return table.astype(
+        {
+            "threshold": "float64",
+            "n_below": "float64",
+            "target_rate_below": "float64",
+            "n_above": "float64",
+            "target_rate_above": "float64",
+            "rate_gap": "float64",
+            "n_missing": "int64",
+        }
+    )
+
+
+def splits_splits():
+    """SPLITS split against churned, worked by hand above."""
+    return splits(
+        [
+            ("calls", 2.5, 4, 0.0, 4, 1.0, 1.0, 2),
+            ("tenure", 5.5, 5, 0.8, 5, 0.0, 0.8, 0),
+            ("flat", NAN, NAN, NAN, NAN, NAN, NAN, 0),
+        ]
+    )
