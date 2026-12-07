@@ -1,4 +1,4 @@
-"""Tests for top_correlations and plot_correlation_heatmap in pandas_eda."""
+"""Tests for the correlation and association functions in pandas_eda."""
 
 import matplotlib.pyplot as plt
 import pandas as pd
