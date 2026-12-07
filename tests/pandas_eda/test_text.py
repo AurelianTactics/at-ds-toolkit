@@ -6,9 +6,12 @@ import pytest
 from at_ds_toolkit.eda import pandas_eda
 from data.text import (
     COLOURS,
+    MONEY_WORDS,
+    NETWORK_WORDS,
     PETS,
     REVIEWS,
     THIRDS,
+    TOPICS,
     colours_tfidf,
     ngram_table,
     pets_tfidf,
@@ -195,3 +198,105 @@ def test_top_tfidf_displays_the_table_rounded_to_3_decimals(every_column_printed
 
     out = capsys.readouterr().out
     assert out.strip() == pets_tfidf_display().to_string().strip()
+
+
+# --- nmf_topics --------------------------------------------------------------
+
+
+def topic_with(table, ngram):
+    """Return the one row of an nmf_topics table whose n-grams include ngram."""
+    rows = table[table["ngrams"].str.split(", ").apply(lambda ngrams: ngram in ngrams)]
+    assert len(rows) == 1
+    return rows.iloc[0]
+
+
+def test_nmf_topics_finds_two_groups_that_share_no_words():
+    table = pandas_eda.nmf_topics(pd.DataFrame(TOPICS), ["note"], n_topics=2)
+
+    assert table.columns.tolist() == ["column", "topic", "ngrams", "n_rows", "pct_rows"]
+    assert table.index.tolist() == [0, 1]
+    assert table["column"].tolist() == ["note", "note"]
+    assert table["topic"].tolist() == [1, 2]
+    money = topic_with(table, "price")
+    network = topic_with(table, "outage")
+    assert set(money["ngrams"].split(", ")) == MONEY_WORDS
+    assert set(network["ngrams"].split(", ")) == NETWORK_WORDS
+    assert (money["n_rows"], money["pct_rows"]) == (6, pytest.approx(50.0))
+    assert (network["n_rows"], network["pct_rows"]) == (4, pytest.approx(100 * 4 / 12))
+
+
+def test_nmf_topics_rows_with_no_weight_on_any_topic_belong_to_none():
+    # 12 non-missing rows, but "the" and "lonely" have no n-gram kept.
+    table = pandas_eda.nmf_topics(pd.DataFrame(TOPICS), ["note"], n_topics=2)
+
+    assert table["n_rows"].sum() == 10
+
+
+def test_nmf_topics_gives_the_same_table_on_a_second_run():
+    first = pandas_eda.nmf_topics(pd.DataFrame(TOPICS), ["note"], n_topics=3)
+
+    second = pandas_eda.nmf_topics(pd.DataFrame(TOPICS), ["note"], n_topics=3)
+
+    pd.testing.assert_frame_equal(first, second)
+
+
+def test_nmf_topics_lists_the_strongest_ngrams_first_and_keeps_the_top_n():
+    # "price" is in all 6 money rows, "refund" in 4 and "charge" in 2.
+    table = pandas_eda.nmf_topics(pd.DataFrame(TOPICS), ["note"], n_topics=2, top_n=2)
+
+    assert topic_with(table, "price")["ngrams"] == "price, refund"
+
+
+def test_nmf_topics_with_n_2_gives_topics_of_word_pairs():
+    # Pairs in 2 rows or more: "price refund" (rows 1, 2, 5), "outage network" (7, 10), "network signal" (8, 10).
+    table = pandas_eda.nmf_topics(pd.DataFrame(TOPICS), ["note"], n_topics=2, n=2)
+
+    pairs = {pair for ngrams in table["ngrams"] for pair in ngrams.split(", ")}
+    assert pairs == {"price refund", "outage network", "network signal"}
+
+
+def test_nmf_topics_puts_several_columns_in_one_table():
+    df = pd.DataFrame(TOPICS).assign(again=lambda df: df["note"])
+
+    table = pandas_eda.nmf_topics(df, ["note", "again"], n_topics=2)
+
+    assert table.index.tolist() == [0, 1, 2, 3]
+    assert table["column"].tolist() == ["note", "note", "again", "again"]
+    assert table["topic"].tolist() == [1, 2, 1, 2]
+
+
+def test_nmf_topics_column_with_fewer_rows_than_topics_raises():
+    # 12 non-missing rows.
+    with pytest.raises(ValueError, match="'note' has too few rows or n-grams for 13 topics"):
+        pandas_eda.nmf_topics(pd.DataFrame(TOPICS), ["note"], n_topics=13)
+
+
+def test_nmf_topics_column_with_fewer_ngrams_than_topics_raises():
+    # 6 words are kept: "lonely" is in 1 row only.
+    with pytest.raises(ValueError, match="'note' has too few rows or n-grams for 7 topics"):
+        pandas_eda.nmf_topics(pd.DataFrame(TOPICS), ["note"], n_topics=7)
+
+
+def test_nmf_topics_all_missing_column_raises():
+    df = pd.DataFrame({"note": [None] * 3})
+
+    with pytest.raises(ValueError, match="'note' has too few rows or n-grams"):
+        pandas_eda.nmf_topics(df, ["note"], n_topics=1)
+
+
+def test_nmf_topics_unknown_column_raises():
+    with pytest.raises(ValueError, match="'nots'"):
+        pandas_eda.nmf_topics(pd.DataFrame(TOPICS), ["note", "nots"], n_topics=2)
+
+
+def test_nmf_topics_column_that_does_not_hold_strings_raises():
+    with pytest.raises(ValueError, match="'score' is not a text column"):
+        pandas_eda.nmf_topics(pd.DataFrame(TOPICS), ["note", "score"], n_topics=2)
+
+
+def test_nmf_topics_displays_the_table_rounded_to_3_decimals(every_column_printed, capsys):
+    pandas_eda.nmf_topics(pd.DataFrame(TOPICS), ["note"], n_topics=2)
+
+    out = capsys.readouterr().out
+    assert "33.333" in out
+    assert "33.3333" not in out

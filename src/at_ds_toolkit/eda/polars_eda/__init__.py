@@ -22,7 +22,7 @@ from .target import (
     rank_features,
 )
 from .text import text_length_summary
-from .text import top_ngrams, top_tfidf
+from .text import nmf_topics, top_ngrams, top_tfidf
 
 __all__ = [
     "screen_pii",
@@ -47,4 +47,5 @@ __all__ = [
     "text_length_summary",
     "top_ngrams",
     "top_tfidf",
+    "nmf_topics",
 ]
