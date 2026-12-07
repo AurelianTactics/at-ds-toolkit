@@ -85,3 +85,21 @@ RANK_GAPS = {
     "a": [1.0, 2.0, 3.0, 4.0, 5.0, NAN],
     "b": [10, 20, None, 30, 50, 60],
 }
+
+
+# --- heatmap order -------------------------------------------------------------
+
+# "a" and "c" go together, with "zigzag" between them in dataset order.
+# a deviates from 3.5 by -2.5 -1.5 -0.5 0.5 1.5 2.5 (squares sum to 17.5)
+# and c by -2.5 -1.5 -0.5 0.5 2.5 1.5 (the same, last two swapped). The
+# products sum to 6.25 + 2.25 + 0.25 + 0.25 + 3.75 + 3.75 = 16.5, so a, c
+# is 16.5 / 17.5, about 0.943. zigzag deviates from 1.5 by
+# 0.5 -0.5 0.5 -0.5 0.5 -0.5 (squares sum to 1.5): with a the products sum
+# to -1.5, so -1.5 / sqrt(17.5 * 1.5), about -0.293; with c they sum to
+# -0.5, so about -0.098. Ordered by 1 minus the absolute correlation, a and
+# c are closest and sit side by side; zigzag goes at one end.
+TOGETHER = {
+    "a": [1, 2, 3, 4, 5, 6],
+    "zigzag": [2, 1, 2, 1, 2, 1],
+    "c": [1, 2, 3, 4, 6, 5],
+}

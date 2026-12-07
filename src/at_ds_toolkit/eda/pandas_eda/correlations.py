@@ -4,6 +4,8 @@ import matplotlib.pyplot as plt
 import pandas as pd
 import seaborn as sns
 from IPython.display import display
+from scipy.cluster.hierarchy import leaves_list, linkage
+from scipy.spatial.distance import squareform
 
 from ._helpers import _display_form, _numeric_columns
 
@@ -37,32 +39,65 @@ def top_correlations(df: pd.DataFrame, n: int = 10, method: str = "pearson") -> 
     return ranked
 
 
-def plot_correlation_heatmap(df: pd.DataFrame) -> None:
+def plot_correlation_heatmap(
+    df: pd.DataFrame, method: str = "pearson", cluster: bool = True
+) -> None:
     """Draw a heatmap of the correlations between numeric columns, each pair once.
 
     Shows the lower triangle only, annotated, on a fixed colour scale from
-    -1 to 1. The values are the ones ``top_correlations`` ranks: Pearson,
-    from the rows where both values are present. Constant columns are left
-    out; a pair whose correlation is undefined is a blank cell. With nothing
-    to plot, prints a one-line message and draws nothing.
+    -1 to 1, titled with the method ("Pearson correlation" or "Spearman
+    correlation"). The values are the ones ``top_correlations`` ranks with
+    the same ``method``; any other method raises a ValueError. Constant
+    columns are left out; a pair whose correlation is undefined is a blank
+    cell. With nothing to plot, prints a one-line message and draws nothing.
+
+    With ``cluster=True`` the columns are ordered so that columns that go
+    together sit side by side, and a group of redundant columns shows as a
+    block: scipy's hierarchical clustering with average linkage, on 1 minus
+    the absolute correlation (an undefined pair counts as no correlation).
+    With ``cluster=False`` they are in dataset order. The values drawn are
+    the same either way.
 
     Returns nothing.
     """
-    pairs = _correlation_pairs(df, "pearson")
+    pairs = _correlation_pairs(df, method)
     if pairs.empty:
         print("No pair of numeric columns has a correlation to plot.")
         return
     used = set(pairs["column_a"]) | set(pairs["column_b"])
     names = [name for name in df.columns if name in used]
+    if cluster:
+        names = _clustered_order(pairs, names)
+    position = {name: i for i, name in enumerate(names)}
     # Rows from the second column on, columns up to the second to last:
-    # each pair's cell sits on or below the diagonal.
+    # each pair's cell sits below the diagonal, in the row of whichever of
+    # its two columns comes later.
     matrix = pd.DataFrame(float("nan"), index=names[1:], columns=names[:-1])
     for column_a, column_b, correlation in pairs.itertuples(index=False):
-        matrix.loc[column_b, column_a] = correlation
+        first, last = sorted([column_a, column_b], key=position.get)
+        matrix.loc[last, first] = correlation
 
     plt.figure(figsize=(8, 6))
     sns.heatmap(matrix, vmin=-1, vmax=1, center=0, cmap="vlag", annot=True, fmt=".2f")
-    plt.title("Pearson correlation")
+    plt.title(f"{method.capitalize()} correlation")
+
+
+def _clustered_order(pairs: pd.DataFrame, names: list[str]) -> list[str]:
+    """``names`` reordered so that columns that go together sit side by side.
+
+    The order of the leaves of scipy's hierarchical clustering with average
+    linkage, where the distance between two columns is 1 minus the absolute
+    value of their correlation in ``pairs``. A pair missing from ``pairs``
+    (undefined) is at distance 1, as if not correlated at all.
+    """
+    distance = pd.DataFrame(1.0, index=names, columns=names)
+    for column_a, column_b, correlation in pairs.itertuples(index=False):
+        distance.loc[column_a, column_b] = 1 - abs(correlation)
+        distance.loc[column_b, column_a] = 1 - abs(correlation)
+    for name in names:
+        distance.loc[name, name] = 0.0
+    tree = linkage(squareform(distance.to_numpy()), method="average")
+    return [names[i] for i in leaves_list(tree)]
 
 
 def _correlation_pairs(df: pd.DataFrame, method: str) -> pd.DataFrame:

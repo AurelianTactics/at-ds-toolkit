@@ -20,7 +20,7 @@ import polars as pl  # noqa: E402
 import pytest  # noqa: E402
 
 from data import correlations, dates, missing, summaries, target, text  # noqa: E402
-from data.correlations import CURVED, GAPS, RANK_GAPS, RANKED, TIES  # noqa: E402
+from data.correlations import CURVED, GAPS, RANK_GAPS, RANKED, TIES, TOGETHER  # noqa: E402
 from data.dates import NO_SIGNUPS, SIGNUP_TEXT, SIGNUP_TIMES, SIGNUPS  # noqa: E402
 from data.distributions import JOBS, WIDE  # noqa: E402
 from data.missing import SENTINELS  # noqa: E402
@@ -487,6 +487,40 @@ def rank_gaps_pd():
 @pytest.fixture
 def rank_gaps_pl():
     return pl.DataFrame(RANK_GAPS)
+
+
+@pytest.fixture
+def together_pd():
+    return pd.DataFrame(TOGETHER)
+
+
+@pytest.fixture
+def together_pl():
+    return pl.DataFrame(TOGETHER)
+
+
+@pytest.fixture
+def heatmap_order():
+    """The column order of the correlation heatmap just drawn.
+
+    The heatmap shows the lower triangle: its columns are the order without
+    its last column, and its rows the order without its first.
+    """
+
+    def drawn_order():
+        ax = plt.gcf().axes[0]
+        columns = [label.get_text() for label in ax.get_xticklabels()]
+        rows = [label.get_text() for label in ax.get_yticklabels()]
+        assert rows[:-1] == columns[1:]
+        return columns + rows[-1:]
+
+    return drawn_order
+
+
+@pytest.fixture
+def heatmap_values():
+    """The annotated values of the correlation heatmap just drawn, sorted."""
+    return lambda: sorted(text.get_text() for text in plt.gcf().axes[0].texts)
 
 
 # --- distributions -----------------------------------------------------------

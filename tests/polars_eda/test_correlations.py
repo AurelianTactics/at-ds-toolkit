@@ -193,11 +193,70 @@ def test_top_correlations_with_an_unknown_method_raises_naming_it(ranked_pl):
 # --- plot_correlation_heatmap -------------------------------------------------
 
 
+@pytest.mark.parametrize("cluster", [True, False])
+@pytest.mark.parametrize("method", ["pearson", "spearman"])
 @pytest.mark.parametrize("frame", ["ranked_pl", "gaps_pl", "people_pl", "numbers_pl"])
-def test_plot_correlation_heatmap_draws_and_returns_nothing(frame, request):
+def test_plot_correlation_heatmap_draws_and_returns_nothing(frame, method, cluster, request):
     df = request.getfixturevalue(frame)
 
-    assert polars_eda.plot_correlation_heatmap(df) is None
+    assert polars_eda.plot_correlation_heatmap(df, method=method, cluster=cluster) is None
+
+
+@pytest.mark.parametrize("method", ["pearson", "spearman"])
+def test_plot_correlation_heatmap_title_names_the_method(ranked_pl, method):
+    polars_eda.plot_correlation_heatmap(ranked_pl, method=method)
+
+    assert plt.gcf().axes[0].get_title() == f"{method.capitalize()} correlation"
+
+
+def test_plot_correlation_heatmap_with_an_unknown_method_raises_naming_it(ranked_pl):
+    with pytest.raises(ValueError, match="kendall"):
+        polars_eda.plot_correlation_heatmap(ranked_pl, method="kendall")
+
+
+def test_plot_correlation_heatmap_puts_columns_that_go_together_side_by_side(
+    together_pl, heatmap_order
+):
+    polars_eda.plot_correlation_heatmap(together_pl)
+
+    order = heatmap_order()
+    assert sorted(order) == ["a", "c", "zigzag"]
+    assert abs(order.index("a") - order.index("c")) == 1
+
+
+def test_plot_correlation_heatmap_without_cluster_keeps_dataset_order(together_pl, heatmap_order):
+    polars_eda.plot_correlation_heatmap(together_pl, cluster=False)
+
+    assert heatmap_order() == ["a", "zigzag", "c"]
+
+
+def test_plot_correlation_heatmap_draws_the_same_values_in_either_order(
+    together_pl, heatmap_values
+):
+    polars_eda.plot_correlation_heatmap(together_pl, cluster=False)
+    in_dataset_order = heatmap_values()
+    polars_eda.plot_correlation_heatmap(together_pl, cluster=True)
+
+    # -0.293, -0.098 and 0.943 (see data/correlations.py), each pair once.
+    assert heatmap_values() == in_dataset_order == ["-0.10", "-0.29", "0.94"]
+
+
+def test_plot_correlation_heatmap_orders_columns_with_an_undefined_pair(heatmap_order):
+    # "early" and "late" share only row 2, so their correlation is undefined.
+    df = pl.DataFrame({"early": [1, 2, 3, None], "late": [None, None, 5, 4], "x": [1, 2, 3, 4]})
+
+    polars_eda.plot_correlation_heatmap(df)
+
+    assert sorted(heatmap_order()) == ["early", "late", "x"]
+
+
+def test_plot_correlation_heatmap_puts_tenure_months_beside_tenure_years_in_the_demo_data(
+    churn_pl, heatmap_order
+):
+    polars_eda.plot_correlation_heatmap(churn_pl)
+
+    order = heatmap_order()
+    assert abs(order.index("tenure_months") - order.index("tenure_years")) == 1
 
 
 @pytest.mark.parametrize(
