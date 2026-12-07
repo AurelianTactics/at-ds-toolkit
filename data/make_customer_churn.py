@@ -47,6 +47,10 @@ generator for the same reason:
   customers are not in.
 - ``tenure_years``: ``tenure_months`` divided by 12, rounded to one
   decimal, so it nearly copies ``tenure_months``.
+- ``channel`` (web or store) and ``offer`` (discount or bundle): churn is
+  low where a discount meets the web or a bundle meets the store, and high
+  in the other two cells. Each says little about churn alone and a lot
+  together.
 
 Missing values are written as empty fields.
 """
@@ -319,10 +323,30 @@ def devices(rng: np.random.Generator, n: int) -> tuple[list[str | None], list[st
     return oses, versions
 
 
+def channels_and_offers(rng: np.random.Generator, churned: list[int]) -> tuple[list[str], list[str]]:
+    """Make one channel (web or store) and one offer (discount or bundle) per customer.
+
+    The channel is web or store with even chances. The offer is then picked
+    so that the customer lands in a high-churn cell (a bundle on the web, a
+    discount in the store) with chance 0.85 if churned and 0.35 if not. A
+    high-churn cell is as likely as a low one on either channel, so each
+    offer is too, for churned customers and the rest alike: alone, neither
+    column says much about churn; together, they say a lot.
+    """
+    channels = [str(value) for value in rng.choice(["web", "store"], len(churned))]
+    high_churn_cell = rng.random(len(churned)) < np.where(np.array(churned) == 1, 0.85, 0.35)
+    offers = [
+        ("bundle" if high else "discount") if channel == "web" else ("discount" if high else "bundle")
+        for channel, high in zip(channels, high_churn_cell)
+    ]
+    return channels, offers
+
+
 def with_eda_v5_columns(rng: np.random.Generator, rows: list[dict]) -> list[dict]:
     """Return rows with the columns added for EDA v5 last, drawn from rng."""
     scores = exit_survey_scores(rng, [row["churned"] for row in rows])
     oses, versions = devices(rng, len(rows))
+    channels, offers = channels_and_offers(rng, [row["churned"] for row in rows])
     return [
         {
             **row,
@@ -330,8 +354,10 @@ def with_eda_v5_columns(rng: np.random.Generator, rows: list[dict]) -> list[dict
             "device_os": os_,
             "app_version": version,
             "tenure_years": round(row["tenure_months"] / 12, 1),
+            "channel": channel,
+            "offer": offer,
         }
-        for row, score, os_, version in zip(rows, scores, oses, versions)
+        for row, score, os_, version, channel, offer in zip(rows, scores, oses, versions, channels, offers)
     ]
 
 

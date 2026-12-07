@@ -77,6 +77,7 @@ def test_the_columns_added_later_come_last_in_the_order_they_were_added(churn_pd
     added = [
         "customer_id", "referral_source", "support_note",
         "exit_survey_score", "device_os", "app_version", "tenure_years",
+        "channel", "offer",
     ]
 
     assert list(churn_pd.columns[-len(added):]) == added
@@ -250,3 +251,26 @@ def test_tenure_years_is_tenure_months_over_12_to_one_decimal(churn_pd, churn_pl
     assert churn_pl.schema["tenure_years"] == pl.Float64
     # So the two nearly copy each other: a strongly correlated pair.
     assert months.corr(churn_pd["tenure_years"]) > 0.99
+
+
+def test_channel_and_offer_each_have_two_levels_and_no_missing_values(churn_pd, churn_pl):
+    assert set(churn_pd["channel"]) == {"web", "store"}
+    assert set(churn_pd["offer"]) == {"discount", "bundle"}
+    assert churn_pl.schema["channel"] == pl.String
+    assert churn_pl.schema["offer"] == pl.String
+
+
+def test_channel_and_offer_say_little_alone(churn_pd):
+    ranked = pandas_eda.rank_features(churn_pd, "churned", columns=["channel", "offer"])
+
+    assert (ranked["cramers_v"] < 0.05).all()
+
+
+def test_channel_and_offer_say_a_lot_together(churn_pd):
+    rates = churn_pd.groupby(["channel", "offer"])["churned"].mean()
+    low = [rates["web", "discount"], rates["store", "bundle"]]
+    high = [rates["web", "bundle"], rates["store", "discount"]]
+
+    # A discount on the web or a bundle in the store keeps customers; the other two cells lose them.
+    assert max(low) < min(high)
+    assert rates.max() - rates.min() >= 0.30
