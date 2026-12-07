@@ -13,6 +13,10 @@ A link to the function's catalogue entry closes the four parts. Anything after i
 
 Entries for the other topic modules are still to be written.
 
+## [`pii`](pii.md)
+
+- [`screen_pii`](pii.md#screen_pii): hiding the PII columns, and the PII the screen cannot find.
+
 ## [`overview`](overview.md)
 
 - [`overview`](overview.md#overview): reading the first look at a dataset, and what it cannot see.
@@ -21,6 +25,14 @@ Entries for the other topic modules are still to be written.
 ## [`missing`](missing.md)
 
 - [`missing_summary`](missing.md#missing_summary): finding sentinels, and why missing values are rarely random.
+
+## [`summaries`](summaries.md)
+
+- [`numeric_summary`](summaries.md#numeric_summary): spotting sentinels, constant columns and skew in the statistics.
+- [`categorical_summary`](summaries.md#categorical_summary): spotting constant columns, keys and too many levels.
+- [`level_counts`](summaries.md#level_counts): reading what each column really holds, and what `(other)` hides.
+- [`cross_table`](summaries.md#cross_table): what a cell means for each choice of `percent`.
+- [`similar_levels`](summaries.md#similar_levels): finding one level written several ways, and the spellings it misses.
 
 ## [`correlations`](correlations.md)
 

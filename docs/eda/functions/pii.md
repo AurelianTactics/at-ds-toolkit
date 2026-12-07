@@ -19,3 +19,5 @@ A column looks like PII when its name, lowercased, contains `name`, `email`, `ph
 When no other column looks like PII it prints `No other column looks like PII.` `screen_pii(df, [])` changes nothing and only prints the suggestions.
 
 Shows no table. The polars version prints the same lines and returns a polars DataFrame, to pass to the other polars functions.
+
+How to read it: [`screen_pii` in the reading guide](../guide/pii.md#screen_pii).

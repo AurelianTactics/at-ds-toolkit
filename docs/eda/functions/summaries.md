@@ -10,6 +10,8 @@ numeric_summary(df, percentiles=None)
 
 Shows (in display form, starting with a `column` column, with `count` as a whole number) and returns one row per numeric column (integer or float), indexed by column name: the `describe` statistics with the chosen percentiles (fractions, default `[0.25, 0.5, 0.75]`), plus `n_zeros` and `n_unique`.
 
+How to read it: [`numeric_summary` in the reading guide](../guide/summaries.md#numeric_summary).
+
 ## `categorical_summary`
 
 ```python
@@ -17,6 +19,8 @@ categorical_summary(df)
 ```
 
 Shows (in display form, starting with a `column` column) and returns one row per categorical column (string, category, boolean), indexed by column name: `n_unique` distinct non-missing values, the most frequent value `top` (ties go to the value that sorts first as text, whatever the declared order of the categories) and `top_pct`, its percent of all rows.
+
+How to read it: [`categorical_summary` in the reading guide](../guide/summaries.md#categorical_summary).
 
 ## `level_counts`
 
@@ -29,6 +33,8 @@ Shows (in display form: rounded, with no index column added) and returns, for ev
 One long table with a plain 0..n index: `column`, `level` (text; -0.0 reads as 0.0), `n` and `pct` (percent of all rows, so each column's adds up to 100).
 
 An unknown column raises `ValueError`.
+
+How to read it: [`level_counts` in the reading guide](../guide/summaries.md#level_counts).
 
 ## `cross_table`
 
@@ -44,6 +50,8 @@ Each cell is the percent (0 to 100) of its row (`percent="row"`), of its column 
 
 An unknown column, a date column, the same column twice or an unknown `percent` raises `ValueError`.
 
+How to read it: [`cross_table` in the reading guide](../guide/summaries.md#cross_table).
+
 ## `similar_levels`
 
 ```python
@@ -57,3 +65,5 @@ One long table with a plain 0..n index: `column`, `shared_form`, `level` (text) 
 When nothing is found it prints `No column has similar levels.` and returns the empty table. Only reports: `df` is not changed.
 
 A named column that is unknown or not categorical raises `ValueError`.
+
+How to read it: [`similar_levels` in the reading guide](../guide/summaries.md#similar_levels).
