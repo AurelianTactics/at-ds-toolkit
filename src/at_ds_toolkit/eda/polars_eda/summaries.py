@@ -9,6 +9,7 @@ from ._helpers import (
     MISSING,
     OTHER,
     _categorical_columns,
+    _check_columns,
     _check_columns_exist,
     _display_form,
     _missing_values_as_in_pandas,
@@ -192,3 +193,76 @@ def _levels_of_column(column: pl.Series, top_n: int, n_rows: int) -> list[tuple]
     if n_missing > 0:
         levels.append((MISSING, n_missing))
     return [(name, level, n, n / n_rows * 100) for level, n in levels]
+
+
+def similar_levels(df: pl.DataFrame, columns: list[str] | None = None) -> pd.DataFrame:
+    """Display and return the levels of categorical columns that are the same thing written differently.
+
+    The table is a pandas DataFrame. Every categorical column (string, category, boolean), in column order,
+    or only the named ``columns``, in the order given. A named column that
+    is not in df, or is not categorical, raises a ValueError naming it.
+
+    A level's shared form is its text lowercased, with every run of
+    characters that are not letters or digits made one space, and spaces at
+    the ends removed: "Web Search", "web-search" and "WEB_SEARCH " all have
+    the shared form "web search", but "E-mail" ("e mail") and "email" do
+    not. Only levels whose shared form is shared with another level of the
+    same column are listed. Missing values are not a level here.
+
+    The table is long, one row per level, with a plain 0..n index:
+    ``column``, ``shared_form``, ``level`` (the value as text, as pandas
+    writes it, so a boolean reads "True") and ``n`` (the rows at the level).
+    Within a column, the groups of levels that share a form come by their
+    total rows, most first (ties go to the shared form that sorts first as
+    text), and within a group the levels come by ``n``, most first (ties go
+    to the level that sorts first as text).
+
+    Displays the table, or prints ``No column has similar levels.`` when it
+    is empty; returns it either way. df itself is not changed.
+    """
+    categorical = _categorical_columns(df)
+    if columns is None:
+        columns = categorical
+    _check_columns(df, columns, categorical, "categorical")
+    rows = []
+    for name in columns:
+        rows += _similar_levels_of_column(df[name])
+    table = pd.DataFrame(rows, columns=["column", "shared_form", "level", "n"])
+    table = table.astype({"column": "object", "shared_form": "object", "level": "object", "n": "int64"})
+    if table.empty:
+        print("No column has similar levels.")
+    else:
+        display(table)
+    return table
+
+
+def _similar_levels_of_column(column: pl.Series) -> list[tuple]:
+    """One column's (column, shared_form, level, n) rows of the similar_levels table, in order.
+
+    The rows are named by column.name. See similar_levels for the shared
+    form, which levels are kept and their order.
+    """
+    counts = column.drop_nulls().rename("value").value_counts()
+    levels = pl.DataFrame(
+        {
+            # Python's str writes each value as pandas does (True, not polars' "true").
+            "level": [str(value) for value in counts["value"].to_list()],
+            "n": counts["count"].to_list(),
+        },
+        schema={"level": pl.String, "n": pl.Int64},
+    )
+    # Lowercase, make each run of non-letters and non-digits ([\W_]) one space, strip the ends.
+    shared_form = pl.col("level").str.to_lowercase().str.replace_all(r"[\W_]+", " ").str.strip_chars(" ")
+    levels = (
+        levels.with_columns(shared_form=shared_form)
+        .with_columns(
+            n_levels=pl.len().over("shared_form"),
+            group_n=pl.col("n").sum().over("shared_form"),
+        )
+        .filter(pl.col("n_levels") > 1)
+        .sort(["group_n", "shared_form", "n", "level"], descending=[True, False, True, False])
+    )
+    return [
+        (column.name, form, level, n)
+        for form, level, n in levels.select("shared_form", "level", "n").iter_rows()
+    ]
