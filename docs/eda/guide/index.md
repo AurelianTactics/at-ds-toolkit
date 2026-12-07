@@ -45,6 +45,7 @@ A link to the function's catalogue entry closes the four parts. Anything after i
 ## [`dates`](dates.md)
 
 - [`plot_counts_over_time`](dates.md#plot_counts_over_time): reading gaps, spikes and trends, and how the period changes them.
+- [`plot_target_rate_over_time`](dates.md#plot_target_rate_over_time): reading a trend, a step or a late drop in the target rate, and when to validate by time.
 
 ## [`target`](target.md)
 
