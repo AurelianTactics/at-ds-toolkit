@@ -49,7 +49,7 @@ def _best_split(known: pd.DataFrame, target: str, name: str, min_rows_pct: float
         return no_split
     tree = DecisionTreeClassifier(max_depth=1, min_samples_leaf=min_rows_pct / 100)
     tree.fit(present[[name]], present[target])
-    # A tree with one node found no cut: a single value, or too few rows.
+    # A tree with one node found no cut: a single value, too few rows, or one class.
     if tree.tree_.node_count == 1:
         return no_split
     threshold = float(tree.tree_.threshold[0])
@@ -100,9 +100,9 @@ def best_single_splits(
     - ``n_missing``: the rows where the feature is missing, left out of
       the cut
 
-    A feature with a single value, or too few rows to give each side its
-    share, has no cut: every value but ``feature`` and ``n_missing`` is
-    missing. Rows are ordered by ``rate_gap``, largest first, ties in
+    A feature with a single value, too few rows to give each side its
+    share, or values in the rows of one class only, has no cut: every
+    value but ``feature`` and ``n_missing`` is missing. Rows are ordered by ``rate_gap``, largest first, ties in
     column order, features with no cut last. Displays the table rounded to
     3 decimals; returns it at full precision.
     """

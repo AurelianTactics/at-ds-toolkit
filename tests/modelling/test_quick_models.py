@@ -106,3 +106,15 @@ def test_best_single_splits_says_a_model_needs_both_classes(splits_pd, churned):
 def test_best_single_splits_names_a_column_it_cannot_use(splits_pd, target, columns, message):
     with pytest.raises(ValueError, match=message):
         modelling.best_single_splits(splits_pd, target, columns=columns)
+
+
+def test_best_single_splits_leaves_a_feature_present_in_one_class_only_uncut(splits_pd, splits):
+    # survey is present only in the 4 churned rows: they hold one class, so
+    # no cut separates anything. The 6 other known rows are missing.
+    survey = [5, 4, 3, None, 2, None, None, None, None, None, 1]
+    df = splits_pd.assign(survey=survey)
+
+    table = modelling.best_single_splits(df, "churned", columns=["survey"])
+
+    nan = float("nan")
+    pd.testing.assert_frame_equal(table, splits([("survey", nan, nan, nan, nan, nan, nan, 6)]))
