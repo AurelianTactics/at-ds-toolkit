@@ -24,7 +24,18 @@ from data.correlations import GAPS, RANKED  # noqa: E402
 from data.distributions import JOBS, WIDE  # noqa: E402
 from data.missing import SENTINELS  # noqa: E402
 from data.overview import PEOPLE  # noqa: E402
-from data.pii import CUSTOMERS  # noqa: E402
+from data.pii import (  # noqa: E402
+    ALL_MISSING,
+    BOTH_REASONS,
+    CONTACTS,
+    CUSTOMERS,
+    LOOKALIKE_VALUES,
+    NAMES,
+    NOTHING_TO_SUGGEST,
+    PLAIN_WORDS,
+    SCORES,
+    WORDS_THEN_EMAILS,
+)
 from data.summaries import LEVELS, NUMBERS, PASSENGERS, SIZE_ORDER, SIZES  # noqa: E402
 from data.target import AWKWARD, BY_TARGET, EMPTY_BUCKET, GAMES, NEGATIVE_ZERO, RATES, SEGMENTS  # noqa: E402
 
@@ -95,6 +106,94 @@ def customers_pd():
 @pytest.fixture
 def customers_pl():
     return pl.DataFrame(CUSTOMERS)
+
+
+@pytest.fixture
+def scores_pd():
+    return pd.DataFrame(SCORES)
+
+
+@pytest.fixture
+def scores_pl():
+    return pl.DataFrame(SCORES)
+
+
+@pytest.fixture
+def all_missing_pd():
+    return pd.DataFrame(ALL_MISSING)
+
+
+@pytest.fixture
+def all_missing_pl():
+    return pl.DataFrame(ALL_MISSING)
+
+
+@pytest.fixture
+def names_pl():
+    """NAMES as a polars Categorical column, "name"."""
+    return pl.DataFrame({"name": pl.Series(NAMES, dtype=pl.Categorical)})
+
+
+@pytest.fixture
+def contacts_pd():
+    return pd.DataFrame(CONTACTS)
+
+
+@pytest.fixture
+def contacts_pl():
+    return pl.DataFrame(CONTACTS)
+
+
+@pytest.fixture
+def both_reasons_pd():
+    return pd.DataFrame(BOTH_REASONS)
+
+
+@pytest.fixture
+def both_reasons_pl():
+    return pl.DataFrame(BOTH_REASONS)
+
+
+@pytest.fixture
+def words_then_emails_pd():
+    return pd.DataFrame(WORDS_THEN_EMAILS)
+
+
+@pytest.fixture
+def words_then_emails_pl():
+    return pl.DataFrame(WORDS_THEN_EMAILS)
+
+
+@pytest.fixture
+def lookalike_values_pd():
+    return pd.DataFrame(LOOKALIKE_VALUES)
+
+
+@pytest.fixture
+def lookalike_values_pl():
+    return pl.DataFrame(LOOKALIKE_VALUES)
+
+
+@pytest.fixture
+def nothing_to_suggest_pd():
+    return pd.DataFrame(NOTHING_TO_SUGGEST)
+
+
+@pytest.fixture
+def nothing_to_suggest_pl():
+    return pl.DataFrame(NOTHING_TO_SUGGEST)
+
+
+@pytest.fixture
+def plain_words_named_pd():
+    """Build a pandas frame of one column of PLAIN_WORDS under the given name."""
+    return lambda name: pd.DataFrame({name: PLAIN_WORDS})
+
+
+@pytest.fixture
+def plain_words_named_pl():
+    """Build a polars frame of one column of PLAIN_WORDS under the given name."""
+    return lambda name: pl.DataFrame({name: PLAIN_WORDS})
 
 
 # --- overview ----------------------------------------------------------------
