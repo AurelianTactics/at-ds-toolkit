@@ -276,6 +276,21 @@ def target_rate_by_segment(
     rounded to 3 decimals; returns it indexed, with its two-level
     columns, at full precision.
     """
+    table = _target_rate_by_segment(df, target, segment, columns, top_n, n_buckets, n_segments)
+    display(_display_form(table))
+    return table
+
+
+def _target_rate_by_segment(
+    df: pl.DataFrame,
+    target: str,
+    segment: str,
+    columns: list[str] | None,
+    top_n: int,
+    n_buckets: int,
+    n_segments: int,
+) -> pd.DataFrame:
+    """Check the arguments and return the table target_rate_by_segment shows, without showing it."""
     df = _missing_values_as_in_pandas(df)
     _check_target(df, target)
     known = _rows_with_known_target(df, target)
@@ -294,11 +309,70 @@ def target_rate_by_segment(
     for level in segments:
         counts = _counts_at_each_level(known[target], feature_levels, segment_levels == level)
         column_groups.append(_n_and_target_rate(counts))
-    table = pd.concat(
+    return pd.concat(
         column_groups, axis=1, keys=[ALL_SEGMENTS] + segments, names=["segment", "statistic"]
     )
-    display(_display_form(table))
-    return table
+
+
+def plot_target_rate_by_segment(
+    df: pl.DataFrame,
+    target: str,
+    segment: str,
+    columns: list[str] | None = None,
+    top_n: int = 10,
+    n_buckets: int = 10,
+    n_segments: int = 5,
+) -> None:
+    """Draw one heatmap per feature of the target rates target_rate_by_segment shows.
+
+    Takes the same arguments as target_rate_by_segment, with the same
+    features, levels, segments and errors, and draws from the table that
+    function returns, so the plot and the table never disagree. The table
+    is counted on all rows, never on a sample, so there is no max_rows.
+
+    One figure per feature, in column order, titled with the feature's
+    name: its rows are the feature's levels, its columns ``(all)`` then the
+    segments. Each cell is annotated with its target rate and its ``n``; a
+    cell with ``n`` 0 is blank. The colours run from 0 to 1, diverging
+    around the overall target rate (the ``(all rows)`` baseline). Each
+    figure is 8 inches wide and grows taller with its number of levels; it
+    is shown and closed before the next is drawn. With no features, prints
+    a one-line message and draws nothing.
+
+    Returns nothing.
+    """
+    table = _target_rate_by_segment(df, target, segment, columns, top_n, n_buckets, n_segments)
+    _draw_target_rate_heatmaps(table, segment)
+
+
+def _draw_target_rate_heatmaps(table: pd.DataFrame, segment: str) -> None:
+    """Draw one heatmap per feature of table, a table made by _target_rate_by_segment."""
+    features = [name for name in table.index.unique("feature") if name != ALL_ROWS]
+    if not features:
+        print("No features to plot.")
+        return
+    baseline = table.loc[(ALL_ROWS, ALL_ROWS), (ALL_SEGMENTS, "target_rate")]
+    for name in features:
+        rates = table.loc[name].xs("target_rate", axis=1, level="statistic")
+        counts = table.loc[name].xs("n", axis=1, level="statistic")
+        labels = rates.map(lambda rate: f"{rate:.2f}") + counts.map(lambda n: f"\nn={n}")
+        fig, ax = plt.subplots(figsize=(8, 1.5 + 0.5 * len(rates)))
+        sns.heatmap(
+            rates,
+            vmin=0,
+            vmax=1,
+            center=baseline,
+            cmap="vlag",
+            annot=labels,
+            fmt="",
+            xticklabels=True,
+            yticklabels=True,
+            ax=ax,
+        )
+        ax.set_title(name)
+        ax.set_xlabel(segment)
+        ax.set_ylabel("")
+        _show_and_close(fig)
 
 
 def _check_target(df: pl.DataFrame, target: str) -> None:
