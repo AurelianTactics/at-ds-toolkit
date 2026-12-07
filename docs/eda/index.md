@@ -7,6 +7,8 @@ Exploratory data analysis of a single tabular dataset. EDA comes as two mirrored
 
 What each function shows and returns, and which topic module it lives in: [the function catalogue](functions/index.md).
 
+How to read what a function shows (what it is, what to look for, how it can mislead, where to read more): [the reading guide](guide/index.md).
+
 ## Rules
 
 - **pandas is the reference.** The owner knows pandas well and polars little, so the pandas version is the one that gets read and checked first.
@@ -65,7 +67,9 @@ tests/parity/test_public_functions.py   both packages' __all__ match, and list e
 tests/test_notebooks.py                 every public function is called in all four notebooks,
                                           which name their text columns and leave them out
 tests/test_docs.py                      every public function has one entry on its topic page and one
-                                          line in the catalogue index, and the docs' links lead to files
+                                          line in the catalogue index; each guide topic page has an entry
+                                          for each function of its topic module, in four parts, listed once
+                                          in the guide index; and the docs' links lead to files
 tests/test_demo_data.py                 the demo CSV is rebuilt exactly by its script, and holds its mess
 tests/data/<topic>.py                   hand-built test data with hand-worked expectations
 tests/conftest.py                       turns the test data into pandas and polars fixtures,
@@ -83,6 +87,10 @@ docs/eda/index.md                       this page
 docs/eda/functions/index.md             the function catalogue: the shared rules, then one line per function
 docs/eda/functions/<topic>.md           one page per topic module: each function's signature and what it
                                           shows and returns
+docs/eda/guide/index.md                 the reading guide: what it is for, the four parts of an entry,
+                                          then one line per function
+docs/eda/guide/<topic>.md               one page per topic module: how to read each function's result
+                                          (so far overview, missing and correlations)
 ```
 
 Each notebook has one section per topic module, in the order above. The settings cell names the text columns in `text_columns` (`support_note` in the demos, `[]` in the blank notebooks). After the PII screen, `no_text_df` is the data without them, and every section but the text section runs on it, so a text column is not summarised or plotted as a categorical column. The settings cell also names the date column for the dates section in `date_column` (`signup_date` in the demos, None in the blank notebooks, where the dates cell then skips itself). It names the key in `key_columns` (`["customer_id"]` in the demos, None in the blank notebooks, where the `duplicate_keys` cell then skips itself).

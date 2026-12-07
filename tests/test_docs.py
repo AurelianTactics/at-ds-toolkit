@@ -9,6 +9,11 @@ A set of pages is a directory beside the EDA index, such as ``functions``
 and one topic page per topic module. On a topic page, an entry starts at a
 second-level heading that is the function's name in backticks and nothing
 else, such as ``## `screen_pii```, and runs to the next second-level heading.
+
+The reading guide (``guide``) is a set of pages too. Its entries have four
+parts, each starting at a line that begins with its bold label, then a link
+to the function's catalogue entry; anything after that link is the owner's
+notes and is not checked.
 """
 
 import re
@@ -36,6 +41,20 @@ TOPIC_MODULES = [
 
 # The sets of pages that hold one entry per public function.
 PAGE_SETS = ["functions"]
+
+# The reading guide is written a few topic pages at a time. Until it covers
+# every topic module and joins PAGE_SETS, the guide checks cover the guide
+# topic pages that exist, in the topic modules' order.
+GUIDE_DIR = EDA_DOCS_DIR / "guide"
+GUIDE_TOPICS = [topic for topic in TOPIC_MODULES if (GUIDE_DIR / f"{topic}.md").is_file()]
+
+# The sets of pages whose index lines are checked: the guide's index lists
+# only the functions the guide has entries for, until the guide joins PAGE_SETS.
+INDEXED_PAGE_SETS = [*PAGE_SETS, "guide"]
+
+# The labels of the four parts of a guide entry, in order.
+GUIDE_PARTS = ["**What it is**", "**What to look for**", "**Traps**", "**Read more**"]
+NO_FURTHER_READING = "No further reading."
 
 ENTRY_HEADING = re.compile(r"^## `(\w+)`$")
 INDEX_LINE = re.compile(r"^- \[`(\w+)`\]\(([^)\s]+)\)")
@@ -65,6 +84,39 @@ def page_lines(page: Path) -> list[str]:
 def entry_names(page: Path) -> list[str]:
     """The function names of the page's entry headings, in page order, repeats kept."""
     return [match.group(1) for line in page_lines(page) if (match := ENTRY_HEADING.match(line))]
+
+
+def entries(page: Path) -> list[tuple[str, list[str]]]:
+    """The (function name, lines) of each entry on the page, in page order.
+
+    An entry's lines run from the line after its heading to the next
+    second-level heading, or to the end of the page.
+    """
+    found = []
+    for line in page_lines(page):
+        if match := ENTRY_HEADING.match(line):
+            found.append((match.group(1), []))
+        elif line.startswith("## "):
+            found.append((None, []))
+        elif found:
+            found[-1][1].append(line)
+    return [(name, lines) for name, lines in found if name is not None]
+
+
+def part_lines(entry_lines: list[str], label: str) -> list[str]:
+    """The lines of one part of a guide entry, from its label to the next part.
+
+    A part starts at the first line that starts with its label, and is empty
+    when there is none. The last part, "Read more", runs to the entry's link
+    to its catalogue entry; what follows that link is the owner's notes.
+    """
+    lines = []
+    for line in entry_lines:
+        if lines and (line.startswith(tuple(GUIDE_PARTS)) or "../functions/" in line):
+            break
+        if lines or line.startswith(label):
+            lines.append(line)
+    return lines
 
 
 def index_links(index_page: Path) -> list[tuple[str, str]]:
@@ -123,7 +175,7 @@ def test_index_lists_every_public_function_once(page_set):
     assert sorted(listed) == sorted(pandas_eda.__all__)
 
 
-@pytest.mark.parametrize("page_set", PAGE_SETS)
+@pytest.mark.parametrize("page_set", INDEXED_PAGE_SETS)
 def test_index_links_each_function_to_its_entry_on_its_topic_page(page_set):
     index_page = EDA_DOCS_DIR / page_set / "index.md"
 
@@ -135,6 +187,45 @@ def test_index_links_each_function_to_its_entry_on_its_topic_page(page_set):
     ]
 
     assert wrong == []
+
+
+@pytest.mark.parametrize("topic", GUIDE_TOPICS)
+def test_guide_topic_page_has_one_entry_per_public_function_of_its_topic_module(topic):
+    names = entry_names(GUIDE_DIR / f"{topic}.md")
+
+    expected = [name for name in pandas_eda.__all__ if topic_module(name) == topic]
+
+    assert sorted(names) == sorted(expected)
+
+
+def test_guide_index_lists_each_function_with_a_guide_entry_once():
+    listed = [name for name, _ in index_links(GUIDE_DIR / "index.md")]
+
+    with_entry = [name for topic in GUIDE_TOPICS for name in entry_names(GUIDE_DIR / f"{topic}.md")]
+
+    assert sorted(listed) == sorted(with_entry)
+
+
+GUIDE_ENTRIES = [
+    (name, lines) for topic in GUIDE_TOPICS for name, lines in entries(GUIDE_DIR / f"{topic}.md")
+]
+
+
+@pytest.mark.parametrize("name, lines", GUIDE_ENTRIES, ids=[name for name, _ in GUIDE_ENTRIES])
+def test_guide_entry_has_the_four_parts_in_order(name, lines):
+    starts = [
+        next((i for i, line in enumerate(lines) if line.startswith(label)), None)
+        for label in GUIDE_PARTS
+    ]
+
+    assert None not in starts and starts == sorted(starts)
+
+
+@pytest.mark.parametrize("name, lines", GUIDE_ENTRIES, ids=[name for name, _ in GUIDE_ENTRIES])
+def test_guide_entry_read_more_holds_a_link_or_no_further_reading(name, lines):
+    read_more = "\n".join(part_lines(lines, "**Read more**"))
+
+    assert MARKDOWN_LINK.search(read_more) or NO_FURTHER_READING in read_more
 
 
 @pytest.mark.parametrize(
