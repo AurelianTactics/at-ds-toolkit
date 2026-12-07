@@ -1,6 +1,8 @@
 """Tests for overview in polars_eda."""
 
+import inspect
 import re
+import warnings
 
 import pandas as pd
 import polars as pl
@@ -9,6 +11,7 @@ from polars.testing import assert_frame_equal
 
 from at_ds_toolkit.eda import polars_eda
 from data.overview import kinds_guessed, orders_by_customer, orders_by_customer_and_day
+from data.overview import NOT_CALLED_ON_DOWNCAST_DATA, TABLE_CALLS_ON_THE_DEMO_DATA
 
 
 def column_line(out, column):
@@ -342,3 +345,59 @@ def test_downcast_on_empty_dataframe_changes_only_the_integer_column(empty_pl, c
     assert capsys.readouterr().out.startswith(
         "Downcast 1 of 5 columns: 1 integer to 32-bit, 0 string to category."
     )
+
+
+# --- downcast changes no summary ---
+
+
+def assert_same_table(after: pd.DataFrame, before: pd.DataFrame) -> None:
+    """Assert that the table from the downcast data is the table from the original.
+
+    A column of the table that holds the data's own values (such as the
+    target's classes) takes its dtype from the data, so it may be 32-bit
+    where it was 64-bit; it is widened back before the two are compared.
+    """
+    widened = after.astype({name: "int64" for name in after.columns if after[name].dtype == "int32"})
+    pd.testing.assert_frame_equal(widened, before)
+
+
+def test_downcast_demo_data_has_columns_of_both_sorts_to_downcast(churn_no_text_pl):
+    result = polars_eda.downcast(churn_no_text_pl)
+
+    assert result["churned"].dtype == pl.Int32
+    assert result["plan"].dtype == pl.Categorical
+
+
+def test_every_function_that_returns_a_table_is_called_on_downcast_data():
+    # screen_pii and downcast return a polars DataFrame, so are named here by hand.
+    returns_a_table = {
+        name
+        for name in polars_eda.__all__
+        if inspect.signature(getattr(polars_eda, name)).return_annotation in (pd.DataFrame, pl.DataFrame)
+        and not getattr(polars_eda, name).__module__.endswith(".text")
+    }
+    called = {name for name, _, _ in TABLE_CALLS_ON_THE_DEMO_DATA}
+
+    assert sorted(returns_a_table - called) == sorted(NOT_CALLED_ON_DOWNCAST_DATA)
+
+
+@pytest.mark.parametrize(
+    ("name", "args", "kwargs"),
+    TABLE_CALLS_ON_THE_DEMO_DATA,
+    ids=[f"{name}-{i}" for i, (name, _, _) in enumerate(TABLE_CALLS_ON_THE_DEMO_DATA)],
+)
+def test_downcast_changes_no_summary_of_the_demo_data(name, args, kwargs, churn_no_text_pl):
+    function = getattr(polars_eda, name)
+    with warnings.catch_warnings(record=True) as warned_before:
+        warnings.simplefilter("always")
+        before = function(churn_no_text_pl, *args, **kwargs)
+    downcast_df = polars_eda.downcast(churn_no_text_pl)
+
+    with warnings.catch_warnings(record=True) as warned_after:
+        warnings.simplefilter("always")
+        after = function(downcast_df, *args, **kwargs)
+
+    assert_same_table(after, before)
+    # Nor does it bring a warning.
+    new_warnings = {str(w.message) for w in warned_after} - {str(w.message) for w in warned_before}
+    assert new_warnings == set()
