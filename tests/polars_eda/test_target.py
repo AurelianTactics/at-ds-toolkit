@@ -4,6 +4,7 @@ import matplotlib.pyplot as plt
 import pandas as pd
 import polars as pl
 import pytest
+import seaborn as sns
 
 from at_ds_toolkit.eda import polars_eda
 
@@ -611,5 +612,247 @@ def test_target_rate_by_segment_shows_negative_zero_as_zero(negative_zero_pl, se
             ("z", "(-2.001, 0.0]", 4, 0.5, 3, 2 / 3, 1, 0.0),
             ("z", "(0.0, 2.0]", 2, 0.5, 0, float("nan"), 2, 0.5),
         ],
+    )
+    pd.testing.assert_frame_equal(table, expected)
+
+
+# --- plot_target_rate_by_segment ---------------------------------------------
+
+
+def test_plot_target_rate_by_segment_shows_one_heatmap_per_feature_in_column_order(
+    segments_pl, shown_figures
+):
+    # Rows are each feature's levels, columns (all) then the segments f and m.
+    # The second panel of each figure is its colour bar.
+    polars_eda.plot_target_rate_by_segment(segments_pl, "y", "sex")
+
+    assert [figure["titles"][0] for figure in shown_figures] == ["deck", "age", "pclass"]
+    assert [figure["xticklabels"][:3] for figure in shown_figures] == [["(all)", "f", "m"]] * 3
+    assert shown_figures[2]["yticklabels"][:3] == ["1", "2", "3"]
+    assert plt.get_fignums() == []
+
+
+def test_plot_target_rate_by_segment_annotates_rate_and_n_and_leaves_cells_with_no_rows_blank(
+    segments_pl, shown_figures
+):
+    # by_sex_table in data/target.py, row by row: pclass 2 has no m rows and
+    # pclass 3 no f rows, so those two cells hold no text.
+    result = polars_eda.plot_target_rate_by_segment(segments_pl, "y", "sex", columns=["pclass"])
+
+    heatmap = shown_figures[0]["panels"][0]
+    assert [text.get_text() for text in heatmap.texts] == [
+        "1.00\nn=4", "1.00\nn=3", "1.00\nn=1",
+        "0.50\nn=2", "0.50\nn=2",
+        "0.00\nn=4", "0.00\nn=4",
+    ]  # fmt: skip
+    assert result is None
+
+
+def test_plot_target_rate_by_segment_figures_are_8_inches_wide_and_grow_with_the_levels(
+    segments_pl, shown_figures
+):
+    # deck has 5 levels, age 10 (9 values, then (missing)), pclass 3.
+    polars_eda.plot_target_rate_by_segment(segments_pl, "y", "sex")
+
+    widths = [figure["size"][0] for figure in shown_figures]
+    deck, age, pclass = [figure["size"][1] for figure in shown_figures]
+    assert widths == [8.0, 8.0, 8.0]
+    assert pclass < deck < age
+
+
+def test_plot_target_rate_by_segment_with_columns_draws_only_those_features_in_that_order(
+    segments_pl, shown_figures
+):
+    polars_eda.plot_target_rate_by_segment(segments_pl, "y", "sex", columns=["pclass", "deck"])
+
+    assert [figure["titles"][0] for figure in shown_figures] == ["pclass", "deck"]
+
+
+@pytest.mark.parametrize(
+    "target, segment, columns, message",
+    [
+        ("pclass", "sex", None, "Target 'pclass' must hold only 0/1 integers or True/False"),
+        ("y", "y", None, "Segment 'y' is the target"),
+        ("y", "cabin", None, "'cabin' is not in the DataFrame"),
+        ("y", "boarded", None, "'boarded' is not a categorical or numeric column"),
+        ("y", "sex", ["pclass", "sex"], "'sex' is the segment, so it cannot be a feature"),
+        ("y", "sex", ["boarded"], "'boarded' is not a categorical or numeric feature"),
+    ],
+)
+def test_plot_target_rate_by_segment_raises_the_errors_of_target_rate_by_segment(
+    segments_pl, shown_figures, target, segment, columns, message
+):
+    with pytest.raises(ValueError, match=message):
+        polars_eda.plot_target_rate_by_segment(segments_pl, target, segment, columns=columns)
+    assert shown_figures == []
+
+
+def test_plot_target_rate_by_segment_with_no_features_prints_a_message_and_draws_nothing(
+    segments_pl, capsys, shown_figures
+):
+    # The datetime boarded is never a feature, and the segment sex is not one.
+    polars_eda.plot_target_rate_by_segment(segments_pl.select("y", "sex", "boarded"), "y", "sex")
+
+    assert capsys.readouterr().out == "No features to plot.\n"
+    assert shown_figures == []
+
+
+def test_plot_target_rate_by_segment_colours_levels_below_and_above_the_baseline_to_each_end_of_the_scale(
+    low_baseline_pl, shown_figures
+):
+    # The baseline is 0.25. Level "a" (rate 0) is closer to it than level "b"
+    # (rate 1), yet each gets its end of the scale: full blue and full red.
+    # The cells, row by row, are a's (all), u, v, then b's.
+    polars_eda.plot_target_rate_by_segment(low_baseline_pl, "y", "s", columns=["f"])
+
+    mesh = shown_figures[0]["panels"][0].collections[0]
+    colours = mesh.cmap(mesh.norm(mesh.get_array().ravel()))
+    vlag = sns.color_palette("vlag", as_cmap=True)
+    assert colours[0] == pytest.approx(vlag(0.0))
+    assert colours[3] == pytest.approx(vlag(1.0))
+    assert mesh.cmap(mesh.norm(0.25)) == pytest.approx(vlag(0.5))
+
+
+@pytest.mark.parametrize("frame", ["no_positives_pl", "all_positives_pl"])
+def test_plot_target_rate_by_segment_with_a_baseline_of_0_or_1_colours_every_cell_neutral(
+    frame, request, shown_figures
+):
+    # Every target is 0, or every target is 1, so every level's rate is the baseline.
+    polars_eda.plot_target_rate_by_segment(request.getfixturevalue(frame), "y", "s")
+
+    assert [figure["titles"][0] for figure in shown_figures] == ["f"]
+    mesh = shown_figures[0]["panels"][0].collections[0]
+    colours = mesh.cmap(mesh.norm(mesh.get_array().ravel()))
+    vlag = sns.color_palette("vlag", as_cmap=True)
+    assert all(colour == pytest.approx(vlag(0.5)) for colour in colours)
+
+
+# --- rank_features -----------------------------------------------------------
+
+
+def test_rank_features_scores_each_feature_on_the_levels_of_target_rate_table(
+    rates_pl, rates_ranking
+):
+    # Cramér's V on the levels rates_table shows for the same data, (missing)
+    # and (other) included; auc for the numeric features only (fare with a
+    # NaN, which counts as missing, and a value below 0.5; sibsp with ties).
+    # Strongest first.
+    # Worked by hand in data/target.py.
+    table = polars_eda.rank_features(rates_pl, "survived", top_n=2, n_buckets=3)
+
+    pd.testing.assert_frame_equal(table, rates_ranking)
+
+
+def test_rank_features_displays_the_table_rounded_to_3_decimals(
+    rates_pl, rates_ranking, rates_ranking_display, capsys
+):
+    table = polars_eda.rank_features(rates_pl, "survived", top_n=2, n_buckets=3)
+
+    assert capsys.readouterr().out.strip() == rates_ranking_display.to_string().strip()
+    pd.testing.assert_frame_equal(table, rates_ranking)
+
+
+def test_rank_features_counts_missing_as_a_level(rates_pl, ranking):
+    # paid is 1.0 on the 5 rows of class 0 and missing (null or NaN) on the
+    # 5 of class 1 (row 10, whose target is missing, is left out). Levels
+    # 1.0 (5 rows, 0 positive) and (missing) (5, 5): chi-square
+    # 4 * (2.5^2/5 + 2.5^2/5) = 10, V = sqrt(10 / 10) = 1. auc is missing:
+    # no positive row has a value.
+    paid = [None, 1.0, float("nan"), None, 1.0, 1.0, float("nan"), 1.0, 1.0, None, 1.0]
+    df = rates_pl.with_columns(paid=pl.Series(paid))
+
+    table = polars_eda.rank_features(df, "survived", columns=["paid"])
+
+    pd.testing.assert_frame_equal(table, ranking([("paid", 2, 1.0, float("nan"))]))
+
+
+def test_rank_features_scores_single_level_features_0_and_keeps_column_order_on_ties(
+    rates_pl, ranking
+):
+    # Each of these has one level, so scores 0; the order given is kept.
+    # seats is 7 in both classes, all ties: auc 0.5. weight has no values: auc missing.
+    df = rates_pl.with_columns(
+        country=pl.lit("UK"), seats=pl.lit(7), cabin=pl.lit(None), weight=pl.lit(float("nan"))
+    )
+
+    table = polars_eda.rank_features(
+        df, "survived", columns=["seats", "country", "weight", "cabin"]
+    )
+
+    expected = ranking(
+        [
+            ("seats", 1, 0.0, 0.5),
+            ("country", 1, 0.0, float("nan")),
+            ("weight", 1, 0.0, float("nan")),
+            ("cabin", 1, 0.0, float("nan")),
+        ]
+    )
+    pd.testing.assert_frame_equal(table, expected)
+
+
+def test_rank_features_puts_the_strongest_first_whatever_the_column_order(rates_pl):
+    df = rates_pl.with_columns(country=pl.lit("UK"))
+
+    table = polars_eda.rank_features(
+        df, "survived", columns=["country", "alone", "sibsp", "fare"], top_n=2, n_buckets=3
+    )
+
+    assert list(table["feature"]) == ["fare", "sibsp", "alone", "country"]
+
+
+def test_rank_features_gives_an_auc_above_half_when_higher_values_go_with_the_positive_class(
+    rates_pl, ranking
+):
+    # fare negated: the buckets hold the same rows, so V is unchanged, and the
+    # one pair of 20 where the positive was higher becomes the one where it
+    # is lower: auc = 19/20.
+    df = rates_pl.with_columns(-pl.col("fare"))
+
+    table = polars_eda.rank_features(df, "survived", columns=["fare"], n_buckets=3)
+
+    pd.testing.assert_frame_equal(table, ranking([("fare", 4, (11 / 15) ** 0.5, 0.95)]))
+
+
+def test_rank_features_with_a_target_of_one_class_scores_0_with_no_auc(rates_pl, ranking):
+    df = rates_pl.with_columns(pl.col("survived") * 0)
+
+    table = polars_eda.rank_features(df, "survived", top_n=2, n_buckets=3)
+
+    expected = ranking(
+        [
+            ("deck", 4, 0.0, float("nan")),
+            ("fare", 4, 0.0, float("nan")),
+            ("sibsp", 3, 0.0, float("nan")),
+            ("alone", 2, 0.0, float("nan")),
+        ]
+    )
+    pd.testing.assert_frame_equal(table, expected)
+
+
+@pytest.mark.parametrize("target", ["deck", "sibsp", "fare"])
+def test_rank_features_rejects_a_target_that_is_not_binary(rates_pl, target):
+    with pytest.raises(ValueError, match=f"Target '{target}' must hold only 0/1 integers or True/False"):
+        polars_eda.rank_features(rates_pl, target)
+
+
+@pytest.mark.parametrize(
+    "target, columns, message",
+    [
+        ("died", None, "'died' is not in the DataFrame"),
+        ("survived", ["deck", "cabin"], "'cabin' is not in the DataFrame"),
+        ("survived", ["boarded"], "'boarded' is not a categorical or numeric feature"),
+        ("survived", ["survived"], "'survived' is not a categorical or numeric feature"),
+    ],
+)
+def test_rank_features_names_a_column_it_cannot_use(rates_pl, target, columns, message):
+    with pytest.raises(ValueError, match=message):
+        polars_eda.rank_features(rates_pl, target, columns=columns)
+
+
+def test_rank_features_on_an_empty_frame_scores_every_feature_0(rates_pl, ranking):
+    table = polars_eda.rank_features(rates_pl.head(0), "survived")
+
+    expected = ranking(
+        [(name, 0, 0.0, float("nan")) for name in ["deck", "fare", "sibsp", "alone"]]
     )
     pd.testing.assert_frame_equal(table, expected)

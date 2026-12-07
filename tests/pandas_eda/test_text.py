@@ -1,0 +1,297 @@
+"""Tests for the text functions in pandas_eda."""
+
+import pandas as pd
+import pytest
+
+from at_ds_toolkit.eda import pandas_eda
+from data.text import (
+    MONEY_WORDS,
+    NETWORK_WORDS,
+    colours_tfidf,
+    ngram_table,
+    pets_tfidf,
+    pets_tfidf_display,
+    review_pairs,
+    review_words,
+    review_words_with_stop_words,
+    review_words_without_slow_and_the,
+    reviews_words_top_2,
+    tfidf_table,
+    thirds_words_display,
+)
+
+
+# --- text_length_summary -----------------------------------------------------
+
+
+def test_text_length_summary_counts_characters_and_words_by_hand(notes_pd, notes_lengths):
+    summary = pandas_eda.text_length_summary(notes_pd, ["note", "tag", "reply"])
+
+    pd.testing.assert_frame_equal(summary, notes_lengths)
+
+
+def test_text_length_summary_with_no_rows_has_a_row_per_column_with_n_0(notes_pd, length_table):
+    summary = pandas_eda.text_length_summary(notes_pd.head(0), ["note", "tag"])
+
+    nothing = [0, 0] + [float("nan")] * 8
+    pd.testing.assert_frame_equal(summary, length_table({"note": nothing, "tag": nothing}))
+
+
+def test_text_length_summary_all_missing_float_column_has_n_0(length_table):
+    # pandas reads a CSV column with no values as floats, all NaN.
+    df = pd.DataFrame({"note": [float("nan")] * 3})
+
+    summary = pandas_eda.text_length_summary(df, ["note"])
+
+    pd.testing.assert_frame_equal(summary, length_table({"note": [0, 0] + [float("nan")] * 8}))
+
+
+def test_text_length_summary_unknown_column_raises(notes_pd):
+    with pytest.raises(ValueError, match="'nots'"):
+        pandas_eda.text_length_summary(notes_pd, ["note", "nots"])
+
+
+def test_text_length_summary_column_that_does_not_hold_strings_raises(notes_pd):
+    with pytest.raises(ValueError, match="'score' is not a text column"):
+        pandas_eda.text_length_summary(notes_pd, ["note", "score"])
+
+
+def test_text_length_summary_column_of_strings_and_other_values_raises():
+    df = pd.DataFrame({"note": ["late", 3, None]})
+
+    with pytest.raises(ValueError, match="'note' is not a text column"):
+        pandas_eda.text_length_summary(df, ["note"])
+
+
+def test_text_length_summary_column_of_categories_raises():
+    df = pd.DataFrame({"note": pd.Categorical(["late", "lost"])})
+
+    with pytest.raises(ValueError, match="'note' is not a text column"):
+        pandas_eda.text_length_summary(df, ["note"])
+
+
+def test_text_length_summary_displays_column_names_as_a_column_rounded_to_3_decimals(
+    notes_pd, notes_lengths_display, every_column_printed, capsys
+):
+    pandas_eda.text_length_summary(notes_pd, ["note", "tag", "reply"])
+
+    out = capsys.readouterr().out
+    assert out.strip() == notes_lengths_display.to_string().strip()
+
+
+# --- top_ngrams --------------------------------------------------------------
+
+
+def test_top_ngrams_counts_words_and_rows_by_hand(reviews_pd):
+    table = pandas_eda.top_ngrams(reviews_pd, ["review"])
+
+    pd.testing.assert_frame_equal(table, review_words())
+
+
+def test_top_ngrams_counts_pairs_of_words_formed_after_stop_words_go(reviews_pd):
+    table = pandas_eda.top_ngrams(reviews_pd, ["review"], n=2)
+
+    pd.testing.assert_frame_equal(table, review_pairs())
+
+
+def test_top_ngrams_with_no_stop_words_keeps_every_word(reviews_pd):
+    table = pandas_eda.top_ngrams(reviews_pd, ["review"], stop_words=None)
+
+    pd.testing.assert_frame_equal(table, review_words_with_stop_words())
+
+
+def test_top_ngrams_with_a_list_of_stop_words_removes_only_those(reviews_pd):
+    table = pandas_eda.top_ngrams(reviews_pd, ["review"], stop_words=["slow", "the"])
+
+    pd.testing.assert_frame_equal(table, review_words_without_slow_and_the())
+
+
+def test_top_ngrams_puts_several_columns_in_one_table_and_skips_columns_with_no_words(reviews_pd):
+    table = pandas_eda.top_ngrams(reviews_pd, ["review", "tag", "reply", "topic"], top_n=2)
+
+    pd.testing.assert_frame_equal(table, reviews_words_top_2())
+
+
+def test_top_ngrams_with_no_words_left_returns_an_empty_table_with_its_columns(reviews_pd):
+    table = pandas_eda.top_ngrams(reviews_pd, ["tag", "reply"])
+
+    pd.testing.assert_frame_equal(table, ngram_table([]))
+
+
+def test_top_ngrams_all_missing_float_column_adds_no_rows():
+    # pandas reads a CSV column with no values as floats, all NaN.
+    df = pd.DataFrame({"note": [float("nan")] * 3})
+
+    table = pandas_eda.top_ngrams(df, ["note"])
+
+    pd.testing.assert_frame_equal(table, ngram_table([]))
+
+
+def test_top_ngrams_unknown_column_raises(reviews_pd):
+    with pytest.raises(ValueError, match="'nots'"):
+        pandas_eda.top_ngrams(reviews_pd, ["review", "nots"])
+
+
+def test_top_ngrams_column_that_does_not_hold_strings_raises(reviews_pd):
+    with pytest.raises(ValueError, match="'score' is not a text column"):
+        pandas_eda.top_ngrams(reviews_pd, ["review", "score"])
+
+
+def test_top_ngrams_displays_the_table_rounded_to_3_decimals(thirds_pd, every_column_printed, capsys):
+    pandas_eda.top_ngrams(thirds_pd, ["note"])
+
+    out = capsys.readouterr().out
+    assert out.strip() == thirds_words_display().to_string().strip()
+
+
+# --- top_tfidf ---------------------------------------------------------------
+
+
+def test_top_tfidf_gives_the_mean_weight_over_non_missing_rows_by_hand(colours_pd):
+    table = pandas_eda.top_tfidf(colours_pd, ["note"])
+
+    pd.testing.assert_frame_equal(table, colours_tfidf())
+
+
+def test_top_tfidf_ties_go_to_the_ngram_that_sorts_first(pets_pd):
+    table = pandas_eda.top_tfidf(pets_pd, ["note"])
+
+    pd.testing.assert_frame_equal(table, pets_tfidf())
+
+
+def test_top_tfidf_keeps_the_top_n_of_each_column(colours_pd):
+    table = pandas_eda.top_tfidf(colours_pd, ["note"], top_n=1)
+
+    pd.testing.assert_frame_equal(table, colours_tfidf().head(1))
+
+
+def test_top_tfidf_with_no_words_left_returns_an_empty_table_with_its_columns(reviews_pd):
+    table = pandas_eda.top_tfidf(reviews_pd, ["tag", "reply"])
+
+    pd.testing.assert_frame_equal(table, tfidf_table([]))
+
+
+def test_top_tfidf_puts_several_columns_in_one_table(reviews_pd):
+    table = pandas_eda.top_tfidf(reviews_pd, ["tag", "topic"], stop_words=None)
+
+    assert table["column"].tolist() == ["tag", "tag", "topic", "topic"]
+    assert table["ngram"].tolist() == ["and", "the", "price", "outage"]
+
+
+def test_top_tfidf_unknown_column_raises(reviews_pd):
+    with pytest.raises(ValueError, match="'nots'"):
+        pandas_eda.top_tfidf(reviews_pd, ["review", "nots"])
+
+
+def test_top_tfidf_column_that_does_not_hold_strings_raises(reviews_pd):
+    with pytest.raises(ValueError, match="'score' is not a text column"):
+        pandas_eda.top_tfidf(reviews_pd, ["review", "score"])
+
+
+def test_top_tfidf_displays_the_table_rounded_to_3_decimals(pets_pd, every_column_printed, capsys):
+    pandas_eda.top_tfidf(pets_pd, ["note"])
+
+    out = capsys.readouterr().out
+    assert out.strip() == pets_tfidf_display().to_string().strip()
+
+
+# --- nmf_topics --------------------------------------------------------------
+
+
+def topic_with(table, ngram):
+    """Return the one row of an nmf_topics table whose n-grams include ngram."""
+    rows = table[table["ngrams"].str.split(", ").apply(lambda ngrams: ngram in ngrams)]
+    assert len(rows) == 1
+    return rows.iloc[0]
+
+
+def test_nmf_topics_finds_two_groups_that_share_no_words(topics_pd):
+    table = pandas_eda.nmf_topics(topics_pd, ["note"], n_topics=2)
+
+    assert table.columns.tolist() == ["column", "topic", "ngrams", "n_rows", "pct_rows"]
+    assert table.index.tolist() == [0, 1]
+    assert table["column"].tolist() == ["note", "note"]
+    assert table["topic"].tolist() == [1, 2]
+    money = topic_with(table, "price")
+    network = topic_with(table, "outage")
+    assert set(money["ngrams"].split(", ")) == MONEY_WORDS
+    assert set(network["ngrams"].split(", ")) == NETWORK_WORDS
+    assert (money["n_rows"], money["pct_rows"]) == (6, pytest.approx(50.0))
+    assert (network["n_rows"], network["pct_rows"]) == (4, pytest.approx(100 * 4 / 12))
+
+
+def test_nmf_topics_rows_with_no_weight_on_any_topic_belong_to_none(topics_pd):
+    # 12 non-missing rows, but "the" and "lonely" have no n-gram kept.
+    table = pandas_eda.nmf_topics(topics_pd, ["note"], n_topics=2)
+
+    assert table["n_rows"].sum() == 10
+
+
+def test_nmf_topics_gives_the_same_table_on_a_second_run(topics_pd):
+    first = pandas_eda.nmf_topics(topics_pd, ["note"], n_topics=3)
+
+    second = pandas_eda.nmf_topics(topics_pd, ["note"], n_topics=3)
+
+    pd.testing.assert_frame_equal(first, second)
+
+
+def test_nmf_topics_lists_the_strongest_ngrams_first_and_keeps_the_top_n(topics_pd):
+    # "price" is in all 6 money rows, "refund" in 4 and "charge" in 2.
+    table = pandas_eda.nmf_topics(topics_pd, ["note"], n_topics=2, top_n=2)
+
+    assert topic_with(table, "price")["ngrams"] == "price, refund"
+
+
+def test_nmf_topics_with_n_2_gives_topics_of_word_pairs(topics_pd):
+    # Pairs in 2 rows or more: "price refund" (rows 1, 2, 5), "outage network" (7, 10), "network signal" (8, 10).
+    table = pandas_eda.nmf_topics(topics_pd, ["note"], n_topics=2, n=2)
+
+    pairs = {pair for ngrams in table["ngrams"] for pair in ngrams.split(", ")}
+    assert pairs == {"price refund", "outage network", "network signal"}
+
+
+def test_nmf_topics_puts_several_columns_in_one_table(topics_pd):
+    df = topics_pd.assign(again=lambda df: df["note"])
+
+    table = pandas_eda.nmf_topics(df, ["note", "again"], n_topics=2)
+
+    assert table.index.tolist() == [0, 1, 2, 3]
+    assert table["column"].tolist() == ["note", "note", "again", "again"]
+    assert table["topic"].tolist() == [1, 2, 1, 2]
+
+
+def test_nmf_topics_column_with_fewer_rows_than_topics_raises(topics_pd):
+    # 12 non-missing rows.
+    with pytest.raises(ValueError, match="'note' has too few rows or n-grams for 13 topics"):
+        pandas_eda.nmf_topics(topics_pd, ["note"], n_topics=13)
+
+
+def test_nmf_topics_column_with_fewer_ngrams_than_topics_raises(topics_pd):
+    # 6 words are kept: "lonely" is in 1 row only.
+    with pytest.raises(ValueError, match="'note' has too few rows or n-grams for 7 topics"):
+        pandas_eda.nmf_topics(topics_pd, ["note"], n_topics=7)
+
+
+def test_nmf_topics_all_missing_column_raises():
+    df = pd.DataFrame({"note": [None] * 3})
+
+    with pytest.raises(ValueError, match="'note' has too few rows or n-grams"):
+        pandas_eda.nmf_topics(df, ["note"], n_topics=1)
+
+
+def test_nmf_topics_unknown_column_raises(topics_pd):
+    with pytest.raises(ValueError, match="'nots'"):
+        pandas_eda.nmf_topics(topics_pd, ["note", "nots"], n_topics=2)
+
+
+def test_nmf_topics_column_that_does_not_hold_strings_raises(topics_pd):
+    with pytest.raises(ValueError, match="'score' is not a text column"):
+        pandas_eda.nmf_topics(topics_pd, ["note", "score"], n_topics=2)
+
+
+def test_nmf_topics_displays_the_table_rounded_to_3_decimals(topics_pd, every_column_printed, capsys):
+    pandas_eda.nmf_topics(topics_pd, ["note"], n_topics=2)
+
+    out = capsys.readouterr().out
+    assert "33.333" in out
+    assert "33.3333" not in out

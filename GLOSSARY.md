@@ -18,6 +18,10 @@ _Avoid_: Chart, graph, viz
 The first-look facts about a dataset as a whole: its size, its column types, and its duplicate rows.
 _Avoid_: Info, description
 
+**Cross table**:
+A table of two columns' levels against each other, with one cell per pair of levels.
+_Avoid_: Crosstab, contingency table, pivot
+
 ### Data
 
 **Missing**:
@@ -31,13 +35,32 @@ _Avoid_: Placeholder, magic value
 **Duplicate row**:
 A row that matches an earlier row in every column.
 
+**Key**:
+A column, or several columns taken together, meant to identify each row.
+_Avoid_: ID, identifier, primary key
+
+**Duplicate key**:
+A value of a key that more than one row has.
+
 **Numeric column**:
 A column of integers or floats.
 _Avoid_: Continuous column, number column
 
 **Categorical column**:
 A column of strings, categories, or booleans.
-_Avoid_: Discrete column, text column, object column
+_Avoid_: Discrete column, object column
+
+**Text column**:
+A column of strings that holds free-form writing, such as a note or a narrative. Only the caller says that a column is one; to anything not told so, it is a categorical column.
+_Avoid_: Free-text column, narrative column, document column
+
+**Date column**:
+A column of dates, or of dates with times.
+_Avoid_: Datetime column, time column, timestamp column
+
+**Period**:
+A span of the calendar that rows are counted in: a day, week, month, quarter or year.
+_Avoid_: Frequency, interval, time bucket
 
 **Target**:
 The column an analysis is trying to explain or predict.
@@ -66,6 +89,16 @@ _Avoid_: Target score, hit rate, conversion
 **Segment**:
 One level of the feature that a table is split by, so that each other feature can be compared across it.
 _Avoid_: Split, slice, group
+
+### Text
+
+**N-gram**:
+A run of n words in a row in a value of a text column: a single word, a pair of words, and so on.
+_Avoid_: Token, term, phrase
+
+**Topic**:
+A group of n-grams that tend to appear together in the values of a text column, found by a model and not named by the owner.
+_Avoid_: Theme, cluster
 
 ### Privacy
 

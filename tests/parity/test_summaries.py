@@ -105,3 +105,67 @@ def test_level_counts_parity_with_no_rows(levels_pd, levels_pl):
     table = polars_eda.level_counts(levels_pl.head(0))
 
     pd.testing.assert_frame_equal(table, expected)
+
+
+# --- cross_table -------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("frame", "row", "column", "options"),
+    [
+        ("cross", "colour", "size", {"top_n": 2}),
+        ("cross", "colour", "size", {"top_n": 2, "percent": "column"}),
+        ("cross", "age", "colour", {"top_n": 2, "n_buckets": 2, "percent": "all"}),
+        ("cross", "size", "age", {"percent": None}),
+        ("empty_bucket", "x", "y", {"n_buckets": 3}),  # a bucket with no rows
+        ("numbers", "price", "unrecorded", {}),  # null and NaN, an all-missing float column
+        ("numbers", "city", "visits", {"n_buckets": 3}),
+        # The demo notebooks' data: "" sentinels, integers with missing values, booleans.
+        ("churn", "plan", "churned", {}),
+        ("churn", "referral_source", "income", {"top_n": 5, "n_buckets": 4, "percent": "column"}),
+        ("churn", "autopay", "tenure_months", {"percent": "all"}),
+    ],
+)
+def test_cross_table_parity(frame, row, column, options, request):
+    expected = pandas_eda.cross_table(request.getfixturevalue(f"{frame}_pd"), row, column, **options)
+
+    table = polars_eda.cross_table(request.getfixturevalue(f"{frame}_pl"), row, column, **options)
+
+    pd.testing.assert_frame_equal(table, expected)
+
+
+def test_cross_table_parity_with_no_rows(cross_pd, cross_pl):
+    expected = pandas_eda.cross_table(cross_pd.head(0), "colour", "size")
+
+    table = polars_eda.cross_table(cross_pl.head(0), "colour", "size")
+
+    pd.testing.assert_frame_equal(table, expected)
+
+
+# --- similar_levels ----------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("frame", "options"),
+    [
+        ("similar", {}),  # a category column, a boolean column, an all-missing column
+        ("similar", {"columns": ["member", "notes"]}),  # nothing found
+        ("passengers", {}),
+        ("churn", {}),  # the demo notebooks' data: referral_source's levels are written several ways
+        ("churn", {"columns": ["referral_source"]}),
+    ],
+)
+def test_similar_levels_parity(frame, options, request):
+    expected = pandas_eda.similar_levels(request.getfixturevalue(f"{frame}_pd"), **options)
+
+    table = polars_eda.similar_levels(request.getfixturevalue(f"{frame}_pl"), **options)
+
+    pd.testing.assert_frame_equal(table, expected)
+
+
+def test_similar_levels_parity_with_no_rows(similar_pd, similar_pl):
+    expected = pandas_eda.similar_levels(similar_pd.head(0))
+
+    table = polars_eda.similar_levels(similar_pl.head(0))
+
+    pd.testing.assert_frame_equal(table, expected)

@@ -7,25 +7,24 @@ import polars as pl
 import polars.selectors as cs
 import seaborn as sns
 from IPython.display import display
+from matplotlib.colors import TwoSlopeNorm
+from sklearn.metrics import roc_auc_score
 
 from ._helpers import (
-    MISSING,
-    OTHER,
     _categorical_columns,
     _check_columns,
     _check_columns_exist,
+    _column_levels,
     _display_form,
     _missing_values_as_in_pandas,
     _numeric_columns,
     _sample_rows,
     _show_and_close,
-    _top_counts,
     _with_sample_note,
-    _zero_without_sign,
 )
 
 # Names of the rows and columns that are not a feature's own levels
-# (OTHER and MISSING, shared with the summaries module, are in _helpers).
+# (OTHER and MISSING, shared with other topic modules, are in _helpers).
 ALL_ROWS = "(all rows)"
 ALL_SEGMENTS = "(all)"
 
@@ -280,6 +279,21 @@ def target_rate_by_segment(
     rounded to 3 decimals; returns it indexed, with its two-level
     columns, at full precision.
     """
+    table = _target_rate_by_segment(df, target, segment, columns, top_n, n_buckets, n_segments)
+    display(_display_form(table))
+    return table
+
+
+def _target_rate_by_segment(
+    df: pl.DataFrame,
+    target: str,
+    segment: str,
+    columns: list[str] | None,
+    top_n: int,
+    n_buckets: int,
+    n_segments: int,
+) -> pd.DataFrame:
+    """Check the arguments and return the table target_rate_by_segment shows, without showing it."""
     df = _missing_values_as_in_pandas(df)
     _check_target(df, target)
     known = _rows_with_known_target(df, target)
@@ -291,18 +305,82 @@ def target_rate_by_segment(
     features = [name for name in _target_features(df, target, columns) if name != segment]
 
     feature_levels = _feature_levels(known, features, top_n, n_buckets)
-    segment_levels, segments = _levels(known, segment, n_segments, n_segments)
+    segment_levels, segments = _column_levels(known, segment, n_segments, n_segments)
     every_row = pl.Series([True] * known.height, dtype=pl.Boolean)
     all_counts = _counts_at_each_level(known[target], feature_levels, every_row)
     column_groups = [_n_and_target_rate(all_counts)]
     for level in segments:
         counts = _counts_at_each_level(known[target], feature_levels, segment_levels == level)
         column_groups.append(_n_and_target_rate(counts))
-    table = pd.concat(
+    return pd.concat(
         column_groups, axis=1, keys=[ALL_SEGMENTS] + segments, names=["segment", "statistic"]
     )
-    display(_display_form(table))
-    return table
+
+
+def plot_target_rate_by_segment(
+    df: pl.DataFrame,
+    target: str,
+    segment: str,
+    columns: list[str] | None = None,
+    top_n: int = 10,
+    n_buckets: int = 10,
+    n_segments: int = 5,
+) -> None:
+    """Draw one heatmap per feature of the target rates target_rate_by_segment shows.
+
+    Takes the same arguments as target_rate_by_segment, with the same
+    features, levels, segments and errors, and draws from the table that
+    function returns, so the plot and the table never disagree. The table
+    is counted on all rows, never on a sample, so there is no max_rows.
+
+    One figure per feature, in column order, titled with the feature's
+    name: its rows are the feature's levels, its columns ``(all)`` then the
+    segments. Each cell is annotated with its target rate and its ``n``; a
+    cell with ``n`` 0 is blank. The colours diverge around the overall
+    target rate (the ``(all rows)`` baseline): blue from 0 up to it, red
+    from it up to 1, each side reaching its full colour, so a level far
+    below a low baseline stands out as much as one far above it. Each
+    figure is 8 inches wide and grows taller with its number of levels; it
+    is shown and closed before the next is drawn. With no features, prints
+    a one-line message and draws nothing.
+
+    Returns nothing.
+    """
+    table = _target_rate_by_segment(df, target, segment, columns, top_n, n_buckets, n_segments)
+    _draw_target_rate_heatmaps(table, segment)
+
+
+def _draw_target_rate_heatmaps(table: pd.DataFrame, segment: str) -> None:
+    """Draw one heatmap per feature of table, a table made by _target_rate_by_segment."""
+    features = [name for name in table.index.unique("feature") if name != ALL_ROWS]
+    if not features:
+        print("No features to plot.")
+        return
+    baseline = table.loc[(ALL_ROWS, ALL_ROWS), (ALL_SEGMENTS, "target_rate")]
+    # Blue from 0 up to the baseline, red from the baseline up to 1, each side
+    # to its own end colour. TwoSlopeNorm needs 0 < baseline < 1; at a
+    # baseline of 0 or 1 every rate equals it, so the empty side is stretched
+    # past the scale to keep the baseline's colour neutral.
+    colours = TwoSlopeNorm(vcenter=baseline, vmin=0 if baseline > 0 else -1, vmax=1 if baseline < 1 else 2)
+    for name in features:
+        rates = table.loc[name].xs("target_rate", axis=1, level="statistic")
+        counts = table.loc[name].xs("n", axis=1, level="statistic")
+        labels = rates.map(lambda rate: f"{rate:.2f}") + counts.map(lambda n: f"\nn={n}")
+        fig, ax = plt.subplots(figsize=(8, 1.5 + 0.5 * len(rates)))
+        sns.heatmap(
+            rates,
+            norm=colours,
+            cmap="vlag",
+            annot=labels,
+            fmt="",
+            xticklabels=True,
+            yticklabels=True,
+            ax=ax,
+        )
+        ax.set_title(name)
+        ax.set_xlabel(segment)
+        ax.set_ylabel("")
+        _show_and_close(fig)
 
 
 def _check_target(df: pl.DataFrame, target: str) -> None:
@@ -358,14 +436,14 @@ def _target_features(df: pl.DataFrame, target: str, columns: list[str] | None) -
 def _feature_levels(
     known: pl.DataFrame, features: list[str], top_n: int, n_buckets: int
 ) -> dict[str, tuple[pl.Series, list[str]]]:
-    """Map (all rows), then each feature, to its (row_levels, order), as made by _levels.
+    """Map (all rows), then each feature, to its (row_levels, order), as made by _column_levels.
 
     (all rows) is the baseline: one level, (all rows), holding every row of
     known.
     """
     feature_levels = {ALL_ROWS: (pl.Series([ALL_ROWS] * known.height, dtype=pl.String), [ALL_ROWS])}
     for name in features:
-        feature_levels[name] = _levels(known, name, top_n, n_buckets)
+        feature_levels[name] = _column_levels(known, name, top_n, n_buckets)
     return feature_levels
 
 
@@ -394,128 +472,6 @@ def _n_and_target_rate(counts: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame({"n": counts["n"], "target_rate": counts["n_positive"] / counts["n"]})
 
 
-def _levels(df: pl.DataFrame, name: str, top_n: int, n_buckets: int) -> tuple[pl.Series, list[str]]:
-    """Each row's level of feature name, and the feature's levels in the order to show them.
-
-    A numeric feature is cut into at most n_buckets levels, a categorical
-    one keeps its top_n most frequent values (see target_rate_table). Every
-    level is text. df must have been through _missing_values_as_in_pandas
-    (NaN already null, integers with nulls already floats). Returns a String Series with
-    one level per row of df, and the list of levels.
-    """
-    if name in _numeric_columns(df):
-        return _numeric_levels(df[name], n_buckets)
-    return _categorical_levels(df[name], top_n)
-
-
-def _categorical_levels(column: pl.Series, top_n: int) -> tuple[pl.Series, list[str]]:
-    """Each row's level of a categorical column, and its levels in order.
-
-    The levels are the top_n most frequent values, most frequent first,
-    then (other) and (missing) if any rows have them.
-    """
-    top = _top_counts(column, top_n)["value"].to_list()
-    labels = [str(value) for value in top]
-    row_levels = column.to_frame("value").select(
-        pl.when(pl.col("value").is_null())
-        .then(pl.lit(MISSING))
-        .otherwise(pl.col("value").replace_strict(top, labels, default=OTHER, return_dtype=pl.String))
-    ).to_series()
-    order = labels + [level for level in [OTHER, MISSING] if (row_levels == level).any()]
-    return row_levels, order
-
-
-def _numeric_levels(column: pl.Series, n_buckets: int) -> tuple[pl.Series, list[str]]:
-    """Each row's level of a numeric column, and its levels in order.
-
-    With n_buckets or fewer distinct values, each value is a level;
-    otherwise the levels are pd.qcut's equal-frequency buckets, labelled
-    with their interval text. Both in value order, then (missing) if any
-    rows have it. -0.0 is shown as 0.0, so the two zeros make one level.
-    NaN must already be null.
-    """
-    column = _zero_without_sign(column)
-    values = column.drop_nulls()
-    if values.n_unique() <= n_buckets:
-        distinct = values.unique().sort().to_list()
-        order = [str(value) for value in distinct]
-        row_levels = column.replace_strict(distinct, order, default=None, return_dtype=pl.String)
-    else:
-        edges = _bucket_edges(values, n_buckets)
-        order = _bucket_labels(edges)
-        # As in pd.qcut, a value goes in the first bucket whose upper edge is
-        # at or above it; the inner edges are enough, since every value lies
-        # between the first edge and the last.
-        inner_edges = pl.Series(edges[1:-1], dtype=pl.Float64)
-        bucket = inner_edges.search_sorted(column.cast(pl.Float64), side="left")
-        row_levels = pl.Series(order, dtype=pl.String).gather(bucket)
-        row_levels = pl.select(pl.when(column.is_not_null()).then(row_levels)).to_series()
-    row_levels = row_levels.fill_null(MISSING)
-    if column.null_count() > 0:
-        order.append(MISSING)
-    return row_levels, order
-
-
-# _bucket_edges, _bucket_labels, _label_precision and _round_edge copy how
-# pd.qcut makes and labels its buckets, so the levels match pandas exactly.
-# They mirror pandas/core/reshape/tile.py (pandas 2.3): qcut's quantiles, then
-# _format_labels, _infer_precision and _round_frac.
-
-
-def _bucket_edges(values: pl.Series, n_buckets: int) -> list[float]:
-    """The edges of the equal-frequency buckets that pd.qcut makes of values, in order.
-
-    pd.qcut takes the 0, 1/n_buckets, ..., 1 quantiles of the values with
-    linear interpolation, and drops repeated edges. Its quantiles come from
-    numpy's percentile, called on percents; this makes the same call, so the
-    edges match pandas to the last bit. (polars' own quantile can differ in
-    the last bit, which moves a value that sits on an edge to the next bucket.)
-    """
-    percents = np.linspace(0, 1, n_buckets + 1) * 100
-    edges = np.percentile(values.to_numpy(), percents, method="linear")
-    return list(dict.fromkeys(edges.tolist()))
-
-
-def _bucket_labels(edges: list[float]) -> list[str]:
-    """Label the buckets between edges with pandas' interval text, as pd.qcut does.
-
-    The edges are rounded (see _label_precision and _round_edge), then the
-    first is lowered by one unit in its last digit, so that the smallest
-    value is inside the first bucket: edges 2, 7.3333, 18 give
-    '(1.999, 7.333]' and '(7.333, 18.0]'. (pandas' _format_labels)
-    """
-    precision = _label_precision(edges)
-    rounded = [_round_edge(edge, precision) for edge in edges]
-    rounded[0] = rounded[0] - 10 ** (-precision)
-    return [f"({left}, {right}]" for left, right in zip(rounded[:-1], rounded[1:])]
-
-
-def _label_precision(edges: list[float]) -> int:
-    """The fewest digits, from 3 to 19, that keep the rounded edges apart; 3 if none does.
-
-    (pandas' _infer_precision)
-    """
-    for precision in range(3, 20):
-        if len({_round_edge(edge, precision) for edge in edges}) == len(edges):
-            return precision
-    return 3
-
-
-def _round_edge(edge: float, precision: int) -> float:
-    """Round a bucket edge for its label, with numpy's rounding. (pandas' _round_frac)
-
-    An edge of 1 or more in size keeps precision decimals; a smaller one
-    keeps precision significant digits. 0, inf and NaN are left as they are.
-    """
-    if edge == 0 or not np.isfinite(edge):
-        return edge
-    if abs(edge) >= 1:
-        return np.around(edge, precision)
-    # The decimals that keep precision significant digits: 0.0123 with precision 3 keeps 4.
-    digits = -int(np.floor(np.log10(abs(edge)))) - 1 + precision
-    return np.around(edge, digits)
-
-
 def _level_counts(target: pl.Series, row_levels: pl.Series, order: list[str]) -> pd.DataFrame:
     """Count the rows (n) and positive-class rows (n_positive) at each level.
 
@@ -531,3 +487,93 @@ def _level_counts(target: pl.Series, row_levels: pl.Series, order: list[str]) ->
         {"n": counts["n"].to_numpy(), "n_positive": counts["n_positive"].to_numpy()},
         index=pd.Index(order, name="level"),
     ).astype("int64")
+
+
+def rank_features(
+    df: pl.DataFrame,
+    target: str,
+    columns: list[str] | None = None,
+    top_n: int = 10,
+    n_buckets: int = 10,
+) -> pd.DataFrame:
+    """Display and return every feature scored against a binary target, strongest first, as a pandas DataFrame.
+
+    Says which target rate tables to read first. The target, the features
+    and their levels follow the rules of target_rate_table: a binary 0/1 or
+    True/False ``target`` (anything else raises a ValueError), rows with a
+    missing target left out, the categorical and numeric features other
+    than the target (or only the named ``columns``), and levels formed with
+    ``top_n`` and ``n_buckets``, ``(other)`` and ``(missing)`` included. As
+    in pandas, null and NaN both count as missing.
+
+    One row per feature, with a plain 0..n index:
+
+    - ``feature``: the feature's name
+    - ``n_levels``: the number of levels target_rate_table shows for it
+    - ``cramers_v``: Cramér's V of the table of its levels against the two
+      classes, from 0 to 1, with no bias correction: the square root of
+      chi-square over the number of rows, where chi-square is the sum of
+      (observed - expected)^2 / expected. A feature with a single level, or
+      a target with a single class, scores 0.
+    - ``auc``: numeric features only, from the rows where the feature is
+      present: the chance that a row of the positive class has a higher
+      value than a row of the other class, ties counting half. Above 0.5
+      when higher values go with the positive class, below 0.5 when lower
+      values do. Missing for a categorical feature, and when either class
+      has no rows with a value.
+
+    Rows are ordered by ``cramers_v``, strongest first; ties keep column
+    order. Displays the table rounded to 3 decimals; returns it at full
+    precision.
+    """
+    df = _missing_values_as_in_pandas(df)
+    _check_target(df, target)
+    known = _rows_with_known_target(df, target)
+    features = _target_features(df, target, columns)
+    numeric = _numeric_columns(known)
+    rows = []
+    for name in features:
+        row_levels, order = _column_levels(known, name, top_n, n_buckets)
+        counts = _level_counts(known[target], row_levels, order)
+        auc = _auc(known[target], known[name]) if name in numeric else float("nan")
+        rows.append([name, len(order), _cramers_v(counts), auc])
+    table = pd.DataFrame(rows, columns=["feature", "n_levels", "cramers_v", "auc"])
+    table = table.astype({"n_levels": "int64", "cramers_v": "float64", "auc": "float64"})
+    table = table.sort_values("cramers_v", ascending=False, kind="stable", ignore_index=True)
+    display(_display_form(table))
+    return table
+
+
+def _cramers_v(counts: pd.DataFrame) -> float:
+    """Cramér's V of a feature's levels against the two classes, from its counts.
+
+    counts comes from _level_counts: n and n_positive at each level. The
+    table is each level's positive and other-class rows; chi-square is the
+    sum of (observed - expected)^2 / expected, where expected is the level's
+    rows times the class's share of all rows. V = sqrt(chi-square / rows),
+    with no bias correction. Levels with no rows are left out; fewer than
+    two levels or two classes left scores 0.
+    """
+    counts = counts[counts["n"] > 0]
+    observed = np.column_stack([counts["n_positive"], counts["n"] - counts["n_positive"]])
+    level_rows = observed.sum(axis=1)
+    class_rows = observed.sum(axis=0)
+    if len(level_rows) < 2 or (class_rows == 0).any():
+        return 0.0
+    n_rows = observed.sum()
+    expected = np.outer(level_rows, class_rows) / n_rows
+    chi_square = ((observed - expected) ** 2 / expected).sum()
+    return float(np.sqrt(chi_square / n_rows))
+
+
+def _auc(target: pl.Series, feature: pl.Series) -> float:
+    """The chance that a positive-class row has a higher feature value than an other-class row.
+
+    Ties count half (scikit-learn's ROC AUC). target holds 0/1 integers;
+    rows where the feature is missing are left out (NaN must already be
+    null). Missing (NaN) when either class has no rows with a value.
+    """
+    present = feature.is_not_null()
+    if target.filter(present).n_unique() < 2:
+        return float("nan")
+    return float(roc_auc_score(target.filter(present).to_numpy(), feature.filter(present).to_numpy()))

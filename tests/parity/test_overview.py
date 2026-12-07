@@ -1,4 +1,4 @@
-"""Parity tests for overview.
+"""Parity tests for overview and duplicate_keys.
 
 The same hand-built data fed to both packages gives the same summary.
 Floats are compared with pandas' default tolerance.
@@ -6,6 +6,7 @@ Floats are compared with pandas' default tolerance.
 
 import re
 
+import pandas as pd
 import pytest
 
 from at_ds_toolkit.eda import pandas_eda, polars_eda
@@ -50,3 +51,33 @@ def test_overview_parity(frame, request, capsys):
     facts = polars_overview_facts(capsys.readouterr().out, df.columns)
 
     assert facts == expected
+
+
+# --- duplicate_keys ---
+
+
+@pytest.mark.parametrize(
+    ("frame", "columns", "options"),
+    [
+        ("orders", ["customer"], {}),
+        ("orders", ["customer", "day"], {}),  # day has a missing value, so pandas stores floats
+        ("orders", ["customer"], {"top_n": 1}),
+        ("codes", ["code"], {}),  # ties sorted as text, not as numbers
+        ("people", ["fare"], {}),  # a null and a NaN, both left out
+        ("people", ["name", "age"], {}),
+        ("empty", ["name"], {}),
+        ("single_row", ["name", "survived"], {}),
+        ("churn", ["customer_id"], {}),  # the demo notebooks' key
+        ("signups", ["signed_up"], {}),  # a key of dates (polars Date), one missing
+        ("churn", ["customer_id", "signup_date"], {}),  # a key with dates and times (polars Datetime)
+    ],
+)
+def test_duplicate_keys_parity(frame, columns, options, request, capsys):
+    expected = pandas_eda.duplicate_keys(request.getfixturevalue(f"{frame}_pd"), columns, **options)
+    expected_out = capsys.readouterr().out
+
+    actual = polars_eda.duplicate_keys(request.getfixturevalue(f"{frame}_pl"), columns, **options)
+    actual_out = capsys.readouterr().out
+
+    pd.testing.assert_frame_equal(actual, expected)
+    assert actual_out == expected_out
