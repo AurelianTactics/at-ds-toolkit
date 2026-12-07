@@ -19,6 +19,7 @@ from .target import (
     target_rate_by_segment,
 )
 from .text import text_length_summary
+from .text import top_ngrams
 
 __all__ = [
     "screen_pii",
@@ -38,4 +39,5 @@ __all__ = [
     "target_rate_by_segment",
     "plot_target_rate_by_segment",
     "text_length_summary",
+    "top_ngrams",
 ]

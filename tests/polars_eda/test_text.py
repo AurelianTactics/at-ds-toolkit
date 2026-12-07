@@ -5,6 +5,18 @@ import polars as pl
 import pytest
 
 from at_ds_toolkit.eda import polars_eda
+from data.text import (
+    REVIEWS,
+    THIRDS,
+    many_notes,
+    ngram_table,
+    review_pairs,
+    review_words,
+    review_words_with_stop_words,
+    review_words_without_slow_and_the,
+    reviews_words_top_2,
+    thirds_words_display,
+)
 
 
 # --- text_length_summary -----------------------------------------------------
@@ -55,3 +67,97 @@ def test_text_length_summary_displays_column_names_as_a_column_rounded_to_3_deci
 
     out = capsys.readouterr().out
     assert out.strip() == notes_lengths_display.to_string().strip()
+
+
+# --- top_ngrams --------------------------------------------------------------
+
+
+def test_top_ngrams_counts_words_and_rows_by_hand():
+    table = polars_eda.top_ngrams(pl.DataFrame(REVIEWS), ["review"])
+
+    pd.testing.assert_frame_equal(table, review_words())
+
+
+def test_top_ngrams_counts_pairs_of_words_formed_after_stop_words_go():
+    table = polars_eda.top_ngrams(pl.DataFrame(REVIEWS), ["review"], n=2)
+
+    pd.testing.assert_frame_equal(table, review_pairs())
+
+
+def test_top_ngrams_with_no_stop_words_keeps_every_word():
+    table = polars_eda.top_ngrams(pl.DataFrame(REVIEWS), ["review"], stop_words=None)
+
+    pd.testing.assert_frame_equal(table, review_words_with_stop_words())
+
+
+def test_top_ngrams_with_a_list_of_stop_words_removes_only_those():
+    table = polars_eda.top_ngrams(pl.DataFrame(REVIEWS), ["review"], stop_words=["slow", "the"])
+
+    pd.testing.assert_frame_equal(table, review_words_without_slow_and_the())
+
+
+def test_top_ngrams_puts_several_columns_in_one_table_and_skips_columns_with_no_words():
+    table = polars_eda.top_ngrams(pl.DataFrame(REVIEWS), ["review", "tag", "reply", "topic"], top_n=2)
+
+    pd.testing.assert_frame_equal(table, reviews_words_top_2())
+
+
+def test_top_ngrams_with_no_words_left_returns_an_empty_table_with_its_columns():
+    table = polars_eda.top_ngrams(pl.DataFrame(REVIEWS), ["tag", "reply"])
+
+    pd.testing.assert_frame_equal(table, ngram_table([]))
+
+
+def test_top_ngrams_all_missing_float_column_adds_no_rows():
+    df = pl.DataFrame({"note": [float("nan"), None, float("nan")]})
+
+    table = polars_eda.top_ngrams(df, ["note"])
+
+    pd.testing.assert_frame_equal(table, ngram_table([]))
+
+
+def test_top_ngrams_unknown_column_raises():
+    with pytest.raises(ValueError, match="'nots'"):
+        polars_eda.top_ngrams(pl.DataFrame(REVIEWS), ["review", "nots"])
+
+
+def test_top_ngrams_column_that_does_not_hold_strings_raises():
+    with pytest.raises(ValueError, match="'score' is not a text column"):
+        polars_eda.top_ngrams(pl.DataFrame(REVIEWS), ["review", "score"])
+
+
+def test_top_ngrams_displays_the_table_rounded_to_3_decimals(every_column_printed, capsys):
+    polars_eda.top_ngrams(pl.DataFrame(THIRDS), ["note"])
+
+    out = capsys.readouterr().out
+    assert out.strip() == thirds_words_display().to_string().strip()
+
+
+def test_top_ngrams_samples_a_frame_larger_than_max_rows(capsys):
+    polars_eda.top_ngrams(pl.DataFrame(many_notes(1_000)), ["note"], max_rows=100)
+
+    out = capsys.readouterr().out
+    assert out.splitlines()[0] == "(sample of 100 of 1,000 rows)"
+
+
+def test_top_ngrams_counts_only_the_sampled_rows():
+    table = polars_eda.top_ngrams(pl.DataFrame(many_notes(1_000)), ["note"], top_n=100, max_rows=100)
+
+    # Each row has one "word..." and one "other...": 100 sampled rows, 200 n-grams.
+    assert table["n"].sum() == 200
+
+
+def test_top_ngrams_gives_the_same_sample_every_run():
+    df = pl.DataFrame(many_notes(1_000))
+
+    first = polars_eda.top_ngrams(df, ["note"], max_rows=100)
+    second = polars_eda.top_ngrams(df, ["note"], max_rows=100)
+
+    pd.testing.assert_frame_equal(second, first)
+
+
+def test_top_ngrams_uses_all_rows_up_to_max_rows(capsys):
+    polars_eda.top_ngrams(pl.DataFrame(many_notes(100)), ["note"], max_rows=100)
+
+    out = capsys.readouterr().out
+    assert "sample" not in out
