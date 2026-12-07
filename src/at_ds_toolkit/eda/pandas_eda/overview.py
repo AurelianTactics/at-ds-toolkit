@@ -99,7 +99,7 @@ def _guess_kind(
     """Guess one column's kind by the rules of guess_column_kinds; return (kind, reason)."""
     if pd.api.types.is_datetime64_any_dtype(column):
         return "date", "date dtype"
-    is_string = pd.api.types.infer_dtype(column, skipna=True) == "string"
+    is_string = _is_string_column(column)
     if is_string:
         # A word is a run of characters that are not spaces; NaN when no value is present.
         mean_words = column.dropna().str.count(r"\S+").mean()
@@ -112,6 +112,11 @@ def _guess_kind(
     if is_integer or pd.api.types.is_float_dtype(column):
         return "numeric", "integer or float dtype"
     return "categorical", "no other kind fits"
+
+
+def _is_string_column(column: pd.Series) -> bool:
+    """True when every non-missing value of column is a string; False when none is present."""
+    return pd.api.types.infer_dtype(column, skipna=True) == "string"
 
 
 def downcast(df: pd.DataFrame, max_distinct_pct: float = 50) -> pd.DataFrame:
@@ -144,7 +149,7 @@ def downcast(df: pd.DataFrame, max_distinct_pct: float = 50) -> pd.DataFrame:
         if str(column.dtype) in to_32_bit and column.between(INT32_MIN, INT32_MAX).all():
             result[name] = column.astype(to_32_bit[str(column.dtype)])
             n_integer += 1
-        elif pd.api.types.infer_dtype(column, skipna=True) == "string":
+        elif _is_string_column(column):
             if column.nunique() * 100 <= max_distinct_pct * column.notna().sum():
                 result[name] = column.astype("category")
                 n_string += 1
