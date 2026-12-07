@@ -322,3 +322,70 @@ def _cramers_v(counts) -> float:
     expected = np.outer(row_totals, column_totals) / n_rows
     chi_square = ((observed - expected) ** 2 / expected).sum()
     return float(np.sqrt(chi_square / (n_rows * (min(observed.shape) - 1))))
+
+
+def _check_target(df: pl.DataFrame, target: str) -> None:
+    """Raise a ValueError unless target is a column of df that holds only 0/1 or True/False.
+
+    Missing values aside: the target must be boolean, or integers or floats
+    that are all 0 or 1. The error names the target. NaN must already be
+    null (see _missing_values_as_in_pandas).
+    """
+    _check_columns_exist(df, [target])
+    values = df[target].drop_nulls()
+    if values.dtype.is_integer() or values.dtype.is_float():
+        binary = ((values == 0) | (values == 1)).all()
+    else:
+        binary = values.dtype in (pl.Boolean, pl.Null)
+    if not binary:
+        raise ValueError(f"Target {target!r} must hold only 0/1 integers or True/False.")
+
+
+def _rows_with_known_target(df: pl.DataFrame, target: str) -> pl.DataFrame:
+    """Return the rows of df where target is known, with target as 0/1 integers.
+
+    So the target's sum counts the positive class. Check the target with
+    _check_target first.
+    """
+    known = df.filter(pl.col(target).is_not_null())
+    return known.with_columns(pl.col(target).cast(pl.Int64))
+
+
+def _categorical_and_numeric_columns(df: pl.DataFrame) -> list[str]:
+    """Name the columns that can be features or a segment, in column order.
+
+    These are the categorical and numeric columns; datetimes are left out.
+    """
+    usable = _categorical_columns(df) + _numeric_columns(df)
+    return [name for name in df.columns if name in usable]
+
+
+def _target_features(df: pl.DataFrame, target: str, columns: list[str] | None) -> list[str]:
+    """Name the features to show against target.
+
+    By default, every categorical and numeric column other than target, in
+    column order; datetime columns are never features. With ``columns``,
+    those features, after checking each is one of them.
+    """
+    features = [name for name in _categorical_and_numeric_columns(df) if name != target]
+    if columns is None:
+        return features
+    _check_columns(df, columns, features, "categorical or numeric feature")
+    return list(columns)
+
+
+def _level_counts(target: pl.Series, row_levels: pl.Series, order: list[str]) -> pd.DataFrame:
+    """Count the rows (n) and positive-class rows (n_positive) at each level.
+
+    target holds 0/1 integers and row_levels each row's level, in the same
+    row order. Counted in polars; returned as a pandas DataFrame with one
+    row per level of order, in that order. A level with no rows gets 0.
+    """
+    rows = pl.DataFrame({"level": row_levels, "target": target})
+    counts = rows.group_by("level").agg(n=pl.len(), n_positive=pl.col("target").sum())
+    levels = pl.DataFrame({"level": order}, schema={"level": pl.String})
+    counts = levels.join(counts, on="level", how="left", maintain_order="left").fill_null(0)
+    return pd.DataFrame(
+        {"n": counts["n"].to_numpy(), "n_positive": counts["n_positive"].to_numpy()},
+        index=pd.Index(order, name="level"),
+    ).astype("int64")

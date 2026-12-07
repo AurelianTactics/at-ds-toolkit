@@ -9,14 +9,18 @@ from matplotlib.colors import TwoSlopeNorm
 from sklearn.metrics import roc_auc_score
 
 from ._helpers import (
-    _categorical_columns,
+    _categorical_and_numeric_columns,
     _check_columns,
     _check_columns_exist,
+    _check_target,
     _column_levels,
     _cramers_v,
     _display_form,
+    _level_counts,
     _numeric_columns,
+    _rows_with_known_target,
     _show_and_close,
+    _target_features,
 )
 
 # Names of the rows and columns that are not a feature's own levels
@@ -344,51 +348,6 @@ def _draw_target_rate_heatmaps(table: pd.DataFrame, segment: str) -> None:
         _show_and_close(fig)
 
 
-def _check_target(df: pd.DataFrame, target: str) -> None:
-    """Raise a ValueError unless target is a column of df that holds only 0/1 or True/False.
-
-    Missing values aside. 0.0/1.0 floats, which pandas makes of 0/1
-    integers with missing values, count too. The error names the target.
-    """
-    _check_columns_exist(df, [target])
-    if not df[target].dropna().isin([0, 1]).all():
-        raise ValueError(f"Target {target!r} must hold only 0/1 integers or True/False.")
-
-
-def _rows_with_known_target(df: pd.DataFrame, target: str) -> pd.DataFrame:
-    """Return the rows of df where target is known, with target as 0/1 integers.
-
-    So the target's sum counts the positive class. Check the target with
-    _check_target first.
-    """
-    known = df[df[target].notna()].copy()
-    known[target] = known[target].astype("int64")
-    return known
-
-
-def _categorical_and_numeric_columns(df: pd.DataFrame) -> list[str]:
-    """Name the columns that can be features or a segment, in column order.
-
-    These are the categorical and numeric columns; datetimes are left out.
-    """
-    usable = _categorical_columns(df) + _numeric_columns(df)
-    return [name for name in df.columns if name in usable]
-
-
-def _target_features(df: pd.DataFrame, target: str, columns: list[str] | None) -> list[str]:
-    """Name the features to show against target.
-
-    By default, every categorical and numeric column other than target, in
-    column order; datetime columns are never features. With ``columns``,
-    those features, after checking each is one of them.
-    """
-    features = [name for name in _categorical_and_numeric_columns(df) if name != target]
-    if columns is None:
-        return features
-    _check_columns(df, columns, features, "categorical or numeric feature")
-    return list(columns)
-
-
 def _feature_levels(
     known: pd.DataFrame, features: list[str], top_n: int, n_buckets: int
 ) -> dict[str, tuple[pd.Series, list[str]]]:
@@ -426,19 +385,6 @@ def _n_and_target_rate(counts: pd.DataFrame) -> pd.DataFrame:
     A level with no rows gets a missing rate (0 / 0).
     """
     return pd.DataFrame({"n": counts["n"], "target_rate": counts["n_positive"] / counts["n"]})
-
-
-def _level_counts(target: pd.Series, row_levels: pd.Series, order: list[str]) -> pd.DataFrame:
-    """Count the rows (n) and positive-class rows (n_positive) at each level.
-
-    target holds 0/1 integers and row_levels each row's level, with the same
-    index. Returns one row per level of order, in that order; a level with
-    no rows gets 0.
-    """
-    counts = target.groupby(row_levels).agg(["size", "sum"])
-    counts = counts.reindex(order, fill_value=0).astype("int64")
-    counts.columns = ["n", "n_positive"]
-    return counts
 
 
 def rank_features(
