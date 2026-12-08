@@ -8,11 +8,14 @@ import pandas as pd
 
 from at_ds_toolkit.eda import pandas_eda, polars_eda
 
+from data import frame
+from data.overview import PEOPLE, empty
 
-def test_missing_summary_parity_on_people(people_pd, people_pl):
+
+def test_missing_summary_parity_on_people():
     pd.testing.assert_frame_equal(
-        polars_eda.missing_summary(people_pl),
-        pandas_eda.missing_summary(people_pd),
+        polars_eda.missing_summary(frame(PEOPLE, "polars")),
+        pandas_eda.missing_summary(frame(PEOPLE, "pandas")),
     )
 
 
@@ -35,10 +38,10 @@ def test_missing_summary_parity_with_a_boolean_sentinel(sentinels_pd, sentinels_
     )
 
 
-def test_missing_summary_parity_on_empty_dataframe(empty_pd, empty_pl):
+def test_missing_summary_parity_on_empty_dataframe():
     pd.testing.assert_frame_equal(
-        polars_eda.missing_summary(empty_pl),
-        pandas_eda.missing_summary(empty_pd),
+        polars_eda.missing_summary(frame(empty, "polars")),
+        pandas_eda.missing_summary(frame(empty, "pandas")),
     )
 
 
@@ -56,10 +59,10 @@ def test_top_missing_together_parity_with_mixed_sentinels(sentinels_pd, sentinel
     )
 
 
-def test_top_missing_together_parity_on_empty_dataframe(empty_pd, empty_pl):
+def test_top_missing_together_parity_on_empty_dataframe():
     pd.testing.assert_frame_equal(
-        polars_eda.top_missing_together(empty_pl),
-        pandas_eda.top_missing_together(empty_pd),
+        polars_eda.top_missing_together(frame(empty, "polars")),
+        pandas_eda.top_missing_together(frame(empty, "pandas")),
     )
 
 

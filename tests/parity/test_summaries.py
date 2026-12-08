@@ -9,6 +9,9 @@ import pytest
 
 from at_ds_toolkit.eda import pandas_eda, polars_eda
 
+from data import frame
+from data.overview import PEOPLE, empty
+
 # --- categorical_summary ---
 
 
@@ -19,9 +22,9 @@ def test_categorical_summary_parity_on_passengers(passengers_pd, passengers_pl):
     pd.testing.assert_frame_equal(actual, expected)
 
 
-def test_categorical_summary_parity_on_people(people_pd, people_pl):
-    expected = pandas_eda.categorical_summary(people_pd)
-    actual = polars_eda.categorical_summary(people_pl)
+def test_categorical_summary_parity_on_people():
+    expected = pandas_eda.categorical_summary(frame(PEOPLE, "pandas"))
+    actual = polars_eda.categorical_summary(frame(PEOPLE, "polars"))
 
     pd.testing.assert_frame_equal(actual, expected)
 
@@ -47,9 +50,9 @@ def test_categorical_summary_parity_with_a_chosen_rare_pct(similar_pd, similar_p
     pd.testing.assert_frame_equal(actual, expected)
 
 
-def test_categorical_summary_parity_with_no_rows(empty_pd, empty_pl):
-    expected = pandas_eda.categorical_summary(empty_pd)
-    actual = polars_eda.categorical_summary(empty_pl)
+def test_categorical_summary_parity_with_no_rows():
+    expected = pandas_eda.categorical_summary(frame(empty, "pandas"))
+    actual = polars_eda.categorical_summary(frame(empty, "polars"))
 
     pd.testing.assert_frame_equal(actual, expected)
 

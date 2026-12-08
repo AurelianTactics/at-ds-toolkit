@@ -28,6 +28,7 @@ from data.findings import (
     constant_dates,
     planted_sentinels,
 )
+from data.overview import empty
 
 POLARS_LINE = r'df = df\.with_columns\(pl\.col\("(.+)"\)\.cast\(pl\.String\)\)'
 PANDAS_LINE = r'df["\1"] = df["\1"].astype("category")'
@@ -92,10 +93,10 @@ def test_findings_parity(data, options):
     pd.testing.assert_frame_equal(with_pandas_lines(table), expected)
 
 
-def test_findings_parity_with_no_rows(empty_pd, empty_pl):
-    expected = pandas_eda.findings(empty_pd)
+def test_findings_parity_with_no_rows():
+    expected = pandas_eda.findings(frame(empty, "pandas"))
 
-    table = polars_eda.findings(empty_pl)
+    table = polars_eda.findings(frame(empty, "polars"))
 
     pd.testing.assert_frame_equal(with_pandas_lines(table), expected)
 
