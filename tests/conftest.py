@@ -24,7 +24,6 @@ from at_ds_toolkit.eda import pandas_eda, polars_eda
 
 from data import dates, quick_models, target, text
 from data.dates import CHURN_WORDS, CHURNS, NO_SIGNUPS, SIGNUP_TEXT, SIGNUP_TIMES, SIGNUPS
-from data.distributions import JOBS, WIDE
 from data.quick_models import SLIVER, SPLITS
 from data.target import (
     ALL_POSITIVES,
@@ -120,29 +119,6 @@ def shown_heatmap():
         return columns + rows[-1:], sorted(text.get_text() for text in ax.texts)
 
     return read
-
-
-# --- distributions -----------------------------------------------------------
-
-
-@pytest.fixture
-def wide_pd():
-    return pd.DataFrame(WIDE)
-
-
-@pytest.fixture
-def wide_pl():
-    return pl.DataFrame(WIDE)
-
-
-@pytest.fixture
-def jobs_pd():
-    return pd.DataFrame(JOBS)
-
-
-@pytest.fixture
-def jobs_pl():
-    return pl.DataFrame(JOBS)
 
 
 # --- target ------------------------------------------------------------------
