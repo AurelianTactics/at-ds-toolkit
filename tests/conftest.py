@@ -22,7 +22,7 @@ import pytest
 
 from at_ds_toolkit.eda import pandas_eda, polars_eda
 
-from data import correlations, dates, quick_models, summaries, target, text
+from data import correlations, dates, quick_models, target, text
 from data.correlations import (
     APART,
     ASSOCIATED,
@@ -38,7 +38,6 @@ from data.correlations import (
 from data.dates import CHURN_WORDS, CHURNS, NO_SIGNUPS, SIGNUP_TEXT, SIGNUP_TIMES, SIGNUPS
 from data.distributions import JOBS, WIDE
 from data.quick_models import SLIVER, SPLITS
-from data.summaries import LEVELS, NUMBERS, PASSENGERS, PLAN_CATEGORIES, RARE, SIMILAR, SIZE_ORDER, SIZES, TAILS
 from data.target import (
     ALL_POSITIVES,
     AWKWARD,
@@ -111,180 +110,6 @@ def every_column_printed():
     """
     with pd.option_context("display.max_columns", None, "display.expand_frame_repr", False):
         yield
-
-
-# --- summaries ---------------------------------------------------------------
-
-
-@pytest.fixture
-def passengers_pd():
-    df = pd.DataFrame(PASSENGERS)
-    df["klass"] = df["klass"].astype("category")
-    return df
-
-
-@pytest.fixture
-def passengers_pl():
-    return pl.DataFrame(PASSENGERS).with_columns(pl.col("klass").cast(pl.Categorical))
-
-
-@pytest.fixture
-def shirts_pd():
-    return pd.DataFrame({"size": pd.Categorical(SIZES, categories=SIZE_ORDER, ordered=True)})
-
-
-@pytest.fixture
-def shirts_pl():
-    # A polars Enum keeps its declared order, as a pandas category does.
-    return pl.DataFrame({"size": pl.Series(SIZES, dtype=pl.Enum(SIZE_ORDER))})
-
-
-@pytest.fixture
-def rare_pd():
-    return pd.DataFrame(RARE)
-
-
-@pytest.fixture
-def rare_pl():
-    return pl.DataFrame(RARE)
-
-
-@pytest.fixture
-def numbers_pd():
-    return pd.DataFrame(NUMBERS)
-
-
-@pytest.fixture
-def numbers_pl():
-    return pl.DataFrame(NUMBERS)
-
-
-@pytest.fixture
-def tails_pd():
-    return pd.DataFrame(TAILS)
-
-
-@pytest.fixture
-def tails_pl():
-    return pl.DataFrame(TAILS)
-
-
-@pytest.fixture
-def numbers_summary():
-    """The numeric summary of NUMBERS, worked by hand in data/summaries.py."""
-    return summaries.numbers_summary()
-
-
-@pytest.fixture
-def first_three_passengers_display():
-    """The categorical summary of the first three passengers as displayed, worked by hand in data/summaries.py."""
-    return summaries.first_three_passengers_display()
-
-
-@pytest.fixture
-def numbers_display():
-    """The numeric summary of NUMBERS as displayed, worked by hand in data/summaries.py."""
-    return summaries.numbers_display()
-
-
-@pytest.fixture
-def levels_pd():
-    return pd.DataFrame(LEVELS)
-
-
-@pytest.fixture
-def levels_pl():
-    return pl.DataFrame(LEVELS)
-
-
-@pytest.fixture
-def levels_top_2():
-    """The level counts of LEVELS with top_n=2, worked by hand in data/summaries.py."""
-    return summaries.levels_top_2()
-
-
-@pytest.fixture
-def first_three_levels_display():
-    """The level counts of the first three rows of LEVELS as displayed, worked by hand in data/summaries.py."""
-    return summaries.first_three_levels_display()
-
-
-@pytest.fixture
-def level_table():
-    """Build an expected level_counts table from (column, level, n, pct) rows."""
-    return summaries.level_table
-
-
-@pytest.fixture
-def cross_pd():
-    return pd.DataFrame(summaries.CROSS)
-
-
-@pytest.fixture
-def cross_pl():
-    return pl.DataFrame(summaries.CROSS)
-
-
-@pytest.fixture
-def colour_by_size_counts():
-    """The cross table of CROSS (top_n=2), colour down and size across, as counts, worked by hand in data/summaries.py."""
-    return summaries.colour_by_size_counts()
-
-
-@pytest.fixture
-def colour_by_size_row_pct():
-    """The cross table of CROSS (top_n=2), colour down and size across, as row percents, worked by hand in data/summaries.py."""
-    return summaries.colour_by_size_row_pct()
-
-
-@pytest.fixture
-def colour_by_size_column_pct():
-    """The cross table of CROSS (top_n=2), colour down and size across, as column percents, worked by hand in data/summaries.py."""
-    return summaries.colour_by_size_column_pct()
-
-
-@pytest.fixture
-def colour_by_size_column_pct_display():
-    """The column-percent cross table of CROSS as displayed, worked by hand in data/summaries.py."""
-    return summaries.colour_by_size_column_pct_display()
-
-
-@pytest.fixture
-def colour_by_size_all_pct():
-    """The cross table of CROSS (top_n=2), colour down and size across, as percents of all rows, worked by hand in data/summaries.py."""
-    return summaries.colour_by_size_all_pct()
-
-
-@pytest.fixture
-def age_by_colour_counts():
-    """The cross table of CROSS, age in 2 buckets down and colour across, as counts, worked by hand in data/summaries.py."""
-    return summaries.age_by_colour_counts()
-
-
-@pytest.fixture
-def similar_pd():
-    """SIMILAR, with "plan" a category column that has an unused category."""
-    df = pd.DataFrame(SIMILAR)
-    df["plan"] = pd.Categorical(df["plan"], categories=PLAN_CATEGORIES)
-    return df
-
-
-@pytest.fixture
-def similar_pl():
-    """SIMILAR, with "plan" an Enum column that has an unused category."""
-    return pl.DataFrame(SIMILAR).with_columns(pl.col("plan").cast(pl.Enum(PLAN_CATEGORIES)))
-
-
-@pytest.fixture
-def similar_found():
-    """The similar_levels table of SIMILAR, worked by hand in data/summaries.py."""
-    return summaries.similar_found()
-
-
-@pytest.fixture
-def similar_table():
-    """Build an expected similar_levels table from (column, shared_form, level, n) rows."""
-    return summaries.similar_table
 
 
 # --- correlations ------------------------------------------------------------
