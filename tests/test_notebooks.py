@@ -19,11 +19,13 @@ it is made, only when that setting is True.
 
 No notebook under the notebooks folder, the git-ignored HTML folder apart,
 holds an output or an execution count: notebooks are committed without them.
+The HTML folder, ``notebooks/eda/html/``, is git-ignored, as git itself says.
 """
 
 import ast
 import inspect
 import json
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -299,3 +301,15 @@ def test_notebook_holds_no_output_and_no_execution_count(notebook_path):
     ]
 
     assert ran == [], f"{notebook_path.name}: cells hold outputs; clear them with uv run python scripts/nb.py clear"
+
+
+@pytest.mark.parametrize("file_name", ["pandas_demo.html", "pandas_demo.ipynb"])
+def test_the_html_folder_is_git_ignored(file_name):
+    # git check-ignore exits 0 when git ignores the path, whether or not the file exists.
+    result = subprocess.run(
+        ["git", "check-ignore", "--quiet", str(NOTEBOOKS_DIR / "html" / file_name)],
+        check=False,
+        cwd=NOTEBOOKS_DIR.parent.parent,
+    )
+
+    assert result.returncode == 0, f"git does not ignore notebooks/eda/html/{file_name}"
