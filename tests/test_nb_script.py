@@ -5,6 +5,7 @@ and checks what ``show`` prints or what ``add-cell`` leaves in the file.
 ``run`` needs a kernel and tens of seconds, so it has no test here.
 """
 
+import difflib
 import json
 import subprocess
 import sys
@@ -173,6 +174,73 @@ def test_show_with_a_section_that_has_no_heading_prints_nothing_and_fails(tmp_pa
     assert result.returncode != 0
     assert result.stdout == ""
     assert "Section C" in result.stderr
+
+
+def added_lines(before, after):
+    """The lines of after that are not in before, if after only adds lines to before; else fails the test."""
+    before_lines, after_lines = before.splitlines(), after.splitlines()
+    matcher = difflib.SequenceMatcher(a=before_lines, b=after_lines, autojunk=False)
+    opcodes = matcher.get_opcodes()
+    assert {tag for tag, *_ in opcodes} <= {"equal", "insert"}, "lines were changed or removed"
+    return [line for tag, _, _, start, end in opcodes if tag == "insert" for line in after_lines[start:end]]
+
+
+def test_add_cell_inserts_a_code_cell_after_the_named_cell_in_each_notebook_named(tmp_path):
+    notebooks = [write_notebook(tmp_path / "first.ipynb"), write_notebook(tmp_path / "second.ipynb")]
+
+    result = run_script(
+        "add-cell", *notebooks, "--after", "plot", "--id", "new", "--kind", "code", "--source", "z = 3\nprint(z)"
+    )
+
+    assert result.returncode == 0, result.stderr
+    for notebook in notebooks:
+        cells = json.loads(notebook.read_text(encoding="utf-8"))["cells"]
+        assert cells == CELLS[:4] + [code_cell("new", ["z = 3\n", "print(z)"])] + CELLS[4:]
+
+
+def test_add_cell_inserts_a_markdown_cell_and_the_cell_is_the_only_change_git_sees(tmp_path):
+    notebook = write_notebook(tmp_path / "tiny.ipynb")
+    before = notebook.read_text(encoding="utf-8")
+
+    result = run_script("add-cell", notebook, "--after", "load", "--id", "note", "--kind", "markdown", "--source", "A")
+
+    assert result.returncode == 0, result.stderr
+    # Sorted, as a diff may line the new cell up a few lines off: "   ]", "  }," and "  {" repeat nearby.
+    assert sorted(added_lines(before, notebook.read_text(encoding="utf-8"))) == sorted(
+        [
+            "  {",
+            '   "cell_type": "markdown",',
+            '   "id": "note",',
+            '   "metadata": {},',
+            '   "source": [',
+            '    "A"',
+            "   ]",
+            "  },",
+        ]
+    )
+
+
+def test_add_cell_after_an_id_no_cell_has_changes_no_notebook_and_fails(tmp_path):
+    notebooks = [write_notebook(tmp_path / "first.ipynb"), write_notebook(tmp_path / "second.ipynb")]
+    notebooks[1].write_text(notebooks[1].read_text(encoding="utf-8").replace('"plot"', '"other"'), encoding="utf-8")
+    before = [notebook.read_text(encoding="utf-8") for notebook in notebooks]
+
+    result = run_script("add-cell", *notebooks, "--after", "plot", "--id", "new", "--kind", "code", "--source", "z")
+
+    assert result.returncode != 0
+    assert "plot" in result.stderr
+    assert [notebook.read_text(encoding="utf-8") for notebook in notebooks] == before
+
+
+def test_add_cell_with_an_id_a_cell_already_has_changes_no_notebook_and_fails(tmp_path):
+    notebook = write_notebook(tmp_path / "tiny.ipynb")
+    before = notebook.read_text(encoding="utf-8")
+
+    result = run_script("add-cell", notebook, "--after", "plot", "--id", "last", "--kind", "code", "--source", "z")
+
+    assert result.returncode != 0
+    assert "last" in result.stderr
+    assert notebook.read_text(encoding="utf-8") == before
 
 
 def test_show_prints_an_error_output_as_its_name_and_message(tmp_path):
