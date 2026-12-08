@@ -29,3 +29,29 @@ git config core.hooksPath .githooks
 ```
 
 Worktrees share the setting, so a worktree made from a clone that has it switched on is covered too.
+
+## When notebooks are run
+
+The four EDA notebooks in `notebooks/eda/` are run with the notebook script, [`scripts/nb.py`](../scripts/nb.py), which runs them in the project's own kernel and prints the time each notebook took:
+
+```bash
+uv run python scripts/nb.py run --check   # run the two demo notebooks, save nothing, print the cells that raised
+uv run python scripts/nb.py run           # run the two demo notebooks in place and save their outputs
+uv run python scripts/nb.py run --blank   # run copies of the two blank notebooks on the demo data, save nothing
+```
+
+- **A ticket that adds or changes a function** runs `run --check` and reports done only when no cell raised. It does not save outputs.
+- **Saved outputs are refreshed once per spec**, by its finishing ticket, with `run`.
+- **The blank notebooks are run only by a ticket that changes the notebooks' structure**: the settings cell or the skip logic. `run --blank` runs each one twice, with the demo's target and with no target, from a copy whose settings cell reads the demo data as the demo notebook does and names the demo's segment. Nothing is ever saved into a blank notebook.
+
+There is no faster run, such as one on a sample of rows. The printed times show when one is needed.
+
+The script also shows a notebook as text and adds a cell to notebooks; its docstring lists every command and option:
+
+```bash
+uv run python scripts/nb.py show notebooks/eda/pandas_demo.ipynb --section "Overview"
+uv run python scripts/nb.py add-cell notebooks/eda/pandas_demo.ipynb notebooks/eda/pandas_blank.ipynb \
+    --after cross-table-code --id new-function-code --kind code --source "eda.new_function(no_text_df)"
+```
+
+`show` prints each cell's position, id, kind and source, and a code cell's text outputs, with an image as `[image]`; `--section` limits it to the section under that heading. It reads any notebook file, such as a copy taken from another branch. `add-cell` inserts one cell after the named cell id in each notebook named, and the new cell is the only change git sees. The cells added since the notebooks were first written have the same id in all four, so one command adds a cell to several of them; where the ids differ, run it once per notebook.

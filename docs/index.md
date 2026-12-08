@@ -10,7 +10,7 @@ Start here, then read only the part your task needs.
 ## Across the toolkit
 
 - [`GLOSSARY.md`](../GLOSSARY.md): the vocabulary used in code, docstrings and docs.
-- [Guardrails](guardrails.md): the commands to run before reporting work done, and the pre-commit hook.
+- [Guardrails](guardrails.md): the commands to run before reporting work done, the pre-commit hook, and when notebooks are run.
 - [`docs/adr/`](adr/): decisions with lasting consequences.
   - [0001](adr/0001-mirrored-pandas-and-polars-packages.md): mirrored pandas and polars packages, no shared abstraction.
   - [0002](adr/0002-pin-to-snowflake-container-runtime.md): Python and packages pinned to the Snowflake Container Runtime.

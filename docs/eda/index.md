@@ -30,7 +30,7 @@ Pick the topic module the function belongs to (see the layout below), here calle
 3. Add it to both packages' `__all__`: import it from the topic module in `pandas_eda/__init__.py` and `polars_eda/__init__.py`, and list it in each `__all__`. A test fails if the two lists differ.
 4. Test each on hand-built frames with edge cases (empty, all missing, constant, single row, mixed types), in `tests/pandas_eda/test_<topic>.py` and `tests/polars_eda/test_<topic>.py`. Put the hand-built data, with the expected values worked out by hand beside it, in `tests/data/<topic>.py`, and turn it into pandas and polars fixtures in `tests/conftest.py`. Tests call the function through the package (`pandas_eda.fn(...)`), never through a topic module. Plot functions get a smoke test only.
 5. Add a parity test in `tests/parity/test_<topic>.py` that feeds the same data to both packages and compares the results. If it returns a table, also add a call to `TABLE_CALLS_ON_THE_DEMO_DATA` in `tests/data/overview.py`, which checks that `downcast` changes none of its tables; a test fails if it is missing.
-6. Add a cell that calls it to all four EDA notebooks in `notebooks/eda/`, in the section for its topic module. A test fails if a public function is missing from any of them.
+6. Add a cell that calls it to all four EDA notebooks in `notebooks/eda/`, in the section for its topic module. A test fails if a public function is missing from any of them. Use the notebook script, `scripts/nb.py`: `show --section "<Section>"` prints the section's cells with their ids, `add-cell` inserts the new cell after a named cell id (give it the same id in all four notebooks), and `run --check` runs the demo notebooks and prints any cell that raised. See [the guardrails page](../guardrails.md#when-notebooks-are-run) for the commands and for when notebooks are run.
 7. Add its docs: its entry in the [function catalogue](functions/index.md), on the topic page of its topic module, `docs/eda/functions/<topic>.md`; its entry in the [reading guide](guide/index.md), on the guide page of the same name, `docs/eda/guide/<topic>.md`; and a line for it, under its topic module, in each of the two indexes, `docs/eda/functions/index.md` and `docs/eda/guide/index.md`. A test fails if any of the four is missing.
 
 A helper used by one topic module stays in that module. A helper used by several goes in the package's private `_helpers` module.
@@ -81,6 +81,8 @@ tests/test_docs.py                      every public function has one entry on i
                                           line in the index, in both the catalogue and the guide; each
                                           guide entry has its four parts; and the docs' links lead to files
 tests/test_demo_data.py                 the demo CSV is rebuilt exactly by its script, and holds its mess
+tests/test_nb_script.py                 the notebook script, run as a command on a tiny hand-built notebook:
+                                          what show prints and what add-cell leaves in the file
 tests/data/<topic>.py                   hand-built test data with hand-worked expectations
 tests/conftest.py                       turns the test data into pandas and polars fixtures,
                                           and reads the demo CSV as the demo notebooks do
@@ -92,6 +94,9 @@ notebooks/eda/pandas_demo.ipynb         every pandas function run on the custome
 notebooks/eda/polars_demo.ipynb         every polars function run on the customer-churn data, then the quick models
 notebooks/eda/pandas_blank.ipynb        load your own data, name its PII columns, target and segment, Run all
 notebooks/eda/polars_blank.ipynb        the same for polars
+
+scripts/nb.py                           the notebook script: shows a notebook as text, adds a cell to
+                                          notebooks, and runs them (see docs/guardrails.md)
 
 docs/eda/index.md                       this page
 docs/eda/functions/index.md             the function catalogue: the shared rules, then one line per function
