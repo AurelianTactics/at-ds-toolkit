@@ -5,7 +5,13 @@ import polars as pl
 import polars.selectors as cs
 from IPython.display import display
 
-from ._helpers import _check_columns_exist, _display_form, _missing_values_as_in_pandas, _n_missing, _sample_rows
+from ._helpers import (
+    _check_columns_exist,
+    _display_form,
+    _missing_values_as_in_pandas,
+    _n_missing,
+    _sample_and_print_note,
+)
 
 # The smallest and largest values a 32-bit integer holds.
 INT32_MIN = -(2**31)
@@ -274,10 +280,8 @@ def quick_models_data(
         left_out.append(date_column)
     if drop_pii:
         left_out += pii_columns
-    kept = df.drop([name for name in df.columns if name in left_out])
-    sample = _sample_rows(kept, max_rows)
-    if sample.height < df.height:
-        print(f"(sample of {sample.height:,} of {df.height:,} rows)")
+    kept = [name for name in df.columns if name not in left_out]
+    sample = _sample_and_print_note(df, kept, max_rows)
     return pd.DataFrame(sample.to_dict(as_series=False))
 
 
