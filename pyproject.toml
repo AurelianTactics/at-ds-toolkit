@@ -26,7 +26,16 @@ build-backend = "uv_build"
 dev = [
     "notebook==7.6.5",
     "pytest==9.2.0",
+    "ruff==0.17.6",
 ]
+
+[tool.ruff]
+# Near how the code was already written, so that formatting it changed as little as it could.
+line-length = 120
+# The linter and the formatter cover every .py file: the package, the tests, the
+# demo data script and the scripts folder. A notebook with saved outputs is never
+# rewritten, and nor is the Python in the docs' code blocks.
+extend-exclude = ["*.ipynb", "*.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
