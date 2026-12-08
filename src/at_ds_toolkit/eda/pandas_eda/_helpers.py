@@ -25,9 +25,7 @@ def _categorical_columns(df: pd.DataFrame) -> list[str]:
 def _numeric_columns(df: pd.DataFrame) -> list[str]:
     """Names of the numeric columns: integer or float dtype, not boolean."""
     return [
-        name
-        for name in df.columns
-        if pd.api.types.is_integer_dtype(df[name]) or pd.api.types.is_float_dtype(df[name])
+        name for name in df.columns if pd.api.types.is_integer_dtype(df[name]) or pd.api.types.is_float_dtype(df[name])
     ]
 
 
@@ -89,9 +87,7 @@ def _similar_levels_of_column(column: pd.Series) -> list[tuple]:
     counts = column.dropna().astype(object).map(str).value_counts()
     levels = pd.DataFrame({"level": counts.index, "n": counts.to_numpy()})
     # Lowercase, make each run of non-letters and non-digits ([\W_]) one space, strip the ends.
-    levels["shared_form"] = (
-        levels["level"].str.lower().str.replace(r"[\W_]+", " ", regex=True).str.strip(" ")
-    )
+    levels["shared_form"] = levels["level"].str.lower().str.replace(r"[\W_]+", " ", regex=True).str.strip(" ")
     by_form = levels.groupby("shared_form")
     levels["n_levels"] = by_form["level"].transform("size")
     levels["group_n"] = by_form["n"].transform("sum")
@@ -99,8 +95,7 @@ def _similar_levels_of_column(column: pd.Series) -> list[tuple]:
         ["group_n", "shared_form", "n", "level"], ascending=[False, True, False, True]
     )
     return [
-        (column.name, form, level, n)
-        for form, level, n in zip(levels["shared_form"], levels["level"], levels["n"])
+        (column.name, form, level, n) for form, level, n in zip(levels["shared_form"], levels["level"], levels["n"])
     ]
 
 
@@ -121,9 +116,7 @@ def _missing_pairs(df: pd.DataFrame) -> pd.DataFrame:
     for i, column_a in enumerate(names):
         for column_b in names[i + 1 :]:
             n_both = int((is_missing[column_a] & is_missing[column_b]).sum())
-            correlation = _missing_correlation(
-                n_rows, int(n_missing[column_a]), int(n_missing[column_b]), n_both
-            )
+            correlation = _missing_correlation(n_rows, int(n_missing[column_a]), int(n_missing[column_b]), n_both)
             rows.append((column_a, column_b, correlation, n_both))
     pairs = pd.DataFrame(rows, columns=["column_a", "column_b", "correlation", "n_both_missing"])
     return pairs.astype({"correlation": "float64", "n_both_missing": "int64"})
@@ -143,9 +136,7 @@ def _missing_correlation(n_rows: int, n_a: int, n_b: int, n_both: int) -> float:
     return (n_rows * n_both - n_a * n_b) / spread
 
 
-def _column_levels(
-    df: pd.DataFrame, name: str, top_n: int, n_buckets: int
-) -> tuple[pd.Series, list[str]]:
+def _column_levels(df: pd.DataFrame, name: str, top_n: int, n_buckets: int) -> tuple[pd.Series, list[str]]:
     """Each row's level of column name, and the column's levels in the order to show them.
 
     These are the level rules that every table of levels follows (such as
@@ -254,11 +245,7 @@ def _is_plain_index(index: pd.Index) -> bool:
     An empty index of column names is not plain, so an empty summary still
     displays its ``column`` column.
     """
-    return (
-        isinstance(index, pd.RangeIndex)
-        and index.name is None
-        and index.equals(pd.RangeIndex(len(index)))
-    )
+    return isinstance(index, pd.RangeIndex) and index.name is None and index.equals(pd.RangeIndex(len(index)))
 
 
 def _cramers_v(counts) -> float:

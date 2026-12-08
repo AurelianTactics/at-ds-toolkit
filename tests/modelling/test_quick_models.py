@@ -18,9 +18,7 @@ def test_best_single_splits_finds_each_numeric_feature_s_sharpest_cut(splits_pd,
     pd.testing.assert_frame_equal(table, splits_worked_by_hand)
 
 
-def test_best_single_splits_displays_the_table_rounded_to_3_decimals(
-    splits_pd, every_column_printed, capsys
-):
+def test_best_single_splits_displays_the_table_rounded_to_3_decimals(splits_pd, every_column_printed, capsys):
     # Rates of 1/3 show as 0.333; the plain 0..n index is shown as it is.
     df = splits_pd.assign(churned=[1, 0, 0, 1, 0, 0, 1, 0, 0, 1, None])
 
@@ -31,9 +29,7 @@ def test_best_single_splits_displays_the_table_rounded_to_3_decimals(
     assert "0.333" in out and "0.3333" not in out
 
 
-def test_best_single_splits_shows_row_counts_as_whole_numbers_or_missing(
-    splits_pd, every_column_printed, capsys
-):
+def test_best_single_splits_shows_row_counts_as_whole_numbers_or_missing(splits_pd, every_column_printed, capsys):
     # calls is cut 4 | 4; flat has no cut, so its counts are missing.
     modelling.best_single_splits(splits_pd, "churned", columns=["calls", "flat"])
 
@@ -302,8 +298,7 @@ def test_quick_importance_says_a_model_needs_both_classes(planted_pd, churned):
 # - 0.1% of 600 rows is 1 held-out row, too few for both classes.
 TOO_FEW_ROWS = pytest.mark.parametrize("n_positive, test_pct", [(1, 30), (2, 1), (300, 0.1)])
 TOO_FEW_ROWS_MESSAGE = (
-    "Target 'churned' has too few rows to put both classes among both the fitting rows "
-    "and the held-out rows"
+    "Target 'churned' has too few rows to put both classes among both the fitting rows and the held-out rows"
 )
 
 

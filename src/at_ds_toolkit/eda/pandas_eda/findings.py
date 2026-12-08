@@ -381,8 +381,7 @@ def _missing_together(df: pd.DataFrame, min_missing_together: float) -> list[tup
     for column_a, column_b, correlation, n_both in _missing_pairs(df).itertuples(index=False):
         if correlation >= min_missing_together:
             detail = (
-                f"correlation {_value_text(correlation)} with {column_b!r}, "
-                f"both missing {_rows_text(n_both, len(df))}"
+                f"correlation {_value_text(correlation)} with {column_b!r}, both missing {_rows_text(n_both, len(df))}"
             )
             rows.append((column_a, "missing together", detail))
     return rows

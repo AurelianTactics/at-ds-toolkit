@@ -133,10 +133,7 @@ def _similar_levels_of_column(column: pl.Series) -> list[tuple]:
         .filter(pl.col("n_levels") > 1)
         .sort(["group_n", "shared_form", "n", "level"], descending=[True, False, True, False])
     )
-    return [
-        (column.name, form, level, n)
-        for form, level, n in levels.select("shared_form", "level", "n").iter_rows()
-    ]
+    return [(column.name, form, level, n) for form, level, n in levels.select("shared_form", "level", "n").iter_rows()]
 
 
 def _missing_pairs(df: pl.DataFrame) -> pd.DataFrame:
@@ -184,9 +181,7 @@ def _missing_correlation(n_rows: int, n_a: int, n_b: int, n_both: int) -> float:
     return (n_rows * n_both - n_a * n_b) / spread
 
 
-def _column_levels(
-    df: pl.DataFrame, name: str, top_n: int, n_buckets: int
-) -> tuple[pl.Series, list[str]]:
+def _column_levels(df: pl.DataFrame, name: str, top_n: int, n_buckets: int) -> tuple[pl.Series, list[str]]:
     """Each row's level of column name, and the column's levels in the order to show them.
 
     These are the level rules that every table of levels follows (such as
@@ -213,11 +208,15 @@ def _categorical_levels(column: pl.Series, top_n: int) -> tuple[pl.Series, list[
     """
     top = _top_counts(column, top_n)["value"].to_list()
     labels = [str(value) for value in top]
-    row_levels = column.to_frame("value").select(
-        pl.when(pl.col("value").is_null())
-        .then(pl.lit(MISSING))
-        .otherwise(pl.col("value").replace_strict(top, labels, default=OTHER, return_dtype=pl.String))
-    ).to_series()
+    row_levels = (
+        column.to_frame("value")
+        .select(
+            pl.when(pl.col("value").is_null())
+            .then(pl.lit(MISSING))
+            .otherwise(pl.col("value").replace_strict(top, labels, default=OTHER, return_dtype=pl.String))
+        )
+        .to_series()
+    )
     order = labels + [level for level in [OTHER, MISSING] if (row_levels == level).any()]
     return row_levels, order
 
@@ -323,9 +322,7 @@ def _missing_values_as_in_pandas(df: pl.DataFrame) -> pl.DataFrame:
     levels read "1.0" in both packages.
     """
     df = df.with_columns(cs.float().fill_nan(None))
-    with_missing = [
-        name for name, dtype in df.schema.items() if dtype.is_integer() and df[name].null_count() > 0
-    ]
+    with_missing = [name for name, dtype in df.schema.items() if dtype.is_integer() and df[name].null_count() > 0]
     return df.with_columns(pl.col(with_missing).cast(pl.Float64))
 
 
@@ -390,11 +387,7 @@ def _is_plain_index(index: pd.Index) -> bool:
     An empty index of column names is not plain, so an empty summary still
     displays its ``column`` column.
     """
-    return (
-        isinstance(index, pd.RangeIndex)
-        and index.name is None
-        and index.equals(pd.RangeIndex(len(index)))
-    )
+    return isinstance(index, pd.RangeIndex) and index.name is None and index.equals(pd.RangeIndex(len(index)))
 
 
 def _cramers_v(counts) -> float:

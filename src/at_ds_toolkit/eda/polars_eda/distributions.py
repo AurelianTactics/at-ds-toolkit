@@ -16,9 +16,7 @@ from ._helpers import (
 )
 
 
-def plot_numeric_distributions(
-    df: pl.DataFrame, columns: list[str] | None = None, max_rows: int = 100_000
-) -> None:
+def plot_numeric_distributions(df: pl.DataFrame, columns: list[str] | None = None, max_rows: int = 100_000) -> None:
     """Draw one 8x4-inch histogram figure per numeric column, titled with its name.
 
     Shows each distribution's shape, skew and outliers. Missing values
@@ -54,9 +52,7 @@ def plot_numeric_distributions(
         _show_and_close(fig)
 
 
-def plot_categorical_distributions(
-    df: pl.DataFrame, columns: list[str] | None = None, top_n: int = 10
-) -> None:
+def plot_categorical_distributions(df: pl.DataFrame, columns: list[str] | None = None, top_n: int = 10) -> None:
     """Draw one bar plot figure per categorical column, titled with its name.
 
     Each figure shows the counts of the column's ``top_n`` most frequent

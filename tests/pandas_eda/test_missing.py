@@ -35,9 +35,7 @@ def test_missing_summary_displays_column_names_as_a_column_rounded_to_3_decimals
 def test_missing_summary_counts_sentinels_of_mixed_types(sentinels_pd):
     summary = pandas_eda.missing_summary(sentinels_pd, na_values=[-999, ""])
 
-    expected = missing_table(
-        [("score", 3, 50.0), ("code", 2, 200 / 6), ("label", 2, 200 / 6)]
-    )
+    expected = missing_table([("score", 3, 50.0), ("code", 2, 200 / 6), ("label", 2, 200 / 6)])
     pd.testing.assert_frame_equal(summary, expected)
 
 
@@ -80,9 +78,7 @@ def test_missing_summary_on_empty_dataframe_is_empty(empty_pd):
 TOGETHER_COLUMNS = ["column_a", "column_b", "correlation", "n_both_missing"]
 
 
-def test_top_missing_together_ranks_pairs_strongest_first_counting_sentinels(
-    together_pd, together_with_sentinels
-):
+def test_top_missing_together_ranks_pairs_strongest_first_counting_sentinels(together_pd, together_with_sentinels):
     table = pandas_eda.top_missing_together(together_pd, na_values=[-999])
 
     pd.testing.assert_frame_equal(table, together_with_sentinels)

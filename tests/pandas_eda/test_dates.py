@@ -14,26 +14,20 @@ def test_plot_counts_over_time_counts_rows_per_month_by_default(signups_pd, coun
 
 
 @pytest.mark.parametrize("period", ["week", "month", "quarter", "year"])
-def test_plot_counts_over_time_labels_each_period_by_its_first_day(
-    signups_pd, counts_by_period, period, shown_figures
-):
+def test_plot_counts_over_time_labels_each_period_by_its_first_day(signups_pd, counts_by_period, period, shown_figures):
     # Weeks start on Monday: Sunday 2024-01-07 is in the week of 2024-01-01.
     table = pandas_eda.plot_counts_over_time(signups_pd, "signed_up", period=period)
 
     pd.testing.assert_frame_equal(table, counts_by_period[period])
 
 
-def test_plot_counts_over_time_counts_days_with_none_as_0(
-    signups_pd, signups_by_day_first_four, shown_figures
-):
+def test_plot_counts_over_time_counts_days_with_none_as_0(signups_pd, signups_by_day_first_four, shown_figures):
     table = pandas_eda.plot_counts_over_time(signups_pd.head(4), "signed_up", period="day")
 
     pd.testing.assert_frame_equal(table, signups_by_day_first_four)
 
 
-def test_plot_counts_over_time_takes_a_column_with_times_of_day(
-    signup_times_pd, counts_by_period, shown_figures
-):
+def test_plot_counts_over_time_takes_a_column_with_times_of_day(signup_times_pd, counts_by_period, shown_figures):
     # Late on Sunday 2024-01-07 is still in the week of Monday 2024-01-01.
     table = pandas_eda.plot_counts_over_time(signup_times_pd, "signed_up", period="week")
 
@@ -145,9 +139,7 @@ def test_plot_counts_over_time_names_an_unknown_segment(signups_pd):
 # --- plot_target_rate_over_time ----------------------------------------------
 
 
-def test_plot_target_rate_over_time_gives_each_months_rows_and_target_rate(
-    churns_pd, rates_by_period, shown_figures
-):
+def test_plot_target_rate_over_time_gives_each_months_rows_and_target_rate(churns_pd, rates_by_period, shown_figures):
     # February has no rows: n 0 and a missing target rate, not a rate of 0.
     table = pandas_eda.plot_target_rate_over_time(churns_pd, "churned", "signed_up")
 
@@ -178,9 +170,7 @@ def test_plot_target_rate_over_time_with_a_single_period(churns_pd, churns_first
     pd.testing.assert_frame_equal(table, churns_first_three_by_month)
 
 
-def test_plot_target_rate_over_time_prints_how_many_rows_have_no_date_and_no_target(
-    churns_pd, capsys, shown_figures
-):
+def test_plot_target_rate_over_time_prints_how_many_rows_have_no_date_and_no_target(churns_pd, capsys, shown_figures):
     pandas_eda.plot_target_rate_over_time(churns_pd, "churned", "signed_up")
 
     assert capsys.readouterr().out.splitlines() == [

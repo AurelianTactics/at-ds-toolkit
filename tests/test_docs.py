@@ -147,11 +147,7 @@ def index_links(index_page: Path) -> list[tuple[str, str]]:
     A function line is a list item that starts with the function's name in
     backticks as a link, such as ``- [`screen_pii`](pii.md#screen_pii): ...``.
     """
-    return [
-        (match.group(1), match.group(2))
-        for line in page_lines(index_page)
-        if (match := INDEX_LINE.match(line))
-    ]
+    return [(match.group(1), match.group(2)) for line in page_lines(index_page) if (match := INDEX_LINE.match(line))]
 
 
 def relative_links(page: Path) -> list[str]:
@@ -160,16 +156,8 @@ def relative_links(page: Path) -> list[str]:
     Links to the web (``http:``, ``https:``, ``mailto:``) and links within the
     page (``#...``) are left out.
     """
-    links = [
-        match.group(1)
-        for line in page_lines(page)
-        for match in MARKDOWN_LINK.finditer(line)
-    ]
-    return [
-        link.split("#")[0]
-        for link in links
-        if not link.startswith(("http:", "https:", "mailto:", "#"))
-    ]
+    links = [match.group(1) for line in page_lines(page) for match in MARKDOWN_LINK.finditer(line)]
+    return [link.split("#")[0] for link in links if not link.startswith(("http:", "https:", "mailto:", "#"))]
 
 
 @pytest.mark.parametrize("page_set", PAGE_SETS)
@@ -188,9 +176,7 @@ def test_public_function_has_one_entry_on_its_topic_page(page_set, area, functio
 )
 def test_every_entry_on_a_topic_page_is_a_public_function_of_that_topic_module(area, page):
     stray = [
-        name
-        for name in entry_names(page)
-        if name not in AREAS[area].__all__ or topic_module(area, name) != page.stem
+        name for name in entry_names(page) if name not in AREAS[area].__all__ or topic_module(area, name) != page.stem
     ]
 
     assert stray == [], f"{page.name}: entries for functions not in topic module {page.stem}"
@@ -236,9 +222,7 @@ def test_guide_entry_read_more_holds_a_link_or_no_further_reading(area, function
     )
 
 
-@pytest.mark.parametrize(
-    "page", LINKED_PAGES, ids=[page.relative_to(DOCS_DIR).as_posix() for page in LINKED_PAGES]
-)
+@pytest.mark.parametrize("page", LINKED_PAGES, ids=[page.relative_to(DOCS_DIR).as_posix() for page in LINKED_PAGES])
 def test_relative_links_point_at_files_that_exist(page):
     broken = [link for link in relative_links(page) if not (page.parent / link).exists()]
 

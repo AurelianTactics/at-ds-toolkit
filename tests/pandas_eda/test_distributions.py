@@ -11,7 +11,10 @@ def test_plot_numeric_distributions_shows_one_figure_per_numeric_column(numbers_
 
     assert result is None
     assert [figure["titles"] for figure in shown_figures] == [
-        ["visits"], ["price"], ["constant"], ["unrecorded (all missing)"]
+        ["visits"],
+        ["price"],
+        ["constant"],
+        ["unrecorded (all missing)"],
     ]
     assert plt.get_fignums() == []
 
@@ -45,9 +48,7 @@ def test_plot_numeric_distributions_names_a_column_that_is_not_numeric(numbers_p
         pandas_eda.plot_numeric_distributions(numbers_pd, columns=["city"])
 
 
-def test_plot_numeric_distributions_with_no_numeric_columns_prints_and_draws_nothing(
-    numbers_pd, capsys, shown_figures
-):
+def test_plot_numeric_distributions_with_no_numeric_columns_prints_and_draws_nothing(numbers_pd, capsys, shown_figures):
     pandas_eda.plot_numeric_distributions(numbers_pd[["member", "joined", "city"]])
 
     assert capsys.readouterr().out.strip() == "No numeric columns to plot."
@@ -55,9 +56,7 @@ def test_plot_numeric_distributions_with_no_numeric_columns_prints_and_draws_not
     assert shown_figures == []
 
 
-def test_plot_numeric_distributions_with_no_rows_prints_and_draws_nothing(
-    numbers_pd, capsys, shown_figures
-):
+def test_plot_numeric_distributions_with_no_rows_prints_and_draws_nothing(numbers_pd, capsys, shown_figures):
     pandas_eda.plot_numeric_distributions(numbers_pd.head(0))
 
     assert capsys.readouterr().out.strip() == "No rows to plot."
@@ -71,27 +70,27 @@ def bars(figure):
     return list(zip(figure["yticklabels"], counts))
 
 
-def test_plot_categorical_distributions_shows_one_figure_per_categorical_column(
-    passengers_pd, shown_figures
-):
+def test_plot_categorical_distributions_shows_one_figure_per_categorical_column(passengers_pd, shown_figures):
     result = pandas_eda.plot_categorical_distributions(passengers_pd)
 
     assert result is None
     assert [figure["titles"] for figure in shown_figures] == [
-        ["sex"], ["alone"], ["deck"], ["ticket"], ["country"], ["cabin (all missing)"], ["klass"]
+        ["sex"],
+        ["alone"],
+        ["deck"],
+        ["ticket"],
+        ["country"],
+        ["cabin (all missing)"],
+        ["klass"],
     ]
     assert plt.get_fignums() == []
 
 
-def test_plot_categorical_distributions_grows_a_figure_with_its_number_of_bars(
-    passengers_pd, shown_figures
-):
+def test_plot_categorical_distributions_grows_a_figure_with_its_number_of_bars(passengers_pd, shown_figures):
     pandas_eda.plot_categorical_distributions(passengers_pd, columns=["deck", "ticket", "cabin"])
 
     # 8 inches wide; max(3, 0.35 x bars) tall: deck 3 bars, ticket 10, cabin none.
-    assert [figure["size"] for figure in shown_figures] == [
-        (8.0, 3.0), (8.0, pytest.approx(3.5)), (8.0, 3.0)
-    ]
+    assert [figure["size"] for figure in shown_figures] == [(8.0, 3.0), (8.0, pytest.approx(3.5)), (8.0, 3.0)]
 
 
 def test_plot_categorical_distributions_cuts_labels_over_30_characters(jobs_pd, shown_figures):
@@ -158,9 +157,7 @@ def test_plot_categorical_distributions_with_no_categorical_columns_prints_and_d
     assert shown_figures == []
 
 
-def test_plot_categorical_distributions_with_no_rows_prints_and_draws_nothing(
-    passengers_pd, capsys, shown_figures
-):
+def test_plot_categorical_distributions_with_no_rows_prints_and_draws_nothing(passengers_pd, capsys, shown_figures):
     pandas_eda.plot_categorical_distributions(passengers_pd.head(0))
 
     assert capsys.readouterr().out.strip() == "No rows to plot."

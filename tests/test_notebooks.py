@@ -116,9 +116,7 @@ def names_in(node: ast.AST) -> set[str]:
     return {child.id for child in ast.walk(node) if isinstance(child, ast.Name)}
 
 
-@pytest.mark.parametrize(
-    ("notebook_name", "package"), NOTEBOOKS, ids=[name for name, _ in NOTEBOOKS]
-)
+@pytest.mark.parametrize(("notebook_name", "package"), NOTEBOOKS, ids=[name for name, _ in NOTEBOOKS])
 def test_notebook_calls_every_public_function(notebook_name, package):
     called = called_eda_functions(NOTEBOOKS_DIR / notebook_name)
 
@@ -166,9 +164,7 @@ def test_polars_settings_cell_sets_max_rows(notebook_name):
 @pytest.mark.parametrize("notebook_name", POLARS_NOTEBOOKS)
 def test_polars_notebook_passes_max_rows_to_every_function_that_samples(notebook_name):
     sampling = {
-        name
-        for name in polars_eda.__all__
-        if "max_rows" in inspect.signature(getattr(polars_eda, name)).parameters
+        name for name in polars_eda.__all__ if "max_rows" in inspect.signature(getattr(polars_eda, name)).parameters
     }
     calls = [call for call in eda_calls(NOTEBOOKS_DIR / notebook_name) if call.func.attr in sampling]
 
@@ -178,18 +174,14 @@ def test_polars_notebook_passes_max_rows_to_every_function_that_samples(notebook
         for keyword in call.keywords
         if keyword.arg == "max_rows" and ast.unparse(keyword.value) == "max_rows"
     }
-    without_max_rows = [
-        ast.unparse(call) for call in calls if "max_rows" not in [k.arg for k in call.keywords]
-    ]
+    without_max_rows = [ast.unparse(call) for call in calls if "max_rows" not in [k.arg for k in call.keywords]]
 
     assert len(sampling) == 5
     assert passed_the_setting == sampling
     assert without_max_rows == []
 
 
-@pytest.mark.parametrize(
-    ("notebook_name", "package"), NOTEBOOKS, ids=[name for name, _ in NOTEBOOKS]
-)
+@pytest.mark.parametrize(("notebook_name", "package"), NOTEBOOKS, ids=[name for name, _ in NOTEBOOKS])
 def test_each_call_runs_on_the_dataset_of_its_section(notebook_name, package):
     wrong = []
     for call in eda_calls(NOTEBOOKS_DIR / notebook_name):
@@ -221,9 +213,7 @@ def test_no_text_df_is_downcast_as_it_is_made_only_when_the_setting_is_true(note
     trees = code_cell_trees(NOTEBOOKS_DIR / notebook_name)
     [cell] = [tree for tree in trees if "no_text_df" in assignments(tree)]
     statements = [ast.unparse(statement) for statement in cell.body]
-    downcast_calls = [
-        call for call in eda_calls(NOTEBOOKS_DIR / notebook_name) if call.func.attr == "downcast"
-    ]
+    downcast_calls = [call for call in eda_calls(NOTEBOOKS_DIR / notebook_name) if call.func.attr == "downcast"]
 
     # The cell drops the text columns, then downcasts what is left, so a text
     # column is never made a category.
@@ -275,20 +265,11 @@ def test_demo_notebook_runs_quick_importance_with_and_without_the_leaked_column(
     # Once with exit_survey_score, to show the leakage line, and once on
     # every other feature.
     notebook_path = NOTEBOOKS_DIR / notebook_name
-    calls = [
-        ast.unparse(call)
-        for call in modelling_calls(notebook_path)
-        if call.func.attr == "quick_importance"
-    ]
-    assignments = [
-        ast.unparse(node) for node in code_cell_nodes(notebook_path) if isinstance(node, ast.Assign)
-    ]
+    calls = [ast.unparse(call) for call in modelling_calls(notebook_path) if call.func.attr == "quick_importance"]
+    assignments = [ast.unparse(node) for node in code_cell_nodes(notebook_path) if isinstance(node, ast.Assign)]
 
     assert calls == [
         "modelling.quick_importance(model_df, target)",
         "modelling.quick_importance(model_df, target, columns=features)",
     ]
-    assert (
-        "features = [name for name in model_df.columns if name not in [target, 'exit_survey_score']]"
-        in assignments
-    )
+    assert "features = [name for name in model_df.columns if name not in [target, 'exit_survey_score']]" in assignments

@@ -62,9 +62,7 @@ def test_plot_counts_over_time_parity_on_no_rows(signups_pd, signups_pl):
     ],
 )
 def test_plot_target_rate_over_time_parity(frame, target, column, options, request, capsys):
-    expected = pandas_eda.plot_target_rate_over_time(
-        request.getfixturevalue(f"{frame}_pd"), target, column, **options
-    )
+    expected = pandas_eda.plot_target_rate_over_time(request.getfixturevalue(f"{frame}_pd"), target, column, **options)
     expected_lines = capsys.readouterr().out
 
     table = polars_eda.plot_target_rate_over_time(request.getfixturevalue(f"{frame}_pl"), target, column, **options)

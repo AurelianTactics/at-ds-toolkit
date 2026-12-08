@@ -31,6 +31,7 @@ PASSENGERS = {
     "boarded": [datetime(1912, 4, 10)] * 10,
 }
 
+
 # Eight shirts in a category column whose declared order (small, medium,
 # large) differs from alphabetical order (large, medium, small).
 # "small" and "large" tie with 3 each, "medium" has 2. Ties go to the value
@@ -68,7 +69,13 @@ def first_three_passengers_display():
 # - "klass": Third 5, First 3, Second 2: Second, 1.
 # With the default rare_pct=1, no level of 10 rows is rare: every level holds 10% or more.
 PASSENGERS_RARE_AT_25 = {
-    "sex": 0, "alone": 0, "deck": 2, "ticket": 10, "country": 0, "cabin": 0, "klass": 1,
+    "sex": 0,
+    "alone": 0,
+    "deck": 2,
+    "ticket": 10,
+    "country": 0,
+    "cabin": 0,
+    "klass": 1,
 }
 
 # Two hundred rows for n_rare with the default rare_pct=1, so a level is
@@ -136,9 +143,7 @@ def numbers_summary():
         "constant": [10, 7, 0, 7, 7, 7, 7, 7, 0, 1, 0.0, 0],
         "unrecorded": [0, NAN, NAN, NAN, NAN, NAN, NAN, NAN, 0, 0, NAN, 0],
     }
-    columns = [
-        "count", "mean", "std", "min", "25%", "50%", "75%", "max", "n_zeros", "n_unique", "skew", "n_outliers"
-    ]
+    columns = ["count", "mean", "std", "min", "25%", "50%", "75%", "max", "n_zeros", "n_unique", "skew", "n_outliers"]
     return pd.DataFrame.from_dict(rows, orient="index", columns=columns)
 
 
@@ -294,12 +299,28 @@ def first_three_levels_display():
     return pd.DataFrame(
         {
             "column": [
-                "colour", "colour", "score", "score", "visits", "visits",
-                "member", "member", "joined", "notes",
+                "colour",
+                "colour",
+                "score",
+                "score",
+                "visits",
+                "visits",
+                "member",
+                "member",
+                "joined",
+                "notes",
             ],
             "level": [
-                "red", "blue", "0.0", "1.5", "3", "1",
-                "True", "False", "2024-01-01 00:00:00", "(missing)",
+                "red",
+                "blue",
+                "0.0",
+                "1.5",
+                "3",
+                "1",
+                "True",
+                "False",
+                "2024-01-01 00:00:00",
+                "(missing)",
             ],
             "n": [2, 1, 2, 1, 2, 1, 2, 1, 3, 3],
             "pct": [66.667, 33.333, 66.667, 33.333, 66.667, 33.333, 66.667, 33.333, 100.0, 100.0],
@@ -479,12 +500,36 @@ def age_by_colour_counts():
 # - "notes": missing in every row, so it has no levels.
 SIMILAR = {
     "source": [
-        "Web Search", "web-search", "Web Search", "WEB_SEARCH ", "web-search", "Web Search",
-        "social media", "friend", "Social  Media", " Friend", "E-mail", "email", None, "Podcast",
+        "Web Search",
+        "web-search",
+        "Web Search",
+        "WEB_SEARCH ",
+        "web-search",
+        "Web Search",
+        "social media",
+        "friend",
+        "Social  Media",
+        " Friend",
+        "E-mail",
+        "email",
+        None,
+        "Podcast",
     ],
     "plan": [
-        "Basic", "Pro", "basic", "Basic", "Pro", "Pro", "pro.",
-        "Basic", "Plus", "Basic", "Pro", "Basic", None, "Basic",
+        "Basic",
+        "Pro",
+        "basic",
+        "Basic",
+        "Pro",
+        "Pro",
+        "pro.",
+        "Basic",
+        "Plus",
+        "Basic",
+        "Pro",
+        "Basic",
+        None,
+        "Basic",
     ],
     "member": [True, False] * 7,
     "visits": list(range(1, 15)),
