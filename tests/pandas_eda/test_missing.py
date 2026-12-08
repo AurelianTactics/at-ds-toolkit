@@ -105,7 +105,7 @@ def test_top_missing_together_keeps_the_n_strongest_pairs(together_pd, together_
 
 
 def test_top_missing_together_displays_no_index_column_rounded_to_3_decimals(
-    together_pd, together_without_sentinels, capsys
+    together_pd, together_without_sentinels, capsys, every_column_printed
 ):
     pandas_eda.top_missing_together(together_pd)
 

@@ -695,7 +695,9 @@ def test_rank_features_scores_each_feature_on_the_levels_of_target_rate_table(ra
     pd.testing.assert_frame_equal(table, rates_ranking)
 
 
-def test_rank_features_displays_the_table_rounded_to_3_decimals(rates_pl, rates_ranking, rates_ranking_display, capsys):
+def test_rank_features_displays_the_table_rounded_to_3_decimals(
+    rates_pl, rates_ranking, rates_ranking_display, capsys, every_column_printed
+):
     table = polars_eda.rank_features(rates_pl, "survived", top_n=2, n_buckets=3)
 
     assert capsys.readouterr().out.strip() == rates_ranking_display.to_string().strip()

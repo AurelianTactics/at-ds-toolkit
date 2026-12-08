@@ -126,7 +126,7 @@ def test_top_missing_together_keeps_the_n_strongest_pairs(together_pl, together_
 
 
 def test_top_missing_together_displays_no_index_column_rounded_to_3_decimals(
-    together_pl, together_without_sentinels, capsys
+    together_pl, together_without_sentinels, capsys, every_column_printed
 ):
     polars_eda.top_missing_together(together_pl)
 
