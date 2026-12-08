@@ -1,0 +1,2 @@
+# The hooks are shell scripts: sh cannot run them with Windows line endings.
+.githooks/* text eol=lf

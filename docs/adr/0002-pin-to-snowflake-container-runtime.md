@@ -7,4 +7,4 @@ The toolkit is used in Snowflake notebooks (Container Runtime 3.0, CPU image, Py
 - The code is written against pandas 2, not pandas 3. pandas 2.3.3's behaviour is the reference.
 - The pins move only when Snowflake upgrades its runtime, all together, with the test suite re-run on the new versions.
 - lightgbm 4.7.0 brings in narwhals as a dependency of its own, so narwhals appears in the lock file. The toolkit never imports it: ADR 0001's choice of plain pandas and plain polars over a shared layer stands.
-- Development tools (pytest, notebook) are not in Snowflake and are pinned to their current versions.
+- Development tools (pytest, notebook, ruff) are not in Snowflake and are pinned to their current versions.

@@ -19,6 +19,9 @@ not that page exists. The guide's entries also have four
 parts, each starting at a line that begins with its bold label, then a link
 to the function's catalogue entry; anything after that link is the owner's
 notes and is not checked.
+
+The guardrails page lists the guardrail commands, and the pre-commit hook
+runs all of them but the test suite; the hook is read as text, never run.
 """
 
 import re
@@ -64,9 +67,17 @@ TOPIC_PAGES = [
     if page.name != "index.md"
 ]
 
-# The pages whose links are checked: the documentation index and every page of each area.
+# The guardrails page lists the guardrail commands in a code block under this
+# heading; the pre-commit hook runs all of them but the test suite.
+GUARDRAILS_PAGE = DOCS_DIR / "guardrails.md"
+GUARDRAIL_COMMANDS_HEADING = "## The guardrail commands"
+PRE_COMMIT_HOOK = DOCS_DIR.parent / ".githooks" / "pre-commit"
+
+# The pages whose links are checked: the documentation index, the guardrails
+# page and every page of each area.
 LINKED_PAGES = [
     DOCS_DIR / "index.md",
+    GUARDRAILS_PAGE,
     *[page for area in AREAS for page in sorted((DOCS_DIR / area).rglob("*.md"))],
 ]
 
@@ -160,6 +171,30 @@ def relative_links(page: Path) -> list[str]:
     return [link.split("#")[0] for link in links if not link.startswith(("http:", "https:", "mailto:", "#"))]
 
 
+def guardrail_commands() -> list[str]:
+    """The commands in the code block of the guardrails page's section that lists them, in page order."""
+    commands = []
+    in_section = False
+    in_code_block = False
+    for line in GUARDRAILS_PAGE.read_text(encoding="utf-8").splitlines():
+        if line.startswith("```"):
+            in_code_block = not in_code_block
+        elif in_code_block and in_section and line.strip():
+            commands.append(line.strip())
+        elif not in_code_block and line.startswith("## "):
+            in_section = line == GUARDRAIL_COMMANDS_HEADING
+    return commands
+
+
+def hook_commands() -> list[str]:
+    """The commands the pre-commit hook runs, in order: its lines that start with ``uv run``, up to any ``||``."""
+    return [
+        line.split("||")[0].strip()
+        for line in PRE_COMMIT_HOOK.read_text(encoding="utf-8").splitlines()
+        if line.startswith("uv run ")
+    ]
+
+
 @pytest.mark.parametrize("page_set", PAGE_SETS)
 @pytest.mark.parametrize(("area", "function_name"), PUBLIC_FUNCTIONS, ids=PUBLIC_FUNCTION_IDS)
 def test_public_function_has_one_entry_on_its_topic_page(page_set, area, function_name):
@@ -227,3 +262,9 @@ def test_relative_links_point_at_files_that_exist(page):
     broken = [link for link in relative_links(page) if not (page.parent / link).exists()]
 
     assert broken == [], f"{page.name}: links to files that do not exist"
+
+
+def test_pre_commit_hook_runs_the_guardrail_commands_but_the_test_suite():
+    from_the_page = [command for command in guardrail_commands() if not command.startswith("uv run pytest")]
+
+    assert hook_commands() == from_the_page, "the pre-commit hook and the guardrails page name different commands"
