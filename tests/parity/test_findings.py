@@ -11,6 +11,25 @@ import pytest
 
 from at_ds_toolkit.eda import pandas_eda, polars_eda
 
+from data import frame
+from data.findings import (
+    ALL_MISSING_COLUMN,
+    CONSTANT,
+    DUPLICATE_COLUMNS,
+    FAR_LEVELS,
+    FEW_DISTINCT,
+    LEAKAGE,
+    MISSING_TOGETHER,
+    MOSTLY_MISSING,
+    NEAR_CONSTANT,
+    NOTHING_TO_FIND,
+    SIMILAR_LEVELS,
+    STRONG_CORRELATION,
+    constant_dates,
+    planted_sentinels,
+)
+from data.overview import empty
+
 POLARS_LINE = r'df = df\.with_columns\(pl\.col\("(.+)"\)\.cast\(pl\.String\)\)'
 PANDAS_LINE = r'df["\1"] = df["\1"].astype("category")'
 
@@ -30,38 +49,55 @@ def test_with_pandas_lines_rewrites_the_polars_line():
 
 
 @pytest.mark.parametrize(
-    ("frame", "options"),
+    ("data", "options"),
     [
-        ("leakage", {"target": "churned"}),
-        ("leakage", {"target": "churned", "leakage_auc": 0.93, "leakage_cramers_v": 0.89}),
-        ("far_levels", {"target": "churned"}),
-        ("far_levels", {"target": "churned", "min_level_rows": 99, "level_ratio": 1.5, "top_n": 2}),
-        ("constant", {}),
-        ("near_constant", {}),
-        ("near_constant", {"near_constant_pct": 98}),
-        ("constant_dates", {}),  # pandas datetimes at midnight, polars Date columns
-        ("mostly_missing", {}),
-        ("mostly_missing", {"mostly_missing_pct": 40}),
-        ("planted_sentinels", {}),  # an integer, a float with NaN, a string and a category column
-        ("planted_sentinels", {"sentinels": [0, " N/A"]}),
-        ("few_distinct", {}),
-        ("few_distinct", {"max_distinct": 9}),
-        ("similar_levels", {}),
-        ("duplicate_columns", {}),  # an integer and a float, strings, booleans and dates
-        ("strong_correlation", {}),
-        ("strong_correlation", {"min_correlation": 0.85}),
-        ("missing_together", {}),
-        ("missing_together", {"min_missing_together": 0.85}),
-        ("nothing_to_find", {}),
-        ("all_missing_column", {}),
-        ("empty", {}),
-        ("churn", {}),  # the demo notebooks' data
-        ("churn", {"target": "churned"}),
+        pytest.param(LEAKAGE, {"target": "churned"}, id="leakage"),
+        pytest.param(
+            LEAKAGE,
+            {"target": "churned", "leakage_auc": 0.93, "leakage_cramers_v": 0.89},
+            id="leakage, leakage_auc and leakage_cramers_v",
+        ),
+        pytest.param(FAR_LEVELS, {"target": "churned"}, id="far_levels"),
+        pytest.param(
+            FAR_LEVELS,
+            {"target": "churned", "min_level_rows": 99, "level_ratio": 1.5, "top_n": 2},
+            id="far_levels, min_level_rows, level_ratio and top_n",
+        ),
+        pytest.param(CONSTANT, {}, id="constant"),
+        pytest.param(NEAR_CONSTANT, {}, id="near_constant"),
+        pytest.param(NEAR_CONSTANT, {"near_constant_pct": 98}, id="near_constant, near_constant_pct"),
+        pytest.param(constant_dates, {}, id="constant_dates"),  # pandas datetimes at midnight, polars Date columns
+        pytest.param(MOSTLY_MISSING, {}, id="mostly_missing"),
+        pytest.param(MOSTLY_MISSING, {"mostly_missing_pct": 40}, id="mostly_missing, mostly_missing_pct"),
+        # an integer, a float with NaN, a string and a category column
+        pytest.param(planted_sentinels, {}, id="planted_sentinels"),
+        pytest.param(planted_sentinels, {"sentinels": [0, " N/A"]}, id="planted_sentinels, sentinels"),
+        pytest.param(FEW_DISTINCT, {}, id="few_distinct"),
+        pytest.param(FEW_DISTINCT, {"max_distinct": 9}, id="few_distinct, max_distinct"),
+        pytest.param(SIMILAR_LEVELS, {}, id="similar_levels"),
+        # an integer and a float, strings, booleans and dates
+        pytest.param(DUPLICATE_COLUMNS, {}, id="duplicate_columns"),
+        pytest.param(STRONG_CORRELATION, {}, id="strong_correlation"),
+        pytest.param(STRONG_CORRELATION, {"min_correlation": 0.85}, id="strong_correlation, min_correlation"),
+        pytest.param(MISSING_TOGETHER, {}, id="missing_together"),
+        pytest.param(MISSING_TOGETHER, {"min_missing_together": 0.85}, id="missing_together, min_missing_together"),
+        pytest.param(NOTHING_TO_FIND, {}, id="nothing_to_find"),
+        pytest.param(ALL_MISSING_COLUMN, {}, id="all_missing_column"),
+        pytest.param(empty, {}, id="empty"),
     ],
 )
-def test_findings_parity(frame, options, request):
-    expected = pandas_eda.findings(request.getfixturevalue(f"{frame}_pd"), **options)
+def test_findings_parity(data, options):
+    expected = pandas_eda.findings(frame(data, "pandas"), **options)
 
-    table = polars_eda.findings(request.getfixturevalue(f"{frame}_pl"), **options)
+    table = polars_eda.findings(frame(data, "polars"), **options)
+
+    pd.testing.assert_frame_equal(with_pandas_lines(table), expected)
+
+
+@pytest.mark.parametrize("options", [{}, {"target": "churned"}], ids=["no target", "target churned"])
+def test_findings_parity_on_the_demo_data(options, churn_pd, churn_pl):
+    expected = pandas_eda.findings(churn_pd, **options)
+
+    table = polars_eda.findings(churn_pl, **options)
 
     pd.testing.assert_frame_equal(with_pandas_lines(table), expected)

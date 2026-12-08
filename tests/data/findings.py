@@ -7,6 +7,7 @@ and is built so that no other check finds anything in it, unless said.
 from datetime import datetime
 
 import pandas as pd
+import polars as pl
 
 
 def findings_table(rows):
@@ -184,6 +185,17 @@ CONSTANT_DATES = {
 }
 
 
+def constant_dates(library):
+    """CONSTANT_DATES for library ("pandas" or "polars").
+
+    pandas has no date dtype, so its columns are pandas datetimes; polars gets
+    "signed_up" and "renewed" as Date columns.
+    """
+    if library == "pandas":
+        return pd.DataFrame(CONSTANT_DATES).astype("datetime64[ns]")
+    return pl.DataFrame(CONSTANT_DATES, schema_overrides={"signed_up": pl.Date, "renewed": pl.Date})
+
+
 def constant_dates_found():
     """The findings of CONSTANT_DATES, worked by hand above."""
     return findings_table(
@@ -242,6 +254,16 @@ PLANTED_SENTINELS = {
     "plan": ["basic"] * 7 + ["Unknown ", "Unknown ", " None", "", "n/a"],
     "status": ["active"] * 11 + ["?"],
 }
+
+
+def planted_sentinels(library):
+    """PLANTED_SENTINELS for library ("pandas" or "polars").
+
+    "status" is a category column in pandas and a Categorical column in polars.
+    """
+    if library == "pandas":
+        return pd.DataFrame(PLANTED_SENTINELS).astype({"status": "category"})
+    return pl.DataFrame(PLANTED_SENTINELS).with_columns(pl.col("status").cast(pl.Categorical))
 
 
 def planted_sentinels_found():

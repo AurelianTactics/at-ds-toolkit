@@ -5,29 +5,58 @@ import pytest
 
 from at_ds_toolkit.eda import pandas_eda
 
-from data.findings import TARGET_CHECKS_SKIPPED
+from data.findings import (
+    ALL_MISSING_COLUMN,
+    CONSTANT,
+    DUPLICATE_COLUMNS,
+    FAR_LEVELS,
+    FEW_DISTINCT,
+    LEAKAGE,
+    MISSING_TOGETHER,
+    MOSTLY_MISSING,
+    NEAR_CONSTANT,
+    NOTHING_TO_FIND,
+    SIMILAR_LEVELS,
+    STRONG_CORRELATION,
+    TARGET_CHECKS_SKIPPED,
+    all_missing_column_found,
+    constant_dates,
+    constant_dates_found,
+    constant_found,
+    duplicate_columns_found,
+    far_levels_found,
+    few_distinct_found,
+    findings_table,
+    leakage_found,
+    missing_together_found,
+    mostly_missing_found,
+    near_constant_found,
+    planted_sentinels,
+    planted_sentinels_found,
+    similar_levels_found,
+    strong_correlation_found,
+)
+from data.overview import empty
 
 # --- possible leakage --------------------------------------------------------
 
 
-def test_findings_names_a_feature_whose_auc_or_cramers_v_is_too_good_possible_leakage(leakage_pd, leakage_found):
-    table = pandas_eda.findings(leakage_pd, "churned")
+def test_findings_names_a_feature_whose_auc_or_cramers_v_is_too_good_possible_leakage():
+    table = pandas_eda.findings(pd.DataFrame(LEAKAGE), "churned")
 
-    pd.testing.assert_frame_equal(table, leakage_found)
+    pd.testing.assert_frame_equal(table, leakage_found())
 
 
-def test_findings_leakage_auc_moves_both_auc_thresholds(leakage_pd):
-    table = pandas_eda.findings(leakage_pd, "churned", leakage_auc=0.93)
+def test_findings_leakage_auc_moves_both_auc_thresholds():
+    table = pandas_eda.findings(pd.DataFrame(LEAKAGE), "churned", leakage_auc=0.93)
 
     assert table["column"].tolist() == ["score", "near_score", "risk", "near_risk", "channel"]
     assert table["detail"].tolist()[1] == "auc 0.94 (0.93 or more)"
     assert table["detail"].tolist()[3] == "auc 0.06 (0.07 or less)"
 
 
-def test_findings_leakage_cramers_v_moves_the_threshold_and_the_detail_gives_every_score_set_off(
-    leakage_pd,
-):
-    table = pandas_eda.findings(leakage_pd, "churned", leakage_cramers_v=0.89)
+def test_findings_leakage_cramers_v_moves_the_threshold_and_the_detail_gives_every_score_set_off():
+    table = pandas_eda.findings(pd.DataFrame(LEAKAGE), "churned", leakage_cramers_v=0.89)
 
     assert table["column"].tolist() == ["score", "near_score", "risk", "near_risk", "channel"]
     assert table["detail"].tolist()[0] == "auc 0.96 (0.95 or more); cramers_v 0.894 (0.89 or more)"
@@ -37,16 +66,14 @@ def test_findings_leakage_cramers_v_moves_the_threshold_and_the_detail_gives_eve
 # --- level far from baseline -------------------------------------------------
 
 
-def test_findings_names_a_feature_with_a_level_of_100_rows_at_double_or_half_the_baseline(
-    far_levels_pd, far_levels_found
-):
-    table = pandas_eda.findings(far_levels_pd, "churned")
+def test_findings_names_a_feature_with_a_level_of_100_rows_at_double_or_half_the_baseline():
+    table = pandas_eda.findings(pd.DataFrame(FAR_LEVELS), "churned")
 
-    pd.testing.assert_frame_equal(table, far_levels_found)
+    pd.testing.assert_frame_equal(table, far_levels_found())
 
 
-def test_findings_min_level_rows_moves_the_threshold(far_levels_pd):
-    table = pandas_eda.findings(far_levels_pd, "churned", min_level_rows=99)
+def test_findings_min_level_rows_moves_the_threshold():
+    table = pandas_eda.findings(pd.DataFrame(FAR_LEVELS), "churned", min_level_rows=99)
 
     assert table["column"].tolist() == ["region", "plan", "referrer"]
     assert table["detail"].tolist()[1] == (
@@ -55,10 +82,10 @@ def test_findings_min_level_rows_moves_the_threshold(far_levels_pd):
     )
 
 
-def test_findings_level_ratio_moves_the_threshold(far_levels_pd):
+def test_findings_level_ratio_moves_the_threshold():
     # At 1.5, far means a rate of 0.3 or more, or 0.133 or less: basic (0.116),
     # ad and friend (0.107) join.
-    table = pandas_eda.findings(far_levels_pd, "churned", level_ratio=1.5)
+    table = pandas_eda.findings(pd.DataFrame(FAR_LEVELS), "churned", level_ratio=1.5)
 
     assert table["column"].tolist() == ["region", "plan", "referrer"]
     assert table["detail"].tolist()[2] == (
@@ -67,10 +94,10 @@ def test_findings_level_ratio_moves_the_threshold(far_levels_pd):
     )
 
 
-def test_findings_top_n_forms_the_levels_so_other_counts_as_a_level(far_levels_pd):
+def test_findings_top_n_forms_the_levels_so_other_counts_as_a_level():
     # With top_n=2, region's levels are north, east (ties go to the value that
     # sorts first) and (other), which holds south's 100 rows (rate 0.08).
-    table = pandas_eda.findings(far_levels_pd, "churned", top_n=2)
+    table = pandas_eda.findings(pd.DataFrame(FAR_LEVELS), "churned", top_n=2)
 
     assert table["detail"].tolist()[0] == (
         "level '(other)' has a target rate of 0.08 against a baseline of 0.2, "
@@ -78,8 +105,8 @@ def test_findings_top_n_forms_the_levels_so_other_counts_as_a_level(far_levels_p
     )
 
 
-def test_findings_with_a_target_of_one_class_finds_no_level_far_from_baseline(far_levels_pd):
-    table = pandas_eda.findings(far_levels_pd.assign(churned=0), "churned")
+def test_findings_with_a_target_of_one_class_finds_no_level_far_from_baseline():
+    table = pandas_eda.findings(pd.DataFrame(FAR_LEVELS).assign(churned=0), "churned")
 
     assert "level far from baseline" not in table["check"].tolist()
 
@@ -87,81 +114,76 @@ def test_findings_with_a_target_of_one_class_finds_no_level_far_from_baseline(fa
 # --- the target --------------------------------------------------------------
 
 
-def test_findings_with_no_target_prints_that_the_target_checks_were_skipped(leakage_pd, capsys):
-    table = pandas_eda.findings(leakage_pd)
+def test_findings_with_no_target_prints_that_the_target_checks_were_skipped(capsys):
+    table = pandas_eda.findings(pd.DataFrame(LEAKAGE))
 
     assert capsys.readouterr().out == f"{TARGET_CHECKS_SKIPPED}\nNo findings.\n"
     assert table.empty
 
 
-def test_findings_with_a_target_prints_no_skipped_line(leakage_pd, capsys):
-    pandas_eda.findings(leakage_pd[["churned", "near_score"]], "churned")
+def test_findings_with_a_target_prints_no_skipped_line(capsys):
+    pandas_eda.findings(pd.DataFrame(LEAKAGE)[["churned", "near_score"]], "churned")
 
     assert capsys.readouterr().out == "No findings.\n"
 
 
-def test_findings_with_a_target_that_is_not_binary_raises_the_error_of_target_rate_table(
-    nothing_to_find_pd,
-):
+def test_findings_with_a_target_that_is_not_binary_raises_the_error_of_target_rate_table():
     with pytest.raises(ValueError, match="Target 'id' must hold only 0/1 integers or True/False."):
-        pandas_eda.findings(nothing_to_find_pd, "id")
+        pandas_eda.findings(pd.DataFrame(NOTHING_TO_FIND), "id")
 
 
-def test_findings_with_a_target_does_not_change_the_data(far_levels_pd):
-    before = far_levels_pd.copy()
+def test_findings_with_a_target_does_not_change_the_data():
+    df = pd.DataFrame(FAR_LEVELS)
+    before = df.copy()
 
-    pandas_eda.findings(far_levels_pd, "churned")
+    pandas_eda.findings(df, "churned")
 
-    pd.testing.assert_frame_equal(far_levels_pd, before)
+    pd.testing.assert_frame_equal(df, before)
 
 
 # --- constant ----------------------------------------------------------------
 
 
-def test_findings_names_a_column_with_a_single_distinct_non_missing_value_constant(constant_pd, constant_found):
-    table = pandas_eda.findings(constant_pd)
+def test_findings_names_a_column_with_a_single_distinct_non_missing_value_constant():
+    table = pandas_eda.findings(pd.DataFrame(CONSTANT))
 
-    pd.testing.assert_frame_equal(table, constant_found)
+    pd.testing.assert_frame_equal(table, constant_found())
 
 
 # --- near constant -----------------------------------------------------------
 
 
-def test_findings_names_a_column_whose_most_frequent_value_fills_99_pct_of_rows_near_constant(
-    near_constant_pd, near_constant_found
-):
-    table = pandas_eda.findings(near_constant_pd)
+def test_findings_names_a_column_whose_most_frequent_value_fills_99_pct_of_rows_near_constant():
+    table = pandas_eda.findings(pd.DataFrame(NEAR_CONSTANT))
 
-    pd.testing.assert_frame_equal(table, near_constant_found)
+    pd.testing.assert_frame_equal(table, near_constant_found())
 
 
-def test_findings_near_constant_pct_moves_the_threshold(near_constant_pd):
-    table = pandas_eda.findings(near_constant_pd, near_constant_pct=98)
+def test_findings_near_constant_pct_moves_the_threshold():
+    table = pandas_eda.findings(pd.DataFrame(NEAR_CONSTANT), near_constant_pct=98)
 
     near_constant = table[table["check"] == "near constant"]
     assert near_constant["column"].tolist() == ["plan", "region", "is_test"]
     assert near_constant["detail"].iloc[1] == "most frequent value 'north', in 98 of 100 rows (98.0%)"
 
 
-def test_findings_writes_a_date_at_midnight_as_its_day(constant_dates_pd, constant_dates_found):
-    table = pandas_eda.findings(constant_dates_pd)
+def test_findings_writes_a_date_at_midnight_as_its_day():
+    table = pandas_eda.findings(constant_dates("pandas"))
 
-    pd.testing.assert_frame_equal(table, constant_dates_found)
+    pd.testing.assert_frame_equal(table, constant_dates_found())
 
 
 # --- mostly missing ----------------------------------------------------------
 
 
-def test_findings_names_a_column_missing_in_half_of_its_rows_or_more_mostly_missing(
-    mostly_missing_pd, mostly_missing_found
-):
-    table = pandas_eda.findings(mostly_missing_pd)
+def test_findings_names_a_column_missing_in_half_of_its_rows_or_more_mostly_missing():
+    table = pandas_eda.findings(pd.DataFrame(MOSTLY_MISSING))
 
-    pd.testing.assert_frame_equal(table, mostly_missing_found)
+    pd.testing.assert_frame_equal(table, mostly_missing_found())
 
 
-def test_findings_mostly_missing_pct_moves_the_threshold(mostly_missing_pd):
-    table = pandas_eda.findings(mostly_missing_pd, mostly_missing_pct=40)
+def test_findings_mostly_missing_pct_moves_the_threshold():
+    table = pandas_eda.findings(pd.DataFrame(MOSTLY_MISSING), mostly_missing_pct=40)
 
     assert table["column"].tolist() == ["referrer", "notes", "weight"]
     assert table["detail"].iloc[1] == "missing in 4 of 10 rows (40.0%)"
@@ -170,16 +192,14 @@ def test_findings_mostly_missing_pct_moves_the_threshold(mostly_missing_pd):
 # --- possible sentinel -------------------------------------------------------
 
 
-def test_findings_names_a_sentinel_at_the_end_of_a_numeric_range_or_in_a_categorical_column(
-    planted_sentinels_pd, planted_sentinels_found
-):
-    table = pandas_eda.findings(planted_sentinels_pd)
+def test_findings_names_a_sentinel_at_the_end_of_a_numeric_range_or_in_a_categorical_column():
+    table = pandas_eda.findings(planted_sentinels("pandas"))
 
-    pd.testing.assert_frame_equal(table, planted_sentinels_found)
+    pd.testing.assert_frame_equal(table, planted_sentinels_found())
 
 
-def test_findings_sentinels_replace_the_default_list(planted_sentinels_pd, findings_table):
-    table = pandas_eda.findings(planted_sentinels_pd, sentinels=[0, " N/A"])
+def test_findings_sentinels_replace_the_default_list():
+    table = pandas_eda.findings(planted_sentinels("pandas"), sentinels=[0, " N/A"])
 
     expected = findings_table([("plan", "possible sentinel", "value 'n/a' in 1 of 12 rows (8.3%)")])
     pd.testing.assert_frame_equal(table, expected)
@@ -188,16 +208,14 @@ def test_findings_sentinels_replace_the_default_list(planted_sentinels_pd, findi
 # --- few distinct values -----------------------------------------------------
 
 
-def test_findings_names_a_numeric_column_with_3_to_10_distinct_values_with_the_line_to_treat_it_as_categorical(
-    few_distinct_pd, few_distinct_found
-):
-    table = pandas_eda.findings(few_distinct_pd)
+def test_findings_names_a_numeric_column_with_3_to_10_distinct_values_with_the_line_to_treat_it_as_categorical():
+    table = pandas_eda.findings(pd.DataFrame(FEW_DISTINCT))
 
     pd.testing.assert_frame_equal(table, few_distinct_found("pandas"))
 
 
-def test_findings_max_distinct_moves_the_threshold(few_distinct_pd):
-    table = pandas_eda.findings(few_distinct_pd, max_distinct=9)
+def test_findings_max_distinct_moves_the_threshold():
+    table = pandas_eda.findings(pd.DataFrame(FEW_DISTINCT), max_distinct=9)
 
     assert table["column"].tolist() == ["rating"]
 
@@ -205,38 +223,32 @@ def test_findings_max_distinct_moves_the_threshold(few_distinct_pd):
 # --- similar levels ----------------------------------------------------------
 
 
-def test_findings_names_a_categorical_column_with_similar_levels_and_counts_its_groups(
-    similar_levels_pd, similar_levels_found
-):
-    table = pandas_eda.findings(similar_levels_pd)
+def test_findings_names_a_categorical_column_with_similar_levels_and_counts_its_groups():
+    table = pandas_eda.findings(pd.DataFrame(SIMILAR_LEVELS))
 
-    pd.testing.assert_frame_equal(table, similar_levels_found)
+    pd.testing.assert_frame_equal(table, similar_levels_found())
 
 
 # --- duplicate column --------------------------------------------------------
 
 
-def test_findings_names_a_column_with_the_same_values_and_missing_rows_as_an_earlier_one_of_its_kind(
-    duplicate_columns_pd, duplicate_columns_found
-):
-    table = pandas_eda.findings(duplicate_columns_pd)
+def test_findings_names_a_column_with_the_same_values_and_missing_rows_as_an_earlier_one_of_its_kind():
+    table = pandas_eda.findings(pd.DataFrame(DUPLICATE_COLUMNS))
 
-    pd.testing.assert_frame_equal(table, duplicate_columns_found)
+    pd.testing.assert_frame_equal(table, duplicate_columns_found())
 
 
 # --- strong correlation ------------------------------------------------------
 
 
-def test_findings_names_a_pair_of_numeric_columns_correlated_at_0_9_or_more_either_sign(
-    strong_correlation_pd, strong_correlation_found
-):
-    table = pandas_eda.findings(strong_correlation_pd)
+def test_findings_names_a_pair_of_numeric_columns_correlated_at_0_9_or_more_either_sign():
+    table = pandas_eda.findings(pd.DataFrame(STRONG_CORRELATION))
 
-    pd.testing.assert_frame_equal(table, strong_correlation_found)
+    pd.testing.assert_frame_equal(table, strong_correlation_found())
 
 
-def test_findings_min_correlation_moves_the_threshold(strong_correlation_pd):
-    table = pandas_eda.findings(strong_correlation_pd, min_correlation=0.85)
+def test_findings_min_correlation_moves_the_threshold():
+    table = pandas_eda.findings(pd.DataFrame(STRONG_CORRELATION), min_correlation=0.85)
 
     assert table["detail"].tolist() == [
         "correlation 0.953 with 'up'",
@@ -250,16 +262,14 @@ def test_findings_min_correlation_moves_the_threshold(strong_correlation_pd):
 # --- missing together --------------------------------------------------------
 
 
-def test_findings_names_a_pair_of_columns_whose_missing_rows_match_at_0_9_or_more_positive_only(
-    missing_together_pd, missing_together_found
-):
-    table = pandas_eda.findings(missing_together_pd)
+def test_findings_names_a_pair_of_columns_whose_missing_rows_match_at_0_9_or_more_positive_only():
+    table = pandas_eda.findings(pd.DataFrame(MISSING_TOGETHER))
 
-    pd.testing.assert_frame_equal(table, missing_together_found)
+    pd.testing.assert_frame_equal(table, missing_together_found())
 
 
-def test_findings_min_missing_together_moves_the_threshold(missing_together_pd):
-    table = pandas_eda.findings(missing_together_pd, min_missing_together=0.85)
+def test_findings_min_missing_together_moves_the_threshold():
+    table = pandas_eda.findings(pd.DataFrame(MISSING_TOGETHER), min_missing_together=0.85)
 
     together = table[table["check"] == "missing together"]
     assert together["column"].tolist() == ["device", "device", "version"]
@@ -272,38 +282,37 @@ def test_findings_min_missing_together_moves_the_threshold(missing_together_pd):
 # --- the table ---------------------------------------------------------------
 
 
-def test_findings_with_nothing_found_prints_so_and_returns_an_empty_table(nothing_to_find_pd, findings_table, capsys):
-    table = pandas_eda.findings(nothing_to_find_pd)
+def test_findings_with_nothing_found_prints_so_and_returns_an_empty_table(capsys):
+    table = pandas_eda.findings(pd.DataFrame(NOTHING_TO_FIND))
 
     assert capsys.readouterr().out == f"{TARGET_CHECKS_SKIPPED}\nNo findings.\n"
     pd.testing.assert_frame_equal(table, findings_table([]))
 
 
-def test_findings_with_no_rows_finds_nothing(empty_pd, findings_table, capsys):
-    table = pandas_eda.findings(empty_pd)
+def test_findings_with_no_rows_finds_nothing(capsys):
+    table = pandas_eda.findings(empty("pandas"))
 
     assert capsys.readouterr().out == f"{TARGET_CHECKS_SKIPPED}\nNo findings.\n"
     pd.testing.assert_frame_equal(table, findings_table([]))
 
 
-def test_findings_an_all_missing_column_is_mostly_missing_and_not_constant(
-    all_missing_column_pd, all_missing_column_found
-):
-    table = pandas_eda.findings(all_missing_column_pd)
+def test_findings_an_all_missing_column_is_mostly_missing_and_not_constant():
+    table = pandas_eda.findings(pd.DataFrame(ALL_MISSING_COLUMN))
 
-    pd.testing.assert_frame_equal(table, all_missing_column_found)
+    pd.testing.assert_frame_equal(table, all_missing_column_found())
 
 
-def test_findings_does_not_change_the_data(planted_sentinels_pd):
-    before = planted_sentinels_pd.copy()
+def test_findings_does_not_change_the_data():
+    df = planted_sentinels("pandas")
+    before = df.copy()
 
-    pandas_eda.findings(planted_sentinels_pd)
+    pandas_eda.findings(df)
 
-    pd.testing.assert_frame_equal(planted_sentinels_pd, before)
+    pd.testing.assert_frame_equal(df, before)
 
 
-def test_findings_displays_the_whole_table_with_no_index_column_added(few_distinct_pd, every_column_printed, capsys):
-    table = pandas_eda.findings(few_distinct_pd)
+def test_findings_displays_the_whole_table_with_no_index_column_added(every_column_printed, capsys):
+    table = pandas_eda.findings(pd.DataFrame(FEW_DISTINCT))
 
     # Each detail is shown whole, never cut short with "...".
     with pd.option_context("display.max_colwidth", None):

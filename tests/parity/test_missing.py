@@ -8,58 +8,62 @@ import pandas as pd
 
 from at_ds_toolkit.eda import pandas_eda, polars_eda
 
+from data import frame
+from data.missing import SENTINELS, TOGETHER
+from data.overview import PEOPLE, empty
 
-def test_missing_summary_parity_on_people(people_pd, people_pl):
+
+def test_missing_summary_parity_on_people():
     pd.testing.assert_frame_equal(
-        polars_eda.missing_summary(people_pl),
-        pandas_eda.missing_summary(people_pd),
+        polars_eda.missing_summary(frame(PEOPLE, "polars")),
+        pandas_eda.missing_summary(frame(PEOPLE, "pandas")),
     )
 
 
-def test_missing_summary_parity_with_mixed_sentinels(sentinels_pd, sentinels_pl):
+def test_missing_summary_parity_with_mixed_sentinels():
     na_values = [-999, ""]
 
     pd.testing.assert_frame_equal(
-        polars_eda.missing_summary(sentinels_pl, na_values=na_values),
-        pandas_eda.missing_summary(sentinels_pd, na_values=na_values),
+        polars_eda.missing_summary(frame(SENTINELS, "polars"), na_values=na_values),
+        pandas_eda.missing_summary(frame(SENTINELS, "pandas"), na_values=na_values),
     )
 
 
-def test_missing_summary_parity_with_a_boolean_sentinel(sentinels_pd, sentinels_pl):
+def test_missing_summary_parity_with_a_boolean_sentinel():
     # Sentinels never apply to boolean columns, so only -999 counts here.
     na_values = [True, -999]
 
     pd.testing.assert_frame_equal(
-        polars_eda.missing_summary(sentinels_pl, na_values=na_values),
-        pandas_eda.missing_summary(sentinels_pd, na_values=na_values),
+        polars_eda.missing_summary(frame(SENTINELS, "polars"), na_values=na_values),
+        pandas_eda.missing_summary(frame(SENTINELS, "pandas"), na_values=na_values),
     )
 
 
-def test_missing_summary_parity_on_empty_dataframe(empty_pd, empty_pl):
+def test_missing_summary_parity_on_empty_dataframe():
     pd.testing.assert_frame_equal(
-        polars_eda.missing_summary(empty_pl),
-        pandas_eda.missing_summary(empty_pd),
+        polars_eda.missing_summary(frame(empty, "polars")),
+        pandas_eda.missing_summary(frame(empty, "pandas")),
     )
 
 
-def test_top_missing_together_parity_with_sentinels(together_pd, together_pl):
+def test_top_missing_together_parity_with_sentinels():
     pd.testing.assert_frame_equal(
-        polars_eda.top_missing_together(together_pl, na_values=[-999]),
-        pandas_eda.top_missing_together(together_pd, na_values=[-999]),
+        polars_eda.top_missing_together(frame(TOGETHER, "polars"), na_values=[-999]),
+        pandas_eda.top_missing_together(frame(TOGETHER, "pandas"), na_values=[-999]),
     )
 
 
-def test_top_missing_together_parity_with_mixed_sentinels(sentinels_pd, sentinels_pl):
+def test_top_missing_together_parity_with_mixed_sentinels():
     pd.testing.assert_frame_equal(
-        polars_eda.top_missing_together(sentinels_pl, na_values=[-999, ""]),
-        pandas_eda.top_missing_together(sentinels_pd, na_values=[-999, ""]),
+        polars_eda.top_missing_together(frame(SENTINELS, "polars"), na_values=[-999, ""]),
+        pandas_eda.top_missing_together(frame(SENTINELS, "pandas"), na_values=[-999, ""]),
     )
 
 
-def test_top_missing_together_parity_on_empty_dataframe(empty_pd, empty_pl):
+def test_top_missing_together_parity_on_empty_dataframe():
     pd.testing.assert_frame_equal(
-        polars_eda.top_missing_together(empty_pl),
-        pandas_eda.top_missing_together(empty_pd),
+        polars_eda.top_missing_together(frame(empty, "polars")),
+        pandas_eda.top_missing_together(frame(empty, "pandas")),
     )
 
 

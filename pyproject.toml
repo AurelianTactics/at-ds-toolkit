@@ -50,7 +50,7 @@ testpaths = ["tests"]
 # Serial is the default, so one test file starts at once. The full suite runs on
 # all cores with -n auto on the command line (docs/guardrails.md).
 addopts = ["--import-mode=importlib"]
-# Puts tests/ on the import path so conftest.py can import the data modules.
+# Puts tests/ on the import path so the tests can import the data modules.
 pythonpath = ["tests"]
 # A warning fails the test that raised it. A warning that a pinned package makes
 # unavoidable gets one ignore line below, with a comment saying why.

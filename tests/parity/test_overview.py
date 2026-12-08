@@ -12,7 +12,27 @@ import pytest
 
 from at_ds_toolkit.eda import pandas_eda, polars_eda
 
-from data.overview import MODELS_DATA_CASES, MODELS_DATA_KINDS, SETTINGS_CASES, kinds_table
+from data import frame
+from data.dates import signups
+from data.missing import SENTINELS
+from data.overview import (
+    CODES,
+    KEY_WITH_A_GAP,
+    MODELS_DATA_CASES,
+    MODELS_DATA_KINDS,
+    ORDERS,
+    PEOPLE,
+    SETTINGS_CASES,
+    SPACED,
+    downcast_frame,
+    empty,
+    kinds_frame,
+    kinds_table,
+    models_data,
+    nullable_integers,
+    single_row,
+)
+from data.summaries import NUMBERS
 
 
 def pandas_overview_facts(out):
@@ -40,12 +60,21 @@ def polars_overview_facts(out, column_names):
     }
 
 
-@pytest.mark.parametrize("frame", ["people", "empty", "single_row", "numbers", "sentinels"])
-def test_overview_parity(frame, request, capsys):
-    pandas_eda.overview(request.getfixturevalue(f"{frame}_pd"))
+@pytest.mark.parametrize(
+    "data",
+    [
+        pytest.param(PEOPLE, id="people"),
+        pytest.param(empty, id="empty"),
+        pytest.param(single_row, id="single_row"),
+        pytest.param(NUMBERS, id="numbers"),
+        pytest.param(SENTINELS, id="sentinels"),
+    ],
+)
+def test_overview_parity(data, capsys):
+    pandas_eda.overview(frame(data, "pandas"))
     expected = pandas_overview_facts(capsys.readouterr().out)
 
-    df = request.getfixturevalue(f"{frame}_pl")
+    df = frame(data, "polars")
     polars_eda.overview(df)
     facts = polars_overview_facts(capsys.readouterr().out, df.columns)
 
@@ -56,26 +85,45 @@ def test_overview_parity(frame, request, capsys):
 
 
 @pytest.mark.parametrize(
-    ("frame", "columns", "options"),
+    ("data", "columns", "options"),
     [
-        ("orders", ["customer"], {}),
-        ("orders", ["customer", "day"], {}),  # day has a missing value, so pandas stores floats
-        ("orders", ["customer"], {"top_n": 1}),
-        ("codes", ["code"], {}),  # ties sorted as text, not as numbers
-        ("people", ["fare"], {}),  # a null and a NaN, both left out
-        ("people", ["name", "age"], {}),
-        ("empty", ["name"], {}),
-        ("single_row", ["name", "survived"], {}),
-        ("churn", ["customer_id"], {}),  # the demo notebooks' key
-        ("signups", ["signed_up"], {}),  # a key of dates (polars Date), one missing
-        ("churn", ["customer_id", "signup_date"], {}),  # a key with dates and times (polars Datetime)
+        pytest.param(ORDERS, ["customer"], {}, id="orders by customer"),
+        # day has a missing value, so pandas stores floats
+        pytest.param(ORDERS, ["customer", "day"], {}, id="orders by customer and day"),
+        pytest.param(ORDERS, ["customer"], {"top_n": 1}, id="orders by customer, top_n"),
+        pytest.param(CODES, ["code"], {}, id="codes by code"),  # ties sorted as text, not as numbers
+        pytest.param(PEOPLE, ["fare"], {}, id="people by fare"),  # a null and a NaN, both left out
+        pytest.param(PEOPLE, ["name", "age"], {}, id="people by name and age"),
+        pytest.param(empty, ["name"], {}, id="empty by name"),
+        pytest.param(single_row, ["name", "survived"], {}, id="single_row by name and survived"),
+        # a key of dates (polars Date), one missing
+        pytest.param(signups, ["signed_up"], {}, id="signups by signed_up"),
     ],
 )
-def test_duplicate_keys_parity(frame, columns, options, request, capsys):
-    expected = pandas_eda.duplicate_keys(request.getfixturevalue(f"{frame}_pd"), columns, **options)
+def test_duplicate_keys_parity(data, columns, options, capsys):
+    expected = pandas_eda.duplicate_keys(frame(data, "pandas"), columns, **options)
     expected_out = capsys.readouterr().out
 
-    actual = polars_eda.duplicate_keys(request.getfixturevalue(f"{frame}_pl"), columns, **options)
+    actual = polars_eda.duplicate_keys(frame(data, "polars"), columns, **options)
+    actual_out = capsys.readouterr().out
+
+    pd.testing.assert_frame_equal(actual, expected)
+    assert actual_out == expected_out
+
+
+@pytest.mark.parametrize(
+    "columns",
+    [
+        pytest.param(["customer_id"], id="by customer_id"),  # the demo notebooks' key
+        # a key with dates and times (polars Datetime)
+        pytest.param(["customer_id", "signup_date"], id="by customer_id and signup_date"),
+    ],
+)
+def test_duplicate_keys_parity_on_the_demo_data(columns, churn_pd, churn_pl, capsys):
+    expected = pandas_eda.duplicate_keys(churn_pd, columns)
+    expected_out = capsys.readouterr().out
+
+    actual = polars_eda.duplicate_keys(churn_pl, columns)
     actual_out = capsys.readouterr().out
 
     pd.testing.assert_frame_equal(actual, expected)
@@ -86,22 +134,34 @@ def test_duplicate_keys_parity(frame, columns, options, request, capsys):
 
 
 @pytest.mark.parametrize(
-    ("frame", "options"),
+    ("data", "options"),
     [
-        ("kinds", {}),  # one column per kind, each side of each threshold
-        ("kinds", {"min_words": 9, "min_distinct_pct": 90}),
-        ("spaced", {"min_words": 6}),  # runs of spaces make no empty words
-        ("key_with_a_gap", {}),  # an integer column with a missing value: floats in pandas
-        ("people", {}),  # a null and a NaN, a boolean, an all-missing column
-        ("empty", {}),
-        ("churn", {}),  # the demo data, before the PII screen
+        pytest.param(kinds_frame, {}, id="kinds"),  # one column per kind, each side of each threshold
+        pytest.param(kinds_frame, {"min_words": 9, "min_distinct_pct": 90}, id="kinds, min_words and min_distinct_pct"),
+        pytest.param(SPACED, {"min_words": 6}, id="spaced, min_words"),  # runs of spaces make no empty words
+        # an integer column with a missing value: floats in pandas
+        pytest.param(KEY_WITH_A_GAP, {}, id="key_with_a_gap"),
+        pytest.param(PEOPLE, {}, id="people"),  # a null and a NaN, a boolean, an all-missing column
+        pytest.param(empty, {}, id="empty"),
     ],
 )
-def test_guess_column_kinds_parity(frame, options, request, capsys):
-    expected = pandas_eda.guess_column_kinds(request.getfixturevalue(f"{frame}_pd"), **options)
+def test_guess_column_kinds_parity(data, options, capsys):
+    expected = pandas_eda.guess_column_kinds(frame(data, "pandas"), **options)
     expected_out = capsys.readouterr().out
 
-    actual = polars_eda.guess_column_kinds(request.getfixturevalue(f"{frame}_pl"), **options)
+    actual = polars_eda.guess_column_kinds(frame(data, "polars"), **options)
+    actual_out = capsys.readouterr().out
+
+    pd.testing.assert_frame_equal(actual, expected)
+    assert actual_out == expected_out
+
+
+def test_guess_column_kinds_parity_on_the_demo_data(churn_pd, churn_pl, capsys):
+    # The demo data, before the PII screen.
+    expected = pandas_eda.guess_column_kinds(churn_pd)
+    expected_out = capsys.readouterr().out
+
+    actual = polars_eda.guess_column_kinds(churn_pl)
     actual_out = capsys.readouterr().out
 
     pd.testing.assert_frame_equal(actual, expected)
@@ -142,11 +202,11 @@ def test_settings_from_guess_parity(kinds, settings, capsys):
 @pytest.mark.parametrize(
     "arguments", [case[1] for case in MODELS_DATA_CASES], ids=[case[0] for case in MODELS_DATA_CASES]
 )
-def test_quick_models_data_parity(models_data_pd, models_data_pl, arguments):
+def test_quick_models_data_parity(arguments):
     # max_rows is over the dataset's six rows, so the polars version takes no sample.
-    expected = pandas_eda.quick_models_data(models_data_pd, kinds_table(MODELS_DATA_KINDS), **arguments)
+    expected = pandas_eda.quick_models_data(frame(models_data, "pandas"), kinds_table(MODELS_DATA_KINDS), **arguments)
 
-    actual = polars_eda.quick_models_data(models_data_pl, kinds_table(MODELS_DATA_KINDS), **arguments)
+    actual = polars_eda.quick_models_data(frame(models_data, "polars"), kinds_table(MODELS_DATA_KINDS), **arguments)
 
     pd.testing.assert_frame_equal(actual, expected)
 
@@ -173,22 +233,23 @@ def polars_missing_rows_and_values(column: pl.Series) -> tuple[list[bool], list]
 
 
 @pytest.mark.parametrize(
-    ("frame", "options"),
+    ("data", "options"),
     [
-        ("downcast", {}),  # one column per rule, each side of each threshold
-        ("downcast", {"max_distinct_pct": 60}),
-        ("nullable_integers", {}),  # pandas' nullable Int64, polars Int64 with a null
-        ("people", {}),  # a null and a NaN, a boolean, an all-missing column
-        ("empty", {}),
-        ("single_row", {}),
+        pytest.param(downcast_frame, {}, id="downcast"),  # one column per rule, each side of each threshold
+        pytest.param(downcast_frame, {"max_distinct_pct": 60}, id="downcast, max_distinct_pct"),
+        # pandas' nullable Int64, polars Int64 with a null
+        pytest.param(nullable_integers, {}, id="nullable_integers"),
+        pytest.param(PEOPLE, {}, id="people"),  # a null and a NaN, a boolean, an all-missing column
+        pytest.param(empty, {}, id="empty"),
+        pytest.param(single_row, {}, id="single_row"),
     ],
 )
-def test_downcast_parity_same_values_and_same_missing_rows(frame, options, request):
+def test_downcast_parity_same_values_and_same_missing_rows(data, options):
     # The dtypes may differ (pandas holds an integer column with missing
     # values as floats and leaves it alone), so only values are compared.
-    expected = pandas_eda.downcast(request.getfixturevalue(f"{frame}_pd"), **options)
+    expected = pandas_eda.downcast(frame(data, "pandas"), **options)
 
-    actual = polars_eda.downcast(request.getfixturevalue(f"{frame}_pl"), **options)
+    actual = polars_eda.downcast(frame(data, "polars"), **options)
 
     assert actual.columns == list(expected.columns)
     for name in actual.columns:

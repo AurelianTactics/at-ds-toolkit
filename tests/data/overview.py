@@ -1,11 +1,12 @@
 """Hand-built data for the overview tests, also used by other topics as a general frame.
 
-The empty and single-row frames in conftest.py are cut from PEOPLE.
+The empty and single-row frames, empty and single_row, are cut from PEOPLE.
 """
 
 from datetime import date
 
 import pandas as pd
+import polars as pl
 
 NAN = float("nan")
 
@@ -21,6 +22,21 @@ PEOPLE = {
     "survived": [True, False, True, False, True, False, False, True, False, True],
     "notes": [None] * 10,
 }
+
+
+def empty(library):
+    """The people columns with no rows, for library ("pandas" or "polars")."""
+    if library == "pandas":
+        return pd.DataFrame(PEOPLE).head(0)
+    return pl.DataFrame(PEOPLE).head(0)
+
+
+def single_row(library):
+    """The first person only, for library ("pandas" or "polars")."""
+    if library == "pandas":
+        return pd.DataFrame(PEOPLE).head(1)
+    return pl.DataFrame(PEOPLE).head(1)
+
 
 # --- duplicate_keys ----------------------------------------------------------
 
@@ -64,7 +80,7 @@ CODES = {"code": [9, 10, 2, 9, 10, 7, 2]}
 
 # Twenty orders, one column per kind and a column on each side of each
 # threshold (min_words=8, min_distinct_pct=95, so a key needs 19 distinct
-# values in its 20 rows). "joined" becomes a date column in conftest.py.
+# values in its 20 rows). "joined" becomes a date column in kinds_frame below.
 EIGHT_WORDS = "the parcel came late and the box tore"  # 8 words
 SEVEN_WORDS = "the parcel came late and box tore"  # 7 words
 KINDS = {
@@ -94,6 +110,17 @@ KINDS = {
     # Every value missing -> categorical.
     "blank": [None] * 20,
 }
+
+
+def kinds_frame(library):
+    """KINDS for library ("pandas" or "polars").
+
+    pandas has no date dtype, so "joined" is pandas datetimes at midnight;
+    polars gets "joined" as a Date column and "blank" of polars' Null dtype.
+    """
+    if library == "pandas":
+        return pd.DataFrame(KINDS).astype({"joined": "datetime64[ns]"})
+    return pl.DataFrame(KINDS)
 
 
 def kinds_guessed():
@@ -252,7 +279,7 @@ SETTINGS_CASES = [
 # Six customers: a key of one column (customer) and a key of two (order and
 # line), two date columns, a masked PII column (email), and the features
 # the quick models run on. "joined" and "shipped" become date columns in
-# conftest.py. "renewed" holds dates written as text, so it is not guessed
+# models_data below. "renewed" holds dates written as text, so it is not guessed
 # a date column; it is named as the date column in one case.
 MODELS_DATA = {
     "customer": [1, 2, 3, 4, 5, 6],
@@ -266,6 +293,18 @@ MODELS_DATA = {
     "shop": ["a", "b", "a", "b", "a", "b"],
     "churned": [0, 1, 0, 1, 1, 0],
 }
+
+
+def models_data(library):
+    """MODELS_DATA for library ("pandas" or "polars").
+
+    pandas has no date dtype, so "joined" and "shipped" are pandas datetimes
+    at midnight; polars gets them as Date columns.
+    """
+    if library == "pandas":
+        return pd.DataFrame(MODELS_DATA).astype({"joined": "datetime64[ns]", "shipped": "datetime64[ns]"})
+    return pl.DataFrame(MODELS_DATA)
+
 
 # The kinds of MODELS_DATA's columns, as guess_column_kinds might give them
 # on the dataset before its text column was dropped: "note" is that text
@@ -335,7 +374,7 @@ MODELS_DATA_CASES = [
 # Ten rows, one column per rule of downcast (max_distinct_pct=50, so a
 # string column needs at most half as many distinct values as non-missing
 # rows). "joined" becomes a date column and "small" an 8-bit integer
-# column in conftest.py.
+# column in downcast_frame below.
 DOWNCAST = {
     # The smallest and largest 32-bit integers, and values between: fits.
     "fits": [-(2**31), 2**31 - 1, 0, 1, 2, 3, 4, 5, 6, 7],
@@ -361,14 +400,38 @@ DOWNCAST = {
     "blank": [None] * 10,
 }
 
+
+def downcast_frame(library):
+    """DOWNCAST for library ("pandas" or "polars").
+
+    In pandas "joined" is pandas datetimes at midnight and "small" 8-bit
+    integers; in polars "joined" is a Date column, "small" Int8 and "blank"
+    of polars' Null dtype.
+    """
+    if library == "pandas":
+        return pd.DataFrame(DOWNCAST).astype({"joined": "datetime64[ns]", "small": "int8"})
+    return pl.DataFrame(DOWNCAST, schema_overrides={"small": pl.Int8})
+
+
 # Ten rows of integers with a missing value, made pandas' nullable Int64 in
-# conftest.py (polars holds them as Int64 with a null).
+# nullable_integers below (polars holds them as Int64 with a null).
 # - "fits": 1 to 9 and a missing value: becomes 32-bit, the missing value kept.
 # - "too_big": one past the largest 32-bit integer: stays 64-bit.
 NULLABLE_INTEGERS = {
     "fits": [1, 2, 3, 4, 5, 6, 7, 8, 9, None],
     "too_big": [2**31, 1, 2, 3, 4, 5, 6, 7, 8, None],
 }
+
+
+def nullable_integers(library):
+    """NULLABLE_INTEGERS for library ("pandas" or "polars").
+
+    pandas' nullable Int64 columns, or polars Int64 columns with a null.
+    """
+    if library == "pandas":
+        return pd.DataFrame(NULLABLE_INTEGERS).astype("Int64")
+    return pl.DataFrame(NULLABLE_INTEGERS)
+
 
 # Every public function that returns a table, called as the demo notebooks
 # call it on no_text_df, the demo data without its text column. Downcasting
