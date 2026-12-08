@@ -5,6 +5,7 @@ Start here, then read only the part your task needs.
 ## Areas of the toolkit
 
 - **EDA**: exploratory data analysis of a single tabular dataset, in mirrored pandas and polars packages. See [`docs/eda/index.md`](eda/index.md).
+- **Modelling**: quick models that describe a dataset against its target, in one pandas-only package; the EDA notebooks end with them. See [`docs/modelling/index.md`](modelling/index.md).
 
 ## Across the toolkit
 

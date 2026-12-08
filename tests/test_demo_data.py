@@ -15,6 +15,7 @@ from pathlib import Path
 import pandas as pd
 import polars as pl
 
+from at_ds_toolkit import modelling
 from at_ds_toolkit.eda import pandas_eda, polars_eda
 from at_ds_toolkit.eda.pandas_eda.pii import EMAIL as PII_EMAIL
 from at_ds_toolkit.eda.pandas_eda.pii import PHONE as PII_PHONE
@@ -274,3 +275,22 @@ def test_channel_and_offer_say_a_lot_together(churn_pd):
     # A discount on the web or a bundle in the store keeps customers; the other two cells lose them.
     assert max(low) < min(high)
     assert rates.max() - rates.min() >= 0.30
+
+
+def test_channel_and_offer_are_the_top_feature_pair(churn_model_pd):
+    table = modelling.top_feature_pairs(churn_model_pd, "churned")
+
+    assert table.loc[0, ["feature_a", "feature_b"]].tolist() == ["channel", "offer"]
+
+
+def test_quick_importance_with_the_leaked_column_prints_the_leakage_line(churn_model_pd, capsys):
+    table = modelling.quick_importance(churn_model_pd, "churned")
+
+    assert "An AUC of 0.95 or above is rarely real" in capsys.readouterr().out
+    assert table.loc[0, "feature"] == "exit_survey_score"
+
+
+def test_quick_importance_without_the_leaked_column_prints_no_leakage_line(churn_model_pd, capsys):
+    modelling.quick_importance(churn_model_pd.drop(columns=["exit_survey_score"]), "churned")
+
+    assert "An AUC of 0.95 or above is rarely real" not in capsys.readouterr().out

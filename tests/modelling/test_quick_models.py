@@ -1,0 +1,510 @@
+"""Tests of the quick_models functions, called through the modelling package."""
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from at_ds_toolkit import modelling
+
+# --- best_single_splits ------------------------------------------------------
+
+
+def test_best_single_splits_finds_each_numeric_feature_s_sharpest_cut(splits_pd, splits_worked_by_hand):
+    # calls and tenure split as worked by hand in data/quick_models.py; flat
+    # holds one value, so it has no cut and comes last. plan, paperless and
+    # joined are not numeric features.
+    table = modelling.best_single_splits(splits_pd, "churned")
+
+    pd.testing.assert_frame_equal(table, splits_worked_by_hand)
+
+
+def test_best_single_splits_displays_the_table_rounded_to_3_decimals(
+    splits_pd, every_column_printed, capsys
+):
+    # Rates of 1/3 show as 0.333; the plain 0..n index is shown as it is.
+    df = splits_pd.assign(churned=[1, 0, 0, 1, 0, 0, 1, 0, 0, 1, None])
+
+    table = modelling.best_single_splits(df, "churned", columns=["tenure"])
+
+    out = capsys.readouterr().out
+    assert out.strip() == table.round(3).to_string().strip()
+    assert "0.333" in out and "0.3333" not in out
+
+
+def test_best_single_splits_shows_row_counts_as_whole_numbers_or_missing(
+    splits_pd, every_column_printed, capsys
+):
+    # calls is cut 4 | 4; flat has no cut, so its counts are missing.
+    modelling.best_single_splits(splits_pd, "churned", columns=["calls", "flat"])
+
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[1].split()[:6] == ["0", "calls", "2.5", "4", "0.0", "4"]
+    assert lines[2].split()[:6] == ["1", "flat", "NaN", "<NA>", "NaN", "<NA>"]
+
+
+def test_best_single_splits_gives_each_side_at_least_min_rows_pct_of_the_rows(sliver_pd, make_splits_table):
+    # Worked by hand in data/quick_models.py: with 5% a single row is cut off;
+    # with 25% each side holds at least 5 of the 20 rows.
+    sliver = modelling.best_single_splits(sliver_pd, "churned")
+    quarter = modelling.best_single_splits(sliver_pd, "churned", min_rows_pct=25)
+
+    pd.testing.assert_frame_equal(sliver, make_splits_table([("x", 1.5, 1, 1.0, 19, 0.0, 1.0, 0)]))
+    pd.testing.assert_frame_equal(quarter, make_splits_table([("x", 5.5, 5, 0.2, 15, 0.0, 0.2, 0)]))
+
+
+def test_best_single_splits_leaves_a_feature_with_too_few_rows_uncut(sliver_pd, make_splits_table):
+    # x is present in 3 rows, the churned one among them: 50% of 3 rows is
+    # 1.5, so each side would need 2 rows, 4 in all.
+    df = sliver_pd.assign(x=sliver_pd["x"].where(sliver_pd["x"] <= 3))
+
+    table = modelling.best_single_splits(df, "churned", min_rows_pct=50)
+
+    nan = float("nan")
+    pd.testing.assert_frame_equal(table, make_splits_table([("x", nan, nan, nan, nan, nan, nan, 17)]))
+
+
+@pytest.mark.parametrize("min_rows_pct", [0, -5, 50.5, 60, 100])
+def test_best_single_splits_names_a_min_rows_pct_a_cut_cannot_have(sliver_pd, min_rows_pct):
+    # Each side holds more than 0% of the rows, and at most half of them.
+    message = f"min_rows_pct must be above 0 and at most 50, not {min_rows_pct!r}"
+    with pytest.raises(ValueError, match=message):
+        modelling.best_single_splits(sliver_pd, "churned", min_rows_pct=min_rows_pct)
+
+
+def test_best_single_splits_takes_a_min_rows_pct_of_50(sliver_pd, make_splits_table):
+    # Each side holds 10 of the 20 rows, the churned row below the cut.
+    table = modelling.best_single_splits(sliver_pd, "churned", min_rows_pct=50)
+
+    pd.testing.assert_frame_equal(table, make_splits_table([("x", 10.5, 10, 0.1, 10, 0.0, 0.1, 0)]))
+
+
+def test_best_single_splits_leaves_a_feature_with_no_values_uncut(splits_pd, make_splits_table):
+    df = splits_pd.assign(empty=float("nan"))
+
+    table = modelling.best_single_splits(df, "churned", columns=["empty"])
+
+    nan = float("nan")
+    pd.testing.assert_frame_equal(table, make_splits_table([("empty", nan, nan, nan, nan, nan, nan, 10)]))
+
+
+def test_best_single_splits_keeps_dataset_order_on_ties(splits_pd):
+    # calls_again and calls cut the same rows; on the tie they keep the
+    # dataset's column order, not the order named, and so do the features
+    # with no cut, last.
+    df = splits_pd.assign(calls_again=splits_pd["calls"], flat_again=3)
+
+    table = modelling.best_single_splits(
+        df, "churned", columns=["flat_again", "calls_again", "tenure", "flat", "calls"]
+    )
+
+    assert list(table["feature"]) == ["calls", "calls_again", "tenure", "flat", "flat_again"]
+
+
+def test_best_single_splits_takes_a_true_false_target(splits_pd, splits_worked_by_hand):
+    churned = [True, True, True, False, True, False, False, False, False, False, None]
+    df = splits_pd.assign(churned=churned)
+
+    table = modelling.best_single_splits(df, "churned")
+
+    pd.testing.assert_frame_equal(table, splits_worked_by_hand)
+
+
+@pytest.mark.parametrize("target", ["plan", "tenure", "calls"])
+def test_best_single_splits_rejects_a_target_that_is_not_binary(splits_pd, target):
+    with pytest.raises(ValueError, match=f"Target '{target}' must hold only 0/1 integers or True/False"):
+        modelling.best_single_splits(splits_pd, target)
+
+
+@pytest.mark.parametrize("churned", [[0] * 10 + [None], [1] * 10 + [None], [None] * 11])
+def test_best_single_splits_says_a_model_needs_both_classes(splits_pd, churned):
+    df = splits_pd.assign(churned=churned)
+
+    with pytest.raises(ValueError, match="Target 'churned' has a single class: a model needs both classes"):
+        modelling.best_single_splits(df, "churned")
+
+
+@pytest.mark.parametrize(
+    "target, columns, message",
+    [
+        ("left", None, "'left' is not in the DataFrame"),
+        ("churned", ["tenure", "region"], "'region' is not in the DataFrame"),
+        ("churned", ["plan"], "'plan' is not a numeric feature"),
+        ("churned", ["paperless"], "'paperless' is not a numeric feature"),
+        ("churned", ["joined"], "'joined' is not a numeric feature"),
+        ("churned", ["churned"], "'churned' is not a numeric feature"),
+    ],
+)
+def test_best_single_splits_names_a_column_it_cannot_use(splits_pd, target, columns, message):
+    with pytest.raises(ValueError, match=message):
+        modelling.best_single_splits(splits_pd, target, columns=columns)
+
+
+def test_best_single_splits_leaves_a_feature_present_in_one_class_only_uncut(splits_pd, make_splits_table):
+    # survey is present only in the 4 churned rows: they hold one class, so
+    # no cut separates anything. The 6 other known rows are missing.
+    survey = [5, 4, 3, None, 2, None, None, None, None, None, 1]
+    df = splits_pd.assign(survey=survey)
+
+    table = modelling.best_single_splits(df, "churned", columns=["survey"])
+
+    nan = float("nan")
+    pd.testing.assert_frame_equal(table, make_splits_table([("survey", nan, nan, nan, nan, nan, nan, 6)]))
+
+
+# --- quick_importance --------------------------------------------------------
+
+
+def test_quick_importance_puts_the_planted_feature_first_and_above_random_noise(planted_pd):
+    table = modelling.quick_importance(planted_pd, "churned")
+
+    features = list(table["feature"])
+    assert features[0] == "calls"
+    assert features.index("calls") < features.index("(random noise)")
+    assert table.loc[0, "auc_drop"] > 0.1
+
+
+def test_quick_importance_prints_the_held_out_auc_and_the_rows_behind_it(planted_pd, capsys):
+    # 20 rows with a missing target are left out; 30% of the other 600 are
+    # held out, each class keeping its share.
+    missing = pd.DataFrame({"churned": [None] * 20, "calls": 0.0})
+    df = pd.concat([planted_pd, missing], ignore_index=True)
+
+    modelling.quick_importance(df, "churned")
+
+    first_line = capsys.readouterr().out.splitlines()[0]
+    assert first_line.startswith("AUC on the held-out rows: 0.")
+    assert first_line.endswith("(fitted on 420 rows, scored on 180 held-out rows)")
+
+
+def test_quick_importance_does_not_warn_of_leakage_below_0_95(planted_pd, capsys):
+    modelling.quick_importance(planted_pd, "churned")
+
+    assert "leakage" not in capsys.readouterr().out
+
+
+def test_quick_importance_warns_of_leakage_when_a_feature_holds_the_target(planted_pd, capsys):
+    df = planted_pd.assign(answer=planted_pd["churned"])
+
+    table = modelling.quick_importance(df, "churned")
+
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0].startswith("AUC on the held-out rows: 1.000")
+    assert lines[1] == (
+        "An AUC of 0.95 or above is rarely real: a feature may hold the target's answer. "
+        "Check the top features for leakage."
+    )
+    assert table.loc[0, "feature"] == "answer"
+
+
+def test_quick_importance_keeps_dataset_order_on_ties_with_random_noise_last(planted_pd):
+    # With the answer in the model, shuffling any other feature leaves the
+    # held-out AUC at 1, so every other drop is exactly 0: they keep the
+    # dataset's column order, not the order named, with (random noise) last.
+    df = planted_pd.assign(answer=planted_pd["churned"])
+
+    table = modelling.quick_importance(df, "churned", columns=["spend", "answer", "tenure", "plan"])
+
+    assert list(table["feature"]) == ["answer", "tenure", "plan", "spend", "(random noise)"]
+    assert list(table["auc_drop"].iloc[1:]) == [0.0] * 4
+
+
+@pytest.mark.parametrize("method", ["rf", "boosted"])
+def test_quick_importance_gives_the_same_table_on_a_second_run(planted_pd, method):
+    first = modelling.quick_importance(planted_pd, "churned", method=method)
+    second = modelling.quick_importance(planted_pd, "churned", method=method)
+
+    pd.testing.assert_frame_equal(first, second)
+
+
+def test_quick_importance_gives_another_table_with_another_seed(planted_pd):
+    first = modelling.quick_importance(planted_pd, "churned")
+    second = modelling.quick_importance(planted_pd, "churned", seed=1)
+
+    assert not first.equals(second)
+
+
+def test_quick_importance_with_boosted_trees_also_puts_the_planted_feature_first(planted_pd):
+    table = modelling.quick_importance(planted_pd, "churned", method="boosted")
+
+    features = list(table["feature"])
+    assert features[0] == "calls"
+    assert features.index("calls") < features.index("(random noise)")
+
+
+def test_quick_importance_returns_one_row_per_feature_and_random_noise(planted_pd):
+    # joined is a date, so never a feature; the 0..n index is plain.
+    table = modelling.quick_importance(planted_pd, "churned")
+
+    assert list(table.columns) == ["feature", "auc_drop", "auc_drop_std"]
+    assert set(table["feature"]) == {"tenure", "calls", "plan", "spend", "(random noise)"}
+    assert table.index.equals(pd.RangeIndex(5))
+    assert list(table.dtypes) == ["object", "float64", "float64"]
+
+
+def test_quick_importance_finds_a_planted_categorical_feature_with_missing_values(planted_pd):
+    # churned is 1 for plans plan_00 to plan_04; plan is missing in about 1
+    # row in 10, and so is calls, now noise. Of plan's 15 levels, the 10
+    # most frequent are kept and the rest become (other).
+    in_first_five = planted_pd["plan"].isin([f"plan_{i:02d}" for i in range(5)])
+    calls = planted_pd["calls"].where(planted_pd.index % 10 != 0)
+    df = planted_pd.assign(churned=in_first_five.astype(int), calls=calls)
+
+    table = modelling.quick_importance(df, "churned")
+
+    assert table.loc[0, "feature"] == "plan"
+    assert table.loc[0, "auc_drop"] > 0.1
+
+
+def test_quick_importance_uses_only_the_named_columns(planted_pd):
+    table = modelling.quick_importance(planted_pd, "churned", columns=["plan", "calls"])
+
+    assert set(table["feature"]) == {"plan", "calls", "(random noise)"}
+
+
+def test_quick_importance_takes_a_true_false_target(planted_pd):
+    df = planted_pd.assign(churned=planted_pd["churned"].astype(bool))
+
+    table = modelling.quick_importance(df, "churned")
+
+    pd.testing.assert_frame_equal(table, modelling.quick_importance(planted_pd, "churned"))
+
+
+def test_quick_importance_displays_the_table_rounded_to_3_decimals(planted_pd, capsys):
+    table = modelling.quick_importance(planted_pd, "churned")
+
+    out = capsys.readouterr().out
+    assert table.round(3).to_string() in out
+
+
+def test_quick_importance_rejects_an_unknown_method(planted_pd):
+    with pytest.raises(ValueError, match="Method 'forest' is not one of 'rf' or 'boosted'"):
+        modelling.quick_importance(planted_pd, "churned", method="forest")
+
+
+@pytest.mark.parametrize("target", ["plan", "tenure"])
+def test_quick_importance_rejects_a_target_that_is_not_binary(planted_pd, target):
+    with pytest.raises(ValueError, match=f"Target '{target}' must hold only 0/1 integers or True/False"):
+        modelling.quick_importance(planted_pd, target)
+
+
+@pytest.mark.parametrize("churned", [0, 1, None])
+def test_quick_importance_says_a_model_needs_both_classes(planted_pd, churned):
+    df = planted_pd.assign(churned=churned)
+
+    with pytest.raises(ValueError, match="Target 'churned' has a single class: a model needs both classes"):
+        modelling.quick_importance(df, "churned")
+
+
+# Too few rows to put a row of each class among both the fitting rows and
+# the held-out rows: n_positive rows are churned, and test_pct are held out.
+# - 1 churned row cannot be on both sides.
+# - 2 churned rows of 600 with 1% held out: the 6 held-out rows are all 0.
+# - 0.1% of 600 rows is 1 held-out row, too few for both classes.
+TOO_FEW_ROWS = pytest.mark.parametrize("n_positive, test_pct", [(1, 30), (2, 1), (300, 0.1)])
+TOO_FEW_ROWS_MESSAGE = (
+    "Target 'churned' has too few rows to put both classes among both the fitting rows "
+    "and the held-out rows"
+)
+
+
+@TOO_FEW_ROWS
+def test_quick_importance_says_when_there_are_too_few_rows_to_hold_out(planted_pd, n_positive, test_pct):
+    df = planted_pd.assign(churned=[1] * n_positive + [0] * (len(planted_pd) - n_positive))
+
+    with pytest.raises(ValueError, match=TOO_FEW_ROWS_MESSAGE):
+        modelling.quick_importance(df, "churned", test_pct=test_pct)
+
+
+@pytest.mark.parametrize(
+    "target, columns, message",
+    [
+        ("left", None, "'left' is not in the DataFrame"),
+        ("churned", ["calls", "region"], "'region' is not in the DataFrame"),
+        ("churned", ["joined"], "'joined' is not a categorical or numeric feature"),
+        ("churned", ["churned"], "'churned' is not a categorical or numeric feature"),
+    ],
+)
+def test_quick_importance_names_a_column_it_cannot_use(planted_pd, target, columns, message):
+    with pytest.raises(ValueError, match=message):
+        modelling.quick_importance(planted_pd, target, columns=columns)
+
+
+# --- top_feature_pairs -------------------------------------------------------
+
+
+def test_top_feature_pairs_puts_a_pair_that_predicts_only_together_first(planted_pair_pd):
+    # colour and size say almost nothing alone and a lot together.
+    table = modelling.top_feature_pairs(planted_pair_pd, "churned")
+
+    first = table.iloc[0]
+    assert {first["feature_a"], first["feature_b"]} == {"colour", "size"}
+    assert first["auc"] > 0.8
+    assert first["auc_a"] < 0.6 and first["auc_b"] < 0.6
+    assert first["auc_gain"] > 0.2
+
+
+def test_top_feature_pairs_gain_is_the_pair_s_auc_minus_the_better_feature_alone(planted_pair_pd):
+    table = modelling.top_feature_pairs(planted_pair_pd, "churned")
+
+    for row in table.itertuples():
+        assert row.auc_gain == row.auc - max(row.auc_a, row.auc_b)
+
+
+def test_top_feature_pairs_pairs_every_feature_but_the_target_and_dates(planted_pair_pd):
+    # noise, colour, shape and size: 6 pairs, each in column order; joined is a date.
+    table = modelling.top_feature_pairs(planted_pair_pd, "churned")
+
+    pairs = sorted(zip(table["feature_a"], table["feature_b"]))
+    assert pairs == [
+        ("colour", "shape"),
+        ("colour", "size"),
+        ("noise", "colour"),
+        ("noise", "shape"),
+        ("noise", "size"),
+        ("shape", "size"),
+    ]
+    assert list(table.columns) == ["feature_a", "feature_b", "auc", "auc_a", "auc_b", "auc_gain"]
+    assert table["auc_gain"].is_monotonic_decreasing
+    assert list(table.index) == list(range(6))
+
+
+def test_top_feature_pairs_keeps_the_top_n_pairs(planted_pair_pd):
+    every_pair = modelling.top_feature_pairs(planted_pair_pd, "churned")
+    top_two = modelling.top_feature_pairs(planted_pair_pd, "churned", top_n=2)
+
+    pd.testing.assert_frame_equal(top_two, every_pair.head(2))
+
+
+def test_top_feature_pairs_gives_the_same_table_for_the_same_seed(planted_pair_pd):
+    first = modelling.top_feature_pairs(planted_pair_pd, "churned")
+    second = modelling.top_feature_pairs(planted_pair_pd, "churned")
+
+    pd.testing.assert_frame_equal(first, second)
+
+
+def test_top_feature_pairs_prints_the_trees_fitted_and_the_rows_fitted_and_scored(
+    planted_pair_pd, every_column_printed, capsys
+):
+    # 4 features alone and 6 pairs; 30% of the 1,000 rows are held out.
+    table = modelling.top_feature_pairs(planted_pair_pd, "churned")
+
+    out = capsys.readouterr().out
+    first_line, shown = out.split("\n", 1)
+    assert first_line == "Fitted 10 trees on 700 rows and scored them on 300 held-out rows."
+    assert shown.strip() == table.round(3).to_string().strip()
+
+
+def test_top_feature_pairs_holds_out_test_pct_of_the_rows(planted_pair_pd, capsys):
+    modelling.top_feature_pairs(planted_pair_pd, "churned", test_pct=20)
+
+    assert "on 800 rows and scored them on 200 held-out rows." in capsys.readouterr().out
+
+
+def test_top_feature_pairs_pairs_only_the_max_features_best_alone(planted_pair_pd, capsys):
+    # strong and stronger each carry the target alone; the four others barely.
+    noise = np.random.default_rng(1).normal(size=(2, len(planted_pair_pd)))
+    df = planted_pair_pd.assign(
+        strong=planted_pair_pd["churned"] + noise[0], stronger=planted_pair_pd["churned"] + noise[1] / 2
+    )
+
+    table = modelling.top_feature_pairs(df, "churned", max_features=2)
+
+    out = capsys.readouterr().out
+    assert "4 of 6 features were left out of the pairs: only the 2 with the highest AUC alone were paired." in out
+    assert "Fitted 7 trees" in out
+    assert list(zip(table["feature_a"], table["feature_b"])) == [("strong", "stronger")]
+
+
+def test_top_feature_pairs_scans_every_pair_at_max_features(planted_pair_pd, capsys):
+    table = modelling.top_feature_pairs(planted_pair_pd, "churned", max_features=4)
+
+    assert "left out" not in capsys.readouterr().out
+    assert len(table) == 6
+
+
+def test_top_feature_pairs_puts_named_columns_in_dataset_order(planted_pair_pd):
+    # colour comes before size in the dataset, whatever the order named.
+    table = modelling.top_feature_pairs(planted_pair_pd, "churned", columns=["size", "colour"])
+
+    assert list(zip(table["feature_a"], table["feature_b"])) == [("colour", "size")]
+
+
+def test_top_feature_pairs_keeps_dataset_order_on_ties(planted_pair_pd):
+    # noise_2 and noise_3 are constant: no tree splits on them, so every pair
+    # of noise_1, noise_2 and noise_3 gains exactly 0 over noise_1 alone.
+    df = planted_pair_pd.assign(noise_1=planted_pair_pd["noise"], noise_2=1.0, noise_3=1.0)
+
+    table = modelling.top_feature_pairs(df, "churned", columns=["noise_3", "noise_1", "noise_2"])
+
+    pairs = list(zip(table["feature_a"], table["feature_b"]))
+    assert pairs == [("noise_1", "noise_2"), ("noise_1", "noise_3"), ("noise_2", "noise_3")]
+    assert list(table["auc_gain"]) == [0.0] * 3
+
+
+def test_top_feature_pairs_handles_missing_values_and_many_levels(planted_pair_pd):
+    # Missing sizes are left to the tree, and missing shapes are a level; a
+    # shape with more levels than n_levels gains (other). No row is dropped.
+    df = planted_pair_pd.astype({"size": "float64", "shape": "object"})
+    df.loc[::10, ["size", "shape"]] = None
+    df.loc[1::10, "shape"] = [f"shape {i}" for i in range(len(df.loc[1::10]))]
+
+    table = modelling.top_feature_pairs(df, "churned", columns=["colour", "size", "shape"], n_levels=2)
+
+    assert len(table) == 3
+    assert table["auc"].notna().all()
+    assert table.iloc[0][["feature_a", "feature_b"]].tolist() == ["colour", "size"]
+
+
+@pytest.mark.parametrize("columns", [["size"], []])
+def test_top_feature_pairs_gives_an_empty_table_for_fewer_than_two_features(planted_pair_pd, columns):
+    table = modelling.top_feature_pairs(planted_pair_pd, "churned", columns=columns)
+
+    assert table.empty
+    assert list(table.columns) == ["feature_a", "feature_b", "auc", "auc_a", "auc_b", "auc_gain"]
+
+
+def test_top_feature_pairs_takes_a_true_false_target_with_missing_values(planted_pair_pd, capsys):
+    churned = planted_pair_pd["churned"].astype(bool).astype(object)
+    churned[:100] = None
+    df = planted_pair_pd.assign(churned=churned)
+
+    table = modelling.top_feature_pairs(df, "churned")
+
+    assert "on 630 rows and scored them on 270 held-out rows." in capsys.readouterr().out
+    assert table.iloc[0][["feature_a", "feature_b"]].tolist() == ["colour", "size"]
+
+
+@pytest.mark.parametrize("target", ["colour", "size"])
+def test_top_feature_pairs_rejects_a_target_that_is_not_binary(planted_pair_pd, target):
+    with pytest.raises(ValueError, match=f"Target '{target}' must hold only 0/1 integers or True/False"):
+        modelling.top_feature_pairs(planted_pair_pd, target)
+
+
+def test_top_feature_pairs_says_a_model_needs_both_classes(planted_pair_pd):
+    df = planted_pair_pd.assign(churned=1)
+
+    with pytest.raises(ValueError, match="Target 'churned' has a single class: a model needs both classes"):
+        modelling.top_feature_pairs(df, "churned")
+
+
+@TOO_FEW_ROWS
+def test_top_feature_pairs_says_when_there_are_too_few_rows_to_hold_out(planted_pair_pd, n_positive, test_pct):
+    df = planted_pair_pd.head(600)
+    df = df.assign(churned=[1] * n_positive + [0] * (len(df) - n_positive))
+
+    with pytest.raises(ValueError, match=TOO_FEW_ROWS_MESSAGE):
+        modelling.top_feature_pairs(df, "churned", test_pct=test_pct)
+
+
+@pytest.mark.parametrize(
+    "target, columns, message",
+    [
+        ("left", None, "'left' is not in the DataFrame"),
+        ("churned", ["size", "region"], "'region' is not in the DataFrame"),
+        ("churned", ["size", "joined"], "'joined' is not a categorical or numeric feature"),
+        ("churned", ["size", "churned"], "'churned' is not a categorical or numeric feature"),
+    ],
+)
+def test_top_feature_pairs_names_a_column_it_cannot_use(planted_pair_pd, target, columns, message):
+    with pytest.raises(ValueError, match=message):
+        modelling.top_feature_pairs(planted_pair_pd, target, columns=columns)

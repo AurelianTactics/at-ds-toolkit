@@ -1,10 +1,13 @@
-"""The EDA docs cover every public EDA function, and their links lead somewhere.
+"""The docs of each area cover every public function of its package, and their links lead somewhere.
 
 The docs pages are read as text and never rendered; no link is opened over
-the network. They are compared with the public functions of the pandas
-package, whose ``__all__`` matches the polars package's (a parity test).
+the network. An area is a directory of docs beside the documentation index,
+such as ``eda``, with the package whose public functions it covers: the EDA
+docs are compared with the pandas EDA package, whose ``__all__`` matches the
+polars package's (a parity test), and the modelling docs with the modelling
+package.
 
-A set of pages is a directory beside the EDA index, such as ``functions``
+A set of pages is a directory beside an area's index, such as ``functions``
 (the function catalogue): an ``index`` page that lists every public function,
 and one topic page per topic module. On a topic page, an entry starts at a
 second-level heading that is the function's name in backticks and nothing
@@ -23,15 +26,21 @@ from pathlib import Path
 
 import pytest
 
+from at_ds_toolkit import modelling
 from at_ds_toolkit.eda import pandas_eda
 
 DOCS_DIR = Path(__file__).parent.parent / "docs"
-EDA_DOCS_DIR = DOCS_DIR / "eda"
+
+# Each area's docs directory (under docs) and the package its docs cover.
+AREAS = {"eda": pandas_eda, "modelling": modelling}
+
+# Every public function, as (area, function name), area by area.
+PUBLIC_FUNCTIONS = [(area, name) for area, package in AREAS.items() for name in package.__all__]
+PUBLIC_FUNCTION_IDS = [f"{area}/{name}" for area, name in PUBLIC_FUNCTIONS]
 
 # The sets of pages that hold one entry per public function: the function
 # catalogue and the reading guide.
 PAGE_SETS = ["functions", "guide"]
-GUIDE_DIR = EDA_DOCS_DIR / "guide"
 
 # The labels of the four parts of a guide entry, in order.
 GUIDE_PARTS = ["**What it is**", "**What to look for**", "**Traps**", "**Read more**"]
@@ -45,22 +54,26 @@ ENTRY_HEADING = re.compile(r"^## `(\w+)`$")
 INDEX_LINE = re.compile(r"^- \[`(\w+)`\]\(([^)\s]+)\)")
 MARKDOWN_LINK = re.compile(r"\]\(([^)\s]+)\)")
 
-# Every page of each set but its index, whatever its name, so that a page
-# with no topic module of that name is checked too.
+# Every page of each area's sets but its index, as (area, page), whatever its
+# name, so that a page with no topic module of that name is checked too.
 TOPIC_PAGES = [
-    page
+    (area, page)
+    for area in AREAS
     for page_set in PAGE_SETS
-    for page in sorted((EDA_DOCS_DIR / page_set).glob("*.md"))
+    for page in sorted((DOCS_DIR / area / page_set).glob("*.md"))
     if page.name != "index.md"
 ]
 
-# The pages whose links are checked: the documentation index and every EDA docs page.
-LINKED_PAGES = [DOCS_DIR / "index.md", *sorted(EDA_DOCS_DIR.rglob("*.md"))]
+# The pages whose links are checked: the documentation index and every page of each area.
+LINKED_PAGES = [
+    DOCS_DIR / "index.md",
+    *[page for area in AREAS for page in sorted((DOCS_DIR / area).rglob("*.md"))],
+]
 
 
-def topic_module(function_name: str) -> str:
-    """The topic module the public function is defined in, such as ``"pii"``."""
-    return getattr(pandas_eda, function_name).__module__.rsplit(".", 1)[-1]
+def topic_module(area: str, function_name: str) -> str:
+    """The topic module of the area's package the public function is defined in, such as ``"pii"``."""
+    return getattr(AREAS[area], function_name).__module__.rsplit(".", 1)[-1]
 
 
 def page_lines(page: Path) -> list[str]:
@@ -99,13 +112,13 @@ def entry_names(page: Path) -> list[str]:
     return [name for name, _ in entries(page)]
 
 
-def guide_entry_lines(function_name: str) -> list[str]:
+def guide_entry_lines(area: str, function_name: str) -> list[str]:
     """The lines of the function's guide entry, up to the line that links to its catalogue entry.
 
-    The lines are empty when the guide page of the function's topic module has
-    no entry for it.
+    The lines are empty when the area's guide page of the function's topic
+    module has no entry for it.
     """
-    guide_page = GUIDE_DIR / f"{topic_module(function_name)}.md"
+    guide_page = DOCS_DIR / area / "guide" / f"{topic_module(area, function_name)}.md"
     all_lines = dict(entries(guide_page)).get(function_name, []) if guide_page.is_file() else []
     lines = []
     for line in all_lines:
@@ -160,58 +173,63 @@ def relative_links(page: Path) -> list[str]:
 
 
 @pytest.mark.parametrize("page_set", PAGE_SETS)
-@pytest.mark.parametrize("function_name", pandas_eda.__all__)
-def test_public_function_has_one_entry_on_its_topic_page(page_set, function_name):
-    topic_page = EDA_DOCS_DIR / page_set / f"{topic_module(function_name)}.md"
+@pytest.mark.parametrize(("area", "function_name"), PUBLIC_FUNCTIONS, ids=PUBLIC_FUNCTION_IDS)
+def test_public_function_has_one_entry_on_its_topic_page(page_set, area, function_name):
+    topic_page = DOCS_DIR / area / page_set / f"{topic_module(area, function_name)}.md"
 
     assert topic_page.is_file(), f"{function_name}: no topic page {topic_page.name}"
     assert entry_names(topic_page).count(function_name) == 1, f"{function_name}: not one entry"
 
 
 @pytest.mark.parametrize(
-    "page", TOPIC_PAGES, ids=[page.relative_to(EDA_DOCS_DIR).as_posix() for page in TOPIC_PAGES]
+    ("area", "page"),
+    TOPIC_PAGES,
+    ids=[page.relative_to(DOCS_DIR).as_posix() for _, page in TOPIC_PAGES],
 )
-def test_every_entry_on_a_topic_page_is_a_public_function_of_that_topic_module(page):
+def test_every_entry_on_a_topic_page_is_a_public_function_of_that_topic_module(area, page):
     stray = [
         name
         for name in entry_names(page)
-        if name not in pandas_eda.__all__ or topic_module(name) != page.stem
+        if name not in AREAS[area].__all__ or topic_module(area, name) != page.stem
     ]
 
     assert stray == [], f"{page.name}: entries for functions not in topic module {page.stem}"
 
 
 @pytest.mark.parametrize("page_set", PAGE_SETS)
-def test_index_lists_every_public_function_once(page_set):
-    listed = [name for name, _ in index_links(EDA_DOCS_DIR / page_set / "index.md")]
+@pytest.mark.parametrize("area", AREAS)
+def test_index_lists_every_public_function_once(area, page_set):
+    listed = [name for name, _ in index_links(DOCS_DIR / area / page_set / "index.md")]
 
-    assert sorted(listed) == sorted(pandas_eda.__all__)
+    assert sorted(listed) == sorted(AREAS[area].__all__)
 
 
 @pytest.mark.parametrize("page_set", PAGE_SETS)
-def test_index_links_each_function_to_its_entry_on_its_topic_page(page_set):
-    index_page = EDA_DOCS_DIR / page_set / "index.md"
+@pytest.mark.parametrize("area", AREAS)
+def test_index_links_each_function_to_its_entry_on_its_topic_page(area, page_set):
+    index_page = DOCS_DIR / area / page_set / "index.md"
 
     wrong = [
         (name, link)
         for name, link in index_links(index_page)
-        if link != f"{topic_module(name)}.md#{name}"
-        or not (index_page.parent / f"{topic_module(name)}.md").is_file()
+        if name not in AREAS[area].__all__
+        or link != f"{topic_module(area, name)}.md#{name}"
+        or not (index_page.parent / f"{topic_module(area, name)}.md").is_file()
     ]
 
     assert wrong == [], f"{page_set}/index.md: links that do not lead to the function's entry"
 
 
-@pytest.mark.parametrize("function_name", pandas_eda.__all__)
-def test_guide_entry_has_the_four_parts_in_order(function_name):
-    labels = part_labels(guide_entry_lines(function_name))
+@pytest.mark.parametrize(("area", "function_name"), PUBLIC_FUNCTIONS, ids=PUBLIC_FUNCTION_IDS)
+def test_guide_entry_has_the_four_parts_in_order(area, function_name):
+    labels = part_labels(guide_entry_lines(area, function_name))
 
     assert labels == GUIDE_PARTS, f"{function_name}: the guide entry's parts are {labels}"
 
 
-@pytest.mark.parametrize("function_name", pandas_eda.__all__)
-def test_guide_entry_read_more_holds_a_link_or_no_further_reading(function_name):
-    read_more = "\n".join(read_more_lines(guide_entry_lines(function_name)))
+@pytest.mark.parametrize(("area", "function_name"), PUBLIC_FUNCTIONS, ids=PUBLIC_FUNCTION_IDS)
+def test_guide_entry_read_more_holds_a_link_or_no_further_reading(area, function_name):
+    read_more = "\n".join(read_more_lines(guide_entry_lines(area, function_name)))
 
     assert MARKDOWN_LINK.search(read_more) or NO_FURTHER_READING in read_more, (
         f"{function_name}: the guide entry's Read more has no link and no {NO_FURTHER_READING!r}"

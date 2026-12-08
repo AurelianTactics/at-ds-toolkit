@@ -4,7 +4,7 @@ Each EDA function is written twice: once in plain pandas (the `pandas_eda` packa
 
 The two packages mirror each other: they have the same topic modules (`pii`, `overview`, `findings`, `missing`, `summaries`, `correlations`, `distributions`, `dates`, `target`, `text`), and a function and its mirror live in the topic module of the same name. Each package lists its public functions in `__all__`, and a test fails if the two lists differ.
 
-The mirror rule covers EDA only. Future areas of the toolkit (each a package beside `eda`, such as modelling) default to pandas only.
+The mirror rule covers EDA only. Future areas of the toolkit (each a package beside `eda`, such as modelling) default to pandas only. The `modelling` package reuses the pandas EDA package's private helpers (`pandas_eda/_helpers.py`: the target rules, the level rules, the column kinds and the display form), so it depends on them: a change to those helpers changes the quick models too.
 
 ## Consequences
 

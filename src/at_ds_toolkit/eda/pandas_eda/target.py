@@ -16,7 +16,7 @@ from ._helpers import (
     _column_levels,
     _display_form,
     _level_counts,
-    _numeric_columns,
+    _numeric_features,
     _rows_with_known_target,
     _score_feature,
     _show_and_close,
@@ -54,11 +54,7 @@ def plot_numeric_by_target(
     nothing, and displays and returns the empty table.
     """
     _check_columns_exist(df, [target])
-    features = [name for name in _numeric_columns(df) if name != target]
-    if columns is None:
-        columns = features
-    else:
-        _check_columns(df, columns, features, "numeric feature")
+    columns = _numeric_features(df, target, columns)
     with_target = df[df[target].notna()]
     table = _means_and_medians_by_class(with_target, target, columns)
     if not columns:

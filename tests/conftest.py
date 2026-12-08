@@ -3,7 +3,8 @@
 The hand-built data lives in tests/data, one module per topic, with the
 expected values worked out by hand beside it. Each dataset becomes a pandas
 fixture (``*_pd``) and a polars fixture (``*_pl``) built from the same data,
-so the hand-worked expectations apply to both.
+so the hand-worked expectations apply to both. The modelling package is
+pandas only (ADR 0001), so its datasets have a pandas fixture only.
 """
 
 from pathlib import Path
@@ -51,6 +52,8 @@ from data.target import AWKWARD, BY_TARGET, EMPTY_BUCKET, GAMES, NEGATIVE_ZERO, 
 from data.target import ALL_POSITIVES, LOW_BASELINE, NO_POSITIVES  # noqa: E402
 from data.target import CLASSES  # noqa: E402
 from data.text import COLOURS, NOTES, PETS, REVIEWS, THIRDS, TOPICS, many_notes  # noqa: E402
+from data import quick_models  # noqa: E402
+from data.quick_models import SLIVER, SPLITS  # noqa: E402
 
 CHURN_CSV = Path(__file__).parent.parent / "data" / "customer_churn.csv"
 
@@ -1035,6 +1038,16 @@ def churn_no_text_pd(churn_pd):
 
 
 @pytest.fixture
+def churn_model_pd(churn_no_text_pd):
+    """The demo data as the demo notebooks make model_df for the quick models.
+
+    That is no_text_df (PII masked, the text column dropped), downcast, and
+    without the key and the date columns.
+    """
+    return pandas_eda.downcast(churn_no_text_pd).drop(columns=["customer_id", "signup_date"])
+
+
+@pytest.fixture
 def churn_no_text_pl(churn_pl):
     """The demo data as the demo notebooks make no_text_df: PII masked, the text column dropped."""
     return polars_eda.screen_pii(churn_pl, CHURN_PII_COLUMNS).drop(CHURN_TEXT_COLUMNS)
@@ -1404,3 +1417,40 @@ def notes_100_pl():
 def notes_1000_pl():
     """many_notes(1_000): more rows than the polars max_rows tests sample."""
     return pl.DataFrame(many_notes(1_000))
+
+
+# --- quick_models ------------------------------------------------------------
+
+
+@pytest.fixture
+def splits_pd():
+    return pd.DataFrame(SPLITS)
+
+
+@pytest.fixture
+def splits_worked_by_hand():
+    """The best single splits of SPLITS against churned, worked by hand in data/quick_models.py."""
+    return quick_models.splits_worked_by_hand()
+
+
+@pytest.fixture
+def make_splits_table():
+    """Build an expected best single splits table from rows."""
+    return quick_models.splits_table
+
+
+@pytest.fixture
+def sliver_pd():
+    return pd.DataFrame(SLIVER)
+
+
+@pytest.fixture
+def planted_pd():
+    """quick_models.planted(): churned follows calls; tenure, plan and spend are noise."""
+    return pd.DataFrame(quick_models.planted())
+
+
+@pytest.fixture
+def planted_pair_pd():
+    """1,000 seeded rows where colour and size predict churned only together."""
+    return pd.DataFrame(quick_models.planted_pair())

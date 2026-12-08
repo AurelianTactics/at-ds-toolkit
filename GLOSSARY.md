@@ -150,6 +150,24 @@ _Avoid_: Token, term, phrase
 A group of n-grams that tend to appear together in the values of a text column, found by a model and not named by the owner.
 _Avoid_: Theme, cluster
 
+### Modelling
+
+**Quick model**:
+A small model fitted to describe the data, and thrown away, not kept to make predictions.
+_Avoid_: Baseline model, toy model, prototype model
+
+**Held-out rows**:
+Rows kept out of fitting a model and used only to score it.
+_Avoid_: Test set, validation set, holdout
+
+**Importance**:
+How far a model's score falls when one feature's values are shuffled.
+_Avoid_: Feature importance, split gain
+
+**Interaction**:
+Two features that together say more about the target than either says alone.
+_Avoid_: Synergy, feature cross, combined effect
+
 ### Privacy
 
 **PII column**:
