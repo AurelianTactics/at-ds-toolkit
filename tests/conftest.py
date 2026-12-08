@@ -22,9 +22,6 @@ import pytest
 
 from at_ds_toolkit.eda import pandas_eda, polars_eda
 
-from data import quick_models
-from data.quick_models import SLIVER, SPLITS
-
 CHURN_CSV = Path(__file__).parent.parent / "data" / "customer_churn.csv"
 
 
@@ -154,40 +151,3 @@ def churn_model_pd(churn_pd, churn_no_text_pd):
 def churn_no_text_pl(churn_pl):
     """The demo data as the demo notebooks make no_text_df: PII masked, the text column dropped."""
     return polars_eda.screen_pii(churn_pl, CHURN_PII_COLUMNS).drop(CHURN_TEXT_COLUMNS)
-
-
-# --- quick_models ------------------------------------------------------------
-
-
-@pytest.fixture
-def splits_pd():
-    return pd.DataFrame(SPLITS)
-
-
-@pytest.fixture
-def splits_worked_by_hand():
-    """The best single splits of SPLITS against churned, worked by hand in data/quick_models.py."""
-    return quick_models.splits_worked_by_hand()
-
-
-@pytest.fixture
-def make_splits_table():
-    """Build an expected best single splits table from rows."""
-    return quick_models.splits_table
-
-
-@pytest.fixture
-def sliver_pd():
-    return pd.DataFrame(SLIVER)
-
-
-@pytest.fixture
-def planted_pd():
-    """quick_models.planted(): churned follows calls; tenure, plan and spend are noise."""
-    return pd.DataFrame(quick_models.planted())
-
-
-@pytest.fixture
-def planted_pair_pd():
-    """1,000 seeded rows where colour and size predict churned only together."""
-    return pd.DataFrame(quick_models.planted_pair())
