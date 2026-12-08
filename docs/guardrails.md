@@ -67,14 +67,21 @@ A docs test fails if this page, the workflow and the pre-commit hook name differ
 The four EDA notebooks in `notebooks/eda/` are run with the notebook script, [`scripts/nb.py`](../scripts/nb.py), which runs them in the project's own kernel and prints the time each notebook took:
 
 ```bash
-uv run python scripts/nb.py run --check   # run the two demo notebooks, save nothing, print the cells that raised
-uv run python scripts/nb.py run           # run the two demo notebooks in place and save their outputs
+uv run python scripts/nb.py run           # run the two demo notebooks, save nothing, print the cells that raised
+uv run python scripts/nb.py run --html    # the same, and write each demo as HTML into notebooks/eda/html/
 uv run python scripts/nb.py run --blank   # run copies of the two blank notebooks on the demo data, save nothing
 ```
 
-- **A ticket that adds or changes a function** runs `run --check` and reports done only when no cell raised. It does not save outputs.
-- **Saved outputs are refreshed once per spec**, by its finishing ticket, with `run`.
-- **The blank notebooks are run only by a ticket that changes the notebooks' structure**: the settings cell or the skip logic. `run --blank` runs each one twice, with the demo's target and with no target, from a copy whose settings cell reads the demo data as the demo notebook does and names the demo's segment. Nothing is ever saved into a blank notebook.
+Each command fails when a cell raised. `run --html` writes, for each demo notebook in which no cell raised, `<name>.html`, a page with the notebook's code, notes and outputs, plots included, made with nbconvert, and `<name>.ipynb`, the executed notebook, into `notebooks/eda/html/`, which git ignores; it makes the folder when it is missing. A demo in which a cell raised is written to neither file, and a line says so. The HTML page is how the owner sees the toolkit in use; the executed notebook is how an agent prints a demo's outputs as text:
+
+```bash
+uv run python scripts/nb.py show notebooks/eda/html/pandas_demo.ipynb --section "Overview"
+```
+
+- **A ticket that adds or changes a function** runs `run` and reports done only when no cell raised.
+- **The finishing ticket of a spec** runs `run --html` and reads the demo notes against the outputs beside them.
+- **The blank notebooks are run only by a ticket that changes the notebooks' structure**: the settings cell or the skip logic. `run --blank` runs each one twice, with the demo's target and with no target, from a copy whose settings cell reads the demo data as the demo notebook does and names the demo's segment.
+- **Nothing is ever saved into a notebook in the repo.** No command of the script saves outputs into one.
 
 There is no faster run, such as one on a sample of rows. The printed times show when one is needed.
 

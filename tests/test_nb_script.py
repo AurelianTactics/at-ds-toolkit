@@ -3,7 +3,8 @@
 Each test writes the notebook to a temporary folder, runs the script on it,
 and checks what ``show`` prints, or what ``add-cell`` and ``clear`` print and
 leave in the file.
-``run`` needs a kernel and tens of seconds, so it has no test here.
+``run`` needs a kernel and tens of seconds, so only an option it refuses,
+before running any notebook, is tested here.
 """
 
 import difflib
@@ -305,6 +306,14 @@ def test_clear_check_on_a_notebook_with_only_an_execution_count_fails(tmp_path):
 
     assert result.returncode != 0
     assert result.stdout == f"{notebook} holds outputs or execution counts\n"
+
+
+def test_run_has_no_check_option_and_fails_before_running_a_notebook():
+    result = run_script("run", "--check")
+
+    assert result.returncode != 0
+    assert result.stdout == ""
+    assert "--check" in result.stderr
 
 
 def test_clear_check_on_notebooks_with_no_output_prints_nothing_changes_nothing_and_passes(tmp_path):
