@@ -94,14 +94,18 @@ def far_levels_found():
             (
                 "region",
                 "level far from baseline",
-                "level 'south' has a target rate of 0.08 against a baseline of 0.2, "
-                "in 100 of 400 rows (25.0%); 1 more level qualifies",
+                (
+                    "level 'south' has a target rate of 0.08 against a baseline of 0.2, "
+                    "in 100 of 400 rows (25.0%); 1 more level qualifies"
+                ),
             ),
             (
                 "referrer",
                 "level far from baseline",
-                "level '(missing)' has a target rate of 0.48 against a baseline of 0.2, "
-                "in 100 of 400 rows (25.0%); no other level qualifies",
+                (
+                    "level '(missing)' has a target rate of 0.48 against a baseline of 0.2, "
+                    "in 100 of 400 rows (25.0%); no other level qualifies"
+                ),
             ),
         ]
     )

@@ -1,5 +1,6 @@
 """Helpers shared by several polars_eda topic modules."""
 
+import itertools
 import math
 
 import matplotlib.pyplot as plt
@@ -284,7 +285,7 @@ def _bucket_labels(edges: list[float]) -> list[str]:
     precision = _label_precision(edges)
     rounded = [_round_edge(edge, precision) for edge in edges]
     rounded[0] = rounded[0] - 10 ** (-precision)
-    return [f"({left}, {right}]" for left, right in zip(rounded[:-1], rounded[1:])]
+    return [f"({left}, {right}]" for left, right in itertools.pairwise(rounded)]
 
 
 def _label_precision(edges: list[float]) -> int:

@@ -146,10 +146,9 @@ def downcast(df: pd.DataFrame, max_distinct_pct: float = 50) -> pd.DataFrame:
         if str(column.dtype) in to_32_bit and column.between(INT32_MIN, INT32_MAX).all():
             result[name] = column.astype(to_32_bit[str(column.dtype)])
             n_integer += 1
-        elif _is_string_column(column):
-            if column.nunique() * 100 <= max_distinct_pct * column.notna().sum():
-                result[name] = column.astype("category")
-                n_string += 1
+        elif _is_string_column(column) and column.nunique() * 100 <= max_distinct_pct * column.notna().sum():
+            result[name] = column.astype("category")
+            n_string += 1
     before = df.memory_usage(deep=True).sum()
     after = result.memory_usage(deep=True).sum()
     print(
