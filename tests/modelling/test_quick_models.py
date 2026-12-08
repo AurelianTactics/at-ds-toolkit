@@ -6,21 +6,23 @@ import pytest
 
 from at_ds_toolkit import modelling
 
+from data.quick_models import SLIVER, SPLITS, splits_table, splits_worked_by_hand
+
 # --- best_single_splits ------------------------------------------------------
 
 
-def test_best_single_splits_finds_each_numeric_feature_s_sharpest_cut(splits_pd, splits_worked_by_hand):
+def test_best_single_splits_finds_each_numeric_feature_s_sharpest_cut():
     # calls and tenure split as worked by hand in data/quick_models.py; flat
     # holds one value, so it has no cut and comes last. plan, paperless and
     # joined are not numeric features.
-    table = modelling.best_single_splits(splits_pd, "churned")
+    table = modelling.best_single_splits(pd.DataFrame(SPLITS), "churned")
 
-    pd.testing.assert_frame_equal(table, splits_worked_by_hand)
+    pd.testing.assert_frame_equal(table, splits_worked_by_hand())
 
 
-def test_best_single_splits_displays_the_table_rounded_to_3_decimals(splits_pd, every_column_printed, capsys):
+def test_best_single_splits_displays_the_table_rounded_to_3_decimals(every_column_printed, capsys):
     # Rates of 1/3 show as 0.333; the plain 0..n index is shown as it is.
-    df = splits_pd.assign(churned=[1, 0, 0, 1, 0, 0, 1, 0, 0, 1, None])
+    df = pd.DataFrame(SPLITS).assign(churned=[1, 0, 0, 1, 0, 0, 1, 0, 0, 1, None])
 
     table = modelling.best_single_splits(df, "churned", columns=["tenure"])
 
@@ -29,65 +31,69 @@ def test_best_single_splits_displays_the_table_rounded_to_3_decimals(splits_pd, 
     assert "0.333" in out and "0.3333" not in out
 
 
-def test_best_single_splits_shows_row_counts_as_whole_numbers_or_missing(splits_pd, every_column_printed, capsys):
+def test_best_single_splits_shows_row_counts_as_whole_numbers_or_missing(every_column_printed, capsys):
     # calls is cut 4 | 4; flat has no cut, so its counts are missing.
-    modelling.best_single_splits(splits_pd, "churned", columns=["calls", "flat"])
+    modelling.best_single_splits(pd.DataFrame(SPLITS), "churned", columns=["calls", "flat"])
 
     lines = capsys.readouterr().out.splitlines()
     assert lines[1].split()[:6] == ["0", "calls", "2.5", "4", "0.0", "4"]
     assert lines[2].split()[:6] == ["1", "flat", "NaN", "<NA>", "NaN", "<NA>"]
 
 
-def test_best_single_splits_gives_each_side_at_least_min_rows_pct_of_the_rows(sliver_pd, make_splits_table):
+def test_best_single_splits_gives_each_side_at_least_min_rows_pct_of_the_rows():
     # Worked by hand in data/quick_models.py: with 5% a single row is cut off;
     # with 25% each side holds at least 5 of the 20 rows.
-    sliver = modelling.best_single_splits(sliver_pd, "churned")
-    quarter = modelling.best_single_splits(sliver_pd, "churned", min_rows_pct=25)
+    df = pd.DataFrame(SLIVER)
 
-    pd.testing.assert_frame_equal(sliver, make_splits_table([("x", 1.5, 1, 1.0, 19, 0.0, 1.0, 0)]))
-    pd.testing.assert_frame_equal(quarter, make_splits_table([("x", 5.5, 5, 0.2, 15, 0.0, 0.2, 0)]))
+    sliver = modelling.best_single_splits(df, "churned")
+    quarter = modelling.best_single_splits(df, "churned", min_rows_pct=25)
+
+    pd.testing.assert_frame_equal(sliver, splits_table([("x", 1.5, 1, 1.0, 19, 0.0, 1.0, 0)]))
+    pd.testing.assert_frame_equal(quarter, splits_table([("x", 5.5, 5, 0.2, 15, 0.0, 0.2, 0)]))
 
 
-def test_best_single_splits_leaves_a_feature_with_too_few_rows_uncut(sliver_pd, make_splits_table):
+def test_best_single_splits_leaves_a_feature_with_too_few_rows_uncut():
     # x is present in 3 rows, the churned one among them: 50% of 3 rows is
     # 1.5, so each side would need 2 rows, 4 in all.
-    df = sliver_pd.assign(x=sliver_pd["x"].where(sliver_pd["x"] <= 3))
+    df = pd.DataFrame(SLIVER)
+    df = df.assign(x=df["x"].where(df["x"] <= 3))
 
     table = modelling.best_single_splits(df, "churned", min_rows_pct=50)
 
     nan = float("nan")
-    pd.testing.assert_frame_equal(table, make_splits_table([("x", nan, nan, nan, nan, nan, nan, 17)]))
+    pd.testing.assert_frame_equal(table, splits_table([("x", nan, nan, nan, nan, nan, nan, 17)]))
 
 
 @pytest.mark.parametrize("min_rows_pct", [0, -5, 50.5, 60, 100])
-def test_best_single_splits_names_a_min_rows_pct_a_cut_cannot_have(sliver_pd, min_rows_pct):
+def test_best_single_splits_names_a_min_rows_pct_a_cut_cannot_have(min_rows_pct):
     # Each side holds more than 0% of the rows, and at most half of them.
     message = f"min_rows_pct must be above 0 and at most 50, not {min_rows_pct!r}"
     with pytest.raises(ValueError, match=message):
-        modelling.best_single_splits(sliver_pd, "churned", min_rows_pct=min_rows_pct)
+        modelling.best_single_splits(pd.DataFrame(SLIVER), "churned", min_rows_pct=min_rows_pct)
 
 
-def test_best_single_splits_takes_a_min_rows_pct_of_50(sliver_pd, make_splits_table):
+def test_best_single_splits_takes_a_min_rows_pct_of_50():
     # Each side holds 10 of the 20 rows, the churned row below the cut.
-    table = modelling.best_single_splits(sliver_pd, "churned", min_rows_pct=50)
+    table = modelling.best_single_splits(pd.DataFrame(SLIVER), "churned", min_rows_pct=50)
 
-    pd.testing.assert_frame_equal(table, make_splits_table([("x", 10.5, 10, 0.1, 10, 0.0, 0.1, 0)]))
+    pd.testing.assert_frame_equal(table, splits_table([("x", 10.5, 10, 0.1, 10, 0.0, 0.1, 0)]))
 
 
-def test_best_single_splits_leaves_a_feature_with_no_values_uncut(splits_pd, make_splits_table):
-    df = splits_pd.assign(empty=float("nan"))
+def test_best_single_splits_leaves_a_feature_with_no_values_uncut():
+    df = pd.DataFrame(SPLITS).assign(empty=float("nan"))
 
     table = modelling.best_single_splits(df, "churned", columns=["empty"])
 
     nan = float("nan")
-    pd.testing.assert_frame_equal(table, make_splits_table([("empty", nan, nan, nan, nan, nan, nan, 10)]))
+    pd.testing.assert_frame_equal(table, splits_table([("empty", nan, nan, nan, nan, nan, nan, 10)]))
 
 
-def test_best_single_splits_keeps_dataset_order_on_ties(splits_pd):
+def test_best_single_splits_keeps_dataset_order_on_ties():
     # calls_again and calls cut the same rows; on the tie they keep the
     # dataset's column order, not the order named, and so do the features
     # with no cut, last.
-    df = splits_pd.assign(calls_again=splits_pd["calls"], flat_again=3)
+    df = pd.DataFrame(SPLITS)
+    df = df.assign(calls_again=df["calls"], flat_again=3)
 
     table = modelling.best_single_splits(
         df, "churned", columns=["flat_again", "calls_again", "tenure", "flat", "calls"]
@@ -96,24 +102,24 @@ def test_best_single_splits_keeps_dataset_order_on_ties(splits_pd):
     assert list(table["feature"]) == ["calls", "calls_again", "tenure", "flat", "flat_again"]
 
 
-def test_best_single_splits_takes_a_true_false_target(splits_pd, splits_worked_by_hand):
+def test_best_single_splits_takes_a_true_false_target():
     churned = [True, True, True, False, True, False, False, False, False, False, None]
-    df = splits_pd.assign(churned=churned)
+    df = pd.DataFrame(SPLITS).assign(churned=churned)
 
     table = modelling.best_single_splits(df, "churned")
 
-    pd.testing.assert_frame_equal(table, splits_worked_by_hand)
+    pd.testing.assert_frame_equal(table, splits_worked_by_hand())
 
 
 @pytest.mark.parametrize("target", ["plan", "tenure", "calls"])
-def test_best_single_splits_rejects_a_target_that_is_not_binary(splits_pd, target):
+def test_best_single_splits_rejects_a_target_that_is_not_binary(target):
     with pytest.raises(ValueError, match=f"Target '{target}' must hold only 0/1 integers or True/False"):
-        modelling.best_single_splits(splits_pd, target)
+        modelling.best_single_splits(pd.DataFrame(SPLITS), target)
 
 
 @pytest.mark.parametrize("churned", [[0] * 10 + [None], [1] * 10 + [None], [None] * 11])
-def test_best_single_splits_says_a_model_needs_both_classes(splits_pd, churned):
-    df = splits_pd.assign(churned=churned)
+def test_best_single_splits_says_a_model_needs_both_classes(churned):
+    df = pd.DataFrame(SPLITS).assign(churned=churned)
 
     with pytest.raises(ValueError, match="Target 'churned' has a single class: a model needs both classes"):
         modelling.best_single_splits(df, "churned")
@@ -130,21 +136,21 @@ def test_best_single_splits_says_a_model_needs_both_classes(splits_pd, churned):
         ("churned", ["churned"], "'churned' is not a numeric feature"),
     ],
 )
-def test_best_single_splits_names_a_column_it_cannot_use(splits_pd, target, columns, message):
+def test_best_single_splits_names_a_column_it_cannot_use(target, columns, message):
     with pytest.raises(ValueError, match=message):
-        modelling.best_single_splits(splits_pd, target, columns=columns)
+        modelling.best_single_splits(pd.DataFrame(SPLITS), target, columns=columns)
 
 
-def test_best_single_splits_leaves_a_feature_present_in_one_class_only_uncut(splits_pd, make_splits_table):
+def test_best_single_splits_leaves_a_feature_present_in_one_class_only_uncut():
     # survey is present only in the 4 churned rows: they hold one class, so
     # no cut separates anything. The 6 other known rows are missing.
     survey = [5, 4, 3, None, 2, None, None, None, None, None, 1]
-    df = splits_pd.assign(survey=survey)
+    df = pd.DataFrame(SPLITS).assign(survey=survey)
 
     table = modelling.best_single_splits(df, "churned", columns=["survey"])
 
     nan = float("nan")
-    pd.testing.assert_frame_equal(table, make_splits_table([("survey", nan, nan, nan, nan, nan, nan, 6)]))
+    pd.testing.assert_frame_equal(table, splits_table([("survey", nan, nan, nan, nan, nan, nan, 6)]))
 
 
 # --- quick_importance --------------------------------------------------------
