@@ -1,11 +1,9 @@
 # CLAUDE.md
-
-- Data science toolkit
-- EDA utility `.py` modules that are imported into notebooks, where the results are run and read.
-- The toolkit will grow over time
+- Data scientist EDA utility `.py` modules that are imported into notebooks, where the results are run and read.
 - Use the vocabulary in `GLOSSARY.md`
 - Decisions with lasting consequences are recorded in `docs/adr/`.
 - The documentation starts at `docs/index.md`.
+- Create and change files with the Write and Edit tools, and run each `git` command as its own plain command.
 
 ## Principles
 
@@ -18,7 +16,7 @@ The owner must be able to read a function, check it, and trust it. That outranks
 
 ### Issue tracker
 
-Issues and specs live as GitHub issues in the private repo `AurelianTactics/at-ds-toolkit`, managed with the `gh` CLI. See `docs/agents/issue-tracker.md`.
+Issues and specs live as GitHub issues in the repo `AurelianTactics/at-ds-toolkit`, managed with the `gh` CLI. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 

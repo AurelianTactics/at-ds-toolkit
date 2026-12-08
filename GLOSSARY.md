@@ -25,10 +25,10 @@ _Avoid_: Crosstab, contingency table, pivot
 ### Findings
 
 **Finding**:
-Something of note about a column, or about a pair of columns, that a check found, for the owner to look at first.
+Something of note about a column, or about a pair of columns, that a data check found, for the owner to look at first.
 _Avoid_: Flag, alert, warning, issue
 
-**Check**:
+**Data check**:
 A fixed rule that looks for one kind of finding and gives the same findings for the same data.
 _Avoid_: Test, validation, rule
 
@@ -193,3 +193,7 @@ _Avoid_: Shrink, compress, reduce
 **Parity**:
 The pandas and polars versions of a function giving the same summary for the same data.
 _Avoid_: Equivalence, consistency
+
+**Guardrail**:
+An automated gate that code must pass before it is merged: the linter, the formatter and the test suite.
+_Avoid_: Check, gate

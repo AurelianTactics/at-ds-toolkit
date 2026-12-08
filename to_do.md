@@ -3,6 +3,7 @@
 * glossary has a bunch of terms to avoid and I don't know why. seems very nitpicky
 
 ## Backlog
+* research whether an existing tool does the job of `scripts/nb.py` better: papermill (run a notebook with settings passed in), nbmake (run notebooks as pytest tests), jupytext (a notebook as plain text), Claude Code's own notebook tools
 * way for agent to take anonymized, and read and flag key thigns
 * possible NA but coded as a value (ie 0 when all the other numbers are in the 2000's)
 * when numeric should be considered more categorical ish
@@ -77,3 +78,4 @@
   * packages outside the Snowflake runtime
     * reuse an established package when there is one; import it inside the function that uses it, and when it is missing that function prints one line saying what to install and returns nothing, so the notebook carries on. Build this with the first function that needs it.
   * lines above that the three specs now cover: possible NA coded as a value (the possible sentinel check), numeric that is really categorical (the few distinct values check), target rate over time, a small decision tree to find interactions (the pair scan), quick LightGBM fits
+  * hooks/deterministic reviews/code etc
