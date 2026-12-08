@@ -15,26 +15,26 @@ import matplotlib
 # before pyplot is imported anywhere, so no window ever opens.
 matplotlib.use("Agg")
 
-import matplotlib.pyplot as plt  # noqa: E402
-import pandas as pd  # noqa: E402
-import polars as pl  # noqa: E402
-import pytest  # noqa: E402
+import matplotlib.pyplot as plt
+import pandas as pd
+import polars as pl
+import pytest
 
-from at_ds_toolkit.eda import pandas_eda, polars_eda  # noqa: E402
+from at_ds_toolkit.eda import pandas_eda, polars_eda
 
-from data import correlations, dates, findings, missing, summaries, target, text  # noqa: E402
-from data.correlations import CURVED, GAPS, RANK_GAPS, RANKED, SIDE_BY_SIDE, TIES  # noqa: E402
-from data.correlations import APART, ASSOCIATED, BUCKETED, BUCKETED_COUNTS  # noqa: E402
-from data.dates import CHURN_WORDS, CHURNS, NO_SIGNUPS, SIGNUP_TEXT, SIGNUP_TIMES, SIGNUPS  # noqa: E402
-from data.distributions import JOBS, WIDE  # noqa: E402
-from data.findings import CONSTANT, FEW_DISTINCT, MOSTLY_MISSING, NEAR_CONSTANT  # noqa: E402
-from data.findings import ALL_MISSING_COLUMN, NOTHING_TO_FIND, PLANTED_SENTINELS  # noqa: E402
-from data.findings import DUPLICATE_COLUMNS, MISSING_TOGETHER, SIMILAR_LEVELS, STRONG_CORRELATION  # noqa: E402
-from data.findings import CONSTANT_DATES, FAR_LEVELS, LEAKAGE  # noqa: E402
-from data.missing import SENTINELS, TOGETHER  # noqa: E402
-from data.overview import CODES, KEY_WITH_A_GAP, KINDS, ORDERS, PEOPLE, SPACED  # noqa: E402
-from data.overview import DOWNCAST, NULLABLE_INTEGERS  # noqa: E402
-from data.pii import (  # noqa: E402
+from data import correlations, dates, findings, missing, summaries, target, text
+from data.correlations import CURVED, GAPS, RANK_GAPS, RANKED, SIDE_BY_SIDE, TIES
+from data.correlations import APART, ASSOCIATED, BUCKETED, BUCKETED_COUNTS
+from data.dates import CHURN_WORDS, CHURNS, NO_SIGNUPS, SIGNUP_TEXT, SIGNUP_TIMES, SIGNUPS
+from data.distributions import JOBS, WIDE
+from data.findings import CONSTANT, FEW_DISTINCT, MOSTLY_MISSING, NEAR_CONSTANT
+from data.findings import ALL_MISSING_COLUMN, NOTHING_TO_FIND, PLANTED_SENTINELS
+from data.findings import DUPLICATE_COLUMNS, MISSING_TOGETHER, SIMILAR_LEVELS, STRONG_CORRELATION
+from data.findings import CONSTANT_DATES, FAR_LEVELS, LEAKAGE
+from data.missing import SENTINELS, TOGETHER
+from data.overview import CODES, KEY_WITH_A_GAP, KINDS, ORDERS, PEOPLE, SPACED
+from data.overview import DOWNCAST, NULLABLE_INTEGERS
+from data.pii import (
     ALL_MISSING,
     BOTH_REASONS,
     CONTACTS,
@@ -46,14 +46,14 @@ from data.pii import (  # noqa: E402
     SCORES,
     WORDS_THEN_EMAILS,
 )
-from data.summaries import LEVELS, NUMBERS, PASSENGERS, SIZE_ORDER, SIZES  # noqa: E402
-from data.summaries import PLAN_CATEGORIES, RARE, SIMILAR, TAILS  # noqa: E402
-from data.target import AWKWARD, BY_TARGET, EMPTY_BUCKET, GAMES, NEGATIVE_ZERO, RATES, SEGMENTS  # noqa: E402
-from data.target import ALL_POSITIVES, LOW_BASELINE, NO_POSITIVES  # noqa: E402
-from data.target import CLASSES  # noqa: E402
-from data.text import COLOURS, NOTES, PETS, REVIEWS, THIRDS, TOPICS, many_notes  # noqa: E402
-from data import quick_models  # noqa: E402
-from data.quick_models import SLIVER, SPLITS  # noqa: E402
+from data.summaries import LEVELS, NUMBERS, PASSENGERS, SIZE_ORDER, SIZES
+from data.summaries import PLAN_CATEGORIES, RARE, SIMILAR, TAILS
+from data.target import AWKWARD, BY_TARGET, EMPTY_BUCKET, GAMES, NEGATIVE_ZERO, RATES, SEGMENTS
+from data.target import ALL_POSITIVES, LOW_BASELINE, NO_POSITIVES
+from data.target import CLASSES
+from data.text import COLOURS, NOTES, PETS, REVIEWS, THIRDS, TOPICS, many_notes
+from data import quick_models
+from data.quick_models import SLIVER, SPLITS
 
 CHURN_CSV = Path(__file__).parent.parent / "data" / "customer_churn.csv"
 
