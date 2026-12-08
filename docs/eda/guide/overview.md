@@ -137,3 +137,28 @@ A copy of the dataset, downcast: each column stored in a smaller dtype that hold
 - [pandas: Categorical data](https://pandas.pydata.org/docs/user_guide/categorical.html)
 
 What it shows and returns: [`downcast` in the function catalogue](../functions/overview.md#downcast).
+
+## `quick_models_data`
+
+**What it is**
+
+The data the quick models are fitted on, `model_df`: the dataset without its keys and its date columns, which are not features, and without its PII columns when the `drop_pii_from_models` setting is True. In polars, it is also where the quick models' sample is taken and turned into pandas. It answers "which columns will the quick models see?"
+
+**What to look for**
+
+- The masked PII columns among the features of the quick models' tables, while `drop_pii_from_models` is False. A masked column is near-unique, so the quick models reduce it to its most frequent levels, `(other)` and `(missing)`. In the demo data all five sit at or below `(random noise)` in `quick_importance`, and `phone` with `autopay` reaches the table of `top_feature_pairs` with a gain of 0.013, which is noise. Set `drop_pii_from_models = True` to leave them out; they stay masked, and shown, everywhere else.
+- In polars, the `(sample of N of M rows)` line: the quick models are fitted on that many rows, not all of them.
+- A column you know is not a feature, such as a second identifier that was not guessed as a key: it is still in `model_df`. Name it in `key_columns`, or leave it out of the call of a quick model with its `columns` argument.
+
+**Traps**
+
+- Only the keys and date columns of the settings are left out. A key you named replaces the guessed ones, so a guessed key you did not name stays in as a feature.
+- The PII columns are left out only by the setting. A column that looks like PII but is not in `pii_columns` is neither masked nor left out: add it to the screen.
+- `drop_pii_from_models` changes the quick models only. The masked columns are still summarised, plotted and checked in every other section.
+- In polars, a larger `max_rows` fits the quick models on more rows and takes longer; the sample is the same on every run, so two runs give the same tables.
+
+**Read more**
+
+No further reading.
+
+What it shows and returns: [`quick_models_data` in the function catalogue](../functions/overview.md#quick_models_data).
