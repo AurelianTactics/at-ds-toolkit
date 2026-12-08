@@ -1,6 +1,6 @@
 # Column kinds are guessed in one place, and the caller overrules
 
-A column's kind (numeric, categorical, date, text or key) is guessed by one function, `guess_column_kinds`, and the notebooks' settings cell uses its guesses for the text columns, the key and the date column unless the owner names them. No other function guesses: each still takes its columns as arguments and treats a column by its dtype. We chose this over letting every function detect text or key columns itself (convenient, but each guess would be hidden in a different function, where it could not be read or overruled in one place), and over the earlier rule that only the caller names a text column (trustworthy, but every new dataset started with hand work).
+A column's kind (numeric, categorical, date, text or key) is guessed by one function, `guess_column_kinds`, and the notebooks use its guesses for the text columns, the key and the date column unless the owner names them, through `settings_from_guess`. No other function guesses: `settings_from_guess` applies a guess and makes none, and each other function still takes its columns as arguments and treats a column by its dtype. We chose this over letting every function detect text or key columns itself (convenient, but each guess would be hidden in a different function, where it could not be read or overruled in one place), and over the earlier rule that only the caller names a text column (trustworthy, but every new dataset started with hand work).
 
 ## Consequences
 
