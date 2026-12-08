@@ -208,14 +208,18 @@ def clear(paths, check):
     With check, no file is changed and each is printed as ``<path> holds
     outputs or execution counts``. A notebook that holds neither is left alone.
     """
-    held = [path for path in paths if holds_output(read_notebook(path))]
-    for path in held:
+    with_outputs = []
+    for path in paths:
+        notebook = read_notebook(path)
+        if not holds_output(notebook):
+            continue
+        with_outputs.append(path)
         if check:
             print(f"{path} holds outputs or execution counts")
         else:
-            write_notebook(cleared(read_notebook(path)), path)
+            write_notebook(cleared(notebook), path)
             print(f"Cleared {path}")
-    return held
+    return with_outputs
 
 
 def execute(notebook):
@@ -263,7 +267,7 @@ def execute_and_report(notebook, name):
     return not errors
 
 
-def write_html(notebook, name):
+def write_html_and_executed_notebook(notebook, name):
     """Write the executed notebook into the HTML folder, as ``<name>.html`` and ``<name>.ipynb``, and print each file.
 
     The HTML page shows the notebook's code, notes and outputs, plots
@@ -293,7 +297,7 @@ def run_demos(html):
         notebook = nbformat.read(NOTEBOOKS_DIR / name, as_version=4)
         ran = execute_and_report(notebook, name)
         if html and ran:
-            write_html(notebook, name)
+            write_html_and_executed_notebook(notebook, name)
         elif html:
             print(f"    {name} was not written as HTML.")
         all_ran = all_ran and ran
@@ -382,8 +386,8 @@ def main():
         elif args.command == "add-cell":
             add_cell(args.notebooks, args.after, args.id, args.kind, args.source)
         elif args.command == "clear":
-            held = clear(args.notebooks or EDA_NOTEBOOKS, args.check)
-            sys.exit(1 if args.check and held else 0)
+            with_outputs = clear(args.notebooks or EDA_NOTEBOOKS, args.check)
+            sys.exit(1 if args.check and with_outputs else 0)
         elif args.command == "run":
             all_ran = run_blanks() if args.blank else run_demos(html=args.html)
             sys.exit(0 if all_ran else 1)
