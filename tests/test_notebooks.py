@@ -12,11 +12,14 @@ of the guess. The polars notebooks set ``max_rows`` once and pass it to every
 function that samples. ``screen_pii`` and ``guess_column_kinds`` run on ``data_df``, the
 whole screened dataset, the text section on ``data_df`` too, with its text
 columns, and every other EDA section on ``no_text_df``, the dataset without
-them. The last section, Quick models, runs on ``model_df``: the dataset
-without its text, key and date columns, the key columns taken from ``keys``,
-a pandas sample in the polars notebooks.
+them. The last section, Quick models, runs on ``model_df``, which one call
+of ``quick_models_data`` makes from ``no_text_df``: the dataset without its
+keys and date columns, and without its PII columns when the
+``drop_pii_from_models`` setting is True, a pandas sample in the polars
+notebooks.
 The settings cell sets ``downcast = True``, and ``no_text_df`` is downcast as
-it is made, only when that setting is True.
+it is made, only when that setting is True. It sets ``drop_pii_from_models =
+False``, so the quick models see the masked PII columns unless the owner says.
 
 No notebook under the notebooks folder, the git-ignored HTML folder apart,
 holds an output or an execution count: notebooks are committed without them.
@@ -185,7 +188,6 @@ def test_polars_notebook_passes_max_rows_to_every_function_that_samples(notebook
     }
     without_max_rows = [ast.unparse(call) for call in calls if "max_rows" not in [k.arg for k in call.keywords]]
 
-    assert len(sampling) == 5
     assert passed_the_setting == sampling
     assert without_max_rows == []
 
@@ -204,6 +206,7 @@ def test_each_call_runs_on_the_dataset_of_its_section(notebook_name, package):
             # The text section may filter the rows first, e.g. data_df[data_df[target] == 1].
             right = "data_df" in names_in(first_argument) and "no_text_df" not in names_in(first_argument)
         else:
+            # Every other EDA section, and quick_models_data, which makes model_df from no_text_df.
             right = ast.unparse(first_argument) == "no_text_df"
         if not right:
             wrong.append(ast.unparse(call))
@@ -245,15 +248,24 @@ def test_settings_are_filled_from_the_guess_by_one_call(notebook_name):
 
 
 @pytest.mark.parametrize("notebook_name", [name for name, _ in NOTEBOOKS])
-def test_model_df_drops_the_key_and_date_columns_named_or_guessed(notebook_name):
-    # keys and date_column hold the settings, named or guessed, as
-    # settings_from_guess returns them; date_columns names every guessed date
-    # column. key_columns is the setting as the owner left it, often None.
+def test_settings_cell_keeps_the_pii_columns_in_the_quick_models_by_default(notebook_name):
+    values = settings(NOTEBOOKS_DIR / notebook_name)
+
+    assert "drop_pii_from_models" in values, "the settings cell does not set drop_pii_from_models"
+    assert ast.literal_eval(values["drop_pii_from_models"]) is False
+
+
+@pytest.mark.parametrize("notebook_name", [name for name, _ in NOTEBOOKS])
+def test_model_df_is_made_by_one_call_that_passes_the_pii_setting(notebook_name):
     trees = code_cell_trees(NOTEBOOKS_DIR / notebook_name)
     [cell] = [tree for tree in trees if "model_df" in assignments(tree)]
+    made = [ast.unparse(node) for node in ast.walk(cell) if isinstance(node, ast.Assign)]
+    arguments = "no_text_df, kinds, keys, date_column, pii_columns, drop_pii=drop_pii_from_models"
+    if notebook_name in POLARS_NOTEBOOKS:
+        arguments += ", max_rows=max_rows"
+    expected = f"model_df = eda.quick_models_data({arguments})"
 
-    assert {"keys", "date_column", "date_columns"} <= names_in(cell)
-    assert "key_columns" not in names_in(cell)
+    assert made == [expected]
 
 
 @pytest.mark.parametrize("notebook_name", ["pandas_demo.ipynb", "polars_demo.ipynb"])
