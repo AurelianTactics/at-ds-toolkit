@@ -31,6 +31,7 @@ from data.overview import (
     nullable_integers,
     single_row,
 )
+from data.summaries import NUMBERS
 
 
 def pandas_overview_facts(out):
@@ -77,12 +78,13 @@ def test_overview_parity(data, capsys):
     assert facts == expected
 
 
-def test_overview_parity_on_numbers(numbers_pd, numbers_pl, capsys):
-    pandas_eda.overview(numbers_pd)
+def test_overview_parity_on_numbers(capsys):
+    pandas_eda.overview(frame(NUMBERS, "pandas"))
     expected = pandas_overview_facts(capsys.readouterr().out)
 
-    polars_eda.overview(numbers_pl)
-    facts = polars_overview_facts(capsys.readouterr().out, numbers_pl.columns)
+    df = frame(NUMBERS, "polars")
+    polars_eda.overview(df)
+    facts = polars_overview_facts(capsys.readouterr().out, df.columns)
 
     assert facts == expected
 
