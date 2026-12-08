@@ -97,8 +97,9 @@ def findings(
     The table is long, with a plain 0..n index: ``column``, ``check`` (the
     data check that found it) and ``detail``, the numbers behind the finding
     (the value, its rows, its percent of all rows), with numbers rounded to
-    3 decimals and percents to 1. An integer column with missing values is read as floats, as pandas
-    stores it, so that the text is the same as the pandas module's.
+    3 decimals and percents to 1. An integer column with missing values is
+    read as floats, as pandas stores it, so that the text is the same as
+    the pandas module's.
 
     ``target`` follows the rules of target_rate_table: a binary 0/1 or
     True/False column (anything else raises its ValueError), rows with a
@@ -115,7 +116,7 @@ def findings(
     df = _missing_values_as_in_pandas(df)
     rows = []
     if target is None:
-        print("No target given, so the possible leakage and level far from baseline checks were skipped.")
+        print("No target given, so the possible leakage and level far from baseline data checks were skipped.")
     else:
         _check_target(df, target)
         known = _rows_with_known_target(df, target)
@@ -191,8 +192,8 @@ def _levels_far_from_baseline(
     min_level_rows rows or more and its target rate is level_ratio times
     the baseline or more, or the baseline divided by level_ratio or less.
     The detail names the far level farthest from the baseline, as a ratio
-    in the same terms as the rule (its rate over the baseline, or the
-    baseline over its rate, whichever is larger, so a rate of 0 is the
+    in the same terms as the data check (its rate over the baseline, or
+    the baseline over its rate, whichever is larger, so a rate of 0 is the
     farthest of all; the first in level order on a tie), and says how many
     more levels are far. A target with a single class, or no rows, has no
     far level: every rate is the baseline.

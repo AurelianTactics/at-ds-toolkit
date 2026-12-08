@@ -15,7 +15,7 @@ def findings_table(rows):
 
 
 # The line printed, before the table, when findings is given no target.
-TARGET_CHECKS_SKIPPED = "No target given, so the possible leakage and level far from baseline checks were skipped."
+TARGET_CHECKS_SKIPPED = "No target given, so the possible leakage and level far from baseline data checks were skipped."
 
 
 # --- possible leakage --------------------------------------------------------
