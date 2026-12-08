@@ -6,6 +6,8 @@ import pytest
 
 from at_ds_toolkit.eda import polars_eda
 
+from data.overview import PEOPLE, empty
+
 
 def missing_table(rows):
     """Build an expected missing summary from (column, n_missing, pct_missing) rows."""
@@ -17,8 +19,8 @@ def missing_table(rows):
     ).set_axis(pd.Index([name for name, _, _ in rows], dtype="object"))
 
 
-def test_missing_summary_lists_columns_with_missing_values_worst_first(people_pl):
-    summary = polars_eda.missing_summary(people_pl)
+def test_missing_summary_lists_columns_with_missing_values_worst_first():
+    summary = polars_eda.missing_summary(pl.DataFrame(PEOPLE))
 
     expected = missing_table([("notes", 10, 100.0), ("fare", 2, 20.0), ("age", 1, 10.0)])
     pd.testing.assert_frame_equal(summary, expected)
@@ -71,16 +73,16 @@ def test_missing_summary_does_not_modify_the_input(sentinels_pl):
     assert sentinels_pl.equals(before)
 
 
-def test_missing_summary_with_nothing_missing_is_empty(people_pl):
-    summary = polars_eda.missing_summary(people_pl.select("name", "survived"))
+def test_missing_summary_with_nothing_missing_is_empty():
+    summary = polars_eda.missing_summary(pl.DataFrame(PEOPLE).select("name", "survived"))
 
     assert isinstance(summary, pd.DataFrame)
     assert summary.empty
     assert list(summary.columns) == ["n_missing", "pct_missing"]
 
 
-def test_missing_summary_on_empty_dataframe_is_empty(empty_pl):
-    summary = polars_eda.missing_summary(empty_pl)
+def test_missing_summary_on_empty_dataframe_is_empty():
+    summary = polars_eda.missing_summary(empty("polars"))
 
     assert summary.empty
     assert list(summary.columns) == ["n_missing", "pct_missing"]
@@ -143,8 +145,8 @@ def test_top_missing_together_with_one_column_left_is_empty(together_pl):
     assert list(table.columns) == TOGETHER_COLUMNS
 
 
-def test_top_missing_together_on_empty_dataframe_is_empty(empty_pl):
-    table = polars_eda.top_missing_together(empty_pl)
+def test_top_missing_together_on_empty_dataframe_is_empty():
+    table = polars_eda.top_missing_together(empty("polars"))
 
     assert table.empty
     assert list(table.columns) == TOGETHER_COLUMNS

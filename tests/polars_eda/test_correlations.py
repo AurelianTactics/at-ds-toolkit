@@ -9,6 +9,8 @@ import pytest
 
 from at_ds_toolkit.eda import polars_eda
 
+from data.overview import PEOPLE, empty, single_row
+
 # --- top_correlations ---------------------------------------------------------
 
 
@@ -192,11 +194,17 @@ def test_top_correlations_with_an_unknown_method_raises_naming_it(ranked_pl):
 
 @pytest.mark.parametrize("cluster", [True, False])
 @pytest.mark.parametrize("method", ["pearson", "spearman"])
-@pytest.mark.parametrize("frame", ["ranked_pl", "gaps_pl", "people_pl", "numbers_pl"])
+@pytest.mark.parametrize("frame", ["ranked_pl", "gaps_pl", "numbers_pl"])
 def test_plot_correlation_heatmap_draws_and_returns_nothing(frame, method, cluster, request, shown_figures):
     df = request.getfixturevalue(frame)
 
     assert polars_eda.plot_correlation_heatmap(df, method=method, cluster=cluster) is None
+
+
+@pytest.mark.parametrize("cluster", [True, False])
+@pytest.mark.parametrize("method", ["pearson", "spearman"])
+def test_plot_correlation_heatmap_draws_and_returns_nothing_on_people(method, cluster, shown_figures):
+    assert polars_eda.plot_correlation_heatmap(pl.DataFrame(PEOPLE), method=method, cluster=cluster) is None
 
 
 def test_plot_correlation_heatmap_shows_one_figure_and_closes_it(ranked_pl, shown_figures):
@@ -265,9 +273,9 @@ def test_plot_correlation_heatmap_puts_tenure_months_beside_tenure_years_in_the_
     assert abs(order.index("tenure_months") - order.index("tenure_years")) == 1
 
 
-@pytest.mark.parametrize("frame", ["empty_pl", "single_row_pl"], ids=["no rows", "one row"])
-def test_plot_correlation_heatmap_with_no_rows_to_correlate_prints_a_message(frame, request, capsys):
-    polars_eda.plot_correlation_heatmap(request.getfixturevalue(frame))
+@pytest.mark.parametrize("data", [pytest.param(empty, id="no rows"), pytest.param(single_row, id="one row")])
+def test_plot_correlation_heatmap_with_no_rows_to_correlate_prints_a_message(data, capsys):
+    polars_eda.plot_correlation_heatmap(data("polars"))
 
     assert len(capsys.readouterr().out.strip().splitlines()) == 1
     assert plt.get_fignums() == []
@@ -375,11 +383,16 @@ def test_top_associations_displays_the_table_rounded_to_3_decimals(associated_pl
 
 
 @pytest.mark.parametrize("cluster", [True, False])
-@pytest.mark.parametrize("frame", ["associated_pl", "bucketed_pl", "people_pl", "churn_pl"])
+@pytest.mark.parametrize("frame", ["associated_pl", "bucketed_pl", "churn_pl"])
 def test_plot_association_heatmap_draws_and_returns_nothing(frame, cluster, request, shown_figures):
     df = request.getfixturevalue(frame)
 
     assert polars_eda.plot_association_heatmap(df, cluster=cluster) is None
+
+
+@pytest.mark.parametrize("cluster", [True, False])
+def test_plot_association_heatmap_draws_and_returns_nothing_on_people(cluster, shown_figures):
+    assert polars_eda.plot_association_heatmap(pl.DataFrame(PEOPLE), cluster=cluster) is None
 
 
 def test_plot_association_heatmap_shows_one_figure_and_closes_it(associated_pl, shown_figures):

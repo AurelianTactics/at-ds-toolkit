@@ -36,6 +36,7 @@ from data.findings import (
     similar_levels_found,
     strong_correlation_found,
 )
+from data.overview import empty
 
 # --- possible leakage --------------------------------------------------------
 
@@ -288,8 +289,8 @@ def test_findings_with_nothing_found_prints_so_and_returns_an_empty_table(capsys
     pd.testing.assert_frame_equal(table, findings_table([]))
 
 
-def test_findings_with_no_rows_finds_nothing(empty_pd, capsys):
-    table = pandas_eda.findings(empty_pd)
+def test_findings_with_no_rows_finds_nothing(capsys):
+    table = pandas_eda.findings(empty("pandas"))
 
     assert capsys.readouterr().out == f"{TARGET_CHECKS_SKIPPED}\nNo findings.\n"
     pd.testing.assert_frame_equal(table, findings_table([]))

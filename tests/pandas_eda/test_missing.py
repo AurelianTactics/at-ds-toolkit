@@ -4,6 +4,8 @@ import pandas as pd
 
 from at_ds_toolkit.eda import pandas_eda
 
+from data.overview import PEOPLE, empty
+
 
 def missing_table(rows):
     """Build an expected missing summary from (column, n_missing, pct_missing) rows."""
@@ -15,8 +17,8 @@ def missing_table(rows):
     ).set_axis(pd.Index([name for name, _, _ in rows], dtype="object"))
 
 
-def test_missing_summary_lists_columns_with_missing_values_worst_first(people_pd):
-    summary = pandas_eda.missing_summary(people_pd)
+def test_missing_summary_lists_columns_with_missing_values_worst_first():
+    summary = pandas_eda.missing_summary(pd.DataFrame(PEOPLE))
 
     expected = missing_table([("notes", 10, 100.0), ("fare", 2, 20.0), ("age", 1, 10.0)])
     pd.testing.assert_frame_equal(summary, expected)
@@ -61,15 +63,15 @@ def test_missing_summary_does_not_modify_the_input(sentinels_pd):
     pd.testing.assert_frame_equal(sentinels_pd, before)
 
 
-def test_missing_summary_with_nothing_missing_is_empty(people_pd):
-    summary = pandas_eda.missing_summary(people_pd[["name", "survived"]])
+def test_missing_summary_with_nothing_missing_is_empty():
+    summary = pandas_eda.missing_summary(pd.DataFrame(PEOPLE)[["name", "survived"]])
 
     assert summary.empty
     assert list(summary.columns) == ["n_missing", "pct_missing"]
 
 
-def test_missing_summary_on_empty_dataframe_is_empty(empty_pd):
-    summary = pandas_eda.missing_summary(empty_pd)
+def test_missing_summary_on_empty_dataframe_is_empty():
+    summary = pandas_eda.missing_summary(empty("pandas"))
 
     assert summary.empty
     assert list(summary.columns) == ["n_missing", "pct_missing"]
@@ -121,8 +123,8 @@ def test_top_missing_together_with_one_column_left_is_empty(together_pd):
     assert list(table.columns) == TOGETHER_COLUMNS
 
 
-def test_top_missing_together_on_empty_dataframe_is_empty(empty_pd):
-    table = pandas_eda.top_missing_together(empty_pd)
+def test_top_missing_together_on_empty_dataframe_is_empty():
+    table = pandas_eda.top_missing_together(empty("pandas"))
 
     assert table.empty
     assert list(table.columns) == TOGETHER_COLUMNS
