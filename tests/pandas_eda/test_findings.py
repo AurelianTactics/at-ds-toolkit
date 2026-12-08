@@ -4,8 +4,8 @@ import pandas as pd
 import pytest
 
 from at_ds_toolkit.eda import pandas_eda
-from data.findings import TARGET_CHECKS_SKIPPED
 
+from data.findings import TARGET_CHECKS_SKIPPED
 
 # --- possible leakage --------------------------------------------------------
 

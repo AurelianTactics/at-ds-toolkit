@@ -4,8 +4,8 @@ import pandas as pd
 import pytest
 
 from at_ds_toolkit.eda import pandas_eda
-from data.summaries import PASSENGERS_RARE_AT_25, TAILS_OUTLIERS, TAILS_SKEW
 
+from data.summaries import PASSENGERS_RARE_AT_25, TAILS_OUTLIERS, TAILS_SKEW
 
 # --- categorical_summary ---
 

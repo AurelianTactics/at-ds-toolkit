@@ -8,8 +8,14 @@ import pandas as pd
 import pytest
 
 from at_ds_toolkit.eda import pandas_eda
-from data.overview import kinds_guessed, orders_by_customer, orders_by_customer_and_day
-from data.overview import NOT_CALLED_ON_DOWNCAST_DATA, TABLE_CALLS_ON_THE_DEMO_DATA
+
+from data.overview import (
+    NOT_CALLED_ON_DOWNCAST_DATA,
+    TABLE_CALLS_ON_THE_DEMO_DATA,
+    kinds_guessed,
+    orders_by_customer,
+    orders_by_customer_and_day,
+)
 
 
 def non_missing_count(out, column):

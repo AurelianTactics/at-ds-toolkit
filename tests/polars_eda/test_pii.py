@@ -5,6 +5,7 @@ import pytest
 from polars.testing import assert_frame_equal, assert_series_equal
 
 from at_ds_toolkit.eda import polars_eda
+
 from data.pii import (
     BOTH_REASONS_LINES,
     CONTACTS_LINES,

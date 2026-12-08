@@ -4,6 +4,7 @@ import pandas as pd
 import pytest
 
 from at_ds_toolkit.eda import pandas_eda
+
 from data.pii import (
     BOTH_REASONS_LINES,
     CONTACTS_LINES,

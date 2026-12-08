@@ -37,6 +37,11 @@ line-length = 120
 # rewritten, and nor is the Python in the docs' code blocks.
 extend-exclude = ["*.ipynb", "*.md"]
 
+[tool.ruff.lint.isort]
+# The tests' hand-built data (tests/data, on the import path through pytest's
+# pythonpath) is imported last, after the toolkit, as the tests already did.
+known-local-folder = ["data"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 # importlib mode lets test files share a name in different folders

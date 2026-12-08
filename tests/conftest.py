@@ -22,18 +22,39 @@ import pytest
 
 from at_ds_toolkit.eda import pandas_eda, polars_eda
 
-from data import correlations, dates, findings, missing, summaries, target, text
-from data.correlations import CURVED, GAPS, RANK_GAPS, RANKED, SIDE_BY_SIDE, TIES
-from data.correlations import APART, ASSOCIATED, BUCKETED, BUCKETED_COUNTS
+from data import correlations, dates, findings, missing, quick_models, summaries, target, text
+from data.correlations import (
+    APART,
+    ASSOCIATED,
+    BUCKETED,
+    BUCKETED_COUNTS,
+    CURVED,
+    GAPS,
+    RANK_GAPS,
+    RANKED,
+    SIDE_BY_SIDE,
+    TIES,
+)
 from data.dates import CHURN_WORDS, CHURNS, NO_SIGNUPS, SIGNUP_TEXT, SIGNUP_TIMES, SIGNUPS
 from data.distributions import JOBS, WIDE
-from data.findings import CONSTANT, FEW_DISTINCT, MOSTLY_MISSING, NEAR_CONSTANT
-from data.findings import ALL_MISSING_COLUMN, NOTHING_TO_FIND, PLANTED_SENTINELS
-from data.findings import DUPLICATE_COLUMNS, MISSING_TOGETHER, SIMILAR_LEVELS, STRONG_CORRELATION
-from data.findings import CONSTANT_DATES, FAR_LEVELS, LEAKAGE
+from data.findings import (
+    ALL_MISSING_COLUMN,
+    CONSTANT,
+    CONSTANT_DATES,
+    DUPLICATE_COLUMNS,
+    FAR_LEVELS,
+    FEW_DISTINCT,
+    LEAKAGE,
+    MISSING_TOGETHER,
+    MOSTLY_MISSING,
+    NEAR_CONSTANT,
+    NOTHING_TO_FIND,
+    PLANTED_SENTINELS,
+    SIMILAR_LEVELS,
+    STRONG_CORRELATION,
+)
 from data.missing import SENTINELS, TOGETHER
-from data.overview import CODES, KEY_WITH_A_GAP, KINDS, ORDERS, PEOPLE, SPACED
-from data.overview import DOWNCAST, NULLABLE_INTEGERS
+from data.overview import CODES, DOWNCAST, KEY_WITH_A_GAP, KINDS, NULLABLE_INTEGERS, ORDERS, PEOPLE, SPACED
 from data.pii import (
     ALL_MISSING,
     BOTH_REASONS,
@@ -46,14 +67,22 @@ from data.pii import (
     SCORES,
     WORDS_THEN_EMAILS,
 )
-from data.summaries import LEVELS, NUMBERS, PASSENGERS, SIZE_ORDER, SIZES
-from data.summaries import PLAN_CATEGORIES, RARE, SIMILAR, TAILS
-from data.target import AWKWARD, BY_TARGET, EMPTY_BUCKET, GAMES, NEGATIVE_ZERO, RATES, SEGMENTS
-from data.target import ALL_POSITIVES, LOW_BASELINE, NO_POSITIVES
-from data.target import CLASSES
-from data.text import COLOURS, NOTES, PETS, REVIEWS, THIRDS, TOPICS, many_notes
-from data import quick_models
 from data.quick_models import SLIVER, SPLITS
+from data.summaries import LEVELS, NUMBERS, PASSENGERS, PLAN_CATEGORIES, RARE, SIMILAR, SIZE_ORDER, SIZES, TAILS
+from data.target import (
+    ALL_POSITIVES,
+    AWKWARD,
+    BY_TARGET,
+    CLASSES,
+    EMPTY_BUCKET,
+    GAMES,
+    LOW_BASELINE,
+    NEGATIVE_ZERO,
+    NO_POSITIVES,
+    RATES,
+    SEGMENTS,
+)
+from data.text import COLOURS, NOTES, PETS, REVIEWS, THIRDS, TOPICS, many_notes
 
 CHURN_CSV = Path(__file__).parent.parent / "data" / "customer_churn.csv"
 

@@ -9,7 +9,6 @@ import pytest
 
 from at_ds_toolkit.eda import pandas_eda, polars_eda
 
-
 FRAMES = [
     "ranked",
     "gaps",
