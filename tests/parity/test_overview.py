@@ -24,7 +24,7 @@ from data.overview import (
     PEOPLE,
     SETTINGS_CASES,
     SPACED,
-    downcast,
+    downcast_frame,
     empty,
     kinds_frame,
     kinds_table,
@@ -235,8 +235,8 @@ def polars_missing_rows_and_values(column: pl.Series) -> tuple[list[bool], list]
 @pytest.mark.parametrize(
     ("data", "options"),
     [
-        pytest.param(downcast, {}, id="downcast"),  # one column per rule, each side of each threshold
-        pytest.param(downcast, {"max_distinct_pct": 60}, id="downcast, max_distinct_pct"),
+        pytest.param(downcast_frame, {}, id="downcast"),  # one column per rule, each side of each threshold
+        pytest.param(downcast_frame, {"max_distinct_pct": 60}, id="downcast, max_distinct_pct"),
         # pandas' nullable Int64, polars Int64 with a null
         pytest.param(nullable_integers, {}, id="nullable_integers"),
         pytest.param(PEOPLE, {}, id="people"),  # a null and a NaN, a boolean, an all-missing column

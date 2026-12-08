@@ -21,7 +21,7 @@ from data.overview import (
     SETTINGS_CASES,
     SPACED,
     TABLE_CALLS_ON_THE_DEMO_DATA,
-    downcast,
+    downcast_frame,
     empty,
     kinds_frame,
     kinds_guessed,
@@ -310,7 +310,7 @@ def test_quick_models_data_on_no_rows_and_on_one_row_keeps_every_row(n_rows, cap
 
 
 def test_downcast_stores_an_integer_column_that_fits_as_32_bit():
-    df = downcast("pandas")
+    df = downcast_frame("pandas")
 
     result = pandas_eda.downcast(df)
 
@@ -319,7 +319,7 @@ def test_downcast_stores_an_integer_column_that_fits_as_32_bit():
 
 
 def test_downcast_keeps_64_bits_when_a_value_does_not_fit_in_32():
-    result = pandas_eda.downcast(downcast("pandas"))
+    result = pandas_eda.downcast(downcast_frame("pandas"))
 
     assert result["too_big"].dtype == "int64"
 
@@ -333,7 +333,7 @@ def test_downcast_stores_a_nullable_integer_column_that_fits_as_32_bit():
 
 
 def test_downcast_stores_strings_as_a_category_at_half_distinct_values():
-    df = downcast("pandas")
+    df = downcast_frame("pandas")
 
     result = pandas_eda.downcast(df)
 
@@ -342,20 +342,20 @@ def test_downcast_stores_strings_as_a_category_at_half_distinct_values():
 
 
 def test_downcast_leaves_strings_alone_above_half_distinct_values():
-    result = pandas_eda.downcast(downcast("pandas"))
+    result = pandas_eda.downcast(downcast_frame("pandas"))
 
     assert result["city"].dtype == "object"
 
 
 def test_downcast_counts_distinct_strings_against_the_non_missing_rows():
-    result = pandas_eda.downcast(downcast("pandas"))
+    result = pandas_eda.downcast(downcast_frame("pandas"))
 
     # 4 distinct values in 6 non-missing rows (67%), though only 40% of all 10 rows.
     assert result["colour"].dtype == "object"
 
 
 def test_downcast_max_distinct_pct_moves_the_string_threshold():
-    df = downcast("pandas")
+    df = downcast_frame("pandas")
 
     result = pandas_eda.downcast(df, max_distinct_pct=40)
 
@@ -364,7 +364,7 @@ def test_downcast_max_distinct_pct_moves_the_string_threshold():
 
 
 def test_downcast_leaves_floats_booleans_dates_small_integers_and_missing_alone():
-    df = downcast("pandas")
+    df = downcast_frame("pandas")
 
     result = pandas_eda.downcast(df)
 
@@ -373,7 +373,7 @@ def test_downcast_leaves_floats_booleans_dates_small_integers_and_missing_alone(
 
 
 def test_downcast_holds_exactly_the_same_values():
-    df = downcast("pandas")
+    df = downcast_frame("pandas")
 
     result = pandas_eda.downcast(df)
 
@@ -382,7 +382,7 @@ def test_downcast_holds_exactly_the_same_values():
 
 
 def test_downcast_returns_a_copy_and_leaves_df_unchanged():
-    df = downcast("pandas")
+    df = downcast_frame("pandas")
     before = df.copy()
 
     result = pandas_eda.downcast(df)
@@ -392,7 +392,7 @@ def test_downcast_returns_a_copy_and_leaves_df_unchanged():
 
 
 def test_downcast_prints_one_line_with_the_columns_changed_and_the_memory(capsys):
-    pandas_eda.downcast(downcast("pandas"))
+    pandas_eda.downcast(downcast_frame("pandas"))
 
     out = capsys.readouterr().out
     assert re.fullmatch(

@@ -374,7 +374,7 @@ MODELS_DATA_CASES = [
 # Ten rows, one column per rule of downcast (max_distinct_pct=50, so a
 # string column needs at most half as many distinct values as non-missing
 # rows). "joined" becomes a date column and "small" an 8-bit integer
-# column in downcast below.
+# column in downcast_frame below.
 DOWNCAST = {
     # The smallest and largest 32-bit integers, and values between: fits.
     "fits": [-(2**31), 2**31 - 1, 0, 1, 2, 3, 4, 5, 6, 7],
@@ -401,7 +401,7 @@ DOWNCAST = {
 }
 
 
-def downcast(library):
+def downcast_frame(library):
     """DOWNCAST for library ("pandas" or "polars").
 
     In pandas "joined" is pandas datetimes at midnight and "small" 8-bit
