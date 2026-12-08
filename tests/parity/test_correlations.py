@@ -47,7 +47,7 @@ def test_top_correlations_parity_on_the_demo_data(method, churn_pd, churn_pl):
     pd.testing.assert_frame_equal(summary, expected)
 
 
-@pytest.mark.parametrize("top_n, n_buckets", [(10, 10), (1, 2)])
+@pytest.mark.parametrize(("top_n", "n_buckets"), [(10, 10), (1, 2)])
 @pytest.mark.parametrize(
     "data",
     [
@@ -69,7 +69,7 @@ def test_top_associations_parity(data, top_n, n_buckets):
     pd.testing.assert_frame_equal(summary, expected)
 
 
-@pytest.mark.parametrize("top_n, n_buckets", [(10, 10), (1, 2)])
+@pytest.mark.parametrize(("top_n", "n_buckets"), [(10, 10), (1, 2)])
 def test_top_associations_parity_on_the_demo_data(top_n, n_buckets, churn_pd, churn_pl):
     expected = pandas_eda.top_associations(churn_pd, n=1000, top_n=top_n, n_buckets=n_buckets)
 
