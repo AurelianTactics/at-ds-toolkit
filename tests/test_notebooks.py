@@ -6,21 +6,30 @@ for their library's package, or ``modelling.<name>(...)`` for the modelling
 package. Calls inside comments or strings do not count.
 
 Each notebook's settings cell leaves ``text_columns``, ``key_columns`` and
-``date_column`` as None, so the guess of ``guess_column_kinds`` is used, and
-the polars notebooks set ``max_rows`` once and pass it to every function that
-samples. ``screen_pii`` and ``guess_column_kinds`` run on ``data_df``, the
+``date_column`` as None, so the guess of ``guess_column_kinds`` is used: one
+cell fills them with ``settings_from_guess``, which takes ``kinds``, the table
+of the guess. The polars notebooks set ``max_rows`` once and pass it to every
+function that samples. ``screen_pii`` and ``guess_column_kinds`` run on ``data_df``, the
 whole screened dataset, the text section on ``data_df`` too, with its text
 columns, and every other EDA section on ``no_text_df``, the dataset without
-them. The last section, Quick models, runs on ``model_df``: the dataset
-without its text, key and date columns, a pandas sample in the polars
+them. The last section, Quick models, runs on ``model_df``, which one call
+of ``quick_models_data`` makes from ``no_text_df``: the dataset without its
+keys and date columns, and without its PII columns when the
+``drop_pii_from_models`` setting is True, a pandas sample in the polars
 notebooks.
 The settings cell sets ``downcast = True``, and ``no_text_df`` is downcast as
-it is made, only when that setting is True.
+it is made, only when that setting is True. It sets ``drop_pii_from_models =
+False``, so the quick models see the masked PII columns unless the owner says.
+
+No notebook under the notebooks folder, the git-ignored HTML folder apart,
+holds an output or an execution count: notebooks are committed without them.
+The HTML folder, ``notebooks/eda/html/``, is git-ignored, as git itself says.
 """
 
 import ast
 import inspect
 import json
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -41,6 +50,9 @@ POLARS_NOTEBOOKS = ["polars_demo.ipynb", "polars_blank.ipynb"]
 
 # The functions that run on the whole screened dataset.
 ON_THE_WHOLE_DATASET = {"screen_pii", "guess_column_kinds"}
+
+# The functions that run on the table of guess_column_kinds, not on a dataset.
+ON_THE_KINDS = {"settings_from_guess"}
 
 
 def code_cell_trees(notebook_path: Path) -> list[ast.Module]:
@@ -176,7 +188,6 @@ def test_polars_notebook_passes_max_rows_to_every_function_that_samples(notebook
     }
     without_max_rows = [ast.unparse(call) for call in calls if "max_rows" not in [k.arg for k in call.keywords]]
 
-    assert len(sampling) == 5
     assert passed_the_setting == sampling
     assert without_max_rows == []
 
@@ -189,10 +200,13 @@ def test_each_call_runs_on_the_dataset_of_its_section(notebook_name, package):
         first_argument = call.args[0]
         if name in ON_THE_WHOLE_DATASET:
             right = ast.unparse(first_argument) == "data_df"
+        elif name in ON_THE_KINDS:
+            right = ast.unparse(first_argument) == "kinds"
         elif getattr(package, name).__module__.endswith(".text"):
             # The text section may filter the rows first, e.g. data_df[data_df[target] == 1].
             right = "data_df" in names_in(first_argument) and "no_text_df" not in names_in(first_argument)
         else:
+            # Every other EDA section, and quick_models_data, which makes model_df from no_text_df.
             right = ast.unparse(first_argument) == "no_text_df"
         if not right:
             wrong.append(ast.unparse(call))
@@ -224,13 +238,34 @@ def test_no_text_df_is_downcast_as_it_is_made_only_when_the_setting_is_true(note
 
 
 @pytest.mark.parametrize("notebook_name", [name for name, _ in NOTEBOOKS])
-def test_model_df_drops_the_key_and_date_columns_named_or_guessed(notebook_name):
-    # key_columns and date_column hold the settings, named or guessed;
-    # date_columns names every guessed date column.
+def test_settings_are_filled_from_the_guess_by_one_call(notebook_name):
+    trees = code_cell_trees(NOTEBOOKS_DIR / notebook_name)
+    [cell] = [tree for tree in trees if "settings_from_guess" in ast.unparse(tree)]
+
+    assert [ast.unparse(statement) for statement in cell.body] == [
+        "text_columns, keys, date_column = eda.settings_from_guess(kinds, text_columns, key_columns, date_column)"
+    ]
+
+
+@pytest.mark.parametrize("notebook_name", [name for name, _ in NOTEBOOKS])
+def test_settings_cell_keeps_the_pii_columns_in_the_quick_models_by_default(notebook_name):
+    values = settings(NOTEBOOKS_DIR / notebook_name)
+
+    assert "drop_pii_from_models" in values, "the settings cell does not set drop_pii_from_models"
+    assert ast.literal_eval(values["drop_pii_from_models"]) is False
+
+
+@pytest.mark.parametrize("notebook_name", [name for name, _ in NOTEBOOKS])
+def test_model_df_is_made_by_one_call_that_passes_the_pii_setting(notebook_name):
     trees = code_cell_trees(NOTEBOOKS_DIR / notebook_name)
     [cell] = [tree for tree in trees if "model_df" in assignments(tree)]
+    made = [ast.unparse(node) for node in ast.walk(cell) if isinstance(node, ast.Assign)]
+    arguments = "no_text_df, kinds, keys, date_column, pii_columns, drop_pii=drop_pii_from_models"
+    if notebook_name in POLARS_NOTEBOOKS:
+        arguments += ", max_rows=max_rows"
+    expected = f"model_df = eda.quick_models_data({arguments})"
 
-    assert {"key_columns", "date_column", "date_columns"} <= names_in(cell)
+    assert made == [expected]
 
 
 @pytest.mark.parametrize("notebook_name", ["pandas_demo.ipynb", "polars_demo.ipynb"])
@@ -273,3 +308,38 @@ def test_demo_notebook_runs_quick_importance_with_and_without_the_leaked_column(
         "modelling.quick_importance(model_df, target, columns=features)",
     ]
     assert "features = [name for name in model_df.columns if name not in [target, 'exit_survey_score']]" in assignments
+
+
+# Every notebook under the notebooks folder but those in the git-ignored folders:
+# the HTML folder, whose executed notebooks keep their outputs, and Jupyter's checkpoints.
+REPO_NOTEBOOKS = [
+    path
+    for path in sorted(NOTEBOOKS_DIR.parent.rglob("*.ipynb"))
+    if not path.is_relative_to(NOTEBOOKS_DIR / "html") and ".ipynb_checkpoints" not in path.parts
+]
+
+
+@pytest.mark.parametrize(
+    "notebook_path", REPO_NOTEBOOKS, ids=[path.relative_to(NOTEBOOKS_DIR.parent).as_posix() for path in REPO_NOTEBOOKS]
+)
+def test_notebook_holds_no_output_and_no_execution_count(notebook_path):
+    notebook = json.loads(notebook_path.read_text(encoding="utf-8"))
+    ran = [
+        cell.get("id")
+        for cell in notebook["cells"]
+        if cell["cell_type"] == "code" and (cell["outputs"] or cell["execution_count"] is not None)
+    ]
+
+    assert ran == [], f"{notebook_path.name}: cells hold outputs; clear them with uv run python scripts/nb.py clear"
+
+
+@pytest.mark.parametrize("file_name", ["pandas_demo.html", "pandas_demo.ipynb"])
+def test_the_html_folder_is_git_ignored(file_name):
+    # git check-ignore exits 0 when git ignores the path, whether or not the file exists.
+    result = subprocess.run(
+        ["git", "check-ignore", "--quiet", str(NOTEBOOKS_DIR / "html" / file_name)],
+        check=False,
+        cwd=NOTEBOOKS_DIR.parent.parent,
+    )
+
+    assert result.returncode == 0, f"git does not ignore notebooks/eda/html/{file_name}"

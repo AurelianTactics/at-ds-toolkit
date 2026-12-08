@@ -1,8 +1,10 @@
 """The notebook script, scripts/nb.py, run as a command on a tiny hand-built notebook.
 
 Each test writes the notebook to a temporary folder, runs the script on it,
-and checks what ``show`` prints or what ``add-cell`` leaves in the file.
-``run`` needs a kernel and tens of seconds, so it has no test here.
+and checks what ``show`` prints, or what ``add-cell`` and ``clear`` print and
+leave in the file.
+``run`` needs a kernel and tens of seconds, so only an option it refuses,
+before running any notebook, is tested here.
 """
 
 import difflib
@@ -250,3 +252,76 @@ def test_show_prints_an_error_output_as_its_name_and_message(tmp_path):
     result = run_script("show", notebook)
 
     assert result.stdout == "=== [0] divide code\n1 / 0\n--- output\nZeroDivisionError: division by zero\n\n"
+
+
+# CELLS cleared: the load and plot cells with no outputs and no execution count, every other cell as it was.
+CLEARED_CELLS = [
+    CELLS[0],
+    code_cell("load", ["x = 1\n", "print(x)"]),
+    CELLS[2],
+    code_cell("plot", ["plot()\n", "42"]),
+    CELLS[4],
+    CELLS[5],
+]
+
+
+def test_clear_empties_outputs_and_unsets_execution_counts_and_changes_nothing_else(tmp_path):
+    notebook = write_notebook(tmp_path / "tiny.ipynb")
+    cleared = write_notebook(tmp_path / "cleared.ipynb", CLEARED_CELLS)
+
+    result = run_script("clear", notebook)
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == f"Cleared {notebook}\n"
+    assert notebook.read_text(encoding="utf-8") == cleared.read_text(encoding="utf-8")
+
+
+def test_clear_leaves_a_notebook_with_no_output_alone_and_prints_nothing(tmp_path):
+    notebook = write_notebook(tmp_path / "tiny.ipynb", CLEARED_CELLS)
+    before = notebook.read_text(encoding="utf-8")
+
+    result = run_script("clear", notebook)
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == ""
+    assert notebook.read_text(encoding="utf-8") == before
+
+
+def test_clear_check_on_a_notebook_with_an_output_prints_it_changes_nothing_and_fails(tmp_path):
+    with_output = write_notebook(tmp_path / "with_output.ipynb")
+    without_output = write_notebook(tmp_path / "without_output.ipynb", CLEARED_CELLS)
+    before = [notebook.read_text(encoding="utf-8") for notebook in [with_output, without_output]]
+
+    result = run_script("clear", with_output, without_output, "--check")
+
+    assert result.returncode != 0
+    assert result.stdout == f"{with_output} holds outputs or execution counts\n"
+    assert [notebook.read_text(encoding="utf-8") for notebook in [with_output, without_output]] == before
+
+
+def test_clear_check_on_a_notebook_with_only_an_execution_count_fails(tmp_path):
+    notebook = write_notebook(tmp_path / "tiny.ipynb", [code_cell("ran", ["y = 2"], execution_count=3)])
+
+    result = run_script("clear", notebook, "--check")
+
+    assert result.returncode != 0
+    assert result.stdout == f"{notebook} holds outputs or execution counts\n"
+
+
+def test_run_has_no_check_option_and_fails_before_running_a_notebook():
+    result = run_script("run", "--check")
+
+    assert result.returncode != 0
+    assert result.stdout == ""
+    assert "--check" in result.stderr
+
+
+def test_clear_check_on_notebooks_with_no_output_prints_nothing_changes_nothing_and_passes(tmp_path):
+    notebook = write_notebook(tmp_path / "tiny.ipynb", CLEARED_CELLS)
+    before = notebook.read_text(encoding="utf-8")
+
+    result = run_script("clear", notebook, "--check")
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == ""
+    assert notebook.read_text(encoding="utf-8") == before

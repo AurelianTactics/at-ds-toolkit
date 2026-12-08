@@ -10,9 +10,14 @@ import pytest
 from at_ds_toolkit.eda import pandas_eda
 
 from data.overview import (
+    MODELS_DATA,
+    MODELS_DATA_CASES,
+    MODELS_DATA_KINDS,
     NOT_CALLED_ON_DOWNCAST_DATA,
+    SETTINGS_CASES,
     TABLE_CALLS_ON_THE_DEMO_DATA,
     kinds_guessed,
+    kinds_table,
     orders_by_customer,
     orders_by_customer_and_day,
 )
@@ -232,6 +237,60 @@ def test_guess_column_kinds_on_the_demo_data_after_the_pii_screen(churn_pd):
     assert table.loc["customer_id", "kind"] == "key"
     assert table.loc["signup_date", "kind"] == "date"
     assert table.loc["job_title", "kind"] == "categorical"
+
+
+# --- settings_from_guess ---
+
+
+@pytest.mark.parametrize(
+    ("kinds", "settings", "expected", "expected_lines"),
+    [case[1:] for case in SETTINGS_CASES],
+    ids=[case[0] for case in SETTINGS_CASES],
+)
+def test_settings_from_guess_returns_the_settings_and_prints_one_line_each(
+    kinds, settings, expected, expected_lines, capsys
+):
+    result = pandas_eda.settings_from_guess(kinds_table(kinds), **settings)
+
+    assert result == expected
+    assert capsys.readouterr().out.splitlines() == expected_lines
+
+
+# --- quick_models_data ---
+
+
+@pytest.mark.parametrize(
+    ("arguments", "kept"),
+    [case[1:] for case in MODELS_DATA_CASES],
+    ids=[case[0] for case in MODELS_DATA_CASES],
+)
+def test_quick_models_data_keeps_the_columns_the_quick_models_run_on(models_data_pd, arguments, kept, capsys):
+    result = pandas_eda.quick_models_data(models_data_pd, kinds_table(MODELS_DATA_KINDS), **arguments)
+
+    pd.testing.assert_frame_equal(result, pd.DataFrame({name: MODELS_DATA[name] for name in kept}))
+    assert capsys.readouterr().out == ""
+
+
+def test_quick_models_data_returns_a_new_dataframe_and_leaves_df_unchanged(models_data_pd):
+    before = models_data_pd.copy()
+
+    result = pandas_eda.quick_models_data(
+        models_data_pd, kinds_table(MODELS_DATA_KINDS), [["customer"]], "joined", ["email"], drop_pii=True
+    )
+
+    assert result is not models_data_pd
+    pd.testing.assert_frame_equal(models_data_pd, before)
+
+
+@pytest.mark.parametrize("n_rows", [0, 1])
+def test_quick_models_data_on_no_rows_and_on_one_row_keeps_every_row(models_data_pd, n_rows, capsys):
+    result = pandas_eda.quick_models_data(
+        models_data_pd.head(n_rows), kinds_table(MODELS_DATA_KINDS), [["customer"]], "joined", ["email"]
+    )
+
+    kept = ["order", "line", "renewed", "email", "price", "shop", "churned"]
+    assert result.to_dict("list") == {name: MODELS_DATA[name][:n_rows] for name in kept}
+    assert capsys.readouterr().out == ""
 
 
 # --- downcast ---

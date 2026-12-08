@@ -12,9 +12,14 @@ from polars.testing import assert_frame_equal
 from at_ds_toolkit.eda import polars_eda
 
 from data.overview import (
+    MODELS_DATA,
+    MODELS_DATA_CASES,
+    MODELS_DATA_KINDS,
     NOT_CALLED_ON_DOWNCAST_DATA,
+    SETTINGS_CASES,
     TABLE_CALLS_ON_THE_DEMO_DATA,
     kinds_guessed,
+    kinds_table,
     orders_by_customer,
     orders_by_customer_and_day,
 )
@@ -251,6 +256,92 @@ def test_guess_column_kinds_on_the_demo_data_after_the_pii_screen(churn_pl):
     assert table.loc["customer_id", "kind"] == "key"
     assert table.loc["signup_date", "kind"] == "date"
     assert table.loc["job_title", "kind"] == "categorical"
+
+
+# --- settings_from_guess ---
+
+
+@pytest.mark.parametrize(
+    ("kinds", "settings", "expected", "expected_lines"),
+    [case[1:] for case in SETTINGS_CASES],
+    ids=[case[0] for case in SETTINGS_CASES],
+)
+def test_settings_from_guess_returns_the_settings_and_prints_one_line_each(
+    kinds, settings, expected, expected_lines, capsys
+):
+    result = polars_eda.settings_from_guess(kinds_table(kinds), **settings)
+
+    assert result == expected
+    assert capsys.readouterr().out.splitlines() == expected_lines
+
+
+# --- quick_models_data ---
+
+
+@pytest.mark.parametrize(
+    ("arguments", "kept"),
+    [case[1:] for case in MODELS_DATA_CASES],
+    ids=[case[0] for case in MODELS_DATA_CASES],
+)
+def test_quick_models_data_keeps_the_columns_the_quick_models_run_on(models_data_pl, arguments, kept, capsys):
+    # max_rows is over the dataset's six rows, so every row is kept, in order, and nothing is printed.
+    result = polars_eda.quick_models_data(models_data_pl, kinds_table(MODELS_DATA_KINDS), **arguments)
+
+    pd.testing.assert_frame_equal(result, pd.DataFrame({name: MODELS_DATA[name] for name in kept}))
+    assert capsys.readouterr().out == ""
+
+
+def test_quick_models_data_leaves_df_unchanged(models_data_pl):
+    before = models_data_pl.clone()
+
+    polars_eda.quick_models_data(
+        models_data_pl, kinds_table(MODELS_DATA_KINDS), [["customer"]], "joined", ["email"], drop_pii=True, max_rows=4
+    )
+
+    assert models_data_pl.equals(before)
+
+
+def test_quick_models_data_with_max_rows_under_the_rows_returns_a_pandas_sample_and_says_so(models_data_pl, capsys):
+    result = polars_eda.quick_models_data(
+        models_data_pl, kinds_table(MODELS_DATA_KINDS), [["customer"]], "joined", ["email"], max_rows=4
+    )
+
+    assert isinstance(result, pd.DataFrame)
+    assert list(result.columns) == ["order", "line", "renewed", "email", "price", "shop", "churned"]
+    assert len(result) == 4
+    # Each sampled row is a whole row of the dataset, and no row is taken twice.
+    rows = pd.DataFrame(MODELS_DATA)[result.columns]
+    assert result.merge(rows).shape == (4, 7)
+    assert result["email"].is_unique
+    assert capsys.readouterr().out.splitlines() == ["(sample of 4 of 6 rows)"]
+
+
+def test_quick_models_data_takes_the_same_sample_on_every_run(models_data_pl):
+    arguments = (models_data_pl, kinds_table(MODELS_DATA_KINDS), [["customer"]], "joined", ["email"])
+
+    first = polars_eda.quick_models_data(*arguments, max_rows=3)
+    second = polars_eda.quick_models_data(*arguments, max_rows=3)
+
+    pd.testing.assert_frame_equal(first, second)
+
+
+@pytest.mark.parametrize("max_rows", [1, 100_000])
+@pytest.mark.parametrize("n_rows", [0, 1])
+def test_quick_models_data_on_no_rows_and_on_one_row_keeps_every_row(models_data_pl, n_rows, max_rows, capsys):
+    # max_rows is at or over the rows, so no sample is taken and nothing is printed.
+    result = polars_eda.quick_models_data(
+        models_data_pl.head(n_rows),
+        kinds_table(MODELS_DATA_KINDS),
+        [["customer"]],
+        "joined",
+        ["email"],
+        max_rows=max_rows,
+    )
+
+    kept = ["order", "line", "renewed", "email", "price", "shop", "churned"]
+    assert isinstance(result, pd.DataFrame)
+    assert result.to_dict("list") == {name: MODELS_DATA[name][:n_rows] for name in kept}
+    assert capsys.readouterr().out == ""
 
 
 # --- downcast ---

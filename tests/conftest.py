@@ -54,7 +54,17 @@ from data.findings import (
     STRONG_CORRELATION,
 )
 from data.missing import SENTINELS, TOGETHER
-from data.overview import CODES, DOWNCAST, KEY_WITH_A_GAP, KINDS, NULLABLE_INTEGERS, ORDERS, PEOPLE, SPACED
+from data.overview import (
+    CODES,
+    DOWNCAST,
+    KEY_WITH_A_GAP,
+    KINDS,
+    MODELS_DATA,
+    NULLABLE_INTEGERS,
+    ORDERS,
+    PEOPLE,
+    SPACED,
+)
 from data.pii import (
     ALL_MISSING,
     BOTH_REASONS,
@@ -331,6 +341,18 @@ def key_with_a_gap_pd():
 @pytest.fixture
 def key_with_a_gap_pl():
     return pl.DataFrame(KEY_WITH_A_GAP)
+
+
+@pytest.fixture
+def models_data_pd():
+    """MODELS_DATA, with "joined" and "shipped" as pandas datetimes at midnight."""
+    return pd.DataFrame(MODELS_DATA).astype({"joined": "datetime64[ns]", "shipped": "datetime64[ns]"})
+
+
+@pytest.fixture
+def models_data_pl():
+    """MODELS_DATA, with "joined" and "shipped" polars Date columns."""
+    return pl.DataFrame(MODELS_DATA)
 
 
 @pytest.fixture
@@ -1070,13 +1092,18 @@ def churn_no_text_pd(churn_pd):
 
 
 @pytest.fixture
-def churn_model_pd(churn_no_text_pd):
+def churn_model_pd(churn_pd, churn_no_text_pd):
     """The demo data as the demo notebooks make model_df for the quick models.
 
-    That is no_text_df (PII masked, the text column dropped), downcast, and
-    without the key and the date columns.
+    That is no_text_df (PII masked, the text column dropped), downcast, then
+    passed to quick_models_data with the kinds guessed on the screened data
+    and the keys and date column that settings_from_guess fills from them,
+    keeping the masked PII columns, as the demo notebooks do.
     """
-    return pandas_eda.downcast(churn_no_text_pd).drop(columns=["customer_id", "signup_date"])
+    kinds = pandas_eda.guess_column_kinds(pandas_eda.screen_pii(churn_pd, CHURN_PII_COLUMNS))
+    _, keys, date_column = pandas_eda.settings_from_guess(kinds)
+    no_text_df = pandas_eda.downcast(churn_no_text_pd)
+    return pandas_eda.quick_models_data(no_text_df, kinds, keys, date_column, CHURN_PII_COLUMNS)
 
 
 @pytest.fixture

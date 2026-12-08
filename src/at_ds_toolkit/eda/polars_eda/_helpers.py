@@ -50,6 +50,18 @@ def _sample_rows(df: pl.DataFrame, max_rows: int) -> pl.DataFrame:
     return df.sample(n=max_rows, seed=0)
 
 
+def _sample_and_print_note(df: pl.DataFrame, columns: list[str], max_rows: int) -> pl.DataFrame:
+    """Return df's columns, cut to a seeded random sample of max_rows rows when df has more.
+
+    When a sample is taken, prints "(sample of N of M rows)", so the owner
+    knows the result is not from all rows.
+    """
+    sample = _sample_rows(df.select(columns), max_rows)
+    if sample.height < df.height:
+        print(f"(sample of {sample.height:,} of {df.height:,} rows)")
+    return sample
+
+
 def _with_sample_note(title: str, n_sampled: int, n_rows: int) -> str:
     """Return a figure's title, with a note in brackets at the end when the plot was drawn from a sample.
 

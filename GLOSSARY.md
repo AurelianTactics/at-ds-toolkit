@@ -190,6 +190,20 @@ _Avoid_: Null out, blank, wipe
 To store a column in a smaller dtype that holds exactly the same values.
 _Avoid_: Shrink, compress, reduce
 
+### Notebooks
+
+**Setting**:
+A choice the owner makes at the top of a notebook about how its dataset is read, such as the target, the key or the date column. A setting the owner leaves unset is filled from the guessed kinds, where a kind can stand for it.
+_Avoid_: Parameter, option, config
+
+**Demo notebook**:
+A notebook whose settings are filled in for the demo data, with notes on what its outputs show.
+_Avoid_: Example notebook, sample notebook, tutorial
+
+**Blank notebook**:
+A notebook whose settings are left for the owner to fill in for a dataset of their own.
+_Avoid_: Template, starter notebook
+
 ### Quality
 
 **Parity**:

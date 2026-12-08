@@ -1,4 +1,4 @@
-"""Parity tests for overview, duplicate_keys and guess_column_kinds.
+"""Parity tests for overview, duplicate_keys, guess_column_kinds, settings_from_guess, quick_models_data and downcast.
 
 The same hand-built data fed to both packages gives the same summary.
 Floats are compared with pandas' default tolerance.
@@ -11,6 +11,8 @@ import polars as pl
 import pytest
 
 from at_ds_toolkit.eda import pandas_eda, polars_eda
+
+from data.overview import MODELS_DATA_CASES, MODELS_DATA_KINDS, SETTINGS_CASES, kinds_table
 
 
 def pandas_overview_facts(out):
@@ -111,6 +113,40 @@ def test_guess_column_kinds_parity_on_the_demo_data_after_the_pii_screen(churn_p
     expected = pandas_eda.guess_column_kinds(pandas_eda.screen_pii(churn_pd, pii_columns))
 
     actual = polars_eda.guess_column_kinds(polars_eda.screen_pii(churn_pl, pii_columns))
+
+    pd.testing.assert_frame_equal(actual, expected)
+
+
+# --- settings_from_guess ---
+
+
+@pytest.mark.parametrize(
+    ("kinds", "settings"),
+    [(case[1], case[2]) for case in SETTINGS_CASES],
+    ids=[case[0] for case in SETTINGS_CASES],
+)
+def test_settings_from_guess_parity(kinds, settings, capsys):
+    expected = pandas_eda.settings_from_guess(kinds_table(kinds), **settings)
+    expected_out = capsys.readouterr().out
+
+    actual = polars_eda.settings_from_guess(kinds_table(kinds), **settings)
+    actual_out = capsys.readouterr().out
+
+    assert actual == expected
+    assert actual_out == expected_out
+
+
+# --- quick_models_data ---
+
+
+@pytest.mark.parametrize(
+    "arguments", [case[1] for case in MODELS_DATA_CASES], ids=[case[0] for case in MODELS_DATA_CASES]
+)
+def test_quick_models_data_parity(models_data_pd, models_data_pl, arguments):
+    # max_rows is over the dataset's six rows, so the polars version takes no sample.
+    expected = pandas_eda.quick_models_data(models_data_pd, kinds_table(MODELS_DATA_KINDS), **arguments)
+
+    actual = polars_eda.quick_models_data(models_data_pl, kinds_table(MODELS_DATA_KINDS), **arguments)
 
     pd.testing.assert_frame_equal(actual, expected)
 

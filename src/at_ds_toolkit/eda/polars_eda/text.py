@@ -1,7 +1,9 @@
 """Text column summaries of a polars DataFrame, returned as pandas DataFrames.
 
 A text column is one the caller names: every function here takes the names
-in ``columns`` and checks them with _check_text_columns.
+in ``columns`` and checks them with _check_text_columns. The functions that
+take ``max_rows`` sample before passing a column to scikit-learn, which holds
+every value as a Python string.
 
 These functions show words from the raw text, so PII written inside a text
 column (a name or an email in a note) will be shown. ``screen_pii`` masks
@@ -15,7 +17,7 @@ from IPython.display import display
 from sklearn.decomposition import NMF
 from sklearn.feature_extraction.text import CountVectorizer, TfidfVectorizer
 
-from ._helpers import _check_columns_exist, _display_form, _n_missing, _sample_rows
+from ._helpers import _check_columns_exist, _display_form, _n_missing, _sample_and_print_note
 
 
 def text_length_summary(df: pl.DataFrame, columns: list[str]) -> pd.DataFrame:
@@ -128,7 +130,7 @@ def top_ngrams(
     DataFrame, at full precision.
     """
     _check_text_columns(df, columns)
-    sample = _sample_text_rows(df, columns, max_rows)
+    sample = _sample_and_print_note(df, columns, max_rows)
     tables = []
     for name in columns:
         values = _text_values(sample[name])
@@ -201,7 +203,7 @@ def top_tfidf(
     DataFrame, at full precision.
     """
     _check_text_columns(df, columns)
-    sample = _sample_text_rows(df, columns, max_rows)
+    sample = _sample_and_print_note(df, columns, max_rows)
     tables = []
     for name in columns:
         values = _text_values(sample[name])
@@ -281,7 +283,7 @@ def nmf_topics(
     DataFrame, at full precision.
     """
     _check_text_columns(df, columns)
-    sample = _sample_text_rows(df, columns, max_rows)
+    sample = _sample_and_print_note(df, columns, max_rows)
     tables = []
     for name in columns:
         values = _text_values(sample[name])
@@ -343,20 +345,6 @@ def _strongest_ngrams(ngrams: np.ndarray, weights: np.ndarray, top_n: int) -> st
     table = pd.DataFrame({"ngram": ngrams, "weight": weights})
     table = table[table["weight"] > 0].sort_values(["weight", "ngram"], ascending=[False, True])
     return ", ".join(table["ngram"].head(top_n))
-
-
-def _sample_text_rows(df: pl.DataFrame, columns: list[str], max_rows: int) -> pl.DataFrame:
-    """Return df's columns, cut to a seeded random sample of max_rows rows when df has more.
-
-    When a sample is taken, prints "(sample of N of M rows)", so the owner
-    knows the result is not from all rows. The text functions sample before
-    passing a column to scikit-learn, which holds every value as a Python
-    string.
-    """
-    sample = _sample_rows(df.select(columns), max_rows)
-    if sample.height < df.height:
-        print(f"(sample of {sample.height:,} of {df.height:,} rows)")
-    return sample
 
 
 def _text_values(column: pl.Series) -> list[str]:

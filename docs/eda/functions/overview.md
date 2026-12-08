@@ -54,6 +54,36 @@ The polars version returns the same table, as a pandas DataFrame; as in pandas, 
 
 How to read it: [`guess_column_kinds` in the reading guide](../guide/overview.md#guess_column_kinds).
 
+## `settings_from_guess`
+
+```python
+text_columns, keys, date_column = settings_from_guess(kinds, text_columns=None, key_columns=None, date_column=None)
+```
+
+Returns the text columns, the keys and the date column to use, in that order: each setting left as None filled from `kinds`, the table of `guess_column_kinds`, and each named setting used as given ([ADR 0003](../../adr/0003-column-kinds-are-guessed-in-one-place.md)). No dict and no settings object: three values.
+
+| Setting | None gives | Named gives |
+| --- | --- | --- |
+| `text_columns` | the columns whose kind is `text`, as a list | the list as given, even an empty one |
+| `key_columns` | each column whose kind is `key` as a key on its own: `[["customer_id"]]`, or `[["a"], ["b"]]` for two | one key of the named columns: `[["customer_id", "day"]]`; an empty list gives no keys, `[]` |
+| `date_column` | the first column, in column order, whose kind is `date`, or None when there is none | the name as given |
+
+Prints one line per setting, saying what is used and whether it was guessed or named:
+
+```
+Text columns: ['support_note'] (guessed)
+Key columns: ['customer_id'] (guessed, each a key on its own)
+Date column: signup_date (guessed)
+```
+
+A named setting prints `(named)`, and named key columns `(named, one key)`. When more than one date column is guessed, a fourth line prints the others: `Other date columns: [...]`.
+
+It applies the guess and makes none of its own: only `guess_column_kinds` guesses. It checks no column against the data, raises nothing of its own, and shows no table. The notebooks call it once, after `guess_column_kinds`, and check each key with `duplicate_keys`.
+
+The polars version is the same: `kinds` is a pandas DataFrame in both packages.
+
+How to read it: [`settings_from_guess` in the reading guide](../guide/overview.md#settings_from_guess).
+
 ## `downcast`
 
 ```python
@@ -76,3 +106,27 @@ The notebooks downcast `no_text_df` as they make it, when the `downcast` setting
 The polars version follows the same rules (Int64 to Int32, String to Categorical) and returns a polars DataFrame, to be passed to the other polars functions. An integer column with missing values holds nulls in polars, so it is downcast when its values fit. The memory is polars' estimate, as in `overview`, so the two packages print different sizes.
 
 How to read it: [`downcast` in the reading guide](../guide/overview.md#downcast).
+
+## `quick_models_data`
+
+```python
+model_df = quick_models_data(df, kinds, keys, date_column, pii_columns, drop_pii=False)
+```
+
+Returns the data the quick models run on, a new pandas DataFrame: `df` without the columns that are not features. `kinds` is the table of `guess_column_kinds`, and `keys` and `date_column` are as `settings_from_guess` returns them. Left out:
+
+| Columns | Left out |
+| --- | --- |
+| every column of every key in `keys` | always |
+| every column whose kind is `date`, and `date_column` when it is not one of them | always |
+| `pii_columns` | only when `drop_pii` is True |
+
+A column to leave out that `df` does not hold is passed over, with no error. The other columns keep their order. Changes nothing in `df`, and displays and prints nothing.
+
+By default the masked PII columns are kept, as the rest of the notebook shows them. A masked column has as many levels as the values it hides, often hundreds or thousands: each distinct value gets its own stand-in. The quick models reduce it to its most frequent levels, `(other)` and `(missing)`, so it says little but which rows are missing, while it costs time and can put a noise pair in the table of `top_feature_pairs`. The notebooks pass the `drop_pii_from_models` setting as `drop_pii`: False (the default) keeps the PII columns, True leaves them out of the quick models. They stay masked, and shown, everywhere else.
+
+The notebooks call it once, at the top of the Quick models section, on `no_text_df`, which has no text columns already.
+
+The polars version takes one more argument, `max_rows=100_000`, and returns a pandas DataFrame, for the modelling package, which is pandas only. When `df` has more than `max_rows` rows it returns a seeded random sample of `max_rows` rows, the same sample on every run, and prints `(sample of N of M rows)`; with no more it keeps every row, in order, and prints nothing. Its string and category columns become pandas `object` columns of strings; an integer column with missing values becomes `float64`, and a boolean one `object`, with NaN or None for the missing values.
+
+How to read it: [`quick_models_data` in the reading guide](../guide/overview.md#quick_models_data).

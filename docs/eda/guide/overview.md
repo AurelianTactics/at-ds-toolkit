@@ -82,6 +82,32 @@ A guess of each column's kind: numeric, categorical, date, text or key, with the
 
 What it shows and returns: [`guess_column_kinds` in the function catalogue](../functions/overview.md#guess_column_kinds).
 
+## `settings_from_guess`
+
+**What it is**
+
+The step from the guess to the settings the notebook runs on: the text columns, the keys and the date column. Each setting you left as None is filled from the kinds of `guess_column_kinds`; each one you named is used as you named it. It makes no guess of its own ([ADR 0003](../../adr/0003-column-kinds-are-guessed-in-one-place.md)). It answers "what will the rest of the notebook use, and did I choose it or was it guessed?"
+
+**What to look for**
+
+- `(guessed)` or `(named)` on each line: a guessed setting is worth a look in the table of `guess_column_kinds` above it. In the demo data all three are guessed: `support_note`, `customer_id` and `signup_date`.
+- An `Other date columns` line: the dates section runs on the first date column only. To use another, name it in `date_column`.
+- A guessed key list with several columns: each is checked by `duplicate_keys` on its own. If they make one key together, name them in `key_columns`.
+- `Text columns: []` when you know there is free-form writing: its values are too short for the guess. Name the column in `text_columns`, or it is treated as categorical.
+
+**Traps**
+
+- A named setting is not checked: a misspelt column passes here and fails later, in the first function that uses it.
+- An empty list and None differ. `[]` means none: no text columns, or no key, so `duplicate_keys` is skipped. None means "use the guess".
+- Key columns you name are one key of all of them, never a key each. To check two keys apart, leave `key_columns` as None and let both be guessed, or call `duplicate_keys` once per key yourself.
+- The settings are read once, when the cell runs. After changing the settings cell, run the notebook again from the top.
+
+**Read more**
+
+No further reading.
+
+What it shows and returns: [`settings_from_guess` in the function catalogue](../functions/overview.md#settings_from_guess).
+
 ## `downcast`
 
 **What it is**
@@ -111,3 +137,28 @@ A copy of the dataset, downcast: each column stored in a smaller dtype that hold
 - [pandas: Categorical data](https://pandas.pydata.org/docs/user_guide/categorical.html)
 
 What it shows and returns: [`downcast` in the function catalogue](../functions/overview.md#downcast).
+
+## `quick_models_data`
+
+**What it is**
+
+The data the quick models are fitted on, `model_df`: the dataset without its keys and its date columns, which are not features, and without its PII columns when the `drop_pii_from_models` setting is True. In polars, it is also where the quick models' sample is taken and turned into pandas. It answers "which columns will the quick models see?"
+
+**What to look for**
+
+- The masked PII columns among the features of the quick models' tables, while `drop_pii_from_models` is False. A masked column has as many levels as the values it hides, often hundreds or thousands, so the quick models reduce it to its most frequent levels, `(other)` and `(missing)`. In the demo data all five sit at or below `(random noise)` in `quick_importance`, and `phone` with `autopay` reaches the table of `top_feature_pairs` with a gain of 0.013, which is noise. Set `drop_pii_from_models = True` to leave them out; they stay masked, and shown, everywhere else.
+- In polars, the `(sample of N of M rows)` line: the quick models are fitted on that many rows, not all of them.
+- A column you know is not a feature, such as a second column that identifies each row but was not guessed as a key: it is still in `model_df`. Name it in `key_columns`, or leave it out of the call of a quick model with its `columns` argument.
+
+**Traps**
+
+- Only the keys and date columns of the settings are left out. A key you named replaces the guessed ones, so a guessed key you did not name stays in as a feature.
+- The PII columns are left out only by the setting. A column that looks like PII but is not in `pii_columns` is neither masked nor left out: add it to the screen.
+- `drop_pii_from_models` changes the quick models only. The masked columns are still summarised, plotted and checked in every other section.
+- In polars, a larger `max_rows` fits the quick models on more rows and takes longer; the sample is the same on every run, so two runs give the same tables.
+
+**Read more**
+
+No further reading.
+
+What it shows and returns: [`quick_models_data` in the function catalogue](../functions/overview.md#quick_models_data).

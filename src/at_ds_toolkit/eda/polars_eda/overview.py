@@ -1,11 +1,17 @@
-"""Overview of a polars DataFrame: its size, column types, duplicate rows, duplicate keys and column kinds, and a downcast copy."""
+"""Overview of a polars DataFrame: its size, column types, duplicate rows, duplicate keys and column kinds, the settings filled from the guessed kinds, a downcast copy, and the data the quick models run on."""
 
 import pandas as pd
 import polars as pl
 import polars.selectors as cs
 from IPython.display import display
 
-from ._helpers import _check_columns_exist, _display_form, _missing_values_as_in_pandas, _n_missing
+from ._helpers import (
+    _check_columns_exist,
+    _display_form,
+    _missing_values_as_in_pandas,
+    _n_missing,
+    _sample_and_print_note,
+)
 
 # The smallest and largest values a 32-bit integer holds.
 INT32_MIN = -(2**31)
@@ -115,6 +121,60 @@ def guess_column_kinds(df: pl.DataFrame, min_words: int = 8, min_distinct_pct: f
     return table
 
 
+def settings_from_guess(
+    kinds: pd.DataFrame,
+    text_columns: list[str] | None = None,
+    key_columns: list[str] | None = None,
+    date_column: str | None = None,
+) -> tuple[list[str], list[list[str]], str | None]:
+    """Return the text columns, the keys and the date column to use, each from the guess unless named.
+
+    kinds is the table of guess_column_kinds, a pandas DataFrame in this
+    package too, so this function is the same plain pandas as the pandas
+    version. Each setting left as None is filled from it, and each named
+    setting is used as given:
+
+    - text_columns: None gives the columns whose kind is text; a list,
+      even an empty one, is returned as given.
+    - key_columns: None gives each column whose kind is key as a key on its
+      own; a list gives one key of those columns; an empty list gives no keys.
+    - date_column: None gives the first column whose kind is date, or None
+      when there is none; a name is returned as given.
+
+    Prints one line per setting: what is used, and whether it was guessed or
+    named. When more than one date column is guessed, prints the others on
+    a fourth line. Makes no guess of its own, checks no column against the
+    data, and shows no table.
+
+    Returns the text columns (a list), the keys (a list of keys, each a list
+    of columns) and the date column (a name, or None), in that order.
+    """
+    if text_columns is None:
+        text_columns = kinds.index[kinds["kind"] == "text"].tolist()
+        print(f"Text columns: {text_columns} (guessed)")
+    else:
+        print(f"Text columns: {text_columns} (named)")
+
+    if key_columns is None:
+        key_columns = kinds.index[kinds["kind"] == "key"].tolist()
+        keys = [[name] for name in key_columns]  # each guessed key on its own
+        print(f"Key columns: {key_columns} (guessed, each a key on its own)")
+    else:
+        keys = [key_columns] if key_columns else []  # the named columns as one key; an empty list, no key
+        print(f"Key columns: {key_columns} (named, one key)")
+
+    if date_column is None:
+        date_columns = kinds.index[kinds["kind"] == "date"].tolist()
+        date_column = date_columns[0] if date_columns else None
+        print(f"Date column: {date_column} (guessed)")
+        if len(date_columns) > 1:
+            print(f"Other date columns: {date_columns[1:]}")
+    else:
+        print(f"Date column: {date_column} (named)")
+
+    return text_columns, keys, date_column
+
+
 def _guess_kind(column: pl.Series, n_rows: int, min_words: int, min_distinct_pct: float) -> tuple[str, str]:
     """Guess one column's kind by the rules of guess_column_kinds; return (kind, reason)."""
     if column.dtype == pl.Date or column.dtype == pl.Datetime:
@@ -180,6 +240,49 @@ def downcast(df: pl.DataFrame, max_distinct_pct: float = 50) -> pl.DataFrame:
         f" {_format_bytes(result.estimated_size())} after."
     )
     return result
+
+
+def quick_models_data(
+    df: pl.DataFrame,
+    kinds: pd.DataFrame,
+    keys: list[list[str]],
+    date_column: str | None,
+    pii_columns: list[str],
+    drop_pii: bool = False,
+    max_rows: int = 100_000,
+) -> pd.DataFrame:
+    """Return the data the quick models run on, as a pandas DataFrame: df without its keys and date columns.
+
+    kinds is the table of guess_column_kinds; keys and date_column are as
+    settings_from_guess returns them. Left out:
+
+    - every column of every key;
+    - every column whose kind is date, and date_column when it is not one
+      of them;
+    - the PII columns, only when drop_pii is True. By default they are
+      kept, masked as the rest of the notebook shows them.
+
+    A column to leave out that df does not hold is passed over. df itself
+    is not changed. Displays nothing.
+
+    When df has more than ``max_rows`` rows, a seeded random sample of
+    ``max_rows`` rows is taken (the same sample on every run), and
+    "(sample of N of M rows)" is printed. With fewer, every row is kept, in
+    order, and nothing is printed.
+
+    Returns a new pandas DataFrame, the remaining columns in df's order,
+    for the modelling package, which is pandas only. (polars' own to_pandas
+    needs pyarrow, which the toolkit does not install.)
+    """
+    left_out = [name for key in keys for name in key]
+    left_out += kinds.index[kinds["kind"] == "date"].tolist()
+    if date_column is not None:
+        left_out.append(date_column)
+    if drop_pii:
+        left_out += pii_columns
+    kept = [name for name in df.columns if name not in left_out]
+    sample = _sample_and_print_note(df, kept, max_rows)
+    return pd.DataFrame(sample.to_dict(as_series=False))
 
 
 def _format_bytes(n_bytes: float) -> str:
