@@ -12,7 +12,17 @@ import pytest
 
 from at_ds_toolkit.eda import pandas_eda, polars_eda
 
-from data.pii import BOTH_REASONS, CONTACTS, LOOKALIKE_VALUES, NOTHING_TO_SUGGEST, WORDS_THEN_EMAILS
+from data import frame
+from data.pii import (
+    ALL_MISSING,
+    BOTH_REASONS,
+    CONTACTS,
+    CUSTOMERS,
+    LOOKALIKE_VALUES,
+    NOTHING_TO_SUGGEST,
+    SCORES,
+    WORDS_THEN_EMAILS,
+)
 
 CHURN_PII = ["full_name", "email", "phone", "dob", "contact"]
 
@@ -23,22 +33,22 @@ def as_pandas_text(df: pl.DataFrame, columns: list[str]) -> pd.DataFrame:
 
 
 @pytest.mark.parametrize("method", ["mask", "clear"])
-def test_screen_pii_parity_on_customers(customers_pd, customers_pl, method):
+def test_screen_pii_parity_on_customers(method):
     columns = ["email", "zip", "dob"]
 
     pd.testing.assert_frame_equal(
-        as_pandas_text(polars_eda.screen_pii(customers_pl, columns, method=method), columns),
-        pandas_eda.screen_pii(customers_pd, columns, method=method)[columns],
+        as_pandas_text(polars_eda.screen_pii(frame(CUSTOMERS, "polars"), columns, method=method), columns),
+        pandas_eda.screen_pii(frame(CUSTOMERS, "pandas"), columns, method=method)[columns],
     )
 
 
 @pytest.mark.parametrize("method", ["mask", "clear"])
-def test_screen_pii_parity_on_a_column_named_twice(customers_pd, customers_pl, method):
+def test_screen_pii_parity_on_a_column_named_twice(method):
     columns = ["email", "zip", "email"]
 
     pd.testing.assert_frame_equal(
-        as_pandas_text(polars_eda.screen_pii(customers_pl, columns, method=method), ["email", "zip"]),
-        pandas_eda.screen_pii(customers_pd, columns, method=method)[["email", "zip"]],
+        as_pandas_text(polars_eda.screen_pii(frame(CUSTOMERS, "polars"), columns, method=method), ["email", "zip"]),
+        pandas_eda.screen_pii(frame(CUSTOMERS, "pandas"), columns, method=method)[["email", "zip"]],
     )
 
 
@@ -50,18 +60,18 @@ def test_screen_pii_parity_on_the_demo_data(churn_pd, churn_pl, method):
     )
 
 
-def test_screen_pii_parity_on_a_float_column_with_nan(scores_pd, scores_pl):
+def test_screen_pii_parity_on_a_float_column_with_nan():
     pd.testing.assert_frame_equal(
-        as_pandas_text(polars_eda.screen_pii(scores_pl, ["score"]), ["score"]),
-        pandas_eda.screen_pii(scores_pd, ["score"]),
+        as_pandas_text(polars_eda.screen_pii(frame(SCORES, "polars"), ["score"]), ["score"]),
+        pandas_eda.screen_pii(frame(SCORES, "pandas"), ["score"]),
     )
 
 
 @pytest.mark.parametrize("method", ["mask", "clear"])
-def test_screen_pii_parity_on_an_all_missing_column(all_missing_pd, all_missing_pl, method):
+def test_screen_pii_parity_on_an_all_missing_column(method):
     pd.testing.assert_frame_equal(
-        as_pandas_text(polars_eda.screen_pii(all_missing_pl, ["email"], method=method), ["email"]),
-        pandas_eda.screen_pii(all_missing_pd, ["email"], method=method),
+        as_pandas_text(polars_eda.screen_pii(frame(ALL_MISSING, "polars"), ["email"], method=method), ["email"]),
+        pandas_eda.screen_pii(frame(ALL_MISSING, "pandas"), ["email"], method=method),
     )
 
 
@@ -70,11 +80,20 @@ def printed_lines(capsys):
     return capsys.readouterr().out.splitlines()
 
 
-@pytest.mark.parametrize("data", [CONTACTS, LOOKALIKE_VALUES, BOTH_REASONS, NOTHING_TO_SUGGEST, WORDS_THEN_EMAILS])
+@pytest.mark.parametrize(
+    "data",
+    [
+        pytest.param(CONTACTS, id="contacts"),
+        pytest.param(LOOKALIKE_VALUES, id="lookalike_values"),
+        pytest.param(BOTH_REASONS, id="both_reasons"),
+        pytest.param(NOTHING_TO_SUGGEST, id="nothing_to_suggest"),
+        pytest.param(WORDS_THEN_EMAILS, id="words_then_emails"),
+    ],
+)
 def test_screen_pii_parity_of_the_suggestions(capsys, data):
-    pandas_eda.screen_pii(pd.DataFrame(data), [])
+    pandas_eda.screen_pii(frame(data, "pandas"), [])
     pandas_lines = printed_lines(capsys)
-    polars_eda.screen_pii(pl.DataFrame(data), [])
+    polars_eda.screen_pii(frame(data, "polars"), [])
 
     assert printed_lines(capsys) == pandas_lines
 
@@ -89,10 +108,10 @@ def test_screen_pii_parity_of_the_suggestions_on_the_demo_data(capsys, churn_pd,
 
 
 @pytest.mark.parametrize("method", ["mask", "clear"])
-def test_screen_pii_parity_on_an_empty_frame(customers_pd, customers_pl, method):
+def test_screen_pii_parity_on_an_empty_frame(method):
     columns = ["email", "zip", "dob"]
 
     pd.testing.assert_frame_equal(
-        as_pandas_text(polars_eda.screen_pii(customers_pl.head(0), columns, method=method), columns),
-        pandas_eda.screen_pii(customers_pd.head(0), columns, method=method)[columns],
+        as_pandas_text(polars_eda.screen_pii(frame(CUSTOMERS, "polars").head(0), columns, method=method), columns),
+        pandas_eda.screen_pii(frame(CUSTOMERS, "pandas").head(0), columns, method=method)[columns],
     )
