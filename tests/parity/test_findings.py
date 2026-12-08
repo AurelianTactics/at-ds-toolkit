@@ -83,20 +83,13 @@ def test_with_pandas_lines_rewrites_the_polars_line():
         pytest.param(MISSING_TOGETHER, {"min_missing_together": 0.85}, id="missing_together, min_missing_together"),
         pytest.param(NOTHING_TO_FIND, {}, id="nothing_to_find"),
         pytest.param(ALL_MISSING_COLUMN, {}, id="all_missing_column"),
+        pytest.param(empty, {}, id="empty"),
     ],
 )
 def test_findings_parity(data, options):
     expected = pandas_eda.findings(frame(data, "pandas"), **options)
 
     table = polars_eda.findings(frame(data, "polars"), **options)
-
-    pd.testing.assert_frame_equal(with_pandas_lines(table), expected)
-
-
-def test_findings_parity_with_no_rows():
-    expected = pandas_eda.findings(frame(empty, "pandas"))
-
-    table = polars_eda.findings(frame(empty, "polars"))
 
     pd.testing.assert_frame_equal(with_pandas_lines(table), expected)
 
