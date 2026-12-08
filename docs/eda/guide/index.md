@@ -20,6 +20,7 @@ A link to the function's catalogue entry closes the four parts. Anything after i
 - [`overview`](overview.md#overview): reading the first look at a dataset, and what it cannot see.
 - [`duplicate_keys`](overview.md#duplicate_keys): telling repeated rows from different rows that share a key.
 - [`guess_column_kinds`](overview.md#guess_column_kinds): checking each guessed kind, and when to overrule one.
+- [`settings_from_guess`](overview.md#settings_from_guess): telling a guessed setting from a named one, and what an empty list means.
 - [`downcast`](overview.md#downcast): what the memory saved comes from, and why floats are left alone.
 
 ## [`findings`](findings.md)

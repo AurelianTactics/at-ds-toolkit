@@ -54,6 +54,36 @@ The polars version returns the same table, as a pandas DataFrame; as in pandas, 
 
 How to read it: [`guess_column_kinds` in the reading guide](../guide/overview.md#guess_column_kinds).
 
+## `settings_from_guess`
+
+```python
+text_columns, keys, date_column = settings_from_guess(kinds, text_columns=None, key_columns=None, date_column=None)
+```
+
+Returns the text columns, the keys and the date column to use, in that order: each setting left as None filled from `kinds`, the table of `guess_column_kinds`, and each named setting used as given ([ADR 0003](../../adr/0003-column-kinds-are-guessed-in-one-place.md)). No dict and no settings object: three values.
+
+| Setting | None gives | Named gives |
+| --- | --- | --- |
+| `text_columns` | the columns whose kind is `text`, as a list | the list as given, even an empty one |
+| `key_columns` | each column whose kind is `key` as a key on its own: `[["customer_id"]]`, or `[["a"], ["b"]]` for two | one key of the named columns: `[["customer_id", "day"]]`; an empty list gives no keys, `[]` |
+| `date_column` | the first column, in column order, whose kind is `date`, or None when there is none | the name as given |
+
+Prints one line per setting, saying what is used and whether it was guessed or named:
+
+```
+Text columns: ['support_note'] (guessed)
+Key columns: ['customer_id'] (guessed, each a key on its own)
+Date column: signup_date (guessed)
+```
+
+A named setting prints `(named)`, and named key columns `(named, one key)`. When more than one date column is guessed, a fourth line prints the others: `Other date columns: [...]`.
+
+It applies the guess and makes none of its own: only `guess_column_kinds` guesses. It checks no column against the data, raises nothing of its own, and shows no table. The notebooks call it once, after `guess_column_kinds`, and check each key with `duplicate_keys`.
+
+The polars version is the same: `kinds` is a pandas DataFrame in both packages.
+
+How to read it: [`settings_from_guess` in the reading guide](../guide/overview.md#settings_from_guess).
+
 ## `downcast`
 
 ```python

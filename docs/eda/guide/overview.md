@@ -82,6 +82,32 @@ A guess of each column's kind: numeric, categorical, date, text or key, with the
 
 What it shows and returns: [`guess_column_kinds` in the function catalogue](../functions/overview.md#guess_column_kinds).
 
+## `settings_from_guess`
+
+**What it is**
+
+The step from the guess to the settings the notebook runs on: the text columns, the keys and the date column. Each setting you left as None is filled from the kinds of `guess_column_kinds`; each one you named is used as you named it. It makes no guess of its own ([ADR 0003](../../adr/0003-column-kinds-are-guessed-in-one-place.md)). It answers "what will the rest of the notebook use, and did I choose it or was it guessed?"
+
+**What to look for**
+
+- `(guessed)` or `(named)` on each line: a guessed setting is worth a look in the table of `guess_column_kinds` above it. In the demo data all three are guessed: `support_note`, `customer_id` and `signup_date`.
+- An `Other date columns` line: the dates section runs on the first date column only. To use another, name it in `date_column`.
+- A guessed key list with several columns: each is checked by `duplicate_keys` on its own. If they make one key together, name them in `key_columns`.
+- `Text columns: []` when you know there is free-form writing: its values are too short for the guess. Name the column in `text_columns`, or it is treated as categorical.
+
+**Traps**
+
+- A named setting is not checked: a misspelt column passes here and fails later, in the first function that uses it.
+- An empty list and None differ. `[]` means none: no text columns, or no key, so `duplicate_keys` is skipped. None means "use the guess".
+- Key columns you name are one key of all of them, never a key each. To check two keys apart, leave `key_columns` as None and let both be guessed, or call `duplicate_keys` once per key yourself.
+- The settings are read once, when the cell runs. After changing the settings cell, run the notebook again from the top.
+
+**Read more**
+
+No further reading.
+
+What it shows and returns: [`settings_from_guess` in the function catalogue](../functions/overview.md#settings_from_guess).
+
 ## `downcast`
 
 **What it is**
