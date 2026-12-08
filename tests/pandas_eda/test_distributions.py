@@ -6,6 +6,7 @@ import pytest
 
 from at_ds_toolkit.eda import pandas_eda
 
+from data.distributions import JOBS, WIDE
 from data.summaries import NUMBERS, passengers, shirts
 
 
@@ -28,8 +29,8 @@ def test_plot_numeric_distributions_restricts_to_named_columns(shown_figures):
     assert [figure["titles"] for figure in shown_figures] == [["price"]]
 
 
-def test_plot_numeric_distributions_shows_many_columns_in_column_order(wide_pd, shown_figures):
-    pandas_eda.plot_numeric_distributions(wide_pd)
+def test_plot_numeric_distributions_shows_many_columns_in_column_order(shown_figures):
+    pandas_eda.plot_numeric_distributions(pd.DataFrame(WIDE))
 
     assert [figure["titles"] for figure in shown_figures] == [[f"x{i}"] for i in range(12)]
     assert plt.get_fignums() == []
@@ -96,8 +97,8 @@ def test_plot_categorical_distributions_grows_a_figure_with_its_number_of_bars(s
     assert [figure["size"] for figure in shown_figures] == [(8.0, 3.0), (8.0, pytest.approx(3.5)), (8.0, 3.0)]
 
 
-def test_plot_categorical_distributions_cuts_labels_over_30_characters(jobs_pd, shown_figures):
-    pandas_eda.plot_categorical_distributions(jobs_pd)
+def test_plot_categorical_distributions_cuts_labels_over_30_characters(shown_figures):
+    pandas_eda.plot_categorical_distributions(pd.DataFrame(JOBS))
 
     assert bars(shown_figures[0]) == [
         ("Senior Vice President of Glob…", 4),

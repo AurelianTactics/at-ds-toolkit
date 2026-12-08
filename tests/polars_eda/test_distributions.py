@@ -6,6 +6,7 @@ import pytest
 
 from at_ds_toolkit.eda import polars_eda
 
+from data.distributions import JOBS, WIDE
 from data.summaries import NUMBERS, passengers, shirts
 
 
@@ -69,8 +70,8 @@ def test_plot_numeric_distributions_ignores_null_and_nan(shown_figures):
     assert sum(height for _, _, height in histogram(shown_figures[0])) == 8
 
 
-def test_plot_numeric_distributions_shows_many_columns_in_column_order(wide_pl, shown_figures):
-    polars_eda.plot_numeric_distributions(wide_pl)
+def test_plot_numeric_distributions_shows_many_columns_in_column_order(shown_figures):
+    polars_eda.plot_numeric_distributions(pl.DataFrame(WIDE))
 
     assert [figure["titles"] for figure in shown_figures] == [[f"x{i}"] for i in range(12)]
     assert plt.get_fignums() == []
@@ -131,8 +132,8 @@ def test_plot_categorical_distributions_grows_a_figure_with_its_number_of_bars(s
     assert [figure["size"] for figure in shown_figures] == [(8.0, 3.0), (8.0, pytest.approx(3.5)), (8.0, 3.0)]
 
 
-def test_plot_categorical_distributions_cuts_labels_over_30_characters(jobs_pl, shown_figures):
-    polars_eda.plot_categorical_distributions(jobs_pl)
+def test_plot_categorical_distributions_cuts_labels_over_30_characters(shown_figures):
+    polars_eda.plot_categorical_distributions(pl.DataFrame(JOBS))
 
     assert bars(shown_figures[0]) == [
         ("Senior Vice President of Glob…", 4),
