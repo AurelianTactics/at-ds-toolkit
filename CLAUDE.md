@@ -14,6 +14,8 @@ The owner must be able to read a function, check it, and trust it. That outranks
 
 ## Agent skills
 
+When a ticket branch already contains the integration branch's tip, fast-forward the integration branch to it directly, with no merger agent and no local re-run of the tests; a merger agent is for a real merge.
+
 ### Issue tracker
 
 Issues and specs live as GitHub issues in the repo `AurelianTactics/at-ds-toolkit`, managed with the `gh` CLI. See `docs/agents/issue-tracker.md`.
