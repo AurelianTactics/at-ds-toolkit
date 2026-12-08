@@ -12,7 +12,7 @@ You need [uv](https://docs.astral.sh/uv/). From the repo root:
 uv sync
 ```
 
-This creates the in-repo environment in `.venv/` from `pyproject.toml` and `uv.lock`, with the toolkit installed in editable mode plus the development tools (pytest, ruff and Jupyter Notebook). Python 3.12 is required (pinned to match Snowflake Container Runtime 3.0; see `docs/adr/0002-pin-to-snowflake-container-runtime.md`).
+This creates the in-repo environment in `.venv/` from `pyproject.toml` and `uv.lock`, with the toolkit installed in editable mode plus the development tools (pytest, pytest-xdist, ruff and Jupyter Notebook). Python 3.12 is required (pinned to match Snowflake Container Runtime 3.0; see `docs/adr/0002-pin-to-snowflake-container-runtime.md`).
 
 Launch Jupyter from the repo's environment:
 
