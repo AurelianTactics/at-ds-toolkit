@@ -22,7 +22,7 @@ import pytest
 
 from at_ds_toolkit.eda import pandas_eda, polars_eda
 
-from data import correlations, dates, missing, quick_models, summaries, target, text
+from data import correlations, dates, quick_models, summaries, target, text
 from data.correlations import (
     APART,
     ASSOCIATED,
@@ -37,7 +37,6 @@ from data.correlations import (
 )
 from data.dates import CHURN_WORDS, CHURNS, NO_SIGNUPS, SIGNUP_TEXT, SIGNUP_TIMES, SIGNUPS
 from data.distributions import JOBS, WIDE
-from data.missing import SENTINELS, TOGETHER
 from data.quick_models import SLIVER, SPLITS
 from data.summaries import LEVELS, NUMBERS, PASSENGERS, PLAN_CATEGORIES, RARE, SIMILAR, SIZE_ORDER, SIZES, TAILS
 from data.target import (
@@ -112,47 +111,6 @@ def every_column_printed():
     """
     with pd.option_context("display.max_columns", None, "display.expand_frame_repr", False):
         yield
-
-
-# --- missing -----------------------------------------------------------------
-
-
-@pytest.fixture
-def sentinels_pd():
-    return pd.DataFrame(SENTINELS)
-
-
-@pytest.fixture
-def sentinels_pl():
-    return pl.DataFrame(SENTINELS)
-
-
-@pytest.fixture
-def sentinels_display():
-    """The missing summary of SENTINELS as displayed, worked by hand in data/missing.py."""
-    return missing.sentinels_display()
-
-
-@pytest.fixture
-def together_pd():
-    return pd.DataFrame(TOGETHER)
-
-
-@pytest.fixture
-def together_pl():
-    return pl.DataFrame(TOGETHER)
-
-
-@pytest.fixture
-def together_with_sentinels():
-    """top_missing_together of TOGETHER with na_values=[-999], worked by hand in data/missing.py."""
-    return missing.together_with_sentinels()
-
-
-@pytest.fixture
-def together_without_sentinels():
-    """top_missing_together of TOGETHER without na_values, worked by hand in data/missing.py."""
-    return missing.together_without_sentinels()
 
 
 # --- summaries ---------------------------------------------------------------
