@@ -24,7 +24,7 @@ A link to the function's catalogue entry closes the four parts. Anything after i
 
 ## [`findings`](findings.md)
 
-- [`findings`](findings.md#findings): what each check looks for, and what moving its threshold does.
+- [`findings`](findings.md#findings): what each data check looks for, and what moving its threshold does.
 
 ## [`missing`](missing.md)
 

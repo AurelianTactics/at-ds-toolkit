@@ -77,5 +77,5 @@
     * the HTML report (design doc 4.13), and adapters to the profiler packages
   * packages outside the Snowflake runtime
     * reuse an established package when there is one; import it inside the function that uses it, and when it is missing that function prints one line saying what to install and returns nothing, so the notebook carries on. Build this with the first function that needs it.
-  * lines above that the three specs now cover: possible NA coded as a value (the possible sentinel check), numeric that is really categorical (the few distinct values check), target rate over time, a small decision tree to find interactions (the pair scan), quick LightGBM fits
+  * lines above that the three specs now cover: possible NA coded as a value (the possible sentinel data check), numeric that is really categorical (the few distinct values data check), target rate over time, a small decision tree to find interactions (the pair scan), quick LightGBM fits
   * hooks/deterministic reviews/code etc
