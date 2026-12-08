@@ -22,8 +22,7 @@ import pytest
 
 from at_ds_toolkit.eda import pandas_eda, polars_eda
 
-from data import dates, quick_models, target, text
-from data.dates import CHURN_WORDS, CHURNS, NO_SIGNUPS, SIGNUP_TEXT, SIGNUP_TIMES, SIGNUPS
+from data import quick_models, target, text
 from data.quick_models import SLIVER, SPLITS
 from data.target import (
     ALL_POSITIVES,
@@ -399,133 +398,6 @@ def classes_summary():
 def class_table():
     """Build an expected target summary from (class, n, pct) rows."""
     return target.class_table
-
-
-# --- dates -------------------------------------------------------------------
-
-
-@pytest.fixture
-def signups_pd():
-    """SIGNUPS, with its dates as pandas datetimes at midnight (pandas has no date dtype)."""
-    return pd.DataFrame(SIGNUPS).astype({"signed_up": "datetime64[ns]", "renewed": "datetime64[ns]"})
-
-
-@pytest.fixture
-def signups_pl():
-    """SIGNUPS, with polars Date columns."""
-    return pl.DataFrame(SIGNUPS)
-
-
-@pytest.fixture
-def signup_times_pd():
-    return pd.DataFrame(SIGNUP_TIMES)
-
-
-@pytest.fixture
-def signup_times_pl():
-    return pl.DataFrame(SIGNUP_TIMES)
-
-
-@pytest.fixture
-def signup_text_pd():
-    return pd.DataFrame(SIGNUP_TEXT)
-
-
-@pytest.fixture
-def signup_text_pl():
-    return pl.DataFrame(SIGNUP_TEXT)
-
-
-@pytest.fixture
-def no_signups_pd():
-    """NO_SIGNUPS, with signed_up a date column of missing values."""
-    return pd.DataFrame(NO_SIGNUPS).astype({"signed_up": "datetime64[ns]"})
-
-
-@pytest.fixture
-def no_signups_pl():
-    """NO_SIGNUPS, with signed_up a date column of missing values."""
-    return pl.DataFrame(NO_SIGNUPS, schema_overrides={"signed_up": pl.Date})
-
-
-@pytest.fixture
-def counts_by_period():
-    """The counts of SIGNUPS for each period, worked by hand in data/dates.py."""
-    return {
-        "week": dates.signups_by_week(),
-        "month": dates.signups_by_month(),
-        "quarter": dates.signups_by_quarter(),
-        "year": dates.signups_by_year(),
-    }
-
-
-@pytest.fixture
-def signups_by_day_first_four():
-    """The first four rows of SIGNUPS by day, worked by hand in data/dates.py."""
-    return dates.signups_by_day_first_four()
-
-
-@pytest.fixture
-def signups_by_month_and_plan():
-    """SIGNUPS by month, split by plan with n_segments=1, worked by hand in data/dates.py."""
-    return dates.signups_by_month_and_plan()
-
-
-@pytest.fixture
-def no_rows_counts_table():
-    """The empty counts table without a segment, worked by hand in data/dates.py."""
-    return dates.no_rows_table()
-
-
-@pytest.fixture
-def churns_pd():
-    """CHURNS, with signed_up as pandas datetimes at midnight; churned is 0.0/1.0 floats with NaN."""
-    return pd.DataFrame(CHURNS).astype({"signed_up": "datetime64[ns]"})
-
-
-@pytest.fixture
-def churns_pl():
-    """CHURNS, with signed_up a polars Date column; churned is integers with nulls."""
-    return pl.DataFrame(CHURNS)
-
-
-@pytest.fixture
-def churn_words_pd():
-    return pd.DataFrame(CHURN_WORDS).astype({"signed_up": "datetime64[ns]"})
-
-
-@pytest.fixture
-def churn_words_pl():
-    return pl.DataFrame(CHURN_WORDS)
-
-
-@pytest.fixture
-def rates_by_period():
-    """The target rates of CHURNS for each period, worked by hand in data/dates.py."""
-    return {
-        "week": dates.churns_by_week(),
-        "month": dates.churns_by_month(),
-        "quarter": dates.churns_by_quarter(),
-        "year": dates.churns_by_year(),
-    }
-
-
-@pytest.fixture
-def churns_by_day_first_four():
-    """The first four rows of CHURNS by day, worked by hand in data/dates.py."""
-    return dates.churns_by_day_first_four()
-
-
-@pytest.fixture
-def churns_first_three_by_month():
-    """The first three rows of CHURNS by month, a single period, worked by hand in data/dates.py."""
-    return dates.churns_first_three_by_month()
-
-
-@pytest.fixture
-def no_rates_table():
-    """The empty target rate over time table, worked by hand in data/dates.py."""
-    return dates.no_rates_table()
 
 
 # --- text --------------------------------------------------------------------
