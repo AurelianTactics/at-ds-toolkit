@@ -2,6 +2,8 @@
 
 Reusable helpers for data science work, called from notebooks. The first area is exploratory data analysis (EDA) of a single tabular dataset.
 
+An _Avoid_ word is a breach only when prose uses it to name that term's concept; identifiers, library names and the word's other meanings are fine.
+
 ## Language
 
 ### Outputs

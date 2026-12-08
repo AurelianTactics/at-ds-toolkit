@@ -130,13 +130,16 @@ def shown_figures(monkeypatch):
 
 @pytest.fixture
 def every_column_printed():
-    """Print displayed tables whole, never cut down to fit 80 characters.
+    """Print displayed tables whole and unwrapped, whatever the console's width.
 
     Outside IPython, display prints a table as pandas writes it, which hides
-    middle columns behind "..." when the table is wide. With this fixture
-    the printed table matches the table's to_string().
+    middle columns behind "..." when the table is wide, and wraps it to fit
+    the console when pandas thinks there is one (a pytest-xdist worker looks
+    like one to pandas, and falls back to 80 characters). With this fixture
+    the printed table matches the table's to_string(), serially, in a worker
+    and with the output piped.
     """
-    with pd.option_context("display.max_columns", None, "display.width", None):
+    with pd.option_context("display.max_columns", None, "display.expand_frame_repr", False):
         yield
 
 

@@ -43,8 +43,8 @@ def findings(
 ) -> pd.DataFrame:
     """Display and return the findings of a dataset: one row per finding, for the owner to look at first.
 
-    Each check is a fixed rule. Its rows come in the order of the checks
-    below, then in column order:
+    Each data check is a fixed rule. Its rows come in the order of the data
+    checks below, then in column order:
 
     - ``possible leakage`` (with a target only): a feature's ``auc`` is
       ``leakage_auc`` or more, or 1 - ``leakage_auc`` or less, or its
@@ -92,16 +92,17 @@ def findings(
       of the pair; the detail names the second and gives the correlation
       and the rows where both are missing.
 
-    The table is long, with a plain 0..n index: ``column``, ``check`` and
-    ``detail``, the numbers behind the finding (the value, its rows, its
-    percent of all rows), with numbers rounded to 3 decimals and percents to
-    1, so that it is the same text as the polars module's.
+    The table is long, with a plain 0..n index: ``column``, ``check`` (the
+    data check that found it) and ``detail``, the numbers behind the finding
+    (the value, its rows, its percent of all rows), with numbers rounded to
+    3 decimals and percents to 1, so that it is the same text as the polars
+    module's.
 
     ``target`` follows the rules of target_rate_table: a binary 0/1 or
     True/False column (anything else raises its ValueError), rows with a
-    missing target left out of the target checks, and the target never
-    reported as a feature. With no target, the two target checks are
-    skipped and one printed line says so.
+    missing target left out of the two data checks on the target, and the
+    target never reported as a feature. With no target, those two data
+    checks are skipped and one printed line says so.
 
     Displays the table whole, every detail uncut, or prints ``No findings.``
     when it is empty; returns it either way. df itself is not changed.

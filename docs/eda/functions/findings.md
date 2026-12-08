@@ -10,7 +10,7 @@ findings(df, target=None, leakage_auc=0.95, leakage_cramers_v=0.9, min_level_row
          min_correlation=0.9, min_missing_together=0.9)
 ```
 
-Shows (in display form, with no index column added, every `detail` whole) and returns one long table of findings with a plain 0..n index: `column`, `check` and `detail`. Rows come in the order of the checks below, then in column order (a pair by its first column, then its second):
+Shows (in display form, with no index column added, every `detail` whole) and returns one long table of findings with a plain 0..n index: `column`, `check` (the data check that found it) and `detail`. Rows come in the order of the data checks below, then in column order (a pair by its first column, then its second):
 
 - `possible leakage` (with a `target` only): a feature's `auc` is `leakage_auc` or more, or 1 - `leakage_auc` or less, or its `cramers_v` is `leakage_cramers_v` or more, each scored as [`rank_features`](target.md#rank_features) scores it. The `detail` gives each score that set it off, with its threshold, such as `cramers_v 1.0 (0.9 or more)`.
 - `level far from baseline` (with a `target` only): a feature has a level of [`target_rate_table`](target.md#target_rate_table), formed with `top_n` and `n_buckets` (`(other)` and `(missing)` included), of `min_level_rows` rows or more whose target rate is `level_ratio` times the baseline or more, or the baseline divided by `level_ratio` or less. One row per feature: the `detail` names the far level farthest from the baseline as a ratio (its rate over the baseline, or the baseline over its rate, whichever is larger, so a rate of 0 is the farthest; the first in level order on a tie), with its target rate, the baseline and its rows, and says how many more levels qualify, such as `level '(missing)' has a target rate of 0.0 against a baseline of 0.232, in 3,841 of 5,000 rows (76.8%); 4 more levels qualify`. A target with a single class has no far level.
@@ -26,7 +26,7 @@ Shows (in display form, with no index column added, every `detail` whole) and re
 
 Each `detail` gives the numbers behind the finding (the value, its rows, its percent of all rows), such as `value -999.0 in 195 of 5,000 rows (3.9%)` or `correlation 1.0 with 'app_version', both missing in 1,008 of 5,000 rows (20.2%)`, with numbers rounded to 3 decimals, percents to 1 and a date at midnight written as its day (such as `2024-01-01`), so the text is the same in both packages; only the line of code differs.
 
-`target` follows the rules of [`target_rate_table`](target.md#target_rate_table): a binary 0/1 or True/False column, or a ValueError naming it; rows with a missing target are left out of the two target checks, and the target is never reported as a feature. With no `target`, the two target checks are skipped and a line printed before the table says so.
+`target` follows the rules of [`target_rate_table`](target.md#target_rate_table): a binary 0/1 or True/False column, or a ValueError naming it; rows with a missing target are left out of the two data checks on the target, and the target is never reported as a feature. With no `target`, those two data checks are skipped and a line printed before the table says so.
 
 When nothing is found it prints `No findings.` and returns the empty table. Only reports: `df` is not changed.
 

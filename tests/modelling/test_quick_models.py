@@ -265,7 +265,7 @@ def test_quick_importance_takes_a_true_false_target(planted_pd):
     pd.testing.assert_frame_equal(table, modelling.quick_importance(planted_pd, "churned"))
 
 
-def test_quick_importance_displays_the_table_rounded_to_3_decimals(planted_pd, capsys):
+def test_quick_importance_displays_the_table_rounded_to_3_decimals(planted_pd, capsys, every_column_printed):
     table = modelling.quick_importance(planted_pd, "churned")
 
     out = capsys.readouterr().out

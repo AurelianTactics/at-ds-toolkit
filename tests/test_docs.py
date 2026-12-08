@@ -20,8 +20,9 @@ parts, each starting at a line that begins with its bold label, then a link
 to the function's catalogue entry; anything after that link is the owner's
 notes and is not checked.
 
-The guardrails page lists the guardrail commands, and the pre-commit hook
-runs all of them but the test suite; the hook is read as text, never run.
+The guardrails page lists the guardrail commands, the CI workflow runs all of
+them, and the pre-commit hook runs all of them but the test suite; the
+workflow and the hook are read as text, never run.
 """
 
 import re
@@ -68,10 +69,12 @@ TOPIC_PAGES = [
 ]
 
 # The guardrails page lists the guardrail commands in a code block under this
-# heading; the pre-commit hook runs all of them but the test suite.
+# heading; the CI workflow runs all of them, and the pre-commit hook all of
+# them but the test suite.
 GUARDRAILS_PAGE = DOCS_DIR / "guardrails.md"
 GUARDRAIL_COMMANDS_HEADING = "## The guardrail commands"
 PRE_COMMIT_HOOK = DOCS_DIR.parent / ".githooks" / "pre-commit"
+CI_WORKFLOW = DOCS_DIR.parent / ".github" / "workflows" / "ci.yml"
 
 # The pages whose links are checked: the documentation index, the guardrails
 # page and every page of each area.
@@ -195,6 +198,15 @@ def hook_commands() -> list[str]:
     ]
 
 
+def workflow_commands() -> list[str]:
+    """The commands the CI workflow's steps run with ``uv run``, in order: its ``run: uv run ...`` lines."""
+    return [
+        line.strip().removeprefix("run:").strip()
+        for line in CI_WORKFLOW.read_text(encoding="utf-8").splitlines()
+        if line.strip().startswith("run: uv run ")
+    ]
+
+
 @pytest.mark.parametrize("page_set", PAGE_SETS)
 @pytest.mark.parametrize(("area", "function_name"), PUBLIC_FUNCTIONS, ids=PUBLIC_FUNCTION_IDS)
 def test_public_function_has_one_entry_on_its_topic_page(page_set, area, function_name):
@@ -262,6 +274,10 @@ def test_relative_links_point_at_files_that_exist(page):
     broken = [link for link in relative_links(page) if not (page.parent / link).exists()]
 
     assert broken == [], f"{page.name}: links to files that do not exist"
+
+
+def test_ci_workflow_runs_the_guardrail_commands():
+    assert workflow_commands() == guardrail_commands(), "the workflow and the guardrails page name different commands"
 
 
 def test_pre_commit_hook_runs_the_guardrail_commands_but_the_test_suite():
