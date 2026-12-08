@@ -4,6 +4,7 @@ import math
 from datetime import datetime
 
 import pandas as pd
+import polars as pl
 
 NAN = float("nan")
 
@@ -32,10 +33,15 @@ PASSENGERS = {
 }
 
 
-# Eight shirts in a category column whose declared order (small, medium,
-# large) differs from alphabetical order (large, medium, small).
-# "small" and "large" tie with 3 each, "medium" has 2. Ties go to the value
-# that sorts first as text, whatever the declared order: top is "large", 37.5%.
+def passengers(library):
+    """PASSENGERS for library ("pandas" or "polars"), with "klass" a category column."""
+    if library == "pandas":
+        df = pd.DataFrame(PASSENGERS)
+        df["klass"] = df["klass"].astype("category")
+        return df
+    return pl.DataFrame(PASSENGERS).with_columns(pl.col("klass").cast(pl.Categorical))
+
+
 def first_three_passengers_display():
     """The categorical summary of the first three rows of PASSENGERS, as displayed.
 
@@ -90,8 +96,24 @@ RARE = {
 }
 
 
+# Eight shirts in a category column whose declared order (small, medium,
+# large) differs from alphabetical order (large, medium, small).
+# "small" and "large" tie with 3 each, "medium" has 2. Ties go to the value
+# that sorts first as text, whatever the declared order: top is "large", 37.5%.
 SIZES = ["small", "large", "small", "medium", "large", "small", "large", "medium"]
 SIZE_ORDER = ["small", "medium", "large"]
+
+
+def shirts(library):
+    """SIZES as a "size" column in SIZE_ORDER, for library ("pandas" or "polars").
+
+    pandas gets an ordered category column; polars an Enum, which keeps its
+    declared order, as a pandas category does.
+    """
+    if library == "pandas":
+        return pd.DataFrame({"size": pd.Categorical(SIZES, categories=SIZE_ORDER, ordered=True)})
+    return pl.DataFrame({"size": pl.Series(SIZES, dtype=pl.Enum(SIZE_ORDER))})
+
 
 # --- numeric_summary ---------------------------------------------------------
 
@@ -536,6 +558,18 @@ SIMILAR = {
     "notes": [None] * 14,
 }
 PLAN_CATEGORIES = ["Pro", "pro.", "Plus", "basic", "Basic", "BASIC"]
+
+
+def similar(library):
+    """SIMILAR for library ("pandas" or "polars"), with "plan" a column that has an unused category.
+
+    pandas gets "plan" as a category column; polars as an Enum column.
+    """
+    if library == "pandas":
+        df = pd.DataFrame(SIMILAR)
+        df["plan"] = pd.Categorical(df["plan"], categories=PLAN_CATEGORIES)
+        return df
+    return pl.DataFrame(SIMILAR).with_columns(pl.col("plan").cast(pl.Enum(PLAN_CATEGORIES)))
 
 
 def similar_table(rows):
