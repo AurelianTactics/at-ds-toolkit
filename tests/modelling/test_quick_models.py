@@ -6,7 +6,7 @@ import pytest
 
 from at_ds_toolkit import modelling
 
-from data.quick_models import SLIVER, SPLITS, splits_table, splits_worked_by_hand
+from data.quick_models import SLIVER, SPLITS, planted, splits_table, splits_worked_by_hand
 
 # --- best_single_splits ------------------------------------------------------
 
@@ -156,8 +156,8 @@ def test_best_single_splits_leaves_a_feature_present_in_one_class_only_uncut():
 # --- quick_importance --------------------------------------------------------
 
 
-def test_quick_importance_puts_the_planted_feature_first_and_above_random_noise(planted_pd):
-    table = modelling.quick_importance(planted_pd, "churned")
+def test_quick_importance_puts_the_planted_feature_first_and_above_random_noise():
+    table = modelling.quick_importance(pd.DataFrame(planted()), "churned")
 
     features = list(table["feature"])
     assert features[0] == "calls"
@@ -165,11 +165,11 @@ def test_quick_importance_puts_the_planted_feature_first_and_above_random_noise(
     assert table.loc[0, "auc_drop"] > 0.1
 
 
-def test_quick_importance_prints_the_held_out_auc_and_the_rows_behind_it(planted_pd, capsys):
+def test_quick_importance_prints_the_held_out_auc_and_the_rows_behind_it(capsys):
     # 20 rows with a missing target are left out; 30% of the other 600 are
     # held out, each class keeping its share.
     missing = pd.DataFrame({"churned": [None] * 20, "calls": 0.0})
-    df = pd.concat([planted_pd, missing], ignore_index=True)
+    df = pd.concat([pd.DataFrame(planted()), missing], ignore_index=True)
 
     modelling.quick_importance(df, "churned")
 
@@ -178,14 +178,15 @@ def test_quick_importance_prints_the_held_out_auc_and_the_rows_behind_it(planted
     assert first_line.endswith("(fitted on 420 rows, scored on 180 held-out rows)")
 
 
-def test_quick_importance_does_not_warn_of_leakage_below_0_95(planted_pd, capsys):
-    modelling.quick_importance(planted_pd, "churned")
+def test_quick_importance_does_not_warn_of_leakage_below_0_95(capsys):
+    modelling.quick_importance(pd.DataFrame(planted()), "churned")
 
     assert "leakage" not in capsys.readouterr().out
 
 
-def test_quick_importance_warns_of_leakage_when_a_feature_holds_the_target(planted_pd, capsys):
-    df = planted_pd.assign(answer=planted_pd["churned"])
+def test_quick_importance_warns_of_leakage_when_a_feature_holds_the_target(capsys):
+    df = pd.DataFrame(planted())
+    df = df.assign(answer=df["churned"])
 
     table = modelling.quick_importance(df, "churned")
 
@@ -198,11 +199,12 @@ def test_quick_importance_warns_of_leakage_when_a_feature_holds_the_target(plant
     assert table.loc[0, "feature"] == "answer"
 
 
-def test_quick_importance_keeps_dataset_order_on_ties_with_random_noise_last(planted_pd):
+def test_quick_importance_keeps_dataset_order_on_ties_with_random_noise_last():
     # With the answer in the model, shuffling any other feature leaves the
     # held-out AUC at 1, so every other drop is exactly 0: they keep the
     # dataset's column order, not the order named, with (random noise) last.
-    df = planted_pd.assign(answer=planted_pd["churned"])
+    df = pd.DataFrame(planted())
+    df = df.assign(answer=df["churned"])
 
     table = modelling.quick_importance(df, "churned", columns=["spend", "answer", "tenure", "plan"])
 
@@ -211,31 +213,35 @@ def test_quick_importance_keeps_dataset_order_on_ties_with_random_noise_last(pla
 
 
 @pytest.mark.parametrize("method", ["rf", "boosted"])
-def test_quick_importance_gives_the_same_table_on_a_second_run(planted_pd, method):
-    first = modelling.quick_importance(planted_pd, "churned", method=method)
-    second = modelling.quick_importance(planted_pd, "churned", method=method)
+def test_quick_importance_gives_the_same_table_on_a_second_run(method):
+    df = pd.DataFrame(planted())
+
+    first = modelling.quick_importance(df, "churned", method=method)
+    second = modelling.quick_importance(df, "churned", method=method)
 
     pd.testing.assert_frame_equal(first, second)
 
 
-def test_quick_importance_gives_another_table_with_another_seed(planted_pd):
-    first = modelling.quick_importance(planted_pd, "churned")
-    second = modelling.quick_importance(planted_pd, "churned", seed=1)
+def test_quick_importance_gives_another_table_with_another_seed():
+    df = pd.DataFrame(planted())
+
+    first = modelling.quick_importance(df, "churned")
+    second = modelling.quick_importance(df, "churned", seed=1)
 
     assert not first.equals(second)
 
 
-def test_quick_importance_with_boosted_trees_also_puts_the_planted_feature_first(planted_pd):
-    table = modelling.quick_importance(planted_pd, "churned", method="boosted")
+def test_quick_importance_with_boosted_trees_also_puts_the_planted_feature_first():
+    table = modelling.quick_importance(pd.DataFrame(planted()), "churned", method="boosted")
 
     features = list(table["feature"])
     assert features[0] == "calls"
     assert features.index("calls") < features.index("(random noise)")
 
 
-def test_quick_importance_returns_one_row_per_feature_and_random_noise(planted_pd):
+def test_quick_importance_returns_one_row_per_feature_and_random_noise():
     # joined is a date, so never a feature; the 0..n index is plain.
-    table = modelling.quick_importance(planted_pd, "churned")
+    table = modelling.quick_importance(pd.DataFrame(planted()), "churned")
 
     assert list(table.columns) == ["feature", "auc_drop", "auc_drop_std"]
     assert set(table["feature"]) == {"tenure", "calls", "plan", "spend", "(random noise)"}
@@ -243,13 +249,14 @@ def test_quick_importance_returns_one_row_per_feature_and_random_noise(planted_p
     assert list(table.dtypes) == ["object", "float64", "float64"]
 
 
-def test_quick_importance_finds_a_planted_categorical_feature_with_missing_values(planted_pd):
+def test_quick_importance_finds_a_planted_categorical_feature_with_missing_values():
     # churned is 1 for plans plan_00 to plan_04; plan is missing in about 1
     # row in 10, and so is calls, now noise. Of plan's 15 levels, the 10
     # most frequent are kept and the rest become (other).
-    in_first_five = planted_pd["plan"].isin([f"plan_{i:02d}" for i in range(5)])
-    calls = planted_pd["calls"].where(planted_pd.index % 10 != 0)
-    df = planted_pd.assign(churned=in_first_five.astype(int), calls=calls)
+    df = pd.DataFrame(planted())
+    in_first_five = df["plan"].isin([f"plan_{i:02d}" for i in range(5)])
+    calls = df["calls"].where(df.index % 10 != 0)
+    df = df.assign(churned=in_first_five.astype(int), calls=calls)
 
     table = modelling.quick_importance(df, "churned")
 
@@ -257,41 +264,42 @@ def test_quick_importance_finds_a_planted_categorical_feature_with_missing_value
     assert table.loc[0, "auc_drop"] > 0.1
 
 
-def test_quick_importance_uses_only_the_named_columns(planted_pd):
-    table = modelling.quick_importance(planted_pd, "churned", columns=["plan", "calls"])
+def test_quick_importance_uses_only_the_named_columns():
+    table = modelling.quick_importance(pd.DataFrame(planted()), "churned", columns=["plan", "calls"])
 
     assert set(table["feature"]) == {"plan", "calls", "(random noise)"}
 
 
-def test_quick_importance_takes_a_true_false_target(planted_pd):
-    df = planted_pd.assign(churned=planted_pd["churned"].astype(bool))
+def test_quick_importance_takes_a_true_false_target():
+    df = pd.DataFrame(planted())
+    true_false = df.assign(churned=df["churned"].astype(bool))
 
-    table = modelling.quick_importance(df, "churned")
+    table = modelling.quick_importance(true_false, "churned")
 
-    pd.testing.assert_frame_equal(table, modelling.quick_importance(planted_pd, "churned"))
+    pd.testing.assert_frame_equal(table, modelling.quick_importance(df, "churned"))
 
 
-def test_quick_importance_displays_the_table_rounded_to_3_decimals(planted_pd, capsys, every_column_printed):
-    table = modelling.quick_importance(planted_pd, "churned")
+def test_quick_importance_displays_the_table_rounded_to_3_decimals(capsys, every_column_printed):
+    table = modelling.quick_importance(pd.DataFrame(planted()), "churned")
 
     out = capsys.readouterr().out
     assert table.round(3).to_string() in out
 
 
-def test_quick_importance_rejects_an_unknown_method(planted_pd):
+def test_quick_importance_rejects_an_unknown_method():
     with pytest.raises(ValueError, match="Method 'forest' is not one of 'rf' or 'boosted'"):
-        modelling.quick_importance(planted_pd, "churned", method="forest")
+        modelling.quick_importance(pd.DataFrame(planted()), "churned", method="forest")
 
 
 @pytest.mark.parametrize("target", ["plan", "tenure"])
-def test_quick_importance_rejects_a_target_that_is_not_binary(planted_pd, target):
+def test_quick_importance_rejects_a_target_that_is_not_binary(target):
     with pytest.raises(ValueError, match=f"Target '{target}' must hold only 0/1 integers or True/False"):
-        modelling.quick_importance(planted_pd, target)
+        modelling.quick_importance(pd.DataFrame(planted()), target)
 
 
 @pytest.mark.parametrize("churned", [0, 1, None])
-def test_quick_importance_says_a_model_needs_both_classes(planted_pd, churned):
-    df = planted_pd.assign(churned=churned)
+def test_quick_importance_says_a_model_needs_both_classes(churned):
+    df = pd.DataFrame(planted()).assign(churned=churned)
 
     with pytest.raises(ValueError, match="Target 'churned' has a single class: a model needs both classes"):
         modelling.quick_importance(df, "churned")
@@ -309,8 +317,9 @@ TOO_FEW_ROWS_MESSAGE = (
 
 
 @TOO_FEW_ROWS
-def test_quick_importance_says_when_there_are_too_few_rows_to_hold_out(planted_pd, n_positive, test_pct):
-    df = planted_pd.assign(churned=[1] * n_positive + [0] * (len(planted_pd) - n_positive))
+def test_quick_importance_says_when_there_are_too_few_rows_to_hold_out(n_positive, test_pct):
+    df = pd.DataFrame(planted())
+    df = df.assign(churned=[1] * n_positive + [0] * (len(df) - n_positive))
 
     with pytest.raises(ValueError, match=TOO_FEW_ROWS_MESSAGE):
         modelling.quick_importance(df, "churned", test_pct=test_pct)
@@ -325,9 +334,9 @@ def test_quick_importance_says_when_there_are_too_few_rows_to_hold_out(planted_p
         ("churned", ["churned"], "'churned' is not a categorical or numeric feature"),
     ],
 )
-def test_quick_importance_names_a_column_it_cannot_use(planted_pd, target, columns, message):
+def test_quick_importance_names_a_column_it_cannot_use(target, columns, message):
     with pytest.raises(ValueError, match=message):
-        modelling.quick_importance(planted_pd, target, columns=columns)
+        modelling.quick_importance(pd.DataFrame(planted()), target, columns=columns)
 
 
 # --- top_feature_pairs -------------------------------------------------------
