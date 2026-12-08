@@ -1,14 +1,41 @@
 """Show, add a cell to, and run notebooks, from the command line.
 
-    uv run python scripts/nb.py show NOTEBOOK
+    uv run python scripts/nb.py show NOTEBOOK [--section HEADING]
+    uv run python scripts/nb.py add-cell NOTEBOOK... --after ID --id NEW_ID --kind code|markdown --source TEXT
+    uv run python scripts/nb.py run [--check | --blank]
 
-``show`` prints a notebook's cells as text.
+``show`` prints a notebook's cells as text: each cell's position, id, kind,
+source and text outputs, with an image as ``[image]``.
+
+``add-cell`` inserts one cell after the cell with the id ``--after``, in each
+notebook named. The new cell is the only change git sees in the file.
+
+``run`` runs the two demo notebooks in place and saves their outputs. With
+``--check`` it runs them without saving anything. With ``--blank`` it runs the
+two blank notebooks as copies that read the demo data, once with the demo's
+target and once with no target, and saves nothing. Each run prints the time
+each notebook took and the cells that raised an error.
 """
 
 import argparse
 import json
 import sys
+import time
+import warnings
 from pathlib import Path
+
+import nbformat
+from jupyter_client.kernelspec import KernelSpecManager
+from jupyter_client.manager import AsyncKernelManager
+from nbclient import NotebookClient
+
+NOTEBOOKS_DIR = Path(__file__).parent.parent / "notebooks" / "eda"
+DEMO_NOTEBOOKS = ["pandas_demo.ipynb", "polars_demo.ipynb"]
+# Each blank notebook, and the demo notebook whose settings cell it borrows the demo data from.
+BLANK_NOTEBOOKS = {"pandas_blank.ipynb": "pandas_demo.ipynb", "polars_blank.ipynb": "polars_demo.ipynb"}
+
+# On Windows, zmq warns that it adds a thread to talk to the kernel; the run works the same.
+warnings.filterwarnings("ignore", message="Proactor event loop does not implement", category=RuntimeWarning)
 
 
 def read_notebook(path):
@@ -130,6 +157,122 @@ def add_cell(paths, after, cell_id, kind, source):
         print(f"Added cell {cell_id!r} after {after!r} in {path}")
 
 
+def execute(notebook):
+    """Run every code cell of the notebook, in order, in a new kernel, and return the seconds it took.
+
+    The outputs are put into the notebook in memory; nothing is saved. A cell
+    that raises an error does not stop the run. The kernel runs from the
+    notebooks folder, so the demo notebooks' relative path to the data works.
+    It is the project's own kernel: with no kernel folders to search, jupyter
+    uses ipykernel's built-in kernel for the Python running this script (the
+    project's .venv under uv run), and never a kernel installed elsewhere on
+    the machine, even one named python3. The kernel's own log shows errors
+    only, so a run prints nothing but its report.
+    """
+    kernel = AsyncKernelManager(kernel_name="python3", kernel_spec_manager=KernelSpecManager(kernel_dirs=[]))
+    client = NotebookClient(
+        notebook,
+        km=kernel,
+        allow_errors=True,
+        extra_arguments=["--IPKernelApp.log_level=ERROR"],
+        resources={"metadata": {"path": str(NOTEBOOKS_DIR)}},
+    )
+    start = time.perf_counter()
+    client.execute(cleanup_kc=True)  # cleanup_kc shuts the kernel down at the end, as the kernel was passed in
+    return time.perf_counter() - start
+
+
+def error_cells(notebook):
+    """The (position, id, error) of each code cell with an error output, error as "Name: message"."""
+    return [
+        (position, cell.get("id"), output_text(output))
+        for position, cell in enumerate(notebook["cells"])
+        for output in cell.get("outputs", [])
+        if output["output_type"] == "error"
+    ]
+
+
+def execute_and_report(notebook, name):
+    """Run the notebook, print its name, the seconds it took and each cell that raised; return True if none raised."""
+    seconds = execute(notebook)
+    errors = error_cells(notebook)
+    print(f"{name}: {seconds:.1f} s, {len(errors)} cells raised an error")
+    for position, cell_id, error in errors:
+        print(f"    [{position}] {cell_id} {error}")
+    return not errors
+
+
+def run_demos(save):
+    """Run the two demo notebooks, printing each one's time and errors, and return True if no cell raised.
+
+    With save, each notebook in which no cell raised is saved in place with
+    its new outputs; one in which a cell raised is left as it was.
+    """
+    all_ran = True
+    for name in DEMO_NOTEBOOKS:
+        path = NOTEBOOKS_DIR / name
+        notebook = nbformat.read(path, as_version=4)
+        ran = execute_and_report(notebook, name)
+        if save and ran:
+            nbformat.write(notebook, path)
+        elif save:
+            print(f"    {name} was not saved.")
+        all_ran = all_ran and ran
+    return all_ran
+
+
+def settings_cell(notebook):
+    """The notebook's settings cell: the code cell that sets the target."""
+    return next(
+        cell
+        for cell in notebook["cells"]
+        if cell["cell_type"] == "code" and any(line.startswith("target = ") for line in cell_source(cell).splitlines())
+    )
+
+
+def demo_settings(blank_settings, demo_settings, with_target):
+    """The blank notebook's settings source, filled in to read the demo data with the demo's segment.
+
+    The line ``data_df = ...`` becomes the demo's lines that read the data
+    (every line of its settings cell before the target), and the segment line
+    becomes the demo's. The target line becomes the demo's with_target, or
+    ``target = None`` without. Every other line stays as it is.
+    """
+    demo_lines = demo_settings.splitlines()
+    target_at = next(index for index, line in enumerate(demo_lines) if line.startswith("target = "))
+    target_line = demo_lines[target_at] if with_target else "target = None"
+    segment_line = next(line for line in demo_lines if line.startswith("segment = "))
+    lines = []
+    for line in blank_settings.splitlines():
+        if line.startswith("data_df = ..."):
+            lines.extend(demo_lines[:target_at])
+        elif line.startswith("target = "):
+            lines.append(target_line)
+        elif line.startswith("segment = "):
+            lines.append(segment_line)
+        else:
+            lines.append(line)
+    return "\n".join(lines)
+
+
+def run_blanks():
+    """Run copies of the two blank notebooks on the demo data, with the demo's target and without one.
+
+    Prints each run's time and errors, and returns True if no cell raised.
+    Nothing is saved: each copy is held in memory only.
+    """
+    all_ran = True
+    for blank_name, demo_name in BLANK_NOTEBOOKS.items():
+        demo = nbformat.read(NOTEBOOKS_DIR / demo_name, as_version=4)
+        for with_target in [True, False]:
+            blank = nbformat.read(NOTEBOOKS_DIR / blank_name, as_version=4)
+            settings = settings_cell(blank)
+            settings["source"] = demo_settings(settings["source"], settings_cell(demo)["source"], with_target)
+            label = "with the demo's target" if with_target else "with no target"
+            all_ran = execute_and_report(blank, f"{blank_name} {label}") and all_ran
+    return all_ran
+
+
 def main():
     """Read the command line and run the command it names."""
     sys.stdout.reconfigure(encoding="utf-8")
@@ -144,12 +287,19 @@ def main():
     add_parser.add_argument("--id", required=True, help="the new cell's id")
     add_parser.add_argument("--kind", required=True, choices=["code", "markdown"], help="the new cell's kind")
     add_parser.add_argument("--source", required=True, help="the new cell's source")
+    run_parser = commands.add_parser("run", help="run the demo notebooks in place, or as a check, or the blank ones")
+    run_options = run_parser.add_mutually_exclusive_group()
+    run_options.add_argument("--check", action="store_true", help="run the demo notebooks and save nothing")
+    run_options.add_argument("--blank", action="store_true", help="run copies of the blank notebooks on the demo data")
     args = parser.parse_args()
     try:
         if args.command == "show":
             show(args.notebook, args.section)
         elif args.command == "add-cell":
             add_cell(args.notebooks, args.after, args.id, args.kind, args.source)
+        elif args.command == "run":
+            all_ran = run_blanks() if args.blank else run_demos(save=not args.check)
+            sys.exit(0 if all_ran else 1)
     except ValueError as error:
         sys.exit(f"nb.py {args.command}: {error}")
 
