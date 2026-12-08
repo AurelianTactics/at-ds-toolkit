@@ -31,3 +31,11 @@ git config core.hooksPath .githooks
 ```
 
 Worktrees share the setting, so a worktree made from a clone that has it switched on is covered too.
+
+## CI
+
+The CI workflow, [`.github/workflows/ci.yml`](../.github/workflows/ci.yml), runs on every pull request and on every push to `main`. It runs on Linux, with the Python pinned in [`pyproject.toml`](../pyproject.toml) and the dependencies locked in `uv.lock`, and runs the three guardrail commands above. It does not execute notebooks.
+
+`main` requires its `guardrails` check to pass before a pull request can be merged: the Merge button is greyed out while CI is red or still running. No reviewer is required, and the owner can still push to `main` directly; CI runs on that push too.
+
+A docs test fails if this page, the workflow and the pre-commit hook name different commands.
