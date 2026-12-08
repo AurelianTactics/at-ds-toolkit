@@ -6,14 +6,15 @@ for their library's package, or ``modelling.<name>(...)`` for the modelling
 package. Calls inside comments or strings do not count.
 
 Each notebook's settings cell leaves ``text_columns``, ``key_columns`` and
-``date_column`` as None, so the guess of ``guess_column_kinds`` is used, and
-the polars notebooks set ``max_rows`` once and pass it to every function that
-samples. ``screen_pii`` and ``guess_column_kinds`` run on ``data_df``, the
+``date_column`` as None, so the guess of ``guess_column_kinds`` is used: one
+cell fills them with ``settings_from_guess``, which takes ``kinds``, the table
+of the guess. The polars notebooks set ``max_rows`` once and pass it to every
+function that samples. ``screen_pii`` and ``guess_column_kinds`` run on ``data_df``, the
 whole screened dataset, the text section on ``data_df`` too, with its text
 columns, and every other EDA section on ``no_text_df``, the dataset without
 them. The last section, Quick models, runs on ``model_df``: the dataset
-without its text, key and date columns, a pandas sample in the polars
-notebooks.
+without its text, key and date columns, the key columns taken from ``keys``,
+a pandas sample in the polars notebooks.
 The settings cell sets ``downcast = True``, and ``no_text_df`` is downcast as
 it is made, only when that setting is True.
 
@@ -44,6 +45,9 @@ POLARS_NOTEBOOKS = ["polars_demo.ipynb", "polars_blank.ipynb"]
 
 # The functions that run on the whole screened dataset.
 ON_THE_WHOLE_DATASET = {"screen_pii", "guess_column_kinds"}
+
+# The functions that run on the table of guess_column_kinds, not on a dataset.
+ON_THE_KINDS = {"settings_from_guess"}
 
 
 def code_cell_trees(notebook_path: Path) -> list[ast.Module]:
@@ -192,6 +196,8 @@ def test_each_call_runs_on_the_dataset_of_its_section(notebook_name, package):
         first_argument = call.args[0]
         if name in ON_THE_WHOLE_DATASET:
             right = ast.unparse(first_argument) == "data_df"
+        elif name in ON_THE_KINDS:
+            right = ast.unparse(first_argument) == "kinds"
         elif getattr(package, name).__module__.endswith(".text"):
             # The text section may filter the rows first, e.g. data_df[data_df[target] == 1].
             right = "data_df" in names_in(first_argument) and "no_text_df" not in names_in(first_argument)
@@ -227,13 +233,25 @@ def test_no_text_df_is_downcast_as_it_is_made_only_when_the_setting_is_true(note
 
 
 @pytest.mark.parametrize("notebook_name", [name for name, _ in NOTEBOOKS])
+def test_settings_are_filled_from_the_guess_by_one_call(notebook_name):
+    trees = code_cell_trees(NOTEBOOKS_DIR / notebook_name)
+    [cell] = [tree for tree in trees if "settings_from_guess" in ast.unparse(tree)]
+
+    assert [ast.unparse(statement) for statement in cell.body] == [
+        "text_columns, keys, date_column = eda.settings_from_guess(kinds, text_columns, key_columns, date_column)"
+    ]
+
+
+@pytest.mark.parametrize("notebook_name", [name for name, _ in NOTEBOOKS])
 def test_model_df_drops_the_key_and_date_columns_named_or_guessed(notebook_name):
-    # key_columns and date_column hold the settings, named or guessed;
-    # date_columns names every guessed date column.
+    # keys and date_column hold the settings, named or guessed, as
+    # settings_from_guess returns them; date_columns names every guessed date
+    # column. key_columns is the setting as the owner left it, often None.
     trees = code_cell_trees(NOTEBOOKS_DIR / notebook_name)
     [cell] = [tree for tree in trees if "model_df" in assignments(tree)]
 
-    assert {"key_columns", "date_column", "date_columns"} <= names_in(cell)
+    assert {"keys", "date_column", "date_columns"} <= names_in(cell)
+    assert "key_columns" not in names_in(cell)
 
 
 @pytest.mark.parametrize("notebook_name", ["pandas_demo.ipynb", "polars_demo.ipynb"])
