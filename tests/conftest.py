@@ -22,9 +22,8 @@ import pytest
 
 from at_ds_toolkit.eda import pandas_eda, polars_eda
 
-from data import quick_models, text
+from data import quick_models
 from data.quick_models import SLIVER, SPLITS
-from data.text import COLOURS, NOTES, PETS, REVIEWS, THIRDS, TOPICS, many_notes
 
 CHURN_CSV = Path(__file__).parent.parent / "data" / "customer_churn.csv"
 
@@ -155,105 +154,6 @@ def churn_model_pd(churn_pd, churn_no_text_pd):
 def churn_no_text_pl(churn_pl):
     """The demo data as the demo notebooks make no_text_df: PII masked, the text column dropped."""
     return polars_eda.screen_pii(churn_pl, CHURN_PII_COLUMNS).drop(CHURN_TEXT_COLUMNS)
-
-
-# --- text --------------------------------------------------------------------
-
-
-@pytest.fixture
-def notes_pd():
-    return pd.DataFrame(NOTES)
-
-
-@pytest.fixture
-def notes_pl():
-    return pl.DataFrame(NOTES)
-
-
-@pytest.fixture
-def notes_lengths():
-    """The text length summary of NOTES' "note", "tag" and "reply", worked by hand in data/text.py."""
-    return text.notes_lengths()
-
-
-@pytest.fixture
-def notes_lengths_display():
-    """The text length summary of NOTES' "note", "tag" and "reply" as displayed, worked by hand in data/text.py."""
-    return text.notes_lengths_display()
-
-
-@pytest.fixture
-def length_table():
-    """Build an expected text_length_summary table from {column name: [n, n_unique, chars_min, ...]}."""
-    return text.length_table
-
-
-@pytest.fixture
-def reviews_pd():
-    return pd.DataFrame(REVIEWS)
-
-
-@pytest.fixture
-def reviews_pl():
-    return pl.DataFrame(REVIEWS)
-
-
-@pytest.fixture
-def thirds_pd():
-    return pd.DataFrame(THIRDS)
-
-
-@pytest.fixture
-def thirds_pl():
-    return pl.DataFrame(THIRDS)
-
-
-@pytest.fixture
-def colours_pd():
-    return pd.DataFrame(COLOURS)
-
-
-@pytest.fixture
-def colours_pl():
-    return pl.DataFrame(COLOURS)
-
-
-@pytest.fixture
-def pets_pd():
-    return pd.DataFrame(PETS)
-
-
-@pytest.fixture
-def pets_pl():
-    return pl.DataFrame(PETS)
-
-
-@pytest.fixture
-def topics_pd():
-    return pd.DataFrame(TOPICS)
-
-
-@pytest.fixture
-def topics_pl():
-    return pl.DataFrame(TOPICS)
-
-
-@pytest.fixture
-def notes_100_pd():
-    """many_notes(100): as many rows as the polars max_rows tests sample."""
-    return pd.DataFrame(many_notes(100))
-
-
-@pytest.fixture
-def notes_100_pl():
-    """many_notes(100): as many rows as the polars max_rows tests sample."""
-    return pl.DataFrame(many_notes(100))
-
-
-@pytest.fixture
-def notes_1000_pl():
-    """many_notes(1_000): more rows than the polars max_rows tests sample."""
-    return pl.DataFrame(many_notes(1_000))
 
 
 # --- quick_models ------------------------------------------------------------
