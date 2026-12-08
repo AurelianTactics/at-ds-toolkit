@@ -1,6 +1,6 @@
 # Mirrored pandas and polars packages, no shared abstraction
 
-Each EDA function is written twice: once in plain pandas (the `pandas_eda` package) and once in plain polars (the `polars_eda` package), with the same name and arguments. We chose this duplication over a single code path through a dataframe-agnostic layer (such as narwhals) because the goal of this toolkit is that every function can be read, checked and trusted by eye in the library it targets. Parity tests, not shared code, keep the two packages in agreement.
+Each EDA function is written twice: once in plain pandas (the `pandas_eda` package) and once in plain polars (the `polars_eda` package), with the same name and arguments. We chose this duplication over a single code path through a dataframe-agnostic layer because the goal of this toolkit is that every function can be read, checked and trusted by eye in the library it targets if needed. Parity tests, not shared code, keep the two packages in agreement.
 
 The two packages mirror each other: they have the same topic modules (`pii`, `overview`, `findings`, `missing`, `summaries`, `correlations`, `distributions`, `dates`, `target`, `text`), and a function and its mirror live in the topic module of the same name. Each package lists its public functions in `__all__`, and a test fails if the two lists differ.
 
