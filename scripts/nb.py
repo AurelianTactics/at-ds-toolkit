@@ -1,7 +1,8 @@
-"""Show, add a cell to, and run notebooks, from the command line.
+"""Show, add a cell to, clear and run notebooks, from the command line.
 
     uv run python scripts/nb.py show NOTEBOOK [--section HEADING]
     uv run python scripts/nb.py add-cell NOTEBOOK... --after ID --id NEW_ID --kind code|markdown --source TEXT
+    uv run python scripts/nb.py clear [NOTEBOOK...] [--check]
     uv run python scripts/nb.py run [--check | --blank]
 
 ``show`` prints a notebook's cells as text: each cell's position, id, kind,
@@ -9,6 +10,13 @@ source and text outputs, with an image as ``[image]``.
 
 ``add-cell`` inserts one cell after the cell with the id ``--after``, in each
 notebook named. The new cell is the only change git sees in the file.
+
+``clear`` empties each code cell's outputs and unsets its execution count, in
+each notebook named, or in the four EDA notebooks when none is named, and
+prints each file it changed. The cleared outputs and execution counts are the
+only change git sees. With ``--check`` it changes no file, prints each
+notebook that holds an output or an execution count, and fails if one does;
+the pre-commit hook runs it so.
 
 ``run`` runs the two demo notebooks in place and saves their outputs. With
 ``--check`` it runs them without saving anything. With ``--blank`` it runs the
@@ -33,6 +41,7 @@ NOTEBOOKS_DIR = Path(__file__).parent.parent / "notebooks" / "eda"
 DEMO_NOTEBOOKS = ["pandas_demo.ipynb", "polars_demo.ipynb"]
 # Each blank notebook, and the demo notebook whose settings cell it borrows the demo data from.
 BLANK_NOTEBOOKS = {"pandas_blank.ipynb": "pandas_demo.ipynb", "polars_blank.ipynb": "polars_demo.ipynb"}
+EDA_NOTEBOOKS = [NOTEBOOKS_DIR / name for name in [*DEMO_NOTEBOOKS, *BLANK_NOTEBOOKS]]
 
 # On Windows, zmq warns that it adds a thread to talk to the kernel; the run works the same.
 warnings.filterwarnings("ignore", message="Proactor event loop does not implement", category=RuntimeWarning)
@@ -155,6 +164,41 @@ def add_cell(paths, after, cell_id, kind, source):
     for notebook, path in zip(notebooks, paths):
         write_notebook(notebook, path)
         print(f"Added cell {cell_id!r} after {after!r} in {path}")
+
+
+def holds_output(notebook):
+    """True if any code cell of the notebook has an output or an execution count."""
+    return any(
+        cell.get("outputs") or cell.get("execution_count") is not None
+        for cell in notebook["cells"]
+        if cell["cell_type"] == "code"
+    )
+
+
+def cleared(notebook):
+    """The notebook with each code cell's outputs emptied and its execution count unset, and nothing else changed."""
+    cells = [
+        {**cell, "execution_count": None, "outputs": []} if cell["cell_type"] == "code" else cell
+        for cell in notebook["cells"]
+    ]
+    return {**notebook, "cells": cells}
+
+
+def clear(paths, check):
+    """Clear each notebook that holds an output or an execution count, print each one, and return them.
+
+    Each such notebook is written cleared and printed as ``Cleared <path>``.
+    With check, no file is changed and each is printed as ``<path> holds
+    outputs or execution counts``. A notebook that holds neither is left alone.
+    """
+    held = [path for path in paths if holds_output(read_notebook(path))]
+    for path in held:
+        if check:
+            print(f"{path} holds outputs or execution counts")
+        else:
+            write_notebook(cleared(read_notebook(path)), path)
+            print(f"Cleared {path}")
+    return held
 
 
 def execute(notebook):
@@ -289,6 +333,9 @@ def main():
     add_parser.add_argument("--id", required=True, help="the new cell's id")
     add_parser.add_argument("--kind", required=True, choices=["code", "markdown"], help="the new cell's kind")
     add_parser.add_argument("--source", required=True, help="the new cell's source")
+    clear_parser = commands.add_parser("clear", help="empty the outputs and execution counts of notebooks")
+    clear_parser.add_argument("notebooks", nargs="*", help="the notebook files; the four EDA notebooks if none")
+    clear_parser.add_argument("--check", action="store_true", help="change nothing; fail if a notebook holds one")
     run_parser = commands.add_parser("run", help="run the demo notebooks in place, or as a check, or the blank ones")
     run_options = run_parser.add_mutually_exclusive_group()
     run_options.add_argument("--check", action="store_true", help="run the demo notebooks and save nothing")
@@ -299,6 +346,9 @@ def main():
             show(args.notebook, args.section)
         elif args.command == "add-cell":
             add_cell(args.notebooks, args.after, args.id, args.kind, args.source)
+        elif args.command == "clear":
+            held = clear(args.notebooks or EDA_NOTEBOOKS, args.check)
+            sys.exit(1 if args.check and held else 0)
         elif args.command == "run":
             all_ran = run_blanks() if args.blank else run_demos(save=not args.check)
             sys.exit(0 if all_ran else 1)
