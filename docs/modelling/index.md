@@ -12,9 +12,9 @@ How to read what a function shows (what it is, what to look for, how it can misl
 
 - **pandas only** ([ADR 0001](../adr/0001-mirrored-pandas-and-polars-packages.md)): the mirror rule covers EDA only, and other areas default to pandas only. There is no polars version and no parity test. A quick model fits on a sample that pandas holds easily, and scikit-learn takes pandas DataFrames, so a polars version would add a second copy to check and nothing to read. The polars EDA notebooks pass these functions a pandas sample.
 - **The same rules as the pandas EDA package.** The modelling functions reuse the pandas EDA package's private helpers (`src/at_ds_toolkit/eda/pandas_eda/_helpers.py`) for the target rules, the level rules and display form, so a target, a level and a shown table mean the same in both areas. Nothing is copied.
-- **The functions take the rows they are given and do not sample.** Sampling happens in the notebook, where it is visible.
+- **The functions take the rows they are given and do not sample.** In the polars notebooks the rows are sampled before, by the polars `quick_models_data`, which prints "(sample of N of M rows)" when it samples.
 - **Each function fits its models, shows and returns its table, and keeps nothing.**
-- **Column kinds are never guessed here** ([ADR 0003](../adr/0003-column-kinds-are-guessed-in-one-place.md)): a column is treated by its dtype. The notebooks drop the text, key and date columns before the quick models run, so that a key is never offered to a model as a feature.
+- **Column kinds are never guessed here** ([ADR 0003](../adr/0003-column-kinds-are-guessed-in-one-place.md)): a column is treated by its dtype. The notebooks leave out the text, key and date columns before the quick models run, through the EDA function `quick_models_data`, so that a key is never offered to a model as a feature; the masked PII columns are left out too when the `drop_pii_from_models` setting is True.
 - **Pins move together only when Snowflake upgrades its runtime** ([ADR 0002](../adr/0002-pin-to-snowflake-container-runtime.md)).
 
 Use the vocabulary in [`GLOSSARY.md`](../../GLOSSARY.md). Keep each function short and plain, with a docstring that says what is shown and what is returned (see [`CLAUDE.md`](../../CLAUDE.md)).
@@ -45,7 +45,8 @@ tests/test_notebooks.py                 every public function is called in all f
 tests/test_docs.py                      the same checks of the catalogue and the guide as for EDA
 
 scripts/nb.py                           the notebook script: shows a notebook as text, adds a cell to
-                                          notebooks, and runs them (see docs/guardrails.md)
+                                          notebooks, clears them, runs them without saving, and writes
+                                          the demos as HTML (see docs/guardrails.md)
 
 docs/modelling/index.md                 this page
 docs/modelling/functions/index.md       the function catalogue: the shared rules, then one line per function
@@ -55,4 +56,4 @@ docs/modelling/guide/index.md           the reading guide: the four parts of an 
 docs/modelling/guide/<topic>.md         one page per topic module: how to read each function's result
 ```
 
-The quick models run in the last section of the four EDA notebooks, "Quick models", after the text section (see the [EDA index](../eda/index.md#layout)). Its first cell makes `model_df` with one call of the EDA function `quick_models_data` (see [its catalogue entry](../eda/functions/overview.md#quick_models_data)): `no_text_df` without its key and date columns, and without its PII columns when the `drop_pii_from_models` setting is True. In the polars notebooks it also takes a seeded sample of at most `max_rows` rows and returns it as a pandas DataFrame. The demo notebooks run on the customer-churn demo data (see [the EDA index](../eda/index.md#demo-data)). In the blank notebooks, with no target set, the first cell prints one line and the section skips itself.
+The quick models run in the last section of the four EDA notebooks, "Quick models", after the text section (see the [EDA index](../eda/index.md#layout)). Its first code cell makes `model_df` with one call of the EDA function `quick_models_data` (see [its catalogue entry](../eda/functions/overview.md#quick_models_data)): `no_text_df` without its key and date columns, and without its PII columns when the `drop_pii_from_models` setting is True. In the polars notebooks it also takes a seeded sample of at most `max_rows` rows and returns it as a pandas DataFrame. The demo notebooks run on the customer-churn demo data (see [the EDA index](../eda/index.md#demo-data)). In the blank notebooks, with no target set, that cell prints one line and the section skips itself.

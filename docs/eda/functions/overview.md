@@ -127,6 +127,6 @@ By default the masked PII columns are kept, as the rest of the notebook shows th
 
 The notebooks call it once, at the top of the Quick models section, on `no_text_df`, which has no text columns already.
 
-The polars version takes one more argument, `max_rows=100_000`, and returns a pandas DataFrame, for the modelling package, which is pandas only. When `df` has more than `max_rows` rows it returns a seeded random sample of `max_rows` rows, the same sample on every run, and prints `(sample of N of M rows)`; with fewer it keeps every row, in order, and prints nothing. Its string and category columns become pandas text columns.
+The polars version takes one more argument, `max_rows=100_000`, and returns a pandas DataFrame, for the modelling package, which is pandas only. When `df` has more than `max_rows` rows it returns a seeded random sample of `max_rows` rows, the same sample on every run, and prints `(sample of N of M rows)`; with no more it keeps every row, in order, and prints nothing. Its string and category columns become pandas `object` columns of strings; an integer column with missing values becomes `float64`, and a boolean one `object`, with NaN or None for the missing values.
 
 How to read it: [`quick_models_data` in the reading guide](../guide/overview.md#quick_models_data).
