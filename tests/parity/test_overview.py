@@ -26,7 +26,7 @@ from data.overview import (
     SPACED,
     downcast,
     empty,
-    kinds,
+    kinds_frame,
     kinds_table,
     models_data,
     nullable_integers,
@@ -166,8 +166,8 @@ def test_duplicate_keys_parity_on_signups(capsys):
 @pytest.mark.parametrize(
     ("data", "options"),
     [
-        pytest.param(kinds, {}, id="kinds"),  # one column per kind, each side of each threshold
-        pytest.param(kinds, {"min_words": 9, "min_distinct_pct": 90}, id="kinds, min_words and min_distinct_pct"),
+        pytest.param(kinds_frame, {}, id="kinds"),  # one column per kind, each side of each threshold
+        pytest.param(kinds_frame, {"min_words": 9, "min_distinct_pct": 90}, id="kinds, min_words and min_distinct_pct"),
         pytest.param(SPACED, {"min_words": 6}, id="spaced, min_words"),  # runs of spaces make no empty words
         # an integer column with a missing value: floats in pandas
         pytest.param(KEY_WITH_A_GAP, {}, id="key_with_a_gap"),

@@ -80,7 +80,7 @@ CODES = {"code": [9, 10, 2, 9, 10, 7, 2]}
 
 # Twenty orders, one column per kind and a column on each side of each
 # threshold (min_words=8, min_distinct_pct=95, so a key needs 19 distinct
-# values in its 20 rows). "joined" becomes a date column in kinds below.
+# values in its 20 rows). "joined" becomes a date column in kinds_frame below.
 EIGHT_WORDS = "the parcel came late and the box tore"  # 8 words
 SEVEN_WORDS = "the parcel came late and box tore"  # 7 words
 KINDS = {
@@ -112,7 +112,7 @@ KINDS = {
 }
 
 
-def kinds(library):
+def kinds_frame(library):
     """KINDS for library ("pandas" or "polars").
 
     pandas has no date dtype, so "joined" is pandas datetimes at midnight;

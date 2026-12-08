@@ -23,7 +23,7 @@ from data.overview import (
     TABLE_CALLS_ON_THE_DEMO_DATA,
     downcast,
     empty,
-    kinds,
+    kinds_frame,
     kinds_guessed,
     kinds_table,
     models_data,
@@ -174,13 +174,13 @@ def test_duplicate_keys_unknown_column_raises_naming_it():
 
 
 def test_guess_column_kinds_gives_each_column_one_kind_and_its_reason():
-    table = pandas_eda.guess_column_kinds(kinds("pandas"))
+    table = pandas_eda.guess_column_kinds(kinds_frame("pandas"))
 
     pd.testing.assert_frame_equal(table, kinds_guessed())
 
 
 def test_guess_column_kinds_takes_its_thresholds_as_arguments():
-    table = pandas_eda.guess_column_kinds(kinds("pandas"), min_words=9, min_distinct_pct=90)
+    table = pandas_eda.guess_column_kinds(kinds_frame("pandas"), min_words=9, min_distinct_pct=90)
 
     # 8 words is now too few: "summary" is categorical. "note" is still text.
     assert table.loc["summary", "kind"] == "categorical"
@@ -192,7 +192,7 @@ def test_guess_column_kinds_takes_its_thresholds_as_arguments():
 
 def test_guess_column_kinds_text_comes_before_key():
     # The 20 distinct notes are a key once 9 words are too few for text.
-    table = pandas_eda.guess_column_kinds(kinds("pandas"), min_words=10)
+    table = pandas_eda.guess_column_kinds(kinds_frame("pandas"), min_words=10)
 
     assert table.loc["note"].tolist() == ["key", "distinct values number 100.0% of rows"]
 
@@ -224,7 +224,7 @@ def test_guess_column_kinds_on_empty_dataframe_guesses_no_key_and_no_text():
 
 
 def test_guess_column_kinds_changes_nothing_in_the_data():
-    df = kinds("pandas")
+    df = kinds_frame("pandas")
     before = df.copy()
 
     pandas_eda.guess_column_kinds(df)
@@ -233,7 +233,7 @@ def test_guess_column_kinds_changes_nothing_in_the_data():
 
 
 def test_guess_column_kinds_displays_the_table_with_a_column_column(every_column_printed, capsys):
-    pandas_eda.guess_column_kinds(kinds("pandas"))
+    pandas_eda.guess_column_kinds(kinds_frame("pandas"))
 
     out = capsys.readouterr().out
     shown = kinds_guessed().rename_axis("column").reset_index()
