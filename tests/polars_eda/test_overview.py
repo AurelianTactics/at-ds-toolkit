@@ -12,6 +12,9 @@ from polars.testing import assert_frame_equal
 from at_ds_toolkit.eda import polars_eda
 
 from data.overview import (
+    MODELS_DATA,
+    MODELS_DATA_CASES,
+    MODELS_DATA_KINDS,
     NOT_CALLED_ON_DOWNCAST_DATA,
     SETTINGS_CASES,
     TABLE_CALLS_ON_THE_DEMO_DATA,
@@ -270,6 +273,56 @@ def test_settings_from_guess_returns_the_settings_and_prints_one_line_each(
 
     assert result == expected
     assert capsys.readouterr().out.splitlines() == expected_lines
+
+
+# --- quick_models_data ---
+
+
+@pytest.mark.parametrize(
+    ("arguments", "kept"),
+    [case[1:] for case in MODELS_DATA_CASES],
+    ids=[case[0] for case in MODELS_DATA_CASES],
+)
+def test_quick_models_data_keeps_the_columns_the_quick_models_run_on(models_data_pl, arguments, kept, capsys):
+    # max_rows is over the dataset's six rows, so every row is kept, in order, and nothing is printed.
+    result = polars_eda.quick_models_data(models_data_pl, kinds_table(MODELS_DATA_KINDS), **arguments)
+
+    pd.testing.assert_frame_equal(result, pd.DataFrame({name: MODELS_DATA[name] for name in kept}))
+    assert capsys.readouterr().out == ""
+
+
+def test_quick_models_data_leaves_df_unchanged(models_data_pl):
+    before = models_data_pl.clone()
+
+    polars_eda.quick_models_data(
+        models_data_pl, kinds_table(MODELS_DATA_KINDS), [["customer"]], "joined", ["email"], drop_pii=True, max_rows=4
+    )
+
+    assert models_data_pl.equals(before)
+
+
+def test_quick_models_data_with_max_rows_under_the_rows_returns_a_pandas_sample_and_says_so(models_data_pl, capsys):
+    result = polars_eda.quick_models_data(
+        models_data_pl, kinds_table(MODELS_DATA_KINDS), [["customer"]], "joined", ["email"], max_rows=4
+    )
+
+    assert isinstance(result, pd.DataFrame)
+    assert list(result.columns) == ["order", "line", "renewed", "email", "price", "shop", "churned"]
+    assert len(result) == 4
+    # Each sampled row is a whole row of the dataset, and no row is taken twice.
+    rows = pd.DataFrame(MODELS_DATA)[result.columns]
+    assert result.merge(rows).shape == (4, 7)
+    assert result["email"].is_unique
+    assert capsys.readouterr().out.splitlines() == ["(sample of 4 of 6 rows)"]
+
+
+def test_quick_models_data_takes_the_same_sample_on_every_run(models_data_pl):
+    arguments = (models_data_pl, kinds_table(MODELS_DATA_KINDS), [["customer"]], "joined", ["email"])
+
+    first = polars_eda.quick_models_data(*arguments, max_rows=3)
+    second = polars_eda.quick_models_data(*arguments, max_rows=3)
+
+    pd.testing.assert_frame_equal(first, second)
 
 
 # --- downcast ---

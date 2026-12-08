@@ -1,4 +1,4 @@
-"""Overview of a pandas DataFrame: its size, column types, duplicate rows, duplicate keys and column kinds, the settings filled from the guessed kinds, and a downcast copy."""
+"""Overview of a pandas DataFrame: its size, column types, duplicate rows, duplicate keys and column kinds, the settings filled from the guessed kinds, a downcast copy, and the data the quick models run on."""
 
 import pandas as pd
 from IPython.display import display
@@ -209,6 +209,39 @@ def downcast(df: pd.DataFrame, max_distinct_pct: float = 50) -> pd.DataFrame:
         f" Memory: {_format_bytes(before)} before, {_format_bytes(after)} after."
     )
     return result
+
+
+def quick_models_data(
+    df: pd.DataFrame,
+    kinds: pd.DataFrame,
+    keys: list[list[str]],
+    date_column: str | None,
+    pii_columns: list[str],
+    drop_pii: bool = False,
+) -> pd.DataFrame:
+    """Return the data the quick models run on: df without its keys and date columns, and its PII columns if asked.
+
+    kinds is the table of guess_column_kinds; keys and date_column are as
+    settings_from_guess returns them. Left out:
+
+    - every column of every key;
+    - every column whose kind is date, and date_column when it is not one
+      of them;
+    - the PII columns, only when drop_pii is True. By default they are
+      kept, masked as the rest of the notebook shows them.
+
+    A column to leave out that df does not hold is passed over. df itself
+    is not changed. Displays and prints nothing.
+
+    Returns a new pandas DataFrame, the remaining columns in df's order.
+    """
+    left_out = [name for key in keys for name in key]
+    left_out += kinds.index[kinds["kind"] == "date"].tolist()
+    if date_column is not None:
+        left_out.append(date_column)
+    if drop_pii:
+        left_out += pii_columns
+    return df.drop(columns=[name for name in df.columns if name in left_out])
 
 
 def _format_bytes(n_bytes: float) -> str:

@@ -1,4 +1,4 @@
-"""Parity tests for overview, duplicate_keys and guess_column_kinds.
+"""Parity tests for overview, duplicate_keys, guess_column_kinds, settings_from_guess, quick_models_data and downcast.
 
 The same hand-built data fed to both packages gives the same summary.
 Floats are compared with pandas' default tolerance.
@@ -12,7 +12,7 @@ import pytest
 
 from at_ds_toolkit.eda import pandas_eda, polars_eda
 
-from data.overview import SETTINGS_CASES, kinds_table
+from data.overview import MODELS_DATA_CASES, MODELS_DATA_KINDS, SETTINGS_CASES, kinds_table
 
 
 def pandas_overview_facts(out):
@@ -134,6 +134,21 @@ def test_settings_from_guess_parity(kinds, settings, capsys):
 
     assert actual == expected
     assert actual_out == expected_out
+
+
+# --- quick_models_data ---
+
+
+@pytest.mark.parametrize(
+    "arguments", [case[1] for case in MODELS_DATA_CASES], ids=[case[0] for case in MODELS_DATA_CASES]
+)
+def test_quick_models_data_parity(models_data_pd, models_data_pl, arguments):
+    # max_rows is over the dataset's six rows, so the polars version takes no sample.
+    expected = pandas_eda.quick_models_data(models_data_pd, kinds_table(MODELS_DATA_KINDS), **arguments)
+
+    actual = polars_eda.quick_models_data(models_data_pl, kinds_table(MODELS_DATA_KINDS), **arguments)
+
+    pd.testing.assert_frame_equal(actual, expected)
 
 
 # --- downcast ---

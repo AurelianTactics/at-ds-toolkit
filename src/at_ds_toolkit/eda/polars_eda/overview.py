@@ -1,11 +1,11 @@
-"""Overview of a polars DataFrame: its size, column types, duplicate rows, duplicate keys and column kinds, the settings filled from the guessed kinds, and a downcast copy."""
+"""Overview of a polars DataFrame: its size, column types, duplicate rows, duplicate keys and column kinds, the settings filled from the guessed kinds, a downcast copy, and the data the quick models run on."""
 
 import pandas as pd
 import polars as pl
 import polars.selectors as cs
 from IPython.display import display
 
-from ._helpers import _check_columns_exist, _display_form, _missing_values_as_in_pandas, _n_missing
+from ._helpers import _check_columns_exist, _display_form, _missing_values_as_in_pandas, _n_missing, _sample_rows
 
 # The smallest and largest values a 32-bit integer holds.
 INT32_MIN = -(2**31)
@@ -234,6 +234,51 @@ def downcast(df: pl.DataFrame, max_distinct_pct: float = 50) -> pl.DataFrame:
         f" {_format_bytes(result.estimated_size())} after."
     )
     return result
+
+
+def quick_models_data(
+    df: pl.DataFrame,
+    kinds: pd.DataFrame,
+    keys: list[list[str]],
+    date_column: str | None,
+    pii_columns: list[str],
+    drop_pii: bool = False,
+    max_rows: int = 100_000,
+) -> pd.DataFrame:
+    """Return the data the quick models run on, as a pandas DataFrame: df without its keys and date columns.
+
+    kinds is the table of guess_column_kinds; keys and date_column are as
+    settings_from_guess returns them. Left out:
+
+    - every column of every key;
+    - every column whose kind is date, and date_column when it is not one
+      of them;
+    - the PII columns, only when drop_pii is True. By default they are
+      kept, masked as the rest of the notebook shows them.
+
+    A column to leave out that df does not hold is passed over. df itself
+    is not changed. Displays nothing.
+
+    When df has more than ``max_rows`` rows, a seeded random sample of
+    ``max_rows`` rows is taken (the same sample on every run), and
+    "(sample of N of M rows)" is printed. With fewer, every row is kept, in
+    order, and nothing is printed.
+
+    Returns a new pandas DataFrame, the remaining columns in df's order,
+    for the modelling package, which is pandas only. (polars' own to_pandas
+    needs pyarrow, which the toolkit does not install.)
+    """
+    left_out = [name for key in keys for name in key]
+    left_out += kinds.index[kinds["kind"] == "date"].tolist()
+    if date_column is not None:
+        left_out.append(date_column)
+    if drop_pii:
+        left_out += pii_columns
+    kept = df.drop([name for name in df.columns if name in left_out])
+    sample = _sample_rows(kept, max_rows)
+    if sample.height < df.height:
+        print(f"(sample of {sample.height:,} of {df.height:,} rows)")
+    return pd.DataFrame(sample.to_dict(as_series=False))
 
 
 def _format_bytes(n_bytes: float) -> str:

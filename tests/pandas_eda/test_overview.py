@@ -10,6 +10,9 @@ import pytest
 from at_ds_toolkit.eda import pandas_eda
 
 from data.overview import (
+    MODELS_DATA,
+    MODELS_DATA_CASES,
+    MODELS_DATA_KINDS,
     NOT_CALLED_ON_DOWNCAST_DATA,
     SETTINGS_CASES,
     TABLE_CALLS_ON_THE_DEMO_DATA,
@@ -251,6 +254,32 @@ def test_settings_from_guess_returns_the_settings_and_prints_one_line_each(
 
     assert result == expected
     assert capsys.readouterr().out.splitlines() == expected_lines
+
+
+# --- quick_models_data ---
+
+
+@pytest.mark.parametrize(
+    ("arguments", "kept"),
+    [case[1:] for case in MODELS_DATA_CASES],
+    ids=[case[0] for case in MODELS_DATA_CASES],
+)
+def test_quick_models_data_keeps_the_columns_the_quick_models_run_on(models_data_pd, arguments, kept, capsys):
+    result = pandas_eda.quick_models_data(models_data_pd, kinds_table(MODELS_DATA_KINDS), **arguments)
+
+    pd.testing.assert_frame_equal(result, pd.DataFrame({name: MODELS_DATA[name] for name in kept}))
+    assert capsys.readouterr().out == ""
+
+
+def test_quick_models_data_returns_a_new_dataframe_and_leaves_df_unchanged(models_data_pd):
+    before = models_data_pd.copy()
+
+    result = pandas_eda.quick_models_data(
+        models_data_pd, kinds_table(MODELS_DATA_KINDS), [["customer"]], "joined", ["email"], drop_pii=True
+    )
+
+    assert result is not models_data_pd
+    pd.testing.assert_frame_equal(models_data_pd, before)
 
 
 # --- downcast ---
