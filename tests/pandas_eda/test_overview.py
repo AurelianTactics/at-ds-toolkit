@@ -11,8 +11,10 @@ from at_ds_toolkit.eda import pandas_eda
 
 from data.overview import (
     NOT_CALLED_ON_DOWNCAST_DATA,
+    SETTINGS_CASES,
     TABLE_CALLS_ON_THE_DEMO_DATA,
     kinds_guessed,
+    kinds_table,
     orders_by_customer,
     orders_by_customer_and_day,
 )
@@ -232,6 +234,23 @@ def test_guess_column_kinds_on_the_demo_data_after_the_pii_screen(churn_pd):
     assert table.loc["customer_id", "kind"] == "key"
     assert table.loc["signup_date", "kind"] == "date"
     assert table.loc["job_title", "kind"] == "categorical"
+
+
+# --- settings_from_guess ---
+
+
+@pytest.mark.parametrize(
+    ("kinds", "settings", "expected", "expected_lines"),
+    [case[1:] for case in SETTINGS_CASES],
+    ids=[case[0] for case in SETTINGS_CASES],
+)
+def test_settings_from_guess_returns_the_settings_and_prints_one_line_each(
+    kinds, settings, expected, expected_lines, capsys
+):
+    result = pandas_eda.settings_from_guess(kinds_table(kinds), **settings)
+
+    assert result == expected
+    assert capsys.readouterr().out.splitlines() == expected_lines
 
 
 # --- downcast ---

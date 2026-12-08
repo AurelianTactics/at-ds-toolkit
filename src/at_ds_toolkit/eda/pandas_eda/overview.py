@@ -1,4 +1,4 @@
-"""Overview of a pandas DataFrame: its size, column types, duplicate rows, duplicate keys and column kinds, and a downcast copy."""
+"""Overview of a pandas DataFrame: its size, column types, duplicate rows, duplicate keys and column kinds, the settings filled from the guessed kinds, and a downcast copy."""
 
 import pandas as pd
 from IPython.display import display
@@ -109,6 +109,58 @@ def _guess_kind(column: pd.Series, n_rows: int, min_words: int, min_distinct_pct
     if is_integer or pd.api.types.is_float_dtype(column):
         return "numeric", "integer or float dtype"
     return "categorical", "no other kind fits"
+
+
+def settings_from_guess(
+    kinds: pd.DataFrame,
+    text_columns: list[str] | None = None,
+    key_columns: list[str] | None = None,
+    date_column: str | None = None,
+) -> tuple[list[str], list[list[str]], str | None]:
+    """Return the text columns, the keys and the date column to use, each from the guess unless named.
+
+    kinds is the table of guess_column_kinds. Each setting left as None is
+    filled from it, and each named setting is used as given:
+
+    - text_columns: None gives the columns whose kind is text; a list,
+      even an empty one, is returned as given.
+    - key_columns: None gives each column whose kind is key as a key on its
+      own; a list gives one key of those columns; an empty list gives no keys.
+    - date_column: None gives the first column whose kind is date, or None
+      when there is none; a name is returned as given.
+
+    Prints one line per setting: what is used, and whether it was guessed or
+    named. When more than one date column is guessed, prints the others on
+    a fourth line. Makes no guess of its own, checks no column against the
+    data, and shows no table.
+
+    Returns the text columns (a list), the keys (a list of keys, each a list
+    of columns) and the date column (a name, or None), in that order.
+    """
+    if text_columns is None:
+        text_columns = kinds.index[kinds["kind"] == "text"].tolist()
+        print(f"Text columns: {text_columns} (guessed)")
+    else:
+        print(f"Text columns: {text_columns} (named)")
+
+    if key_columns is None:
+        key_columns = kinds.index[kinds["kind"] == "key"].tolist()
+        keys = [[name] for name in key_columns]  # each guessed key on its own
+        print(f"Key columns: {key_columns} (guessed, each a key on its own)")
+    else:
+        keys = [key_columns] if key_columns else []  # the named columns as one key; an empty list, no key
+        print(f"Key columns: {key_columns} (named, one key)")
+
+    if date_column is None:
+        date_columns = kinds.index[kinds["kind"] == "date"].tolist()
+        date_column = date_columns[0] if date_columns else None
+        print(f"Date column: {date_column} (guessed)")
+        if len(date_columns) > 1:
+            print(f"Other date columns: {date_columns[1:]}")
+    else:
+        print(f"Date column: {date_column} (named)")
+
+    return text_columns, keys, date_column
 
 
 def _is_string_column(column: pd.Series) -> bool:

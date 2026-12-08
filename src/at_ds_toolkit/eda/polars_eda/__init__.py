@@ -10,7 +10,7 @@ from .dates import plot_counts_over_time, plot_target_rate_over_time
 from .distributions import plot_categorical_distributions, plot_numeric_distributions
 from .findings import findings
 from .missing import missing_summary, top_missing_together
-from .overview import downcast, duplicate_keys, guess_column_kinds, overview
+from .overview import downcast, duplicate_keys, guess_column_kinds, overview, settings_from_guess
 from .pii import screen_pii
 from .summaries import categorical_summary, cross_table, level_counts, numeric_summary, similar_levels
 from .target import (
@@ -46,6 +46,7 @@ __all__ = [
     "plot_target_rate_over_time",
     "rank_features",
     "screen_pii",
+    "settings_from_guess",
     "similar_levels",
     "target_rate_by_segment",
     "target_rate_table",

@@ -12,6 +12,8 @@ import pytest
 
 from at_ds_toolkit.eda import pandas_eda, polars_eda
 
+from data.overview import SETTINGS_CASES, kinds_table
+
 
 def pandas_overview_facts(out):
     """Read rows, columns, duplicate rows and non-missing counts from the pandas overview."""
@@ -113,6 +115,25 @@ def test_guess_column_kinds_parity_on_the_demo_data_after_the_pii_screen(churn_p
     actual = polars_eda.guess_column_kinds(polars_eda.screen_pii(churn_pl, pii_columns))
 
     pd.testing.assert_frame_equal(actual, expected)
+
+
+# --- settings_from_guess ---
+
+
+@pytest.mark.parametrize(
+    ("kinds", "settings"),
+    [(case[1], case[2]) for case in SETTINGS_CASES],
+    ids=[case[0] for case in SETTINGS_CASES],
+)
+def test_settings_from_guess_parity(kinds, settings, capsys):
+    expected = pandas_eda.settings_from_guess(kinds_table(kinds), **settings)
+    expected_out = capsys.readouterr().out
+
+    actual = polars_eda.settings_from_guess(kinds_table(kinds), **settings)
+    actual_out = capsys.readouterr().out
+
+    assert actual == expected
+    assert actual_out == expected_out
 
 
 # --- downcast ---

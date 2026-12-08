@@ -123,6 +123,118 @@ SPACED = {"note": ["  one  two   three four  ", "five six seven eight nine ten e
 KEY_WITH_A_GAP = {"order": list(range(1, 20)) + [None]}
 
 
+# --- settings_from_guess -----------------------------------------------------
+
+
+def kinds_table(kinds: dict[str, str]) -> pd.DataFrame:
+    """A kinds table as guess_column_kinds returns it: kind and reason, indexed by column name.
+
+    The reasons are made up: settings_from_guess reads only the kinds.
+    """
+    return pd.DataFrame({"kind": list(kinds.values()), "reason": "made up"}, index=list(kinds))
+
+
+# One column of each kind: a key, a text column and a date column, then a
+# numeric and a categorical column that no setting is guessed from.
+ONE_OF_EACH = {"customer": "key", "note": "text", "joined": "date", "price": "numeric", "shop": "categorical"}
+
+# Each case: (id, kinds, settings, expected text columns, keys and date
+# column, expected printed lines), worked out by hand.
+SETTINGS_CASES = [
+    (
+        "every setting guessed",
+        ONE_OF_EACH,
+        {},
+        (["note"], [["customer"]], "joined"),
+        [
+            "Text columns: ['note'] (guessed)",
+            "Key columns: ['customer'] (guessed, each a key on its own)",
+            "Date column: joined (guessed)",
+        ],
+    ),
+    (
+        "every setting named",
+        ONE_OF_EACH,
+        {"text_columns": ["shop"], "key_columns": ["price"], "date_column": "joined"},
+        (["shop"], [["price"]], "joined"),
+        [
+            "Text columns: ['shop'] (named)",
+            "Key columns: ['price'] (named, one key)",
+            "Date column: joined (named)",
+        ],
+    ),
+    (
+        "empty lists of text columns and key columns",
+        ONE_OF_EACH,
+        {"text_columns": [], "key_columns": []},
+        ([], [], "joined"),
+        [
+            "Text columns: [] (named)",
+            "Key columns: [] (named, one key)",
+            "Date column: joined (guessed)",
+        ],
+    ),
+    (
+        "a named key of two columns",
+        ONE_OF_EACH,
+        {"key_columns": ["customer", "joined"]},
+        (["note"], [["customer", "joined"]], "joined"),
+        [
+            "Text columns: ['note'] (guessed)",
+            "Key columns: ['customer', 'joined'] (named, one key)",
+            "Date column: joined (guessed)",
+        ],
+    ),
+    (
+        "two guessed keys",
+        {"customer": "key", "order": "key", "note": "text", "joined": "date"},
+        {},
+        (["note"], [["customer"], ["order"]], "joined"),
+        [
+            "Text columns: ['note'] (guessed)",
+            "Key columns: ['customer', 'order'] (guessed, each a key on its own)",
+            "Date column: joined (guessed)",
+        ],
+    ),
+    (
+        "two guessed date columns",
+        {"customer": "key", "shipped": "date", "note": "text", "joined": "date"},
+        {},
+        # The first in column order is used; the other is printed.
+        (["note"], [["customer"]], "shipped"),
+        [
+            "Text columns: ['note'] (guessed)",
+            "Key columns: ['customer'] (guessed, each a key on its own)",
+            "Date column: shipped (guessed)",
+            "Other date columns: ['joined']",
+        ],
+    ),
+    (
+        "no guessed date column",
+        {"customer": "key", "note": "text", "price": "numeric"},
+        {},
+        (["note"], [["customer"]], None),
+        [
+            "Text columns: ['note'] (guessed)",
+            "Key columns: ['customer'] (guessed, each a key on its own)",
+            "Date column: None (guessed)",
+        ],
+    ),
+    (
+        "a named date column that is not a guessed one",
+        ONE_OF_EACH,
+        # "renewed" is not in the kinds table: no column is checked against the data.
+        {"date_column": "renewed"},
+        (["note"], [["customer"]], "renewed"),
+        [
+            "Text columns: ['note'] (guessed)",
+            "Key columns: ['customer'] (guessed, each a key on its own)",
+            "Date column: renewed (named)",
+        ],
+    ),
+]
+
+
 # --- downcast ----------------------------------------------------------------
 
 # Ten rows, one column per rule of downcast (max_distinct_pct=50, so a
