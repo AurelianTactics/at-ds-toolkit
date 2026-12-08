@@ -1,6 +1,6 @@
 # Guardrails
 
-A guardrail is an automated gate that code must pass before it is merged (see [`GLOSSARY.md`](../GLOSSARY.md)). This page lists them and says how to run them.
+A guardrail is an automated test or tool run that code must pass before it is merged (see [`GLOSSARY.md`](../GLOSSARY.md)). This page lists them and says how to run them.
 
 ## The guardrail commands
 

@@ -197,5 +197,5 @@ The pandas and polars versions of a function giving the same summary for the sam
 _Avoid_: Equivalence, consistency
 
 **Guardrail**:
-An automated gate that code must pass before it is merged: the linter, the formatter and the test suite.
+An automated test or tool run that code must pass before it is merged: the linter, the formatter and the test suite.
 _Avoid_: Check, gate
