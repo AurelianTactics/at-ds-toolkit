@@ -166,6 +166,8 @@ def test_level_counts_parity_with_no_rows():
             id="cross age by colour, top_n, n_buckets, percent",
         ),
         pytest.param(CROSS, "size", "age", {"percent": None}, id="cross size by age, percent"),
+        # a bucket with no rows
+        pytest.param(EMPTY_BUCKET, "x", "y", {"n_buckets": 3}, id="empty_bucket x by y, n_buckets"),
         # null and NaN, an all-missing float column
         pytest.param(NUMBERS, "price", "unrecorded", {}, id="numbers price by unrecorded"),
         pytest.param(NUMBERS, "city", "visits", {"n_buckets": 3}, id="numbers city by visits, n_buckets"),
@@ -175,14 +177,6 @@ def test_cross_table_parity(data, row, column, options):
     expected = pandas_eda.cross_table(frame(data, "pandas"), row, column, **options)
 
     table = polars_eda.cross_table(frame(data, "polars"), row, column, **options)
-
-    pd.testing.assert_frame_equal(table, expected)
-
-
-def test_cross_table_parity_on_a_bucket_with_no_rows():
-    expected = pandas_eda.cross_table(frame(EMPTY_BUCKET, "pandas"), "x", "y", n_buckets=3)
-
-    table = polars_eda.cross_table(frame(EMPTY_BUCKET, "polars"), "x", "y", n_buckets=3)
 
     pd.testing.assert_frame_equal(table, expected)
 
