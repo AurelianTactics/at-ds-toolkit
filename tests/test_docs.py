@@ -22,7 +22,7 @@ notes and is not checked.
 
 The guardrails page lists the guardrail commands, the CI workflow runs all of
 them, and the pre-commit hook runs all of them but the test suite. The page
-also lists every command the hook runs, the notebook check among them. The
+also lists every command the hook runs, ``clear --check`` among them. The
 workflow and the hook are read as text, never run.
 
 No page names a command the notebook script no longer has, such as
