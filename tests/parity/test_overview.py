@@ -13,6 +13,7 @@ import pytest
 from at_ds_toolkit.eda import pandas_eda, polars_eda
 
 from data import frame
+from data.dates import signups
 from data.missing import SENTINELS
 from data.overview import (
     CODES,
@@ -147,12 +148,12 @@ def test_duplicate_keys_parity_on_the_demo_data(columns, churn_pd, churn_pl, cap
     assert actual_out == expected_out
 
 
-def test_duplicate_keys_parity_on_signups(signups_pd, signups_pl, capsys):
+def test_duplicate_keys_parity_on_signups(capsys):
     # A key of dates (polars Date), one missing.
-    expected = pandas_eda.duplicate_keys(signups_pd, ["signed_up"])
+    expected = pandas_eda.duplicate_keys(frame(signups, "pandas"), ["signed_up"])
     expected_out = capsys.readouterr().out
 
-    actual = polars_eda.duplicate_keys(signups_pl, ["signed_up"])
+    actual = polars_eda.duplicate_keys(frame(signups, "polars"), ["signed_up"])
     actual_out = capsys.readouterr().out
 
     pd.testing.assert_frame_equal(actual, expected)

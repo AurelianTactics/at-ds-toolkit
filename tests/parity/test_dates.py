@@ -10,71 +10,112 @@ import pytest
 
 from at_ds_toolkit.eda import pandas_eda, polars_eda
 
+from data import frame
+from data.dates import SIGNUP_TIMES, churns, no_signups, signups
+
 
 @pytest.mark.usefixtures("shown_figures")
 @pytest.mark.parametrize(
-    "frame, column, options",
+    ("data", "column", "options"),
     [
-        ("signups", "signed_up", {}),  # date column, a missing date, an empty month
-        ("signups", "signed_up", {"period": "week"}),
-        ("signups", "signed_up", {"segment": "plan", "n_segments": 1}),  # (other) and (missing)
-        ("signup_times", "signed_up", {"period": "day"}),  # times of day
-        ("no_signups", "signed_up", {"segment": "plan"}),  # no dates at all
-        ("churn", "signup_date", {"period": "day"}),  # the demo notebooks' data, all rows
-        ("churn", "signup_date", {"period": "week"}),
-        ("churn", "signup_date", {}),
-        ("churn", "signup_date", {"period": "quarter", "segment": "plan"}),
-        ("churn", "signup_date", {"period": "year", "segment": "income", "n_segments": 3}),  # buckets
+        pytest.param(signups, "signed_up", {}, id="signups"),  # date column, a missing date, an empty month
+        pytest.param(signups, "signed_up", {"period": "week"}, id="signups by week"),
+        # (other) and (missing)
+        pytest.param(signups, "signed_up", {"segment": "plan", "n_segments": 1}, id="signups, segment, n_segments"),
+        pytest.param(SIGNUP_TIMES, "signed_up", {"period": "day"}, id="signup_times by day"),  # times of day
+        pytest.param(no_signups, "signed_up", {"segment": "plan"}, id="no_signups, segment"),  # no dates at all
     ],
 )
-def test_plot_counts_over_time_parity(frame, column, options, request, capsys):
-    expected = pandas_eda.plot_counts_over_time(request.getfixturevalue(f"{frame}_pd"), column, **options)
+def test_plot_counts_over_time_parity(data, column, options, capsys):
+    expected = pandas_eda.plot_counts_over_time(frame(data, "pandas"), column, **options)
     expected_lines = capsys.readouterr().out
 
-    table = polars_eda.plot_counts_over_time(request.getfixturevalue(f"{frame}_pl"), column, **options)
+    table = polars_eda.plot_counts_over_time(frame(data, "polars"), column, **options)
+
+    pd.testing.assert_frame_equal(table, expected)
+    assert capsys.readouterr().out == expected_lines
+
+
+# The demo notebooks' data, all rows.
+@pytest.mark.usefixtures("shown_figures")
+@pytest.mark.parametrize(
+    ("column", "options"),
+    [
+        pytest.param("signup_date", {"period": "day"}, id="by day"),
+        pytest.param("signup_date", {"period": "week"}, id="by week"),
+        pytest.param("signup_date", {}, id="no options"),
+        pytest.param("signup_date", {"period": "quarter", "segment": "plan"}, id="by quarter, segment"),
+        # buckets
+        pytest.param(
+            "signup_date", {"period": "year", "segment": "income", "n_segments": 3}, id="by year, segment, n_segments"
+        ),
+    ],
+)
+def test_plot_counts_over_time_parity_on_the_demo_data(column, options, churn_pd, churn_pl, capsys):
+    expected = pandas_eda.plot_counts_over_time(churn_pd, column, **options)
+    expected_lines = capsys.readouterr().out
+
+    table = polars_eda.plot_counts_over_time(churn_pl, column, **options)
 
     pd.testing.assert_frame_equal(table, expected)
     assert capsys.readouterr().out == expected_lines
 
 
 @pytest.mark.usefixtures("shown_figures")
-def test_plot_counts_over_time_parity_on_no_rows(signups_pd, signups_pl):
-    expected = pandas_eda.plot_counts_over_time(signups_pd.head(0), "signed_up", segment="plan")
+def test_plot_counts_over_time_parity_on_no_rows():
+    expected = pandas_eda.plot_counts_over_time(frame(signups, "pandas").head(0), "signed_up", segment="plan")
 
-    table = polars_eda.plot_counts_over_time(signups_pl.head(0), "signed_up", segment="plan")
+    table = polars_eda.plot_counts_over_time(frame(signups, "polars").head(0), "signed_up", segment="plan")
 
     pd.testing.assert_frame_equal(table, expected)
 
 
 @pytest.mark.usefixtures("shown_figures")
 @pytest.mark.parametrize(
-    "frame, target, column, options",
+    ("data", "target", "column", "options"),
     [
-        ("churns", "churned", "signed_up", {}),  # missing dates and targets, an empty month
-        ("churns", "churned", "signed_up", {"period": "day"}),
-        ("churns", "churned", "signed_up", {"period": "week"}),
-        ("churn", "churned", "signup_date", {"period": "day"}),  # the demo notebooks' data, all rows
-        ("churn", "churned", "signup_date", {"period": "week"}),
-        ("churn", "churned", "signup_date", {}),
-        ("churn", "churned", "signup_date", {"period": "quarter"}),
-        ("churn", "churned", "signup_date", {"period": "year"}),
-        ("churn", "autopay", "signup_date", {}),  # a True/False target
+        pytest.param(churns, "churned", "signed_up", {}, id="churns"),  # missing dates and targets, an empty month
+        pytest.param(churns, "churned", "signed_up", {"period": "day"}, id="churns by day"),
+        pytest.param(churns, "churned", "signed_up", {"period": "week"}, id="churns by week"),
     ],
 )
-def test_plot_target_rate_over_time_parity(frame, target, column, options, request, capsys):
-    expected = pandas_eda.plot_target_rate_over_time(request.getfixturevalue(f"{frame}_pd"), target, column, **options)
+def test_plot_target_rate_over_time_parity(data, target, column, options, capsys):
+    expected = pandas_eda.plot_target_rate_over_time(frame(data, "pandas"), target, column, **options)
     expected_lines = capsys.readouterr().out
 
-    table = polars_eda.plot_target_rate_over_time(request.getfixturevalue(f"{frame}_pl"), target, column, **options)
+    table = polars_eda.plot_target_rate_over_time(frame(data, "polars"), target, column, **options)
+
+    pd.testing.assert_frame_equal(table, expected)
+    assert capsys.readouterr().out == expected_lines
+
+
+# The demo notebooks' data, all rows.
+@pytest.mark.usefixtures("shown_figures")
+@pytest.mark.parametrize(
+    ("target", "column", "options"),
+    [
+        pytest.param("churned", "signup_date", {"period": "day"}, id="churned by day"),
+        pytest.param("churned", "signup_date", {"period": "week"}, id="churned by week"),
+        pytest.param("churned", "signup_date", {}, id="churned"),
+        pytest.param("churned", "signup_date", {"period": "quarter"}, id="churned by quarter"),
+        pytest.param("churned", "signup_date", {"period": "year"}, id="churned by year"),
+        pytest.param("autopay", "signup_date", {}, id="autopay"),  # a True/False target
+    ],
+)
+def test_plot_target_rate_over_time_parity_on_the_demo_data(target, column, options, churn_pd, churn_pl, capsys):
+    expected = pandas_eda.plot_target_rate_over_time(churn_pd, target, column, **options)
+    expected_lines = capsys.readouterr().out
+
+    table = polars_eda.plot_target_rate_over_time(churn_pl, target, column, **options)
 
     pd.testing.assert_frame_equal(table, expected)
     assert capsys.readouterr().out == expected_lines
 
 
 @pytest.mark.usefixtures("shown_figures")
-def test_plot_target_rate_over_time_parity_on_no_rows(churns_pd, churns_pl):
-    expected = pandas_eda.plot_target_rate_over_time(churns_pd.head(0), "churned", "signed_up")
+def test_plot_target_rate_over_time_parity_on_no_rows():
+    expected = pandas_eda.plot_target_rate_over_time(frame(churns, "pandas").head(0), "churned", "signed_up")
 
-    table = polars_eda.plot_target_rate_over_time(churns_pl.head(0), "churned", "signed_up")
+    table = polars_eda.plot_target_rate_over_time(frame(churns, "polars").head(0), "churned", "signed_up")
 
     pd.testing.assert_frame_equal(table, expected)
