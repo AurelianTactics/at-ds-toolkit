@@ -325,6 +325,25 @@ def test_quick_models_data_takes_the_same_sample_on_every_run(models_data_pl):
     pd.testing.assert_frame_equal(first, second)
 
 
+@pytest.mark.parametrize("max_rows", [1, 100_000])
+@pytest.mark.parametrize("n_rows", [0, 1])
+def test_quick_models_data_on_no_rows_and_on_one_row_keeps_every_row(models_data_pl, n_rows, max_rows, capsys):
+    # max_rows is at or over the rows, so no sample is taken and nothing is printed.
+    result = polars_eda.quick_models_data(
+        models_data_pl.head(n_rows),
+        kinds_table(MODELS_DATA_KINDS),
+        [["customer"]],
+        "joined",
+        ["email"],
+        max_rows=max_rows,
+    )
+
+    kept = ["order", "line", "renewed", "email", "price", "shop", "churned"]
+    assert isinstance(result, pd.DataFrame)
+    assert result.to_dict("list") == {name: MODELS_DATA[name][:n_rows] for name in kept}
+    assert capsys.readouterr().out == ""
+
+
 # --- downcast ---
 
 

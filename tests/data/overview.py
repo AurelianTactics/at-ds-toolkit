@@ -232,6 +232,18 @@ SETTINGS_CASES = [
             "Date column: renewed (named)",
         ],
     ),
+    (
+        "an empty kinds table",
+        # A dataset with no columns: nothing is guessed, so there is no setting to fill.
+        {},
+        {},
+        ([], [], None),
+        [
+            "Text columns: [] (guessed)",
+            "Key columns: [] (guessed, each a key on its own)",
+            "Date column: None (guessed)",
+        ],
+    ),
 ]
 
 

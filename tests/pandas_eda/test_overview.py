@@ -282,6 +282,17 @@ def test_quick_models_data_returns_a_new_dataframe_and_leaves_df_unchanged(model
     pd.testing.assert_frame_equal(models_data_pd, before)
 
 
+@pytest.mark.parametrize("n_rows", [0, 1])
+def test_quick_models_data_on_no_rows_and_on_one_row_keeps_every_row(models_data_pd, n_rows, capsys):
+    result = pandas_eda.quick_models_data(
+        models_data_pd.head(n_rows), kinds_table(MODELS_DATA_KINDS), [["customer"]], "joined", ["email"]
+    )
+
+    kept = ["order", "line", "renewed", "email", "price", "shop", "churned"]
+    assert result.to_dict("list") == {name: MODELS_DATA[name][:n_rows] for name in kept}
+    assert capsys.readouterr().out == ""
+
+
 # --- downcast ---
 
 
