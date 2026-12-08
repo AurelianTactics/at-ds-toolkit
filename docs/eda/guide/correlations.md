@@ -82,7 +82,7 @@ Ranks the pairs of columns by association: a number from 0 to 1 that says how st
 
 - It has no sign: 1 can mean the two columns rise together, fall against each other, or go together in no order at all. Read the correlation, or the cross table, for the direction.
 - For a numeric column, the score depends on how it is put into buckets. Two copies of one number can score below 1 when their buckets do not line up (`tenure_months` and `tenure_years`); a different `n_buckets` gives a different score.
-- It tends to rise with the number of levels, and with levels of few rows: a column with many levels, such as a key, can score well above 0 with anything by chance. In the demo data `customer_id` scores about 0.3 with `email`. Compare pairs with similar numbers of levels, and keep `top_n` and `n_buckets` small for columns with many levels.
+- It tends to rise with the number of levels, and with levels of few rows: a column with many levels, such as a key, can score well above 0 with anything by chance. In the demo data `customer_id` scores 0.26 with `contact`, a column of emails, and 0.16 with `full_name`. Compare pairs with similar numbers of levels, and keep `top_n` and `n_buckets` small for columns with many levels.
 - A column with a single level, or with every value missing, scores 0 with every other column.
 - Association is not cause.
 

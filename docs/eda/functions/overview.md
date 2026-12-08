@@ -123,7 +123,7 @@ Returns the data the quick models run on, a new pandas DataFrame: `df` without t
 
 A column to leave out that `df` does not hold is passed over, with no error. The other columns keep their order. Changes nothing in `df`, and displays and prints nothing.
 
-By default the masked PII columns are kept, as the rest of the notebook shows them. A masked column is near-unique: each person gets their own stand-in. The quick models reduce it to its most frequent levels, `(other)` and `(missing)`, so it says little but which rows are missing, while it costs time and can put a noise pair in the table of `top_feature_pairs`. The notebooks pass the `drop_pii_from_models` setting as `drop_pii`: False (the default) keeps the PII columns, True leaves them out of the quick models. They stay masked, and shown, everywhere else.
+By default the masked PII columns are kept, as the rest of the notebook shows them. A masked column has as many levels as the values it hides, often hundreds or thousands: each distinct value gets its own stand-in. The quick models reduce it to its most frequent levels, `(other)` and `(missing)`, so it says little but which rows are missing, while it costs time and can put a noise pair in the table of `top_feature_pairs`. The notebooks pass the `drop_pii_from_models` setting as `drop_pii`: False (the default) keeps the PII columns, True leaves them out of the quick models. They stay masked, and shown, everywhere else.
 
 The notebooks call it once, at the top of the Quick models section, on `no_text_df`, which has no text columns already.
 

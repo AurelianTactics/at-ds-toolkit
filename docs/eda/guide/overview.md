@@ -146,7 +146,7 @@ The data the quick models are fitted on, `model_df`: the dataset without its key
 
 **What to look for**
 
-- The masked PII columns among the features of the quick models' tables, while `drop_pii_from_models` is False. A masked column is near-unique, so the quick models reduce it to its most frequent levels, `(other)` and `(missing)`. In the demo data all five sit at or below `(random noise)` in `quick_importance`, and `phone` with `autopay` reaches the table of `top_feature_pairs` with a gain of 0.013, which is noise. Set `drop_pii_from_models = True` to leave them out; they stay masked, and shown, everywhere else.
+- The masked PII columns among the features of the quick models' tables, while `drop_pii_from_models` is False. A masked column has as many levels as the values it hides, often hundreds or thousands, so the quick models reduce it to its most frequent levels, `(other)` and `(missing)`. In the demo data all five sit at or below `(random noise)` in `quick_importance`, and `phone` with `autopay` reaches the table of `top_feature_pairs` with a gain of 0.013, which is noise. Set `drop_pii_from_models = True` to leave them out; they stay masked, and shown, everywhere else.
 - In polars, the `(sample of N of M rows)` line: the quick models are fitted on that many rows, not all of them.
 - A column you know is not a feature, such as a second identifier that was not guessed as a key: it is still in `model_df`. Name it in `key_columns`, or leave it out of the call of a quick model with its `columns` argument.
 
