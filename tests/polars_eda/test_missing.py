@@ -6,6 +6,7 @@ import pytest
 
 from at_ds_toolkit.eda import polars_eda
 
+from data.missing import SENTINELS, TOGETHER, sentinels_display, together_with_sentinels, together_without_sentinels
 from data.overview import PEOPLE, empty
 
 
@@ -34,43 +35,42 @@ def test_missing_summary_counts_null_and_nan_in_a_float_column():
     pd.testing.assert_frame_equal(summary, missing_table([("x", 2, 50.0)]))
 
 
-def test_missing_summary_displays_column_names_as_a_column_rounded_to_3_decimals(
-    sentinels_pl, sentinels_display, capsys
-):
-    polars_eda.missing_summary(sentinels_pl, na_values=[-999, ""])
+def test_missing_summary_displays_column_names_as_a_column_rounded_to_3_decimals(capsys):
+    polars_eda.missing_summary(pl.DataFrame(SENTINELS), na_values=[-999, ""])
 
     out = capsys.readouterr().out
-    assert out.strip() == sentinels_display.to_string().strip()
+    assert out.strip() == sentinels_display().to_string().strip()
     assert "e+" not in out and "e-" not in out
 
 
-def test_missing_summary_counts_sentinels_of_mixed_types(sentinels_pl):
-    summary = polars_eda.missing_summary(sentinels_pl, na_values=[-999, ""])
+def test_missing_summary_counts_sentinels_of_mixed_types():
+    summary = polars_eda.missing_summary(pl.DataFrame(SENTINELS), na_values=[-999, ""])
 
     expected = missing_table([("score", 3, 50.0), ("code", 2, 200 / 6), ("label", 2, 200 / 6)])
     pd.testing.assert_frame_equal(summary, expected)
 
 
-def test_missing_summary_without_na_values_ignores_sentinels(sentinels_pl):
-    summary = polars_eda.missing_summary(sentinels_pl)
+def test_missing_summary_without_na_values_ignores_sentinels():
+    summary = polars_eda.missing_summary(pl.DataFrame(SENTINELS))
 
     expected = missing_table([("score", 2, 200 / 6), ("label", 1, 100 / 6)])
     pd.testing.assert_frame_equal(summary, expected)
 
 
-def test_missing_summary_never_applies_sentinels_to_a_boolean_column(sentinels_pl):
-    summary = polars_eda.missing_summary(sentinels_pl.select("flag"), na_values=[True, False])
+def test_missing_summary_never_applies_sentinels_to_a_boolean_column():
+    summary = polars_eda.missing_summary(pl.DataFrame(SENTINELS).select("flag"), na_values=[True, False])
 
     assert summary.empty
 
 
-def test_missing_summary_does_not_modify_the_input(sentinels_pl):
-    before = sentinels_pl.clone()
+def test_missing_summary_does_not_modify_the_input():
+    df = pl.DataFrame(SENTINELS)
+    before = df.clone()
 
-    polars_eda.missing_summary(sentinels_pl)
-    polars_eda.missing_summary(sentinels_pl, na_values=[-999, ""])
+    polars_eda.missing_summary(df)
+    polars_eda.missing_summary(df, na_values=[-999, ""])
 
-    assert sentinels_pl.equals(before)
+    assert df.equals(before)
 
 
 def test_missing_summary_with_nothing_missing_is_empty():
@@ -91,14 +91,14 @@ def test_missing_summary_on_empty_dataframe_is_empty():
 TOGETHER_COLUMNS = ["column_a", "column_b", "correlation", "n_both_missing"]
 
 
-def test_top_missing_together_ranks_pairs_strongest_first_counting_sentinels(together_pl, together_with_sentinels):
-    table = polars_eda.top_missing_together(together_pl, na_values=[-999])
+def test_top_missing_together_ranks_pairs_strongest_first_counting_sentinels():
+    table = polars_eda.top_missing_together(pl.DataFrame(TOGETHER), na_values=[-999])
 
-    pd.testing.assert_frame_equal(table, together_with_sentinels)
+    pd.testing.assert_frame_equal(table, together_with_sentinels())
 
 
-def test_top_missing_together_gives_exactly_1_for_columns_missing_in_the_same_rows(together_pl):
-    table = polars_eda.top_missing_together(together_pl, na_values=[-999])
+def test_top_missing_together_gives_exactly_1_for_columns_missing_in_the_same_rows():
+    table = polars_eda.top_missing_together(pl.DataFrame(TOGETHER), na_values=[-999])
 
     assert table.loc[0, "correlation"] == 1.0
 
@@ -113,32 +113,28 @@ def test_top_missing_together_counts_null_and_nan_in_a_float_column():
     assert table.loc[0, "correlation"] == pytest.approx(-(3**-0.5))
 
 
-def test_top_missing_together_without_na_values_leaves_out_a_column_only_sentinels_make_missing(
-    together_pl, together_without_sentinels
-):
-    table = polars_eda.top_missing_together(together_pl)
+def test_top_missing_together_without_na_values_leaves_out_a_column_only_sentinels_make_missing():
+    table = polars_eda.top_missing_together(pl.DataFrame(TOGETHER))
 
-    pd.testing.assert_frame_equal(table, together_without_sentinels)
+    pd.testing.assert_frame_equal(table, together_without_sentinels())
 
 
-def test_top_missing_together_keeps_the_n_strongest_pairs(together_pl, together_with_sentinels):
-    table = polars_eda.top_missing_together(together_pl, n=2, na_values=[-999])
+def test_top_missing_together_keeps_the_n_strongest_pairs():
+    table = polars_eda.top_missing_together(pl.DataFrame(TOGETHER), n=2, na_values=[-999])
 
-    pd.testing.assert_frame_equal(table, together_with_sentinels.head(2))
+    pd.testing.assert_frame_equal(table, together_with_sentinels().head(2))
 
 
-def test_top_missing_together_displays_no_index_column_rounded_to_3_decimals(
-    together_pl, together_without_sentinels, capsys, every_column_printed
-):
-    polars_eda.top_missing_together(together_pl)
+def test_top_missing_together_displays_no_index_column_rounded_to_3_decimals(capsys, every_column_printed):
+    polars_eda.top_missing_together(pl.DataFrame(TOGETHER))
 
     out = capsys.readouterr().out
-    assert out.strip() == together_without_sentinels.round(3).to_string().strip()
+    assert out.strip() == together_without_sentinels().round(3).to_string().strip()
     assert "-0.707" in out
 
 
-def test_top_missing_together_with_one_column_left_is_empty(together_pl):
-    table = polars_eda.top_missing_together(together_pl.select("id", "region", "flag", "gone"))
+def test_top_missing_together_with_one_column_left_is_empty():
+    table = polars_eda.top_missing_together(pl.DataFrame(TOGETHER).select("id", "region", "flag", "gone"))
 
     assert isinstance(table, pd.DataFrame)
     assert table.empty
@@ -152,12 +148,13 @@ def test_top_missing_together_on_empty_dataframe_is_empty():
     assert list(table.columns) == TOGETHER_COLUMNS
 
 
-def test_top_missing_together_does_not_modify_the_input(together_pl):
-    before = together_pl.clone()
+def test_top_missing_together_does_not_modify_the_input():
+    df = pl.DataFrame(TOGETHER)
+    before = df.clone()
 
-    polars_eda.top_missing_together(together_pl, na_values=[-999])
+    polars_eda.top_missing_together(df, na_values=[-999])
 
-    assert together_pl.equals(before)
+    assert df.equals(before)
 
 
 def test_top_missing_together_finds_device_os_and_app_version_in_the_demo_data(churn_pl):
