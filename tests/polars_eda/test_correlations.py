@@ -10,6 +10,7 @@ import pytest
 from at_ds_toolkit.eda import polars_eda
 
 from data.overview import PEOPLE, empty, single_row
+from data.summaries import NUMBERS
 
 # --- top_correlations ---------------------------------------------------------
 
@@ -194,7 +195,7 @@ def test_top_correlations_with_an_unknown_method_raises_naming_it(ranked_pl):
 
 @pytest.mark.parametrize("cluster", [True, False])
 @pytest.mark.parametrize("method", ["pearson", "spearman"])
-@pytest.mark.parametrize("frame", ["ranked_pl", "gaps_pl", "numbers_pl"])
+@pytest.mark.parametrize("frame", ["ranked_pl", "gaps_pl"])
 def test_plot_correlation_heatmap_draws_and_returns_nothing(frame, method, cluster, request, shown_figures):
     df = request.getfixturevalue(frame)
 
@@ -205,6 +206,12 @@ def test_plot_correlation_heatmap_draws_and_returns_nothing(frame, method, clust
 @pytest.mark.parametrize("method", ["pearson", "spearman"])
 def test_plot_correlation_heatmap_draws_and_returns_nothing_on_people(method, cluster, shown_figures):
     assert polars_eda.plot_correlation_heatmap(pl.DataFrame(PEOPLE), method=method, cluster=cluster) is None
+
+
+@pytest.mark.parametrize("cluster", [True, False])
+@pytest.mark.parametrize("method", ["pearson", "spearman"])
+def test_plot_correlation_heatmap_draws_and_returns_nothing_on_numbers(method, cluster, shown_figures):
+    assert polars_eda.plot_correlation_heatmap(pl.DataFrame(NUMBERS), method=method, cluster=cluster) is None
 
 
 def test_plot_correlation_heatmap_shows_one_figure_and_closes_it(ranked_pl, shown_figures):
