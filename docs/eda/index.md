@@ -30,7 +30,7 @@ Pick the topic module the function belongs to (see the layout below), here calle
 3. Add it to both packages' `__all__`: import it from the topic module in `pandas_eda/__init__.py` and `polars_eda/__init__.py`, and list it in each `__all__`. A test fails if the two lists differ.
 4. Test each on hand-built frames with edge cases (empty, all missing, constant, single row, mixed types), in `tests/pandas_eda/test_<topic>.py` and `tests/polars_eda/test_<topic>.py`. Put the hand-built data, with the expected values worked out by hand beside it, in `tests/data/<topic>.py`, and turn it into pandas and polars fixtures in `tests/conftest.py`. Tests call the function through the package (`pandas_eda.fn(...)`), never through a topic module. Plot functions get a smoke test only.
 5. Add a parity test in `tests/parity/test_<topic>.py` that feeds the same data to both packages and compares the results. If it returns a table, also add a call to `TABLE_CALLS_ON_THE_DEMO_DATA` in `tests/data/overview.py`, which checks that `downcast` changes none of its tables; a test fails if it is missing.
-6. Add a cell that calls it to all four EDA notebooks in `notebooks/eda/`, in the section for its topic module. A test fails if a public function is missing from any of them. Use the notebook script, `scripts/nb.py`: `show --section "<Section>"` prints the section's cells with their ids, `add-cell` inserts the new cell after a named cell id (give it the same id in all four notebooks), and `run --check` runs the demo notebooks and prints any cell that raised. See [the guardrails page](../guardrails.md#when-notebooks-are-run) for the commands and for when notebooks are run.
+6. Add a cell that calls it to all four EDA notebooks in `notebooks/eda/`, in the section for its topic module. A test fails if a public function is missing from any of them. Use the notebook script, `scripts/nb.py`: `show --section "<Section>"` prints the section's cells with their ids, `add-cell` inserts the new cell after a named cell id (give it the same id in all four notebooks), and `run` runs the demo notebooks, saves nothing, and prints any cell that raised. See [the guardrails page](../guardrails.md#when-notebooks-are-run) for the commands and for when notebooks are run.
 7. Add its docs: its entry in the [function catalogue](functions/index.md), on the topic page of its topic module, `docs/eda/functions/<topic>.md`; its entry in the [reading guide](guide/index.md), on the guide page of the same name, `docs/eda/guide/<topic>.md`; and a line for it, under its topic module, in each of the two indexes, `docs/eda/functions/index.md` and `docs/eda/guide/index.md`. A test fails if any of the four is missing.
 
 A helper used by one topic module stays in that module. A helper used by several goes in the package's private `_helpers` module.
@@ -94,9 +94,12 @@ notebooks/eda/pandas_demo.ipynb         every pandas function run on the custome
 notebooks/eda/polars_demo.ipynb         every polars function run on the customer-churn data, then the quick models
 notebooks/eda/pandas_blank.ipynb        load your own data, name its PII columns, target and segment, Run all
 notebooks/eda/polars_blank.ipynb        the same for polars
+notebooks/eda/html/                     git-ignored: each demo notebook as an HTML page with its outputs, and
+                                          as the executed notebook, written by scripts/nb.py run --html
 
 scripts/nb.py                           the notebook script: shows a notebook as text, adds a cell to
-                                          notebooks, and runs them (see docs/guardrails.md)
+                                          notebooks, clears them, runs them without saving, and writes
+                                          the demos as HTML (see docs/guardrails.md)
 
 docs/eda/index.md                       this page
 docs/eda/functions/index.md             the function catalogue: the shared rules, then one line per function
@@ -106,6 +109,8 @@ docs/eda/guide/index.md                 the reading guide: what it is for, the f
                                           then one line per function
 docs/eda/guide/<topic>.md               one page per topic module: how to read each function's result
 ```
+
+The notebooks are committed without outputs. To see a demo with its outputs, run `uv run python scripts/nb.py run --html` and open `notebooks/eda/html/pandas_demo.html` or `polars_demo.html` (see [the guardrails page](../guardrails.md#when-notebooks-are-run)).
 
 Each notebook has one section per topic module, in the order above, then a last section, "Quick models", from the modelling package (see below). The settings cell holds `text_columns`, `key_columns` and `date_column`, each None in all four notebooks, so the guess is used, and `downcast = True`; the polars notebooks' settings cell also sets `max_rows = 100_000` and passes it to each of the five functions that sample (a single call can still be given its own `max_rows`). After the PII screen, the overview section runs `guess_column_kinds` on the screened data, `data_df`; then one cell fills each of the three settings still None from the guess, and prints what is used and whether it was guessed or named. A list, even an empty one, is used exactly as given. Each guessed key is checked by `duplicate_keys` on its own, and a named key as named; with no key the cell prints one line and skips. The first guessed date column, in column order, is used for the dates section, and any others are printed; with no date column the dates cell of the blank notebooks skips itself. In the demos the guess gives `support_note`, `customer_id` and `signup_date`. Then `no_text_df` is the data without the text columns, passed through `downcast` when the `downcast` setting is True (the text columns are dropped first, so they stay strings for the text section), and every section but the text section runs on it, so a text column is not summarised or plotted as a categorical column.
 

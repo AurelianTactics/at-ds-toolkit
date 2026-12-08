@@ -24,6 +24,9 @@ The guardrails page lists the guardrail commands, the CI workflow runs all of
 them, and the pre-commit hook runs all of them but the test suite. The page
 also lists every command the hook runs, the notebook check among them. The
 workflow and the hook are read as text, never run.
+
+No page names a command the notebook script no longer has, such as
+``run --check``.
 """
 
 import re
@@ -85,6 +88,17 @@ LINKED_PAGES = [
     DOCS_DIR / "index.md",
     GUARDRAILS_PAGE,
     *[page for area in AREAS for page in sorted((DOCS_DIR / area).rglob("*.md"))],
+]
+
+
+# The notebook script's commands that are gone, and the pages that might still
+# name them: every Markdown page of the repo root and of the docs, and the
+# script itself, whose docstring lists its commands.
+GONE_COMMANDS = ["run --check"]
+PAGES_THAT_NAME_COMMANDS = [
+    *sorted(DOCS_DIR.parent.glob("*.md")),
+    *sorted(DOCS_DIR.rglob("*.md")),
+    DOCS_DIR.parent / "scripts" / "nb.py",
 ]
 
 
@@ -293,6 +307,17 @@ def test_pre_commit_hook_runs_the_guardrail_commands_but_the_test_suite():
     guardrails_the_hook_runs = [command for command in hook_commands() if command in guardrail_commands()]
 
     assert guardrails_the_hook_runs == from_the_page, "the hook and the guardrails page name different guardrails"
+
+
+@pytest.mark.parametrize(
+    "page",
+    PAGES_THAT_NAME_COMMANDS,
+    ids=[page.relative_to(DOCS_DIR.parent).as_posix() for page in PAGES_THAT_NAME_COMMANDS],
+)
+def test_no_page_names_a_notebook_script_command_that_is_gone(page):
+    gone = [command for command in GONE_COMMANDS if command in page.read_text(encoding="utf-8")]
+
+    assert gone == [], f"{page.name}: names commands the notebook script no longer has"
 
 
 def test_guardrails_page_lists_the_commands_the_pre_commit_hook_runs():
