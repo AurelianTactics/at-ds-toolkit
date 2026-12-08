@@ -1,6 +1,12 @@
 """Hand-built test data, one module per topic, with expected values worked out by hand.
 
-conftest.py turns each dataset into a pandas and a polars fixture.
+Each test builds the frames it uses from a topic's module, never through a
+fixture. A plain frame is built in the test from a dict of the module
+(``pd.DataFrame(LEAKAGE)``). A frame that takes more, such as a dtype set by
+hand, is a named function of the module that takes the library name,
+"pandas" or "polars", and returns the frame (``constant_dates("polars")``).
+A parity test parametrizes over the dict or the function and builds both
+frames with ``frame`` below.
 """
 
 import pandas as pd

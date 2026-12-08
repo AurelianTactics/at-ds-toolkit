@@ -1,10 +1,9 @@
-"""Shared fixtures for the tests.
+"""Shared fixtures for the tests: only what does something for many topics.
 
-The hand-built data lives in tests/data, one module per topic, with the
-expected values worked out by hand beside it. Each dataset becomes a pandas
-fixture (``*_pd``) and a polars fixture (``*_pl``) built from the same data,
-so the hand-worked expectations apply to both. The modelling package is
-pandas only (ADR 0001), so its datasets have a pandas fixture only.
+That is closing figures, recording the figures shown, printing tables whole,
+and reading the demo data as the demo notebooks do. The hand-built data
+lives in tests/data, one module per topic, and each test builds its frames
+from it there (see tests/data/__init__.py); nothing for it is added here.
 """
 
 from pathlib import Path
@@ -81,7 +80,7 @@ def every_column_printed():
         yield
 
 
-# --- target ------------------------------------------------------------------
+# --- demo data ---------------------------------------------------------------
 
 
 @pytest.fixture
