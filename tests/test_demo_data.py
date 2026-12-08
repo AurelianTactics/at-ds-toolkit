@@ -65,9 +65,18 @@ def test_demo_data_has_exactly_5000_rows(churn_pd, churn_pl):
 
 def test_demo_data_has_every_listed_column(churn_pd):
     listed = [
-        "full_name", "email", "phone", "dob", "contact",  # fake PII
-        "income", "tenure_months",  # skewed numbers
-        "job_title", "plan", "autopay", "signup_date", "churned",
+        "full_name",
+        "email",
+        "phone",
+        "dob",
+        "contact",  # fake PII
+        "income",
+        "tenure_months",  # skewed numbers
+        "job_title",
+        "plan",
+        "autopay",
+        "signup_date",
+        "churned",
     ]
 
     assert set(listed) <= set(churn_pd.columns)
@@ -76,13 +85,19 @@ def test_demo_data_has_every_listed_column(churn_pd):
 def test_the_columns_added_later_come_last_in_the_order_they_were_added(churn_pd, churn_pl):
     # Three from the second generator, then those EDA v5 added from the third.
     added = [
-        "customer_id", "referral_source", "support_note",
-        "exit_survey_score", "device_os", "app_version", "tenure_years",
-        "channel", "offer",
+        "customer_id",
+        "referral_source",
+        "support_note",
+        "exit_survey_score",
+        "device_os",
+        "app_version",
+        "tenure_years",
+        "channel",
+        "offer",
     ]
 
-    assert list(churn_pd.columns[-len(added):]) == added
-    assert churn_pl.columns[-len(added):] == added
+    assert list(churn_pd.columns[-len(added) :]) == added
+    assert churn_pl.columns[-len(added) :] == added
 
 
 def test_income_uses_minus_999_as_a_sentinel(churn_pd, churn_pl):

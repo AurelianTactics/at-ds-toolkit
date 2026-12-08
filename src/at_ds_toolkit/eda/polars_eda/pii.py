@@ -8,8 +8,20 @@ from ._helpers import _check_columns_exist
 
 # A column name that contains one of these words (case ignored) looks like PII.
 PII_WORDS = [
-    "name", "email", "phone", "mobile", "ssn", "social", "dob", "birth",
-    "address", "street", "zip", "postal", "passport", "license",
+    "name",
+    "email",
+    "phone",
+    "mobile",
+    "ssn",
+    "social",
+    "dob",
+    "birth",
+    "address",
+    "street",
+    "zip",
+    "postal",
+    "passport",
+    "license",
 ]
 
 # A text value looks like PII when it fully matches one of these:

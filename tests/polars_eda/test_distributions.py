@@ -23,7 +23,10 @@ def test_plot_numeric_distributions_shows_one_figure_per_numeric_column(numbers_
 
     assert result is None
     assert [figure["titles"] for figure in shown_figures] == [
-        ["visits"], ["price"], ["constant"], ["unrecorded (all missing)"]
+        ["visits"],
+        ["price"],
+        ["constant"],
+        ["unrecorded (all missing)"],
     ]
     assert plt.get_fignums() == []
 
@@ -34,7 +37,8 @@ def test_plot_numeric_distributions_samples_a_frame_larger_than_max_rows(shown_f
     polars_eda.plot_numeric_distributions(df, max_rows=100)
 
     assert [figure["titles"] for figure in shown_figures] == [
-        ["x (sample of 100 of 1,000 rows)"], ["y (sample of 100 of 1,000 rows)"]
+        ["x (sample of 100 of 1,000 rows)"],
+        ["y (sample of 100 of 1,000 rows)"],
     ]
     assert [sum(height for _, _, height in histogram(figure)) for figure in shown_figures] == [100, 100]
 
@@ -86,9 +90,7 @@ def test_plot_numeric_distributions_names_a_column_that_is_not_numeric(numbers_p
         polars_eda.plot_numeric_distributions(numbers_pl, columns=["city"])
 
 
-def test_plot_numeric_distributions_with_no_numeric_columns_prints_and_draws_nothing(
-    numbers_pl, capsys, shown_figures
-):
+def test_plot_numeric_distributions_with_no_numeric_columns_prints_and_draws_nothing(numbers_pl, capsys, shown_figures):
     polars_eda.plot_numeric_distributions(numbers_pl.select("member", "joined", "city"))
 
     assert capsys.readouterr().out.strip() == "No numeric columns to plot."
@@ -96,9 +98,7 @@ def test_plot_numeric_distributions_with_no_numeric_columns_prints_and_draws_not
     assert shown_figures == []
 
 
-def test_plot_numeric_distributions_with_no_rows_prints_and_draws_nothing(
-    numbers_pl, capsys, shown_figures
-):
+def test_plot_numeric_distributions_with_no_rows_prints_and_draws_nothing(numbers_pl, capsys, shown_figures):
     polars_eda.plot_numeric_distributions(numbers_pl.head(0))
 
     assert capsys.readouterr().out.strip() == "No rows to plot."
@@ -106,27 +106,27 @@ def test_plot_numeric_distributions_with_no_rows_prints_and_draws_nothing(
     assert shown_figures == []
 
 
-def test_plot_categorical_distributions_shows_one_figure_per_categorical_column(
-    passengers_pl, shown_figures
-):
+def test_plot_categorical_distributions_shows_one_figure_per_categorical_column(passengers_pl, shown_figures):
     result = polars_eda.plot_categorical_distributions(passengers_pl)
 
     assert result is None
     assert [figure["titles"] for figure in shown_figures] == [
-        ["sex"], ["alone"], ["deck"], ["ticket"], ["country"], ["cabin (all missing)"], ["klass"]
+        ["sex"],
+        ["alone"],
+        ["deck"],
+        ["ticket"],
+        ["country"],
+        ["cabin (all missing)"],
+        ["klass"],
     ]
     assert plt.get_fignums() == []
 
 
-def test_plot_categorical_distributions_grows_a_figure_with_its_number_of_bars(
-    passengers_pl, shown_figures
-):
+def test_plot_categorical_distributions_grows_a_figure_with_its_number_of_bars(passengers_pl, shown_figures):
     polars_eda.plot_categorical_distributions(passengers_pl, columns=["deck", "ticket", "cabin"])
 
     # 8 inches wide; max(3, 0.35 x bars) tall: deck 3 bars, ticket 10, cabin none.
-    assert [figure["size"] for figure in shown_figures] == [
-        (8.0, 3.0), (8.0, pytest.approx(3.5)), (8.0, 3.0)
-    ]
+    assert [figure["size"] for figure in shown_figures] == [(8.0, 3.0), (8.0, pytest.approx(3.5)), (8.0, 3.0)]
 
 
 def test_plot_categorical_distributions_cuts_labels_over_30_characters(jobs_pl, shown_figures):
@@ -140,26 +140,20 @@ def test_plot_categorical_distributions_cuts_labels_over_30_characters(jobs_pl, 
     ]
 
 
-def test_plot_categorical_distributions_counts_non_missing_values_most_frequent_first(
-    passengers_pl, shown_figures
-):
+def test_plot_categorical_distributions_counts_non_missing_values_most_frequent_first(passengers_pl, shown_figures):
     polars_eda.plot_categorical_distributions(passengers_pl, columns=["deck"])
 
     assert bars(shown_figures[0]) == [("B", 4), ("C", 2), ("E", 1)]
 
 
-def test_plot_categorical_distributions_cuts_a_high_cardinality_column_to_top_n(
-    passengers_pl, shown_figures
-):
+def test_plot_categorical_distributions_cuts_a_high_cardinality_column_to_top_n(passengers_pl, shown_figures):
     polars_eda.plot_categorical_distributions(passengers_pl, columns=["ticket"], top_n=3)
 
     # Ten tickets seen once each: the tie goes to the three that sort first.
     assert bars(shown_figures[0]) == [("A1", 1), ("A10", 1), ("A2", 1)]
 
 
-def test_plot_categorical_distributions_draws_boolean_and_category_columns(
-    passengers_pl, shown_figures
-):
+def test_plot_categorical_distributions_draws_boolean_and_category_columns(passengers_pl, shown_figures):
     polars_eda.plot_categorical_distributions(passengers_pl, columns=["alone", "klass"])
 
     alone, klass = shown_figures
@@ -167,9 +161,7 @@ def test_plot_categorical_distributions_draws_boolean_and_category_columns(
     assert bars(klass) == [("Third", 5), ("First", 3), ("Second", 2)]
 
 
-def test_plot_categorical_distributions_tie_ignores_the_declared_category_order(
-    shirts_pl, shown_figures
-):
+def test_plot_categorical_distributions_tie_ignores_the_declared_category_order(shirts_pl, shown_figures):
     polars_eda.plot_categorical_distributions(shirts_pl, top_n=1)
 
     assert bars(shown_figures[0]) == [("large", 3)]
@@ -211,9 +203,7 @@ def test_plot_categorical_distributions_with_no_categorical_columns_prints_and_d
     assert shown_figures == []
 
 
-def test_plot_categorical_distributions_with_no_rows_prints_and_draws_nothing(
-    passengers_pl, capsys, shown_figures
-):
+def test_plot_categorical_distributions_with_no_rows_prints_and_draws_nothing(passengers_pl, capsys, shown_figures):
     polars_eda.plot_categorical_distributions(passengers_pl.head(0))
 
     assert capsys.readouterr().out.strip() == "No rows to plot."

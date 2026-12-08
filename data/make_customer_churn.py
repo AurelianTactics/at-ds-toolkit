@@ -69,14 +69,63 @@ N_UNIQUE_ROWS = 4990
 N_DUPLICATE_ROWS = 10
 
 FIRST_NAMES = [
-    "Ada", "Ben", "Carla", "Dev", "Elena", "Femi", "Grace", "Hiro", "Ines", "Jamal",
-    "Kofi", "Lena", "Marco", "Nadia", "Omar", "Priya", "Quinn", "Rosa", "Sam", "Tara",
-    "Uma", "Victor", "Wen", "Ximena", "Yusuf", "Zoe", "Aaron", "Bea", "Chen", "Dana",
+    "Ada",
+    "Ben",
+    "Carla",
+    "Dev",
+    "Elena",
+    "Femi",
+    "Grace",
+    "Hiro",
+    "Ines",
+    "Jamal",
+    "Kofi",
+    "Lena",
+    "Marco",
+    "Nadia",
+    "Omar",
+    "Priya",
+    "Quinn",
+    "Rosa",
+    "Sam",
+    "Tara",
+    "Uma",
+    "Victor",
+    "Wen",
+    "Ximena",
+    "Yusuf",
+    "Zoe",
+    "Aaron",
+    "Bea",
+    "Chen",
+    "Dana",
 ]
 LAST_NAMES = [
-    "Abbott", "Banerjee", "Castillo", "Dubois", "Eriksen", "Fischer", "Gonzalez", "Haddad",
-    "Ivanova", "Jensen", "Kowalski", "Larsen", "Moreau", "Nakamura", "Okafor", "Petrov",
-    "Quintero", "Rossi", "Silva", "Tanaka", "Underwood", "Varga", "Weber", "Yilmaz", "Zhang",
+    "Abbott",
+    "Banerjee",
+    "Castillo",
+    "Dubois",
+    "Eriksen",
+    "Fischer",
+    "Gonzalez",
+    "Haddad",
+    "Ivanova",
+    "Jensen",
+    "Kowalski",
+    "Larsen",
+    "Moreau",
+    "Nakamura",
+    "Okafor",
+    "Petrov",
+    "Quintero",
+    "Rossi",
+    "Silva",
+    "Tanaka",
+    "Underwood",
+    "Varga",
+    "Weber",
+    "Yilmaz",
+    "Zhang",
 ]
 EMAIL_DOMAINS = ["example.com", "example.org", "example.net"]
 CONTACT_WORDS = ["sunny", "otter", "maple", "comet", "river", "pixel", "cedar", "ember", "nova", "quartz"]
@@ -84,9 +133,18 @@ AREA_CODES = ["212", "312", "415", "512", "617", "702", "808", "917"]
 
 SENIORITIES = ["", "Junior ", "Senior ", "Lead ", "Principal ", "Associate "]
 FIELDS = [
-    "Customer Success", "Data Engineering", "Regional Sales", "Supply Chain", "Human Resources",
-    "Financial Planning and Analysis", "Clinical Research", "Marketing Operations",
-    "Software Development", "Facilities", "Legal and Compliance", "Product Design",
+    "Customer Success",
+    "Data Engineering",
+    "Regional Sales",
+    "Supply Chain",
+    "Human Resources",
+    "Financial Planning and Analysis",
+    "Clinical Research",
+    "Marketing Operations",
+    "Software Development",
+    "Facilities",
+    "Legal and Compliance",
+    "Product Design",
 ]
 ROLES = ["Manager", "Specialist", "Coordinator", "Analyst", "Director"]
 REGIONS = ["", "", "", ", North America Region", ", Europe, Middle East and Africa"]
@@ -218,12 +276,7 @@ def incomes(rng: np.random.Generator, n: int) -> list[int | None]:
 
 def churned(rng: np.random.Generator, tenure: np.ndarray, plans: list[str], autopay: np.ndarray) -> list[int]:
     """Draw the 0/1 target: churn is likelier for new customers, the basic plan and no autopay."""
-    logit = (
-        -0.6
-        - 0.04 * tenure
-        + 0.8 * np.array([plan == "basic" for plan in plans])
-        - 0.7 * autopay
-    )
+    logit = -0.6 - 0.04 * tenure + 0.8 * np.array([plan == "basic" for plan in plans]) - 0.7 * autopay
     chance = 1 / (1 + np.exp(-logit))
     return [int(value) for value in rng.random(len(tenure)) < chance]
 

@@ -95,9 +95,7 @@ def plot_counts_over_time(
     return table
 
 
-def plot_target_rate_over_time(
-    df: pl.DataFrame, target: str, column: str, period: str = "month"
-) -> pd.DataFrame:
+def plot_target_rate_over_time(df: pl.DataFrame, target: str, column: str, period: str = "month") -> pd.DataFrame:
     """Draw the target rate and the rows in each period of a date column, and return the table behind it as a pandas DataFrame.
 
     Shows whether the target rate moves with the calendar. ``target`` must
@@ -200,8 +198,7 @@ def _check_date_column(df: pl.DataFrame, column: str) -> None:
     dtype = df.schema[column]
     if not (dtype == pl.Date or dtype == pl.Datetime):
         raise ValueError(
-            f"Column {column!r} is not a date column; parse it into dates first, "
-            "such as with str.to_date."
+            f"Column {column!r} is not a date column; parse it into dates first, such as with str.to_date."
         )
 
 

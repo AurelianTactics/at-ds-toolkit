@@ -45,8 +45,8 @@ def findings(
 ) -> pd.DataFrame:
     """Display and return the findings of a dataset: one row per finding, for the owner to look at first.
 
-    Each check is a fixed rule. Its rows come in the order of the checks
-    below, then in column order:
+    Each data check is a fixed rule. Its rows come in the order of the data
+    checks below, then in column order:
 
     - ``possible leakage`` (with a target only): a feature's ``auc`` is
       ``leakage_auc`` or more, or 1 - ``leakage_auc`` or less, or its
@@ -94,17 +94,18 @@ def findings(
       of the pair; the detail names the second and gives the correlation
       and the rows where both are missing.
 
-    The table is long, with a plain 0..n index: ``column``, ``check`` and
-    ``detail``, the numbers behind the finding (the value, its rows, its
-    percent of all rows), with numbers rounded to 3 decimals and percents to
-    1. An integer column with missing values is read as floats, as pandas
-    stores it, so that the text is the same as the pandas module's.
+    The table is long, with a plain 0..n index: ``column``, ``check`` (the
+    data check that found it) and ``detail``, the numbers behind the finding
+    (the value, its rows, its percent of all rows), with numbers rounded to
+    3 decimals and percents to 1. An integer column with missing values is
+    read as floats, as pandas stores it, so that the text is the same as
+    the pandas module's.
 
     ``target`` follows the rules of target_rate_table: a binary 0/1 or
     True/False column (anything else raises its ValueError), rows with a
-    missing target left out of the target checks, and the target never
-    reported as a feature. With no target, the two target checks are
-    skipped and one printed line says so.
+    missing target left out of the two data checks on the target, and the
+    target never reported as a feature. With no target, those two data
+    checks are skipped and one printed line says so.
 
     Displays the table whole, every detail uncut, or prints ``No findings.``
     when it is empty; returns it either way, as a pandas DataFrame. df
@@ -115,7 +116,7 @@ def findings(
     df = _missing_values_as_in_pandas(df)
     rows = []
     if target is None:
-        print("No target given, so the possible leakage and level far from baseline checks were skipped.")
+        print("No target given, so the possible leakage and level far from baseline data checks were skipped.")
     else:
         _check_target(df, target)
         known = _rows_with_known_target(df, target)
@@ -191,8 +192,8 @@ def _levels_far_from_baseline(
     min_level_rows rows or more and its target rate is level_ratio times
     the baseline or more, or the baseline divided by level_ratio or less.
     The detail names the far level farthest from the baseline, as a ratio
-    in the same terms as the rule (its rate over the baseline, or the
-    baseline over its rate, whichever is larger, so a rate of 0 is the
+    in the same terms as the data check (its rate over the baseline, or
+    the baseline over its rate, whichever is larger, so a rate of 0 is the
     farthest of all; the first in level order on a tie), and says how many
     more levels are far. A target with a single class, or no rows, has no
     far level: every rate is the baseline.
@@ -386,8 +387,7 @@ def _missing_together(df: pl.DataFrame, min_missing_together: float) -> list[tup
     for column_a, column_b, correlation, n_both in _missing_pairs(df).itertuples(index=False):
         if correlation >= min_missing_together:
             detail = (
-                f"correlation {_value_text(correlation)} with {column_b!r}, "
-                f"both missing {_rows_text(n_both, len(df))}"
+                f"correlation {_value_text(correlation)} with {column_b!r}, both missing {_rows_text(n_both, len(df))}"
             )
             rows.append((column_a, "missing together", detail))
     return rows

@@ -21,11 +21,11 @@ def with_pandas_lines(table):
 
 
 def test_with_pandas_lines_rewrites_the_polars_line():
-    polars_detail = "3 distinct values; ...: df = df.with_columns(pl.col(\"rating\").cast(pl.String))"
+    polars_detail = '3 distinct values; ...: df = df.with_columns(pl.col("rating").cast(pl.String))'
     table = pd.DataFrame({"detail": [polars_detail]}, dtype="object")
 
     assert with_pandas_lines(table)["detail"][0] == (
-        "3 distinct values; ...: df[\"rating\"] = df[\"rating\"].astype(\"category\")"
+        '3 distinct values; ...: df["rating"] = df["rating"].astype("category")'
     )
 
 

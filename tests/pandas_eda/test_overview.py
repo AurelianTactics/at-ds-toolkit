@@ -8,8 +8,14 @@ import pandas as pd
 import pytest
 
 from at_ds_toolkit.eda import pandas_eda
-from data.overview import kinds_guessed, orders_by_customer, orders_by_customer_and_day
-from data.overview import NOT_CALLED_ON_DOWNCAST_DATA, TABLE_CALLS_ON_THE_DEMO_DATA
+
+from data.overview import (
+    NOT_CALLED_ON_DOWNCAST_DATA,
+    TABLE_CALLS_ON_THE_DEMO_DATA,
+    kinds_guessed,
+    orders_by_customer,
+    orders_by_customer_and_day,
+)
 
 
 def non_missing_count(out, column):
@@ -76,9 +82,7 @@ def test_duplicate_keys_of_one_column(orders_pd):
     pd.testing.assert_frame_equal(table, orders_by_customer())
 
 
-def test_duplicate_keys_prints_the_counts_then_displays_the_table(
-    orders_pd, every_column_printed, capsys
-):
+def test_duplicate_keys_prints_the_counts_then_displays_the_table(orders_pd, every_column_printed, capsys):
     pandas_eda.duplicate_keys(orders_pd, ["customer"])
 
     out = capsys.readouterr().out
@@ -211,9 +215,7 @@ def test_guess_column_kinds_changes_nothing_in_the_data(kinds_pd):
     pd.testing.assert_frame_equal(kinds_pd, before)
 
 
-def test_guess_column_kinds_displays_the_table_with_a_column_column(
-    kinds_pd, every_column_printed, capsys
-):
+def test_guess_column_kinds_displays_the_table_with_a_column_column(kinds_pd, every_column_printed, capsys):
     pandas_eda.guess_column_kinds(kinds_pd)
 
     out = capsys.readouterr().out
@@ -321,9 +323,7 @@ def test_downcast_on_empty_dataframe_changes_nothing(empty_pd, capsys):
     result = pandas_eda.downcast(empty_pd)
 
     pd.testing.assert_frame_equal(result, empty_pd)
-    assert capsys.readouterr().out.startswith(
-        "Downcast 0 of 5 columns: 0 integer to 32-bit, 0 string to category."
-    )
+    assert capsys.readouterr().out.startswith("Downcast 0 of 5 columns: 0 integer to 32-bit, 0 string to category.")
 
 
 # --- downcast changes no summary ---

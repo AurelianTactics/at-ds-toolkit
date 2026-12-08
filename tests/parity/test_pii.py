@@ -11,6 +11,7 @@ import polars as pl
 import pytest
 
 from at_ds_toolkit.eda import pandas_eda, polars_eda
+
 from data.pii import BOTH_REASONS, CONTACTS, LOOKALIKE_VALUES, NOTHING_TO_SUGGEST, WORDS_THEN_EMAILS
 
 CHURN_PII = ["full_name", "email", "phone", "dob", "contact"]

@@ -10,8 +10,14 @@ import pytest
 from polars.testing import assert_frame_equal
 
 from at_ds_toolkit.eda import polars_eda
-from data.overview import kinds_guessed, orders_by_customer, orders_by_customer_and_day
-from data.overview import NOT_CALLED_ON_DOWNCAST_DATA, TABLE_CALLS_ON_THE_DEMO_DATA
+
+from data.overview import (
+    NOT_CALLED_ON_DOWNCAST_DATA,
+    TABLE_CALLS_ON_THE_DEMO_DATA,
+    kinds_guessed,
+    orders_by_customer,
+    orders_by_customer_and_day,
+)
 
 
 def column_line(out, column):
@@ -92,9 +98,7 @@ def test_duplicate_keys_of_one_column_prints_the_counts_then_displays_the_table(
     assert "\n".join(lines[2:]).strip() == orders_by_customer().to_string().strip()
 
 
-def test_duplicate_keys_of_two_columns_shows_an_integer_column_with_missing_values_as_floats(
-    orders_pl, capsys
-):
+def test_duplicate_keys_of_two_columns_shows_an_integer_column_with_missing_values_as_floats(orders_pl, capsys):
     table = polars_eda.duplicate_keys(orders_pl, ["customer", "day"])
 
     pd.testing.assert_frame_equal(table, orders_by_customer_and_day())
@@ -230,9 +234,7 @@ def test_guess_column_kinds_changes_nothing_in_the_data(kinds_pl):
     assert_frame_equal(kinds_pl, before)
 
 
-def test_guess_column_kinds_displays_the_table_with_a_column_column(
-    kinds_pl, every_column_printed, capsys
-):
+def test_guess_column_kinds_displays_the_table_with_a_column_column(kinds_pl, every_column_printed, capsys):
     polars_eda.guess_column_kinds(kinds_pl)
 
     out = capsys.readouterr().out
@@ -342,9 +344,7 @@ def test_downcast_on_empty_dataframe_changes_only_the_integer_column(empty_pl, c
     # age is Int64 with no values, so every value fits; name has no strings to count.
     assert result.schema == {**empty_pl.schema, "age": pl.Int32}
     assert result.height == 0
-    assert capsys.readouterr().out.startswith(
-        "Downcast 1 of 5 columns: 1 integer to 32-bit, 0 string to category."
-    )
+    assert capsys.readouterr().out.startswith("Downcast 1 of 5 columns: 1 integer to 32-bit, 0 string to category.")
 
 
 # --- downcast changes no summary ---

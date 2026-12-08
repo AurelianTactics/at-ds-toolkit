@@ -6,7 +6,6 @@ import pytest
 
 from at_ds_toolkit.eda import pandas_eda
 
-
 # --- top_correlations ---------------------------------------------------------
 
 
@@ -74,9 +73,7 @@ def test_top_correlations_perfect_negative_pair():
 def test_top_correlations_uses_the_rows_where_both_values_are_present(gaps_pd):
     summary = pandas_eda.top_correlations(gaps_pd)
 
-    expected = correlation_table(
-        [("x", "z", -1.0), ("y", "z", -9.5 / (13 * 8.75) ** 0.5), ("x", "y", 0.6)]
-    )
+    expected = correlation_table([("x", "z", -1.0), ("y", "z", -9.5 / (13 * 8.75) ** 0.5), ("x", "y", 0.6)])
     pd.testing.assert_frame_equal(summary, expected)
 
 
@@ -116,9 +113,7 @@ def test_top_correlations_with_no_rows_is_empty(ranked_pd):
     pd.testing.assert_frame_equal(summary, correlation_table([]))
 
 
-def test_top_correlations_displays_the_table_rounded_to_3_decimals(
-    gaps_pd, gaps_display, capsys
-):
+def test_top_correlations_displays_the_table_rounded_to_3_decimals(gaps_pd, gaps_display, capsys):
     pandas_eda.top_correlations(gaps_pd)
 
     out = capsys.readouterr().out
@@ -218,18 +213,14 @@ def test_plot_correlation_heatmap_puts_columns_that_go_together_side_by_side(
     assert abs(order.index("a") - order.index("c")) == 1
 
 
-def test_plot_correlation_heatmap_without_cluster_keeps_dataset_order(
-    side_by_side_pd, shown_figures, shown_heatmap
-):
+def test_plot_correlation_heatmap_without_cluster_keeps_dataset_order(side_by_side_pd, shown_figures, shown_heatmap):
     pandas_eda.plot_correlation_heatmap(side_by_side_pd, cluster=False)
 
     order, _ = shown_heatmap(shown_figures[0])
     assert order == ["a", "zigzag", "c"]
 
 
-def test_plot_correlation_heatmap_draws_the_same_values_in_either_order(
-    side_by_side_pd, shown_figures, shown_heatmap
-):
+def test_plot_correlation_heatmap_draws_the_same_values_in_either_order(side_by_side_pd, shown_figures, shown_heatmap):
     pandas_eda.plot_correlation_heatmap(side_by_side_pd, cluster=False)
     pandas_eda.plot_correlation_heatmap(side_by_side_pd, cluster=True)
 
@@ -259,12 +250,8 @@ def test_plot_correlation_heatmap_puts_tenure_months_beside_tenure_years_in_the_
     assert abs(order.index("tenure_months") - order.index("tenure_years")) == 1
 
 
-@pytest.mark.parametrize(
-    "frame", ["empty_pd", "single_row_pd"], ids=["no rows", "one row"]
-)
-def test_plot_correlation_heatmap_with_no_rows_to_correlate_prints_a_message(
-    frame, request, capsys
-):
+@pytest.mark.parametrize("frame", ["empty_pd", "single_row_pd"], ids=["no rows", "one row"])
+def test_plot_correlation_heatmap_with_no_rows_to_correlate_prints_a_message(frame, request, capsys):
     pandas_eda.plot_correlation_heatmap(request.getfixturevalue(frame))
 
     assert len(capsys.readouterr().out.strip().splitlines()) == 1
@@ -391,9 +378,7 @@ def test_plot_association_heatmap_draws_each_pair_once_on_a_fixed_0_to_1_scale(
     assert shown_figures[0]["panels"][0].collections[0].get_clim() == (0, 1)
 
 
-def test_plot_association_heatmap_puts_columns_that_go_together_side_by_side(
-    apart_pd, shown_figures, shown_heatmap
-):
+def test_plot_association_heatmap_puts_columns_that_go_together_side_by_side(apart_pd, shown_figures, shown_heatmap):
     pandas_eda.plot_association_heatmap(apart_pd)
 
     order, _ = shown_heatmap(shown_figures[0])
@@ -401,18 +386,14 @@ def test_plot_association_heatmap_puts_columns_that_go_together_side_by_side(
     assert abs(order.index("a") - order.index("c")) == 1
 
 
-def test_plot_association_heatmap_without_cluster_keeps_dataset_order(
-    apart_pd, shown_figures, shown_heatmap
-):
+def test_plot_association_heatmap_without_cluster_keeps_dataset_order(apart_pd, shown_figures, shown_heatmap):
     pandas_eda.plot_association_heatmap(apart_pd, cluster=False)
 
     order, _ = shown_heatmap(shown_figures[0])
     assert order == ["a", "unrelated", "c"]
 
 
-def test_plot_association_heatmap_with_fewer_than_two_columns_prints_a_message(
-    shown_figures, capsys
-):
+def test_plot_association_heatmap_with_fewer_than_two_columns_prints_a_message(shown_figures, capsys):
     df = pd.DataFrame({"a": ["x", "y"], "when": pd.to_datetime(["2024-01-01", "2024-02-01"])})
 
     pandas_eda.plot_association_heatmap(df)

@@ -19,6 +19,10 @@ not that page exists. The guide's entries also have four
 parts, each starting at a line that begins with its bold label, then a link
 to the function's catalogue entry; anything after that link is the owner's
 notes and is not checked.
+
+The guardrails page lists the guardrail commands, the CI workflow runs all of
+them, and the pre-commit hook runs all of them but the test suite; the
+workflow and the hook are read as text, never run.
 """
 
 import re
@@ -64,9 +68,19 @@ TOPIC_PAGES = [
     if page.name != "index.md"
 ]
 
-# The pages whose links are checked: the documentation index and every page of each area.
+# The guardrails page lists the guardrail commands in a code block under this
+# heading; the CI workflow runs all of them, and the pre-commit hook all of
+# them but the test suite.
+GUARDRAILS_PAGE = DOCS_DIR / "guardrails.md"
+GUARDRAIL_COMMANDS_HEADING = "## The guardrail commands"
+PRE_COMMIT_HOOK = DOCS_DIR.parent / ".githooks" / "pre-commit"
+CI_WORKFLOW = DOCS_DIR.parent / ".github" / "workflows" / "ci.yml"
+
+# The pages whose links are checked: the documentation index, the guardrails
+# page and every page of each area.
 LINKED_PAGES = [
     DOCS_DIR / "index.md",
+    GUARDRAILS_PAGE,
     *[page for area in AREAS for page in sorted((DOCS_DIR / area).rglob("*.md"))],
 ]
 
@@ -147,11 +161,7 @@ def index_links(index_page: Path) -> list[tuple[str, str]]:
     A function line is a list item that starts with the function's name in
     backticks as a link, such as ``- [`screen_pii`](pii.md#screen_pii): ...``.
     """
-    return [
-        (match.group(1), match.group(2))
-        for line in page_lines(index_page)
-        if (match := INDEX_LINE.match(line))
-    ]
+    return [(match.group(1), match.group(2)) for line in page_lines(index_page) if (match := INDEX_LINE.match(line))]
 
 
 def relative_links(page: Path) -> list[str]:
@@ -160,15 +170,40 @@ def relative_links(page: Path) -> list[str]:
     Links to the web (``http:``, ``https:``, ``mailto:``) and links within the
     page (``#...``) are left out.
     """
-    links = [
-        match.group(1)
-        for line in page_lines(page)
-        for match in MARKDOWN_LINK.finditer(line)
-    ]
+    links = [match.group(1) for line in page_lines(page) for match in MARKDOWN_LINK.finditer(line)]
+    return [link.split("#")[0] for link in links if not link.startswith(("http:", "https:", "mailto:", "#"))]
+
+
+def guardrail_commands() -> list[str]:
+    """The commands in the code block of the guardrails page's section that lists them, in page order."""
+    commands = []
+    in_section = False
+    in_code_block = False
+    for line in GUARDRAILS_PAGE.read_text(encoding="utf-8").splitlines():
+        if line.startswith("```"):
+            in_code_block = not in_code_block
+        elif in_code_block and in_section and line.strip():
+            commands.append(line.strip())
+        elif not in_code_block and line.startswith("## "):
+            in_section = line == GUARDRAIL_COMMANDS_HEADING
+    return commands
+
+
+def hook_commands() -> list[str]:
+    """The commands the pre-commit hook runs, in order: its lines that start with ``uv run``, up to any ``||``."""
     return [
-        link.split("#")[0]
-        for link in links
-        if not link.startswith(("http:", "https:", "mailto:", "#"))
+        line.split("||")[0].strip()
+        for line in PRE_COMMIT_HOOK.read_text(encoding="utf-8").splitlines()
+        if line.startswith("uv run ")
+    ]
+
+
+def workflow_commands() -> list[str]:
+    """The commands the CI workflow's steps run with ``uv run``, in order: its ``run: uv run ...`` lines."""
+    return [
+        line.strip().removeprefix("run:").strip()
+        for line in CI_WORKFLOW.read_text(encoding="utf-8").splitlines()
+        if line.strip().startswith("run: uv run ")
     ]
 
 
@@ -188,9 +223,7 @@ def test_public_function_has_one_entry_on_its_topic_page(page_set, area, functio
 )
 def test_every_entry_on_a_topic_page_is_a_public_function_of_that_topic_module(area, page):
     stray = [
-        name
-        for name in entry_names(page)
-        if name not in AREAS[area].__all__ or topic_module(area, name) != page.stem
+        name for name in entry_names(page) if name not in AREAS[area].__all__ or topic_module(area, name) != page.stem
     ]
 
     assert stray == [], f"{page.name}: entries for functions not in topic module {page.stem}"
@@ -236,10 +269,18 @@ def test_guide_entry_read_more_holds_a_link_or_no_further_reading(area, function
     )
 
 
-@pytest.mark.parametrize(
-    "page", LINKED_PAGES, ids=[page.relative_to(DOCS_DIR).as_posix() for page in LINKED_PAGES]
-)
+@pytest.mark.parametrize("page", LINKED_PAGES, ids=[page.relative_to(DOCS_DIR).as_posix() for page in LINKED_PAGES])
 def test_relative_links_point_at_files_that_exist(page):
     broken = [link for link in relative_links(page) if not (page.parent / link).exists()]
 
     assert broken == [], f"{page.name}: links to files that do not exist"
+
+
+def test_ci_workflow_runs_the_guardrail_commands():
+    assert workflow_commands() == guardrail_commands(), "the workflow and the guardrails page name different commands"
+
+
+def test_pre_commit_hook_runs_the_guardrail_commands_but_the_test_suite():
+    from_the_page = [command for command in guardrail_commands() if not command.startswith("uv run pytest")]
+
+    assert hook_commands() == from_the_page, "the pre-commit hook and the guardrails page name different commands"

@@ -16,8 +16,7 @@ from at_ds_toolkit.eda import pandas_eda, polars_eda
 def pandas_overview_facts(out):
     """Read rows, columns, duplicate rows and non-missing counts from the pandas overview."""
     non_missing = {
-        name: int(count)
-        for name, count in re.findall(r"^\s*\d+\s+(\S+)\s+(\d+) non-null", out, re.MULTILINE)
+        name: int(count) for name, count in re.findall(r"^\s*\d+\s+(\S+)\s+(\d+) non-null", out, re.MULTILINE)
     }
     return {
         "rows": int(re.search(r"(\d+) entries", out).group(1)),
@@ -30,10 +29,7 @@ def pandas_overview_facts(out):
 def polars_overview_facts(out, column_names):
     """Read rows, columns, duplicate rows and non-missing counts from the polars overview."""
     # Each column's line is its name, its dtype (which may hold spaces), then the count.
-    non_missing = {
-        name: int(re.search(rf"^{name}\s.*\s(\d+)$", out, re.MULTILINE).group(1))
-        for name in column_names
-    }
+    non_missing = {name: int(re.search(rf"^{name}\s.*\s(\d+)$", out, re.MULTILINE).group(1)) for name in column_names}
     return {
         "rows": int(re.search(r"Rows: (\d+)", out).group(1)),
         "columns": int(re.search(r"Columns: (\d+)", out).group(1)),
@@ -160,6 +156,4 @@ def test_downcast_parity_same_values_and_same_missing_rows(frame, options, reque
 
     assert actual.columns == list(expected.columns)
     for name in actual.columns:
-        assert polars_missing_rows_and_values(actual[name]) == pandas_missing_rows_and_values(
-            expected[name]
-        ), name
+        assert polars_missing_rows_and_values(actual[name]) == pandas_missing_rows_and_values(expected[name]), name

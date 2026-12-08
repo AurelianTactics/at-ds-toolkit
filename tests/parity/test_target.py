@@ -133,13 +133,9 @@ def test_target_rate_table_parity_with_a_true_false_target_that_has_missing_valu
     ],
 )
 def test_target_rate_by_segment_parity(frame, target, segment, options, request):
-    expected = pandas_eda.target_rate_by_segment(
-        request.getfixturevalue(f"{frame}_pd"), target, segment, **options
-    )
+    expected = pandas_eda.target_rate_by_segment(request.getfixturevalue(f"{frame}_pd"), target, segment, **options)
 
-    table = polars_eda.target_rate_by_segment(
-        request.getfixturevalue(f"{frame}_pl"), target, segment, **options
-    )
+    table = polars_eda.target_rate_by_segment(request.getfixturevalue(f"{frame}_pl"), target, segment, **options)
 
     pd.testing.assert_frame_equal(table, expected)
 
@@ -159,9 +155,7 @@ def test_target_rate_by_segment_parity_on_random_numbers(seed, random_numbers):
     data = random_numbers(seed)
     n_segments = seed + 1
 
-    expected = pandas_eda.target_rate_by_segment(
-        pd.DataFrame(data), "y", "skewed", n_segments=n_segments
-    )
+    expected = pandas_eda.target_rate_by_segment(pd.DataFrame(data), "y", "skewed", n_segments=n_segments)
 
     table = polars_eda.target_rate_by_segment(pl.DataFrame(data), "y", "skewed", n_segments=n_segments)
 
@@ -181,15 +175,11 @@ def test_target_rate_by_segment_parity_on_random_numbers(seed, random_numbers):
 )
 def test_plot_target_rate_by_segment_parity(frame, target, segment, options, request, shown_figures):
     # The same figures: titles, levels (rows) and segments (columns), in order.
-    pandas_eda.plot_target_rate_by_segment(
-        request.getfixturevalue(f"{frame}_pd"), target, segment, **options
-    )
+    pandas_eda.plot_target_rate_by_segment(request.getfixturevalue(f"{frame}_pd"), target, segment, **options)
     expected = [(f["titles"], f["xticklabels"], f["yticklabels"]) for f in shown_figures]
     shown_figures.clear()
 
-    polars_eda.plot_target_rate_by_segment(
-        request.getfixturevalue(f"{frame}_pl"), target, segment, **options
-    )
+    polars_eda.plot_target_rate_by_segment(request.getfixturevalue(f"{frame}_pl"), target, segment, **options)
 
     assert [(f["titles"], f["xticklabels"], f["yticklabels"]) for f in shown_figures] == expected
     assert len(expected) > 0

@@ -52,9 +52,7 @@ def orders_by_customer_and_day():
     and (c5, 1) once. So 6 rows share a key, in 3 duplicate keys, all tied
     at 2 rows: c1, c2, c3 by text. day is stored as floats.
     """
-    return pd.DataFrame(
-        {"customer": ["c1", "c2", "c3"], "day": [1.0, 2.0, 2.0], "n_rows": [2, 2, 2]}
-    )
+    return pd.DataFrame({"customer": ["c1", "c2", "c3"], "day": [1.0, 2.0, 2.0], "n_rows": [2, 2, 2]})
 
 
 # A numeric key whose order as text differs from its order as numbers:

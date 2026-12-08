@@ -1,0 +1,67 @@
+# Guardrails
+
+A guardrail is an automated test or tool run that code must pass before it is merged (see [`GLOSSARY.md`](../GLOSSARY.md)). This page lists them and says how to run them.
+
+## The guardrail commands
+
+Run all three from the repo root before you report work done:
+
+```bash
+uv run ruff check
+uv run ruff format --check
+uv run pytest -n auto
+```
+
+- `uv run ruff check`: the linter, with ruff's default rules.
+- `uv run ruff format --check`: the formatter in check mode. It lists the files it would reformat and changes none. To format them, run `uv run ruff format`.
+- `uv run pytest -n auto`: the full test suite, on all cores (pytest-xdist). A warning fails it; a warning that a pinned package makes unavoidable has one commented ignore line in [`pyproject.toml`](../pyproject.toml).
+
+Serial is the default: `uv run pytest tests/pandas_eda/test_overview.py` runs one test file without starting a worker per core, which is faster for one file. The suite passes serially too, with the same number of tests.
+
+`uv run` runs the ruff pinned in the dev group of [`pyproject.toml`](../pyproject.toml), never another ruff installed on the machine. Its settings are there too: a line length of 120, and the notebooks left out of the linter and the formatter, so that a notebook with saved outputs is never rewritten.
+
+## The pre-commit hook
+
+The pre-commit hook, [`.githooks/pre-commit`](../.githooks/pre-commit), runs the linter and the formatter in check mode on the whole repo before each commit. It refuses the commit when either fails. It changes no file and does not run the tests.
+
+Switch it on once after cloning, from the repo root:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+Worktrees share the setting, so a worktree made from a clone that has it switched on is covered too.
+
+## CI
+
+The CI workflow, [`.github/workflows/ci.yml`](../.github/workflows/ci.yml), runs on every pull request and on every push to `main`. It runs on Linux, with the Python pinned in [`pyproject.toml`](../pyproject.toml) and the dependencies locked in `uv.lock`, and runs the three guardrail commands above. It does not execute notebooks.
+
+`main` requires its `guardrails` check to pass before a pull request can be merged: the Merge button is greyed out while CI is red or still running. No reviewer is required, and the owner can still push to `main` directly; CI runs on that push too.
+
+A docs test fails if this page, the workflow and the pre-commit hook name different commands.
+
+## When notebooks are run
+
+The four EDA notebooks in `notebooks/eda/` are run with the notebook script, [`scripts/nb.py`](../scripts/nb.py), which runs them in the project's own kernel and prints the time each notebook took:
+
+```bash
+uv run python scripts/nb.py run --check   # run the two demo notebooks, save nothing, print the cells that raised
+uv run python scripts/nb.py run           # run the two demo notebooks in place and save their outputs
+uv run python scripts/nb.py run --blank   # run copies of the two blank notebooks on the demo data, save nothing
+```
+
+- **A ticket that adds or changes a function** runs `run --check` and reports done only when no cell raised. It does not save outputs.
+- **Saved outputs are refreshed once per spec**, by its finishing ticket, with `run`.
+- **The blank notebooks are run only by a ticket that changes the notebooks' structure**: the settings cell or the skip logic. `run --blank` runs each one twice, with the demo's target and with no target, from a copy whose settings cell reads the demo data as the demo notebook does and names the demo's segment. Nothing is ever saved into a blank notebook.
+
+There is no faster run, such as one on a sample of rows. The printed times show when one is needed.
+
+The script also shows a notebook as text and adds a cell to notebooks; its docstring lists every command and option:
+
+```bash
+uv run python scripts/nb.py show notebooks/eda/pandas_demo.ipynb --section "Overview"
+uv run python scripts/nb.py add-cell notebooks/eda/pandas_demo.ipynb notebooks/eda/pandas_blank.ipynb \
+    --after cross-table-code --id new-function-code --kind code --source "eda.new_function(no_text_df)"
+```
+
+`show` prints each cell's position, id, kind and source, and a code cell's text outputs, with an image as `[image]`; `--section` limits it to the section under that heading. It reads any notebook file, such as a copy taken from another branch. `add-cell` inserts one cell after the named cell id in each notebook named, and the new cell is the only change git sees. The cells added since the notebooks were first written have the same id in all four, so one command adds a cell to several of them; where the ids differ, run it once per notebook.

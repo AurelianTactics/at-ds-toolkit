@@ -4,15 +4,13 @@ import pandas as pd
 import pytest
 
 from at_ds_toolkit.eda import pandas_eda
-from data.findings import TARGET_CHECKS_SKIPPED
 
+from data.findings import TARGET_CHECKS_SKIPPED
 
 # --- possible leakage --------------------------------------------------------
 
 
-def test_findings_names_a_feature_whose_auc_or_cramers_v_is_too_good_possible_leakage(
-    leakage_pd, leakage_found
-):
+def test_findings_names_a_feature_whose_auc_or_cramers_v_is_too_good_possible_leakage(leakage_pd, leakage_found):
     table = pandas_eda.findings(leakage_pd, "churned")
 
     pd.testing.assert_frame_equal(table, leakage_found)
@@ -120,9 +118,7 @@ def test_findings_with_a_target_does_not_change_the_data(far_levels_pd):
 # --- constant ----------------------------------------------------------------
 
 
-def test_findings_names_a_column_with_a_single_distinct_non_missing_value_constant(
-    constant_pd, constant_found
-):
+def test_findings_names_a_column_with_a_single_distinct_non_missing_value_constant(constant_pd, constant_found):
     table = pandas_eda.findings(constant_pd)
 
     pd.testing.assert_frame_equal(table, constant_found)
@@ -276,9 +272,7 @@ def test_findings_min_missing_together_moves_the_threshold(missing_together_pd):
 # --- the table ---------------------------------------------------------------
 
 
-def test_findings_with_nothing_found_prints_so_and_returns_an_empty_table(
-    nothing_to_find_pd, findings_table, capsys
-):
+def test_findings_with_nothing_found_prints_so_and_returns_an_empty_table(nothing_to_find_pd, findings_table, capsys):
     table = pandas_eda.findings(nothing_to_find_pd)
 
     assert capsys.readouterr().out == f"{TARGET_CHECKS_SKIPPED}\nNo findings.\n"
@@ -308,9 +302,7 @@ def test_findings_does_not_change_the_data(planted_sentinels_pd):
     pd.testing.assert_frame_equal(planted_sentinels_pd, before)
 
 
-def test_findings_displays_the_whole_table_with_no_index_column_added(
-    few_distinct_pd, every_column_printed, capsys
-):
+def test_findings_displays_the_whole_table_with_no_index_column_added(few_distinct_pd, every_column_printed, capsys):
     table = pandas_eda.findings(few_distinct_pd)
 
     # Each detail is shown whole, never cut short with "...".
@@ -354,4 +346,6 @@ def test_findings_on_the_demo_data_finds_the_leaking_exit_survey_score_with_its_
     exit_survey = table[table["column"] == "exit_survey_score"]
     assert exit_survey["check"].tolist()[:2] == ["possible leakage", "level far from baseline"]
     assert exit_survey["detail"].tolist()[1].startswith("level '(missing)' has a target rate of 0.0 ")
-    assert "churned" not in table[table["check"].isin(["possible leakage", "level far from baseline"])]["column"].tolist()
+    assert (
+        "churned" not in table[table["check"].isin(["possible leakage", "level far from baseline"])]["column"].tolist()
+    )

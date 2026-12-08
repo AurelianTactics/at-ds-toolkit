@@ -92,9 +92,7 @@ def plot_counts_over_time(
     return table
 
 
-def plot_target_rate_over_time(
-    df: pd.DataFrame, target: str, column: str, period: str = "month"
-) -> pd.DataFrame:
+def plot_target_rate_over_time(df: pd.DataFrame, target: str, column: str, period: str = "month") -> pd.DataFrame:
     """Draw the target rate and the rows in each period of a date column, and return the table behind it.
 
     Shows whether the target rate moves with the calendar. ``target`` must
@@ -194,14 +192,11 @@ def _check_date_column(df: pd.DataFrame, column: str) -> None:
     _check_columns_exist(df, [column])
     if not pd.api.types.is_datetime64_any_dtype(df[column]):
         raise ValueError(
-            f"Column {column!r} is not a date column; parse it into dates first, "
-            "such as with pd.to_datetime."
+            f"Column {column!r} is not a date column; parse it into dates first, such as with pd.to_datetime."
         )
 
 
-def _counts_per_period(
-    dates: pd.Series, period_code: str, groups: pd.Series, order: list[str]
-) -> pd.DataFrame:
+def _counts_per_period(dates: pd.Series, period_code: str, groups: pd.Series, order: list[str]) -> pd.DataFrame:
     """Count the rows of each group in each period of dates.
 
     dates holds no missing values; groups holds each row's group, with the

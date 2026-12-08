@@ -29,9 +29,7 @@ ALL_ROWS = "(all rows)"
 ALL_SEGMENTS = "(all)"
 
 
-def plot_numeric_by_target(
-    df: pd.DataFrame, target: str, columns: list[str] | None = None
-) -> pd.DataFrame:
+def plot_numeric_by_target(df: pd.DataFrame, target: str, columns: list[str] | None = None) -> pd.DataFrame:
     """Draw one 8x4-inch violin plot figure per numeric feature, split by the classes of target.
 
     Shows which features separate the classes. Each figure is titled with
@@ -326,9 +324,7 @@ def _target_rate_by_segment(
     for level in segments:
         counts = _counts_at_each_level(known[target], feature_levels, segment_levels == level)
         column_groups.append(_n_and_target_rate(counts))
-    return pd.concat(
-        column_groups, axis=1, keys=[ALL_SEGMENTS] + segments, names=["segment", "statistic"]
-    )
+    return pd.concat(column_groups, axis=1, keys=[ALL_SEGMENTS] + segments, names=["segment", "statistic"])
 
 
 def plot_target_rate_by_segment(
@@ -420,10 +416,7 @@ def _counts_at_each_level(
     row per (feature, level), in order, indexed by (``feature``,
     ``level``); a level with no rows gets 0.
     """
-    parts = [
-        _level_counts(target[rows], row_levels[rows], order)
-        for row_levels, order in feature_levels.values()
-    ]
+    parts = [_level_counts(target[rows], row_levels[rows], order) for row_levels, order in feature_levels.values()]
     return pd.concat(parts, keys=list(feature_levels), names=["feature", "level"])
 
 
@@ -486,9 +479,7 @@ def rank_features(
         iv = _woe_and_iv_part(counts, n_positive_rows, n_other_rows)["iv_part"].sum()
         rows.append([name, len(counts), cramers_v, auc, iv])
     table = pd.DataFrame(rows, columns=["feature", "n_levels", "cramers_v", "auc", "iv"])
-    table = table.astype(
-        {"n_levels": "int64", "cramers_v": "float64", "auc": "float64", "iv": "float64"}
-    )
+    table = table.astype({"n_levels": "int64", "cramers_v": "float64", "auc": "float64", "iv": "float64"})
     table = table.sort_values("cramers_v", ascending=False, kind="stable", ignore_index=True)
     display(_display_form(table))
     return table

@@ -38,9 +38,7 @@ def missing_summary(df: pl.DataFrame, na_values: list | None = None) -> pd.DataF
     return summary
 
 
-def top_missing_together(
-    df: pl.DataFrame, n: int = 10, na_values: list | None = None
-) -> pd.DataFrame:
+def top_missing_together(df: pl.DataFrame, n: int = 10, na_values: list | None = None) -> pd.DataFrame:
     """Display and return the pairs of columns most often missing in the same rows.
 
     Up to ``n`` rows with ``column_a``, ``column_b``, ``correlation`` and

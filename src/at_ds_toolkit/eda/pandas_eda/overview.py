@@ -54,8 +54,7 @@ def duplicate_keys(df: pd.DataFrame, columns: list[str], top_n: int = 10) -> pd.
     duplicates = duplicates.sort_values("n_rows", ascending=False, kind="stable")
     table = duplicates.head(top_n).reset_index(drop=True)
     print(
-        f"Rows that share their key with another row: {duplicates['n_rows'].sum()}"
-        f" ({len(duplicates)} duplicate keys)"
+        f"Rows that share their key with another row: {duplicates['n_rows'].sum()} ({len(duplicates)} duplicate keys)"
     )
     if n_left_out > 0:
         print(f"Rows left out for a missing key value: {n_left_out}")
@@ -93,9 +92,7 @@ def guess_column_kinds(df: pd.DataFrame, min_words: int = 8, min_distinct_pct: f
     return table
 
 
-def _guess_kind(
-    column: pd.Series, n_rows: int, min_words: int, min_distinct_pct: float
-) -> tuple[str, str]:
+def _guess_kind(column: pd.Series, n_rows: int, min_words: int, min_distinct_pct: float) -> tuple[str, str]:
     """Guess one column's kind by the rules of guess_column_kinds; return (kind, reason)."""
     if pd.api.types.is_datetime64_any_dtype(column):
         return "date", "date dtype"
@@ -149,10 +146,9 @@ def downcast(df: pd.DataFrame, max_distinct_pct: float = 50) -> pd.DataFrame:
         if str(column.dtype) in to_32_bit and column.between(INT32_MIN, INT32_MAX).all():
             result[name] = column.astype(to_32_bit[str(column.dtype)])
             n_integer += 1
-        elif _is_string_column(column):
-            if column.nunique() * 100 <= max_distinct_pct * column.notna().sum():
-                result[name] = column.astype("category")
-                n_string += 1
+        elif _is_string_column(column) and column.nunique() * 100 <= max_distinct_pct * column.notna().sum():
+            result[name] = column.astype("category")
+            n_string += 1
     before = df.memory_usage(deep=True).sum()
     after = result.memory_usage(deep=True).sum()
     print(

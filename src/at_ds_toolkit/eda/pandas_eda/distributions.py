@@ -43,9 +43,7 @@ def plot_numeric_distributions(df: pd.DataFrame, columns: list[str] | None = Non
         _show_and_close(fig)
 
 
-def plot_categorical_distributions(
-    df: pd.DataFrame, columns: list[str] | None = None, top_n: int = 10
-) -> None:
+def plot_categorical_distributions(df: pd.DataFrame, columns: list[str] | None = None, top_n: int = 10) -> None:
     """Draw one bar plot figure per categorical column, titled with its name.
 
     Each figure shows the counts of the column's ``top_n`` most frequent

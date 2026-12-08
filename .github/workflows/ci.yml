@@ -1,0 +1,31 @@
+# Runs the guardrail commands on Linux, on every pull request and every push to main.
+# main requires the guardrails job to pass before a pull request can be merged.
+# The commands are those of docs/guardrails.md; a docs test fails if they differ.
+# Notebooks are not executed.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  guardrails:
+    runs-on: ubuntu-latest
+    env:
+      # Every uv command fails if uv.lock is out of date, rather than updating it.
+      UV_LOCKED: "1"
+    steps:
+      - uses: actions/checkout@v7
+      # uv installs the Python pinned in .python-version and pyproject.toml.
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: "0.11.8"
+      - name: Install the locked dependencies, dev group included
+        run: uv sync --locked
+      - name: Lint
+        run: uv run ruff check
+      - name: Check the formatting
+        run: uv run ruff format --check
+      - name: Run the full test suite on all cores
+        run: uv run pytest -n auto

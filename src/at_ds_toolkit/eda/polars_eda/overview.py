@@ -75,8 +75,7 @@ def duplicate_keys(df: pl.DataFrame, columns: list[str], top_n: int = 10) -> pd.
     top = duplicates.head(top_n).with_columns((cs.date() | cs.datetime()).cast(pl.Datetime("ns")))
     table = pd.DataFrame({name: top[name].to_numpy() for name in top.columns})
     print(
-        f"Rows that share their key with another row: {duplicates['n_rows'].sum()}"
-        f" ({duplicates.height} duplicate keys)"
+        f"Rows that share their key with another row: {duplicates['n_rows'].sum()} ({duplicates.height} duplicate keys)"
     )
     if n_left_out > 0:
         print(f"Rows left out for a missing key value: {n_left_out}")
@@ -110,18 +109,13 @@ def guess_column_kinds(df: pl.DataFrame, min_words: int = 8, min_distinct_pct: f
     """
     # Store values as pandas would, so both packages guess the same kinds.
     as_in_pandas = _missing_values_as_in_pandas(df)
-    rows = [
-        _guess_kind(as_in_pandas[name], df.height, min_words, min_distinct_pct)
-        for name in df.columns
-    ]
+    rows = [_guess_kind(as_in_pandas[name], df.height, min_words, min_distinct_pct) for name in df.columns]
     table = pd.DataFrame(rows, index=pd.Index(df.columns, dtype=object), columns=["kind", "reason"])
     display(_display_form(table))
     return table
 
 
-def _guess_kind(
-    column: pl.Series, n_rows: int, min_words: int, min_distinct_pct: float
-) -> tuple[str, str]:
+def _guess_kind(column: pl.Series, n_rows: int, min_words: int, min_distinct_pct: float) -> tuple[str, str]:
     """Guess one column's kind by the rules of guess_column_kinds; return (kind, reason)."""
     if column.dtype == pl.Date or column.dtype == pl.Datetime:
         return "date", "date dtype"

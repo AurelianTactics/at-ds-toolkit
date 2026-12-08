@@ -12,7 +12,7 @@ You need [uv](https://docs.astral.sh/uv/). From the repo root:
 uv sync
 ```
 
-This creates the in-repo environment in `.venv/` from `pyproject.toml` and `uv.lock`, with the toolkit installed in editable mode plus the development tools (pytest and Jupyter Notebook). Python 3.12 is required (pinned to match Snowflake Container Runtime 3.0; see `docs/adr/0002-pin-to-snowflake-container-runtime.md`).
+This creates the in-repo environment in `.venv/` from `pyproject.toml` and `uv.lock`, with the toolkit installed in editable mode plus the development tools (pytest, pytest-xdist, ruff and Jupyter Notebook). Python 3.12 is required (pinned to match Snowflake Container Runtime 3.0; see `docs/adr/0002-pin-to-snowflake-container-runtime.md`).
 
 Launch Jupyter from the repo's environment:
 
@@ -23,8 +23,12 @@ uv run jupyter notebook
 ## Run the tests
 
 ```bash
-uv run pytest
+uv run pytest -n auto
 ```
+
+This runs the full suite on all cores. A single test file runs faster serially, the default: `uv run pytest tests/pandas_eda/test_overview.py`.
+
+The linter, the formatter and the pre-commit hook are on the [guardrails page](docs/guardrails.md).
 
 ## Use the toolkit from a new notebook project
 

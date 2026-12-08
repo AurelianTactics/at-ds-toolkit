@@ -47,9 +47,7 @@ def top_correlations(df: pd.DataFrame, n: int = 10, method: str = "pearson") -> 
     return ranked
 
 
-def plot_correlation_heatmap(
-    df: pd.DataFrame, method: str = "pearson", cluster: bool = True
-) -> None:
+def plot_correlation_heatmap(df: pd.DataFrame, method: str = "pearson", cluster: bool = True) -> None:
     """Draw a heatmap of the correlations between numeric columns, each pair once.
 
     Shows the lower triangle only, annotated, on a fixed colour scale from
@@ -119,9 +117,7 @@ def _lower_triangle(pairs: pd.DataFrame, names: list[str]) -> pd.DataFrame:
     return matrix
 
 
-def top_associations(
-    df: pd.DataFrame, n: int = 10, top_n: int = 10, n_buckets: int = 10
-) -> pd.DataFrame:
+def top_associations(df: pd.DataFrame, n: int = 10, top_n: int = 10, n_buckets: int = 10) -> pd.DataFrame:
     """Display and return the most strongly associated pairs of categorical and numeric columns.
 
     Up to ``n`` rows with ``column_a``, ``column_b`` and ``cramers_v``,
@@ -150,9 +146,7 @@ def top_associations(
     return ranked
 
 
-def plot_association_heatmap(
-    df: pd.DataFrame, top_n: int = 10, n_buckets: int = 10, cluster: bool = True
-) -> None:
+def plot_association_heatmap(df: pd.DataFrame, top_n: int = 10, n_buckets: int = 10, cluster: bool = True) -> None:
     """Draw a heatmap of the associations between categorical and numeric columns, each pair once.
 
     Shows the lower triangle only, annotated, on a fixed colour scale from 0
@@ -204,4 +198,3 @@ def _association_pairs(df: pd.DataFrame, top_n: int, n_buckets: int) -> pd.DataF
             rows.append((column_a, column_b, _cramers_v(counts)))
     pairs = pd.DataFrame(rows, columns=["column_a", "column_b", "cramers_v"])
     return pairs.astype({"cramers_v": "float64"})
-

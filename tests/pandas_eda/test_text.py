@@ -4,6 +4,7 @@ import pandas as pd
 import pytest
 
 from at_ds_toolkit.eda import pandas_eda
+
 from data.text import (
     MONEY_WORDS,
     NETWORK_WORDS,
@@ -19,7 +20,6 @@ from data.text import (
     tfidf_table,
     thirds_words_display,
 )
-
 
 # --- text_length_summary -----------------------------------------------------
 

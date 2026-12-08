@@ -220,9 +220,7 @@ def rate_table(rows):
         },
         index=index,
     )
-    return table.astype(
-        {"n": "int64", "pct_rows": "float64", "n_positive": "int64", "target_rate": "float64"}
-    )
+    return table.astype({"n": "int64", "pct_rows": "float64", "n_positive": "int64", "target_rate": "float64"})
 
 
 def rates_table():
@@ -328,9 +326,7 @@ def segment_table(segments, rows):
     level), then n and target_rate for each group in that order.
     """
     index = pd.MultiIndex.from_tuples([row[:2] for row in rows], names=["feature", "level"])
-    columns = pd.MultiIndex.from_product(
-        [segments, ["n", "target_rate"]], names=["segment", "statistic"]
-    )
+    columns = pd.MultiIndex.from_product([segments, ["n", "target_rate"]], names=["segment", "statistic"])
     table = pd.DataFrame([row[2:] for row in rows], index=index, columns=columns)
     types = {column: "int64" if column[1] == "n" else "float64" for column in columns}
     return table.astype(types)
@@ -436,6 +432,7 @@ ALL_POSITIVES = {"y": [1, 1, 1, 1], "f": ["a", "a", "b", "b"], "s": ["u", "v", "
 
 # --- rank_features -----------------------------------------------------------
 
+
 # RATES ranked against survived with top_n=2 and n_buckets=3, on the levels
 # rates_table shows. 10 rows have a known target, 5 in each class, so each
 # level's expected count in each class is n / 2, and its share of
@@ -465,9 +462,7 @@ ALL_POSITIVES = {"y": [1, 1, 1, 1], "f": ["a", "a", "b", "b"], "s": ["u", "v", "
 def ranking(rows):
     """A feature ranking from (feature, n_levels, cramers_v, auc, iv) rows."""
     table = pd.DataFrame(rows, columns=["feature", "n_levels", "cramers_v", "auc", "iv"])
-    return table.astype(
-        {"n_levels": "int64", "cramers_v": "float64", "auc": "float64", "iv": "float64"}
-    )
+    return table.astype({"n_levels": "int64", "cramers_v": "float64", "auc": "float64", "iv": "float64"})
 
 
 def rates_ranking():

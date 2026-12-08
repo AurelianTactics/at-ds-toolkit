@@ -5,8 +5,8 @@ import polars as pl
 import pytest
 
 from at_ds_toolkit.eda import polars_eda
-from data.summaries import PASSENGERS_RARE_AT_25, TAILS_OUTLIERS, TAILS_SKEW
 
+from data.summaries import PASSENGERS_RARE_AT_25, TAILS_OUTLIERS, TAILS_SKEW
 
 # --- categorical_summary ---
 
@@ -140,9 +140,7 @@ def test_categorical_summary_displays_column_names_as_a_column_rounded_to_3_deci
 # --- numeric_summary -------------------------------------------------------
 
 
-def test_numeric_summary_gives_describe_statistics_zeros_and_unique_counts(
-    numbers_pl, numbers_summary
-):
+def test_numeric_summary_gives_describe_statistics_zeros_and_unique_counts(numbers_pl, numbers_summary):
     summary = polars_eda.numeric_summary(numbers_pl)
 
     assert isinstance(summary, pd.DataFrame)
@@ -159,7 +157,17 @@ def test_numeric_summary_shows_only_the_requested_percentiles(numbers_pl):
     summary = polars_eda.numeric_summary(numbers_pl, percentiles=[0.01, 0.99])
 
     assert list(summary.columns) == [
-        "count", "mean", "std", "min", "1%", "99%", "max", "n_zeros", "n_unique", "skew", "n_outliers"
+        "count",
+        "mean",
+        "std",
+        "min",
+        "1%",
+        "99%",
+        "max",
+        "n_zeros",
+        "n_unique",
+        "skew",
+        "n_outliers",
     ]
     # visits sorted 0 0 0 1 2 3 4 5 6 9: 99% at position 8.91 -> 6 + 0.91 * 3.
     assert summary.loc["visits", "1%"] == pytest.approx(0.0)
@@ -195,7 +203,18 @@ def test_numeric_summary_on_single_row(numbers_pl):
         },
         orient="index",
         columns=[
-            "count", "mean", "std", "min", "25%", "50%", "75%", "max", "n_zeros", "n_unique", "skew", "n_outliers"
+            "count",
+            "mean",
+            "std",
+            "min",
+            "25%",
+            "50%",
+            "75%",
+            "max",
+            "n_zeros",
+            "n_unique",
+            "skew",
+            "n_outliers",
         ],
     )
     pd.testing.assert_frame_equal(summary, expected, check_dtype=False)
@@ -250,7 +269,10 @@ def test_level_counts_tie_goes_to_value_that_sorts_first(levels_pl):
     table = polars_eda.level_counts(levels_pl, top_n=2)
 
     assert levels_of(table, "colour") == [
-        ("red", 4, 40.0), ("blue", 2, 20.0), ("(other)", 3, 30.0), ("(missing)", 1, 10.0)
+        ("red", 4, 40.0),
+        ("blue", 2, 20.0),
+        ("(other)", 3, 30.0),
+        ("(missing)", 1, 10.0),
     ]
 
 
@@ -258,7 +280,10 @@ def test_level_counts_shows_negative_zero_as_zero(levels_pl):
     table = polars_eda.level_counts(levels_pl, top_n=2)
 
     assert levels_of(table, "score") == [
-        ("0.0", 3, 30.0), ("1.5", 3, 30.0), ("(other)", 2, 20.0), ("(missing)", 2, 20.0)
+        ("0.0", 3, 30.0),
+        ("1.5", 3, 30.0),
+        ("(other)", 2, 20.0),
+        ("(missing)", 2, 20.0),
     ]
 
 
@@ -267,7 +292,9 @@ def test_level_counts_shows_boolean_and_datetime_levels_as_text(levels_pl):
 
     assert levels_of(table, "member") == [("True", 7, 70.0), ("False", 3, 30.0)]
     assert levels_of(table, "joined") == [
-        ("2024-01-01 00:00:00", 6, 60.0), ("2024-02-01 09:30:00", 3, 30.0), ("(missing)", 1, 10.0)
+        ("2024-01-01 00:00:00", 6, 60.0),
+        ("2024-02-01 09:30:00", 3, 30.0),
+        ("(missing)", 1, 10.0),
     ]
 
 
@@ -277,9 +304,7 @@ def test_level_counts_all_missing_column_has_one_missing_level(levels_pl):
     assert levels_of(table, "notes") == [("(missing)", 10, 100.0)]
 
 
-def test_level_counts_gives_every_column_in_order_with_pcts_adding_up_to_100(
-    levels_pl, levels_top_2
-):
+def test_level_counts_gives_every_column_in_order_with_pcts_adding_up_to_100(levels_pl, levels_top_2):
     table = polars_eda.level_counts(levels_pl, top_n=2)
 
     pd.testing.assert_frame_equal(table, levels_top_2)
@@ -339,9 +364,7 @@ def test_level_counts_displays_the_table_rounded_to_3_decimals_with_no_index_col
 # --- cross_table ---
 
 
-def test_cross_table_counts_each_pair_of_levels_with_other_and_missing_on_both_sides(
-    cross_pl, colour_by_size_counts
-):
+def test_cross_table_counts_each_pair_of_levels_with_other_and_missing_on_both_sides(cross_pl, colour_by_size_counts):
     table = polars_eda.cross_table(cross_pl, "colour", "size", percent=None, top_n=2)
 
     pd.testing.assert_frame_equal(table, colour_by_size_counts)
@@ -354,27 +377,21 @@ def test_cross_table_gives_percents_of_each_row_by_default(cross_pl, colour_by_s
     assert (table.drop(columns="n").sum(axis=1) == 100).all()
 
 
-def test_cross_table_column_percents_add_up_to_100_in_each_column(
-    cross_pl, colour_by_size_column_pct
-):
+def test_cross_table_column_percents_add_up_to_100_in_each_column(cross_pl, colour_by_size_column_pct):
     table = polars_eda.cross_table(cross_pl, "colour", "size", percent="column", top_n=2)
 
     pd.testing.assert_frame_equal(table, colour_by_size_column_pct)
     assert table.drop(columns="n").sum(axis=0).round(9).eq(100).all()
 
 
-def test_cross_table_all_percents_add_up_to_100_over_the_whole_table(
-    cross_pl, colour_by_size_all_pct
-):
+def test_cross_table_all_percents_add_up_to_100_over_the_whole_table(cross_pl, colour_by_size_all_pct):
     table = polars_eda.cross_table(cross_pl, "colour", "size", percent="all", top_n=2)
 
     pd.testing.assert_frame_equal(table, colour_by_size_all_pct)
     assert table.drop(columns="n").to_numpy().sum() == 100
 
 
-def test_cross_table_puts_a_numeric_column_with_many_values_into_buckets(
-    cross_pl, age_by_colour_counts
-):
+def test_cross_table_puts_a_numeric_column_with_many_values_into_buckets(cross_pl, age_by_colour_counts):
     table = polars_eda.cross_table(cross_pl, "age", "colour", percent=None, top_n=2, n_buckets=2)
 
     pd.testing.assert_frame_equal(table, age_by_colour_counts)
@@ -428,9 +445,7 @@ def similar_of(table, column):
     return list(zip(rows["shared_form"], rows["level"], rows["n"]))
 
 
-def test_similar_levels_lists_levels_that_differ_by_case_spacing_or_punctuation_together(
-    similar_pl, similar_found
-):
+def test_similar_levels_lists_levels_that_differ_by_case_spacing_or_punctuation_together(similar_pl, similar_found):
     table = polars_eda.similar_levels(similar_pl)
 
     assert isinstance(table, pd.DataFrame)
@@ -462,7 +477,10 @@ def test_similar_levels_works_on_enum_and_boolean_columns_and_ignores_missing_va
 
     assert table["column"].unique().tolist() == ["plan"]
     assert similar_of(table, "plan") == [
-        ("basic", "Basic", 6), ("basic", "basic", 1), ("pro", "Pro", 4), ("pro", "pro.", 1)
+        ("basic", "Basic", 6),
+        ("basic", "basic", 1),
+        ("pro", "Pro", 4),
+        ("pro", "pro.", 1),
     ]
 
 
@@ -472,7 +490,9 @@ def test_similar_levels_works_on_a_categorical_column(similar_pl):
     table = polars_eda.similar_levels(df, columns=["source"])
 
     assert similar_of(table, "source")[:3] == [
-        ("web search", "Web Search", 3), ("web search", "web-search", 2), ("web search", "WEB_SEARCH ", 1)
+        ("web search", "Web Search", 3),
+        ("web search", "web-search", 2),
+        ("web search", "WEB_SEARCH ", 1),
     ]
 
 
@@ -492,9 +512,7 @@ def test_similar_levels_unknown_or_not_categorical_column_raises_naming_it(simil
         polars_eda.similar_levels(similar_pl, columns=["source", column])
 
 
-def test_similar_levels_with_nothing_found_prints_so_and_returns_an_empty_table(
-    similar_pl, similar_table, capsys
-):
+def test_similar_levels_with_nothing_found_prints_so_and_returns_an_empty_table(similar_pl, similar_table, capsys):
     table = polars_eda.similar_levels(similar_pl, columns=["member", "notes"])
 
     assert capsys.readouterr().out == "No column has similar levels.\n"

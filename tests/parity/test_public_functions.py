@@ -13,10 +13,6 @@ def test_both_packages_list_the_same_public_functions():
 
 @pytest.mark.parametrize("package", [pandas_eda, polars_eda], ids=["pandas_eda", "polars_eda"])
 def test_all_lists_exactly_the_functions_the_package_offers(package):
-    offered = [
-        name
-        for name, value in vars(package).items()
-        if inspect.isfunction(value) and not name.startswith("_")
-    ]
+    offered = [name for name, value in vars(package).items() if inspect.isfunction(value) and not name.startswith("_")]
 
     assert sorted(package.__all__) == sorted(offered)
