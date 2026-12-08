@@ -81,28 +81,6 @@ def every_column_printed():
         yield
 
 
-# --- correlations ------------------------------------------------------------
-
-
-@pytest.fixture
-def shown_heatmap():
-    """Read the column order and the annotated values of a shown lower-triangle heatmap.
-
-    Takes one figure recorded by ``shown_figures``. The heatmap's columns
-    are the order without its last column, and its rows the order without
-    its first. Returns (order, sorted annotated values).
-    """
-
-    def read(figure):
-        ax = figure["panels"][0]
-        columns = [label.get_text() for label in ax.get_xticklabels()]
-        rows = [label.get_text() for label in ax.get_yticklabels()]
-        assert rows[:-1] == columns[1:]
-        return columns + rows[-1:], sorted(text.get_text() for text in ax.texts)
-
-    return read
-
-
 # --- target ------------------------------------------------------------------
 
 

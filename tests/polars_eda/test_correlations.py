@@ -21,6 +21,7 @@ from data.correlations import (
     SIDE_BY_SIDE,
     TIES,
     gaps_display,
+    shown_heatmap,
 )
 from data.overview import PEOPLE, empty, single_row
 from data.summaries import NUMBERS
@@ -243,7 +244,7 @@ def test_plot_correlation_heatmap_with_an_unknown_method_raises_naming_it():
         polars_eda.plot_correlation_heatmap(pl.DataFrame(RANKED), method="kendall")
 
 
-def test_plot_correlation_heatmap_puts_columns_that_go_together_side_by_side(shown_figures, shown_heatmap):
+def test_plot_correlation_heatmap_puts_columns_that_go_together_side_by_side(shown_figures):
     polars_eda.plot_correlation_heatmap(pl.DataFrame(SIDE_BY_SIDE))
 
     order, _ = shown_heatmap(shown_figures[0])
@@ -251,14 +252,14 @@ def test_plot_correlation_heatmap_puts_columns_that_go_together_side_by_side(sho
     assert abs(order.index("a") - order.index("c")) == 1
 
 
-def test_plot_correlation_heatmap_without_cluster_keeps_dataset_order(shown_figures, shown_heatmap):
+def test_plot_correlation_heatmap_without_cluster_keeps_dataset_order(shown_figures):
     polars_eda.plot_correlation_heatmap(pl.DataFrame(SIDE_BY_SIDE), cluster=False)
 
     order, _ = shown_heatmap(shown_figures[0])
     assert order == ["a", "zigzag", "c"]
 
 
-def test_plot_correlation_heatmap_draws_the_same_values_in_either_order(shown_figures, shown_heatmap):
+def test_plot_correlation_heatmap_draws_the_same_values_in_either_order(shown_figures):
     df = pl.DataFrame(SIDE_BY_SIDE)
 
     polars_eda.plot_correlation_heatmap(df, cluster=False)
@@ -270,7 +271,7 @@ def test_plot_correlation_heatmap_draws_the_same_values_in_either_order(shown_fi
     assert clustered == in_dataset_order == ["-0.10", "-0.29", "0.94"]
 
 
-def test_plot_correlation_heatmap_orders_columns_with_an_undefined_pair(shown_figures, shown_heatmap):
+def test_plot_correlation_heatmap_orders_columns_with_an_undefined_pair(shown_figures):
     # "early" and "late" share only row 2, so their correlation is undefined.
     df = pl.DataFrame({"early": [1, 2, 3, None], "late": [None, None, 5, 4], "x": [1, 2, 3, 4]})
 
@@ -280,9 +281,7 @@ def test_plot_correlation_heatmap_orders_columns_with_an_undefined_pair(shown_fi
     assert sorted(order) == ["early", "late", "x"]
 
 
-def test_plot_correlation_heatmap_puts_tenure_months_beside_tenure_years_in_the_demo_data(
-    churn_pl, shown_figures, shown_heatmap
-):
+def test_plot_correlation_heatmap_puts_tenure_months_beside_tenure_years_in_the_demo_data(churn_pl, shown_figures):
     polars_eda.plot_correlation_heatmap(churn_pl)
 
     order, _ = shown_heatmap(shown_figures[0])
@@ -425,7 +424,7 @@ def test_plot_association_heatmap_shows_one_figure_and_closes_it(shown_figures):
     assert plt.get_fignums() == []
 
 
-def test_plot_association_heatmap_draws_each_pair_once_on_a_fixed_0_to_1_scale(shown_figures, shown_heatmap):
+def test_plot_association_heatmap_draws_each_pair_once_on_a_fixed_0_to_1_scale(shown_figures):
     polars_eda.plot_association_heatmap(pl.DataFrame(ASSOCIATED), cluster=False)
 
     order, values = shown_heatmap(shown_figures[0])
@@ -435,7 +434,7 @@ def test_plot_association_heatmap_draws_each_pair_once_on_a_fixed_0_to_1_scale(s
     assert shown_figures[0]["panels"][0].collections[0].get_clim() == (0, 1)
 
 
-def test_plot_association_heatmap_puts_columns_that_go_together_side_by_side(shown_figures, shown_heatmap):
+def test_plot_association_heatmap_puts_columns_that_go_together_side_by_side(shown_figures):
     polars_eda.plot_association_heatmap(pl.DataFrame(APART))
 
     order, _ = shown_heatmap(shown_figures[0])
@@ -443,7 +442,7 @@ def test_plot_association_heatmap_puts_columns_that_go_together_side_by_side(sho
     assert abs(order.index("a") - order.index("c")) == 1
 
 
-def test_plot_association_heatmap_without_cluster_keeps_dataset_order(shown_figures, shown_heatmap):
+def test_plot_association_heatmap_without_cluster_keeps_dataset_order(shown_figures):
     polars_eda.plot_association_heatmap(pl.DataFrame(APART), cluster=False)
 
     order, _ = shown_heatmap(shown_figures[0])
