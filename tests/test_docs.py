@@ -21,7 +21,8 @@ to the function's catalogue entry; anything after that link is the owner's
 notes and is not checked.
 
 The guardrails page lists the guardrail commands, the CI workflow runs all of
-them, and the pre-commit hook runs all of them but the test suite; the
+them, and the pre-commit hook runs all of them but the test suite. The page
+also lists every command the hook runs, the notebook check among them. The
 workflow and the hook are read as text, never run.
 """
 
@@ -68,11 +69,13 @@ TOPIC_PAGES = [
     if page.name != "index.md"
 ]
 
-# The guardrails page lists the guardrail commands in a code block under this
-# heading; the CI workflow runs all of them, and the pre-commit hook all of
-# them but the test suite.
+# The guardrails page lists the guardrail commands in a code block under the
+# first heading; the CI workflow runs all of them, and the pre-commit hook all
+# of them but the test suite. It lists the commands the hook runs in a code
+# block under the second heading.
 GUARDRAILS_PAGE = DOCS_DIR / "guardrails.md"
 GUARDRAIL_COMMANDS_HEADING = "## The guardrail commands"
+PRE_COMMIT_HOOK_HEADING = "## The pre-commit hook"
 PRE_COMMIT_HOOK = DOCS_DIR.parent / ".githooks" / "pre-commit"
 CI_WORKFLOW = DOCS_DIR.parent / ".github" / "workflows" / "ci.yml"
 
@@ -174,19 +177,24 @@ def relative_links(page: Path) -> list[str]:
     return [link.split("#")[0] for link in links if not link.startswith(("http:", "https:", "mailto:", "#"))]
 
 
-def guardrail_commands() -> list[str]:
-    """The commands in the code block of the guardrails page's section that lists them, in page order."""
+def section_commands(heading: str) -> list[str]:
+    """The ``uv run`` commands in the code blocks of the guardrails page's section under the heading, in page order."""
     commands = []
     in_section = False
     in_code_block = False
     for line in GUARDRAILS_PAGE.read_text(encoding="utf-8").splitlines():
         if line.startswith("```"):
             in_code_block = not in_code_block
-        elif in_code_block and in_section and line.strip():
+        elif in_code_block and in_section and line.startswith("uv run "):
             commands.append(line.strip())
         elif not in_code_block and line.startswith("## "):
-            in_section = line == GUARDRAIL_COMMANDS_HEADING
+            in_section = line == heading
     return commands
+
+
+def guardrail_commands() -> list[str]:
+    """The commands in the code block of the guardrails page's section that lists them, in page order."""
+    return section_commands(GUARDRAIL_COMMANDS_HEADING)
 
 
 def hook_commands() -> list[str]:
@@ -282,5 +290,12 @@ def test_ci_workflow_runs_the_guardrail_commands():
 
 def test_pre_commit_hook_runs_the_guardrail_commands_but_the_test_suite():
     from_the_page = [command for command in guardrail_commands() if not command.startswith("uv run pytest")]
+    guardrails_the_hook_runs = [command for command in hook_commands() if command in guardrail_commands()]
 
-    assert hook_commands() == from_the_page, "the pre-commit hook and the guardrails page name different commands"
+    assert guardrails_the_hook_runs == from_the_page, "the hook and the guardrails page name different guardrails"
+
+
+def test_guardrails_page_lists_the_commands_the_pre_commit_hook_runs():
+    assert hook_commands() == section_commands(PRE_COMMIT_HOOK_HEADING), (
+        "the pre-commit hook and its section of the guardrails page name different commands"
+    )

@@ -1,14 +1,24 @@
 #!/bin/sh
-# Refuses the commit when the linter or the formatter in check mode fails.
-# Runs both on the whole repo, changes no file, and does not run the tests.
+# Refuses the commit when the linter or the formatter in check mode fails, or
+# when one of the four EDA notebooks holds an output or an execution count.
+# Runs the linter and the formatter on the whole repo, changes no file, and
+# does not run the tests.
 # Switched on once per clone with: git config core.hooksPath .githooks
-# The commands are the first two of docs/guardrails.md; a docs test fails if they differ.
+# The commands are listed in docs/guardrails.md; a docs test fails if they differ.
 
-status=0
-uv run ruff check || status=1
-uv run ruff format --check || status=1
+ruff=0
+notebooks=0
+uv run ruff check || ruff=1
+uv run ruff format --check || ruff=1
+uv run python scripts/nb.py clear --check || notebooks=1
 
-if [ "$status" -ne 0 ]; then
+if [ "$ruff" -ne 0 ]; then
     echo "pre-commit: refused. Fix what ruff reports above, then commit again."
 fi
-exit "$status"
+if [ "$notebooks" -ne 0 ]; then
+    echo "pre-commit: refused. Clear the notebooks named above with: uv run python scripts/nb.py clear"
+fi
+if [ "$ruff" -ne 0 ] || [ "$notebooks" -ne 0 ]; then
+    exit 1
+fi
+exit 0

@@ -18,11 +18,33 @@ uv run pytest -n auto
 
 Serial is the default: `uv run pytest tests/pandas_eda/test_overview.py` runs one test file without starting a worker per core, which is faster for one file. The suite passes serially too, with the same number of tests.
 
-`uv run` runs the ruff pinned in the dev group of [`pyproject.toml`](../pyproject.toml), never another ruff installed on the machine. Its settings are there too: a line length of 120, and the notebooks left out of the linter and the formatter, so that a notebook with saved outputs is never rewritten.
+`uv run` runs the ruff pinned in the dev group of [`pyproject.toml`](../pyproject.toml), never another ruff installed on the machine. Its settings are there too: a line length of 120, and the notebooks left out of the linter and the formatter, so that a notebook's cells stay as the owner wrote them.
+
+## Notebooks are committed without outputs
+
+The four EDA notebooks in `notebooks/eda/` are committed with code and notes only: every code cell's outputs are empty and its execution count is unset. A commit that changes a notebook then shows only the code and notes that changed. A test in [`tests/test_notebooks.py`](../tests/test_notebooks.py) fails when any notebook under `notebooks/` holds an output or an execution count, and the pre-commit hook refuses the commit.
+
+After running a notebook by hand, clear it before committing:
+
+```bash
+uv run python scripts/nb.py clear                                  # clear the four EDA notebooks
+uv run python scripts/nb.py clear notebooks/eda/pandas_demo.ipynb  # clear only the notebooks named
+uv run python scripts/nb.py clear --check                          # change nothing, name each notebook that holds an output
+```
+
+`clear` empties each code cell's outputs and unsets its execution count, and prints each file it changed; that is the only change git sees. `clear --check` changes no file, prints each notebook that holds an output or an execution count, and fails when there is one.
 
 ## The pre-commit hook
 
-The pre-commit hook, [`.githooks/pre-commit`](../.githooks/pre-commit), runs the linter and the formatter in check mode on the whole repo before each commit. It refuses the commit when either fails. It changes no file and does not run the tests.
+The pre-commit hook, [`.githooks/pre-commit`](../.githooks/pre-commit), runs these before each commit: the linter and the formatter in check mode, on the whole repo, and `clear --check`, on the four EDA notebooks.
+
+```bash
+uv run ruff check
+uv run ruff format --check
+uv run python scripts/nb.py clear --check
+```
+
+It refuses the commit when any of them fails, and names the command that clears the notebooks. It changes no file and does not run the tests.
 
 Switch it on once after cloning, from the repo root:
 
