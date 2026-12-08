@@ -22,19 +22,7 @@ import pytest
 
 from at_ds_toolkit.eda import pandas_eda, polars_eda
 
-from data import correlations, dates, quick_models, target, text
-from data.correlations import (
-    APART,
-    ASSOCIATED,
-    BUCKETED,
-    BUCKETED_COUNTS,
-    CURVED,
-    GAPS,
-    RANK_GAPS,
-    RANKED,
-    SIDE_BY_SIDE,
-    TIES,
-)
+from data import dates, quick_models, target, text
 from data.dates import CHURN_WORDS, CHURNS, NO_SIGNUPS, SIGNUP_TEXT, SIGNUP_TIMES, SIGNUPS
 from data.distributions import JOBS, WIDE
 from data.quick_models import SLIVER, SPLITS
@@ -113,108 +101,6 @@ def every_column_printed():
 
 
 # --- correlations ------------------------------------------------------------
-
-
-@pytest.fixture
-def ranked_pd():
-    return pd.DataFrame(RANKED)
-
-
-@pytest.fixture
-def ranked_pl():
-    return pl.DataFrame(RANKED)
-
-
-@pytest.fixture
-def gaps_pd():
-    return pd.DataFrame(GAPS)
-
-
-@pytest.fixture
-def gaps_pl():
-    return pl.DataFrame(GAPS)
-
-
-@pytest.fixture
-def gaps_display():
-    """The top correlations of GAPS as displayed, worked by hand in data/correlations.py."""
-    return correlations.gaps_display()
-
-
-@pytest.fixture
-def curved_pd():
-    return pd.DataFrame(CURVED)
-
-
-@pytest.fixture
-def curved_pl():
-    return pl.DataFrame(CURVED)
-
-
-@pytest.fixture
-def ties_pd():
-    return pd.DataFrame(TIES)
-
-
-@pytest.fixture
-def ties_pl():
-    return pl.DataFrame(TIES)
-
-
-@pytest.fixture
-def rank_gaps_pd():
-    return pd.DataFrame(RANK_GAPS)
-
-
-@pytest.fixture
-def rank_gaps_pl():
-    return pl.DataFrame(RANK_GAPS)
-
-
-@pytest.fixture
-def side_by_side_pd():
-    return pd.DataFrame(SIDE_BY_SIDE)
-
-
-@pytest.fixture
-def side_by_side_pl():
-    return pl.DataFrame(SIDE_BY_SIDE)
-
-
-@pytest.fixture
-def associated_pd():
-    return pd.DataFrame(ASSOCIATED)
-
-
-@pytest.fixture
-def associated_pl():
-    return pl.DataFrame(ASSOCIATED)
-
-
-@pytest.fixture
-def bucketed_pd():
-    return pd.DataFrame(BUCKETED)
-
-
-@pytest.fixture
-def bucketed_pl():
-    return pl.DataFrame(BUCKETED)
-
-
-@pytest.fixture
-def bucketed_counts():
-    """The cross table counts of BUCKETED's city and age, worked by hand in data/correlations.py."""
-    return BUCKETED_COUNTS
-
-
-@pytest.fixture
-def apart_pd():
-    return pd.DataFrame(APART)
-
-
-@pytest.fixture
-def apart_pl():
-    return pl.DataFrame(APART)
 
 
 @pytest.fixture
