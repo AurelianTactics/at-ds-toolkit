@@ -6,7 +6,7 @@ import pytest
 
 from at_ds_toolkit import modelling
 
-from data.quick_models import SLIVER, SPLITS, planted, splits_table, splits_worked_by_hand
+from data.quick_models import SLIVER, SPLITS, planted, planted_pair, splits_table, splits_worked_by_hand
 
 # --- best_single_splits ------------------------------------------------------
 
@@ -342,9 +342,9 @@ def test_quick_importance_names_a_column_it_cannot_use(target, columns, message)
 # --- top_feature_pairs -------------------------------------------------------
 
 
-def test_top_feature_pairs_puts_a_pair_that_predicts_only_together_first(planted_pair_pd):
+def test_top_feature_pairs_puts_a_pair_that_predicts_only_together_first():
     # colour and size say almost nothing alone and a lot together.
-    table = modelling.top_feature_pairs(planted_pair_pd, "churned")
+    table = modelling.top_feature_pairs(pd.DataFrame(planted_pair()), "churned")
 
     first = table.iloc[0]
     assert {first["feature_a"], first["feature_b"]} == {"colour", "size"}
@@ -353,16 +353,16 @@ def test_top_feature_pairs_puts_a_pair_that_predicts_only_together_first(planted
     assert first["auc_gain"] > 0.2
 
 
-def test_top_feature_pairs_gain_is_the_pair_s_auc_minus_the_better_feature_alone(planted_pair_pd):
-    table = modelling.top_feature_pairs(planted_pair_pd, "churned")
+def test_top_feature_pairs_gain_is_the_pair_s_auc_minus_the_better_feature_alone():
+    table = modelling.top_feature_pairs(pd.DataFrame(planted_pair()), "churned")
 
     for row in table.itertuples():
         assert row.auc_gain == row.auc - max(row.auc_a, row.auc_b)
 
 
-def test_top_feature_pairs_pairs_every_feature_but_the_target_and_dates(planted_pair_pd):
+def test_top_feature_pairs_pairs_every_feature_but_the_target_and_dates():
     # noise, colour, shape and size: 6 pairs, each in column order; joined is a date.
-    table = modelling.top_feature_pairs(planted_pair_pd, "churned")
+    table = modelling.top_feature_pairs(pd.DataFrame(planted_pair()), "churned")
 
     pairs = sorted(zip(table["feature_a"], table["feature_b"]))
     assert pairs == [
@@ -378,25 +378,27 @@ def test_top_feature_pairs_pairs_every_feature_but_the_target_and_dates(planted_
     assert list(table.index) == list(range(6))
 
 
-def test_top_feature_pairs_keeps_the_top_n_pairs(planted_pair_pd):
-    every_pair = modelling.top_feature_pairs(planted_pair_pd, "churned")
-    top_two = modelling.top_feature_pairs(planted_pair_pd, "churned", top_n=2)
+def test_top_feature_pairs_keeps_the_top_n_pairs():
+    df = pd.DataFrame(planted_pair())
+
+    every_pair = modelling.top_feature_pairs(df, "churned")
+    top_two = modelling.top_feature_pairs(df, "churned", top_n=2)
 
     pd.testing.assert_frame_equal(top_two, every_pair.head(2))
 
 
-def test_top_feature_pairs_gives_the_same_table_for_the_same_seed(planted_pair_pd):
-    first = modelling.top_feature_pairs(planted_pair_pd, "churned")
-    second = modelling.top_feature_pairs(planted_pair_pd, "churned")
+def test_top_feature_pairs_gives_the_same_table_for_the_same_seed():
+    df = pd.DataFrame(planted_pair())
+
+    first = modelling.top_feature_pairs(df, "churned")
+    second = modelling.top_feature_pairs(df, "churned")
 
     pd.testing.assert_frame_equal(first, second)
 
 
-def test_top_feature_pairs_prints_the_trees_fitted_and_the_rows_fitted_and_scored(
-    planted_pair_pd, every_column_printed, capsys
-):
+def test_top_feature_pairs_prints_the_trees_fitted_and_the_rows_fitted_and_scored(every_column_printed, capsys):
     # 4 features alone and 6 pairs; 30% of the 1,000 rows are held out.
-    table = modelling.top_feature_pairs(planted_pair_pd, "churned")
+    table = modelling.top_feature_pairs(pd.DataFrame(planted_pair()), "churned")
 
     out = capsys.readouterr().out
     first_line, shown = out.split("\n", 1)
@@ -404,18 +406,17 @@ def test_top_feature_pairs_prints_the_trees_fitted_and_the_rows_fitted_and_score
     assert shown.strip() == table.round(3).to_string().strip()
 
 
-def test_top_feature_pairs_holds_out_test_pct_of_the_rows(planted_pair_pd, capsys):
-    modelling.top_feature_pairs(planted_pair_pd, "churned", test_pct=20)
+def test_top_feature_pairs_holds_out_test_pct_of_the_rows(capsys):
+    modelling.top_feature_pairs(pd.DataFrame(planted_pair()), "churned", test_pct=20)
 
     assert "on 800 rows and scored them on 200 held-out rows." in capsys.readouterr().out
 
 
-def test_top_feature_pairs_pairs_only_the_max_features_best_alone(planted_pair_pd, capsys):
+def test_top_feature_pairs_pairs_only_the_max_features_best_alone(capsys):
     # strong and stronger each carry the target alone; the four others barely.
-    noise = np.random.default_rng(1).normal(size=(2, len(planted_pair_pd)))
-    df = planted_pair_pd.assign(
-        strong=planted_pair_pd["churned"] + noise[0], stronger=planted_pair_pd["churned"] + noise[1] / 2
-    )
+    df = pd.DataFrame(planted_pair())
+    noise = np.random.default_rng(1).normal(size=(2, len(df)))
+    df = df.assign(strong=df["churned"] + noise[0], stronger=df["churned"] + noise[1] / 2)
 
     table = modelling.top_feature_pairs(df, "churned", max_features=2)
 
@@ -425,24 +426,25 @@ def test_top_feature_pairs_pairs_only_the_max_features_best_alone(planted_pair_p
     assert list(zip(table["feature_a"], table["feature_b"])) == [("strong", "stronger")]
 
 
-def test_top_feature_pairs_scans_every_pair_at_max_features(planted_pair_pd, capsys):
-    table = modelling.top_feature_pairs(planted_pair_pd, "churned", max_features=4)
+def test_top_feature_pairs_scans_every_pair_at_max_features(capsys):
+    table = modelling.top_feature_pairs(pd.DataFrame(planted_pair()), "churned", max_features=4)
 
     assert "left out" not in capsys.readouterr().out
     assert len(table) == 6
 
 
-def test_top_feature_pairs_puts_named_columns_in_dataset_order(planted_pair_pd):
+def test_top_feature_pairs_puts_named_columns_in_dataset_order():
     # colour comes before size in the dataset, whatever the order named.
-    table = modelling.top_feature_pairs(planted_pair_pd, "churned", columns=["size", "colour"])
+    table = modelling.top_feature_pairs(pd.DataFrame(planted_pair()), "churned", columns=["size", "colour"])
 
     assert list(zip(table["feature_a"], table["feature_b"])) == [("colour", "size")]
 
 
-def test_top_feature_pairs_keeps_dataset_order_on_ties(planted_pair_pd):
+def test_top_feature_pairs_keeps_dataset_order_on_ties():
     # noise_2 and noise_3 are constant: no tree splits on them, so every pair
     # of noise_1, noise_2 and noise_3 gains exactly 0 over noise_1 alone.
-    df = planted_pair_pd.assign(noise_1=planted_pair_pd["noise"], noise_2=1.0, noise_3=1.0)
+    df = pd.DataFrame(planted_pair())
+    df = df.assign(noise_1=df["noise"], noise_2=1.0, noise_3=1.0)
 
     table = modelling.top_feature_pairs(df, "churned", columns=["noise_3", "noise_1", "noise_2"])
 
@@ -451,10 +453,10 @@ def test_top_feature_pairs_keeps_dataset_order_on_ties(planted_pair_pd):
     assert list(table["auc_gain"]) == [0.0] * 3
 
 
-def test_top_feature_pairs_handles_missing_values_and_many_levels(planted_pair_pd):
+def test_top_feature_pairs_handles_missing_values_and_many_levels():
     # Missing sizes are left to the tree, and missing shapes are a level; a
     # shape with more levels than n_levels gains (other). No row is dropped.
-    df = planted_pair_pd.astype({"size": "float64", "shape": "object"})
+    df = pd.DataFrame(planted_pair()).astype({"size": "float64", "shape": "object"})
     df.loc[::10, ["size", "shape"]] = None
     df.loc[1::10, "shape"] = [f"shape {i}" for i in range(len(df.loc[1::10]))]
 
@@ -466,17 +468,18 @@ def test_top_feature_pairs_handles_missing_values_and_many_levels(planted_pair_p
 
 
 @pytest.mark.parametrize("columns", [["size"], []])
-def test_top_feature_pairs_gives_an_empty_table_for_fewer_than_two_features(planted_pair_pd, columns):
-    table = modelling.top_feature_pairs(planted_pair_pd, "churned", columns=columns)
+def test_top_feature_pairs_gives_an_empty_table_for_fewer_than_two_features(columns):
+    table = modelling.top_feature_pairs(pd.DataFrame(planted_pair()), "churned", columns=columns)
 
     assert table.empty
     assert list(table.columns) == ["feature_a", "feature_b", "auc", "auc_a", "auc_b", "auc_gain"]
 
 
-def test_top_feature_pairs_takes_a_true_false_target_with_missing_values(planted_pair_pd, capsys):
-    churned = planted_pair_pd["churned"].astype(bool).astype(object)
+def test_top_feature_pairs_takes_a_true_false_target_with_missing_values(capsys):
+    df = pd.DataFrame(planted_pair())
+    churned = df["churned"].astype(bool).astype(object)
     churned[:100] = None
-    df = planted_pair_pd.assign(churned=churned)
+    df = df.assign(churned=churned)
 
     table = modelling.top_feature_pairs(df, "churned")
 
@@ -485,21 +488,21 @@ def test_top_feature_pairs_takes_a_true_false_target_with_missing_values(planted
 
 
 @pytest.mark.parametrize("target", ["colour", "size"])
-def test_top_feature_pairs_rejects_a_target_that_is_not_binary(planted_pair_pd, target):
+def test_top_feature_pairs_rejects_a_target_that_is_not_binary(target):
     with pytest.raises(ValueError, match=f"Target '{target}' must hold only 0/1 integers or True/False"):
-        modelling.top_feature_pairs(planted_pair_pd, target)
+        modelling.top_feature_pairs(pd.DataFrame(planted_pair()), target)
 
 
-def test_top_feature_pairs_says_a_model_needs_both_classes(planted_pair_pd):
-    df = planted_pair_pd.assign(churned=1)
+def test_top_feature_pairs_says_a_model_needs_both_classes():
+    df = pd.DataFrame(planted_pair()).assign(churned=1)
 
     with pytest.raises(ValueError, match="Target 'churned' has a single class: a model needs both classes"):
         modelling.top_feature_pairs(df, "churned")
 
 
 @TOO_FEW_ROWS
-def test_top_feature_pairs_says_when_there_are_too_few_rows_to_hold_out(planted_pair_pd, n_positive, test_pct):
-    df = planted_pair_pd.head(600)
+def test_top_feature_pairs_says_when_there_are_too_few_rows_to_hold_out(n_positive, test_pct):
+    df = pd.DataFrame(planted_pair()).head(600)
     df = df.assign(churned=[1] * n_positive + [0] * (len(df) - n_positive))
 
     with pytest.raises(ValueError, match=TOO_FEW_ROWS_MESSAGE):
@@ -515,6 +518,6 @@ def test_top_feature_pairs_says_when_there_are_too_few_rows_to_hold_out(planted_
         ("churned", ["size", "churned"], "'churned' is not a categorical or numeric feature"),
     ],
 )
-def test_top_feature_pairs_names_a_column_it_cannot_use(planted_pair_pd, target, columns, message):
+def test_top_feature_pairs_names_a_column_it_cannot_use(target, columns, message):
     with pytest.raises(ValueError, match=message):
-        modelling.top_feature_pairs(planted_pair_pd, target, columns=columns)
+        modelling.top_feature_pairs(pd.DataFrame(planted_pair()), target, columns=columns)
