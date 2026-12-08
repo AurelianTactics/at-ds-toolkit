@@ -230,7 +230,7 @@ def settings_cell(notebook):
     )
 
 
-def demo_settings(blank_settings, demo_settings, with_target):
+def blank_settings_on_demo_data(blank_settings, demo_settings, with_target):
     """The blank notebook's settings source, filled in to read the demo data with the demo's segment.
 
     The line ``data_df = ...`` becomes the demo's lines that read the data
@@ -267,7 +267,9 @@ def run_blanks():
         for with_target in [True, False]:
             blank = nbformat.read(NOTEBOOKS_DIR / blank_name, as_version=4)
             settings = settings_cell(blank)
-            settings["source"] = demo_settings(settings["source"], settings_cell(demo)["source"], with_target)
+            settings["source"] = blank_settings_on_demo_data(
+                settings["source"], settings_cell(demo)["source"], with_target
+            )
             label = "with the demo's target" if with_target else "with no target"
             all_ran = execute_and_report(blank, f"{blank_name} {label}") and all_ran
     return all_ran
