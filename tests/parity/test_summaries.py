@@ -12,6 +12,7 @@ from at_ds_toolkit.eda import pandas_eda, polars_eda
 from data import frame
 from data.overview import PEOPLE, empty
 from data.summaries import CROSS, LEVELS, NUMBERS, RARE, TAILS, passengers, shirts, similar
+from data.target import EMPTY_BUCKET
 
 # --- categorical_summary ---
 
@@ -178,10 +179,10 @@ def test_cross_table_parity(data, row, column, options):
     pd.testing.assert_frame_equal(table, expected)
 
 
-def test_cross_table_parity_on_a_bucket_with_no_rows(empty_bucket_pd, empty_bucket_pl):
-    expected = pandas_eda.cross_table(empty_bucket_pd, "x", "y", n_buckets=3)
+def test_cross_table_parity_on_a_bucket_with_no_rows():
+    expected = pandas_eda.cross_table(frame(EMPTY_BUCKET, "pandas"), "x", "y", n_buckets=3)
 
-    table = polars_eda.cross_table(empty_bucket_pl, "x", "y", n_buckets=3)
+    table = polars_eda.cross_table(frame(EMPTY_BUCKET, "polars"), "x", "y", n_buckets=3)
 
     pd.testing.assert_frame_equal(table, expected)
 

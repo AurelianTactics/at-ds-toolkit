@@ -33,6 +33,7 @@ from data.summaries import (
     similar_found,
     similar_table,
 )
+from data.target import EMPTY_BUCKET
 
 # --- categorical_summary ---
 
@@ -433,9 +434,9 @@ def test_cross_table_raises_naming_what_is_wrong(row, column, percent, message):
         polars_eda.cross_table(pl.DataFrame(CROSS), row, column, percent=percent)
 
 
-def test_cross_table_shows_0_for_an_empty_bucket_even_as_percents(empty_bucket_pl):
+def test_cross_table_shows_0_for_an_empty_bucket_even_as_percents():
     # x in 3 buckets leaves (1.0, 1.667] empty (see data/target.py); y's levels are 0 and 1.
-    table = polars_eda.cross_table(empty_bucket_pl, "x", "y", n_buckets=3)
+    table = polars_eda.cross_table(pl.DataFrame(EMPTY_BUCKET), "x", "y", n_buckets=3)
 
     assert table.loc["(1.0, 1.667]"].tolist() == [0, 0.0, 0.0]
     assert table.loc["(1.667, 9.0]"].tolist() == pytest.approx([3, 200 / 3, 100 / 3])
