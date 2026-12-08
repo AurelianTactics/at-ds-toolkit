@@ -7,11 +7,11 @@ rewritten from polars to pandas before the tables are compared.
 """
 
 import pandas as pd
-import polars as pl
 import pytest
 
 from at_ds_toolkit.eda import pandas_eda, polars_eda
 
+from data import frame
 from data.findings import (
     ALL_MISSING_COLUMN,
     CONSTANT,
@@ -45,19 +45,6 @@ def test_with_pandas_lines_rewrites_the_polars_line():
     assert with_pandas_lines(table)["detail"][0] == (
         '3 distinct values; ...: df["rating"] = df["rating"].astype("category")'
     )
-
-
-def frame(data, library):
-    """Build a frame of data for library ("pandas" or "polars") and return it.
-
-    data is a dict of tests/data/findings.py, made into a frame as it is, or a
-    named function of that module, which builds the frame for the library.
-    """
-    if callable(data):
-        return data(library)
-    if library == "pandas":
-        return pd.DataFrame(data)
-    return pl.DataFrame(data)
 
 
 @pytest.mark.parametrize(
