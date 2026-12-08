@@ -23,8 +23,10 @@ uv run jupyter notebook
 ## Run the tests
 
 ```bash
-uv run pytest
+uv run pytest -n auto
 ```
+
+This runs the full suite on all cores. A single test file runs faster serially, the default: `uv run pytest tests/pandas_eda/test_overview.py`.
 
 The linter, the formatter and the pre-commit hook are on the [guardrails page](docs/guardrails.md).
 

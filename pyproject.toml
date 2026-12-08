@@ -26,6 +26,7 @@ build-backend = "uv_build"
 dev = [
     "notebook==7.6.5",
     "pytest==9.2.0",
+    "pytest-xdist==3.8.0",
     "ruff==0.17.6",
 ]
 
@@ -46,8 +47,15 @@ known-local-folder = ["data"]
 testpaths = ["tests"]
 # importlib mode lets test files share a name in different folders
 # (tests/pandas_eda/test_overview.py and tests/polars_eda/test_overview.py).
+# Serial is the default, so one test file starts at once. The full suite runs on
+# all cores with -n auto on the command line (docs/guardrails.md).
 addopts = ["--import-mode=importlib"]
 # Puts tests/ on the import path so conftest.py can import the data modules.
 pythonpath = ["tests"]
-# seaborn 0.13.2's heatmap calls matplotlib's set_bad, which warns of a coming deprecation; not our code.
-filterwarnings = ["ignore:The set_bad function will be deprecated:PendingDeprecationWarning:seaborn.matrix"]
+# A warning fails the test that raised it. A warning that a pinned package makes
+# unavoidable gets one ignore line below, with a comment saying why.
+filterwarnings = [
+    "error",
+    # seaborn 0.13.2's heatmap calls matplotlib's set_bad, which warns of a coming deprecation; not our code.
+    "ignore:The set_bad function will be deprecated:PendingDeprecationWarning:seaborn.matrix",
+]
