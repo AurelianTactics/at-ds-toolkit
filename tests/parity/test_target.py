@@ -33,25 +33,11 @@ from data.target import (
     [
         pytest.param(BY_TARGET, "survived", id="by_target survived"),  # integer 0/1 target
         pytest.param(BY_TARGET, "klass", id="by_target klass"),  # string target with missing values
-    ],
-)
-def test_plot_numeric_by_target_parity(data, target):
-    expected = pandas_eda.plot_numeric_by_target(frame(data, "pandas"), target)
-
-    table = polars_eda.plot_numeric_by_target(frame(data, "polars"), target)
-
-    pd.testing.assert_frame_equal(table, expected)
-
-
-@pytest.mark.usefixtures("shown_figures")
-@pytest.mark.parametrize(
-    "data, target",
-    [
         pytest.param(PEOPLE, "survived", id="people"),  # boolean target, features with null and NaN
         pytest.param(empty, "survived", id="empty"),  # no rows
     ],
 )
-def test_plot_numeric_by_target_parity_on_people_and_on_no_rows(data, target):
+def test_plot_numeric_by_target_parity(data, target):
     expected = pandas_eda.plot_numeric_by_target(frame(data, "pandas"), target)
 
     table = polars_eda.plot_numeric_by_target(frame(data, "polars"), target)
@@ -70,6 +56,8 @@ def test_plot_numeric_by_target_parity_on_people_and_on_no_rows(data, target):
         pytest.param(RATES, "survived", {}, id="rates"),  # default top_n and n_buckets
         pytest.param(RATES, "survived", {"columns": ["fare", "alone"], "n_buckets": 2}, id="rates, columns, n_buckets"),
         pytest.param(GAMES, "won", {}, id="games"),  # True/False target
+        pytest.param(PEOPLE, "survived", {}, id="people"),  # boolean target, features with null and NaN
+        pytest.param(empty, "survived", {}, id="empty"),  # no rows
         # -0.0 as a value and as a bucket edge
         pytest.param(NEGATIVE_ZERO, "y", {"n_buckets": 2}, id="negative_zero, n_buckets"),
         pytest.param(AWKWARD, "y", {}, id="awkward"),  # ties, skew, floats, edges on values, 10 buckets
@@ -97,21 +85,6 @@ def test_target_rate_table_parity_on_the_demo_data(options, churn_pd, churn_pl):
     expected = pandas_eda.target_rate_table(churn_pd, "churned", **options)
 
     table = polars_eda.target_rate_table(churn_pl, "churned", **options)
-
-    pd.testing.assert_frame_equal(table, expected)
-
-
-@pytest.mark.parametrize(
-    "data, target, options",
-    [
-        pytest.param(PEOPLE, "survived", {}, id="people"),  # boolean target, features with null and NaN
-        pytest.param(empty, "survived", {}, id="empty"),  # no rows
-    ],
-)
-def test_target_rate_table_parity_on_people_and_on_no_rows(data, target, options):
-    expected = pandas_eda.target_rate_table(frame(data, "pandas"), target, **options)
-
-    table = polars_eda.target_rate_table(frame(data, "polars"), target, **options)
 
     pd.testing.assert_frame_equal(table, expected)
 
@@ -187,6 +160,8 @@ def test_target_rate_table_parity_with_a_true_false_target_that_has_missing_valu
         # float segment with NaN
         pytest.param(RATES, "survived", "fare", {"n_segments": 3}, id="rates by fare, n_segments"),
         pytest.param(GAMES, "won", "hand", {}, id="games by hand"),  # True/False target
+        pytest.param(PEOPLE, "survived", "age", {}, id="people"),  # boolean target, features with null and NaN
+        pytest.param(empty, "survived", "age", {}, id="empty"),  # no rows
         # an empty segment bucket
         pytest.param(EMPTY_BUCKET, "y", "x", {"n_segments": 3}, id="empty_bucket by x, n_segments"),
         # -0.0 in a segment value
@@ -220,21 +195,6 @@ def test_target_rate_by_segment_parity_on_the_demo_data(segment, options, churn_
     expected = pandas_eda.target_rate_by_segment(churn_pd, "churned", segment, **options)
 
     table = polars_eda.target_rate_by_segment(churn_pl, "churned", segment, **options)
-
-    pd.testing.assert_frame_equal(table, expected)
-
-
-@pytest.mark.parametrize(
-    "data, target, segment, options",
-    [
-        pytest.param(PEOPLE, "survived", "age", {}, id="people"),  # boolean target, features with null and NaN
-        pytest.param(empty, "survived", "age", {}, id="empty"),  # no rows
-    ],
-)
-def test_target_rate_by_segment_parity_on_people_and_on_no_rows(data, target, segment, options):
-    expected = pandas_eda.target_rate_by_segment(frame(data, "pandas"), target, segment, **options)
-
-    table = polars_eda.target_rate_by_segment(frame(data, "polars"), target, segment, **options)
 
     pd.testing.assert_frame_equal(table, expected)
 
@@ -311,6 +271,8 @@ def test_plot_target_rate_by_segment_parity_on_the_demo_data(churn_pd, churn_pl,
         pytest.param(RATES, "survived", {"top_n": 2, "n_buckets": 3}, id="rates, top_n, n_buckets"),
         pytest.param(RATES, "survived", {}, id="rates"),  # default top_n and n_buckets
         pytest.param(GAMES, "won", {}, id="games"),  # True/False target
+        pytest.param(PEOPLE, "survived", {}, id="people"),  # boolean target, features with null and NaN
+        pytest.param(empty, "survived", {}, id="empty"),  # no rows
         # -0.0 as a value and as a bucket edge
         pytest.param(NEGATIVE_ZERO, "y", {"n_buckets": 2}, id="negative_zero, n_buckets"),
         pytest.param(AWKWARD, "y", {}, id="awkward"),  # ties, skew, floats, gaps with null and NaN
@@ -341,21 +303,6 @@ def test_rank_features_parity_on_the_demo_data(options, churn_pd, churn_pl):
     pd.testing.assert_frame_equal(table, expected)
 
 
-@pytest.mark.parametrize(
-    "data, target, options",
-    [
-        pytest.param(PEOPLE, "survived", {}, id="people"),  # boolean target, features with null and NaN
-        pytest.param(empty, "survived", {}, id="empty"),  # no rows
-    ],
-)
-def test_rank_features_parity_on_people_and_on_no_rows(data, target, options):
-    expected = pandas_eda.rank_features(frame(data, "pandas"), target, **options)
-
-    table = polars_eda.rank_features(frame(data, "polars"), target, **options)
-
-    pd.testing.assert_frame_equal(table, expected)
-
-
 @pytest.mark.parametrize("seed", range(10))
 def test_rank_features_parity_on_random_numbers(seed):
     # 301 random rows with 1 to 10 buckets: the same buckets give the same V.
@@ -378,6 +325,8 @@ def test_rank_features_parity_on_random_numbers(seed):
         pytest.param(RATES, "survived", {"top_n": 2, "n_buckets": 3}, id="rates, top_n, n_buckets"),
         pytest.param(RATES, "survived", {}, id="rates"),  # default top_n and n_buckets
         pytest.param(GAMES, "won", {}, id="games"),  # True/False target
+        pytest.param(PEOPLE, "survived", {}, id="people"),  # boolean target, features with null and NaN
+        pytest.param(empty, "survived", {}, id="empty"),  # no rows
         pytest.param(EMPTY_BUCKET, "y", {"n_buckets": 3}, id="empty_bucket, n_buckets"),  # a level with no rows
         # -0.0 as a value and as a bucket edge
         pytest.param(NEGATIVE_ZERO, "y", {"n_buckets": 2}, id="negative_zero, n_buckets"),
@@ -408,21 +357,6 @@ def test_woe_table_parity_on_the_demo_data(options, churn_pd, churn_pl):
     pd.testing.assert_frame_equal(table, expected)
 
 
-@pytest.mark.parametrize(
-    "data, target, options",
-    [
-        pytest.param(PEOPLE, "survived", {}, id="people"),  # boolean target, features with null and NaN
-        pytest.param(empty, "survived", {}, id="empty"),  # no rows
-    ],
-)
-def test_woe_table_parity_on_people_and_on_no_rows(data, target, options):
-    expected = pandas_eda.woe_table(frame(data, "pandas"), target, **options)
-
-    table = polars_eda.woe_table(frame(data, "polars"), target, **options)
-
-    pd.testing.assert_frame_equal(table, expected)
-
-
 # --- target_summary ----------------------------------------------------------
 
 
@@ -431,7 +365,9 @@ def test_woe_table_parity_on_people_and_on_no_rows(data, target, options):
     [
         pytest.param(CLASSES, "churned", id="classes"),  # two classes and a missing target
         pytest.param(GAMES, "won", id="games"),  # True/False target
+        pytest.param(PEOPLE, "survived", id="people"),  # boolean target
         pytest.param(NO_POSITIVES, "y", id="no_positives"),  # a single class
+        pytest.param(empty, "survived", id="empty"),  # no rows
         pytest.param(AWKWARD, "y", id="awkward"),  # a missing target in the last row
     ],
 )
@@ -450,23 +386,6 @@ def test_target_summary_parity_on_the_demo_data(churn_pd, churn_pl, capsys):
     expected_out = capsys.readouterr().out
 
     table = polars_eda.target_summary(churn_pl, "churned")
-
-    pd.testing.assert_frame_equal(table, expected)
-    assert capsys.readouterr().out == expected_out
-
-
-@pytest.mark.parametrize(
-    "data, target",
-    [
-        pytest.param(PEOPLE, "survived", id="people"),  # boolean target
-        pytest.param(empty, "survived", id="empty"),  # no rows
-    ],
-)
-def test_target_summary_parity_on_people_and_on_no_rows(data, target, capsys):
-    expected = pandas_eda.target_summary(frame(data, "pandas"), target)
-    expected_out = capsys.readouterr().out
-
-    table = polars_eda.target_summary(frame(data, "polars"), target)
 
     pd.testing.assert_frame_equal(table, expected)
     assert capsys.readouterr().out == expected_out
