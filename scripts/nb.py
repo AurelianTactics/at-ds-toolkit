@@ -3,7 +3,7 @@
     uv run python scripts/nb.py show NOTEBOOK [--section HEADING]
     uv run python scripts/nb.py add-cell NOTEBOOK... --after ID --id NEW_ID --kind code|markdown --source TEXT
     uv run python scripts/nb.py clear [NOTEBOOK...] [--check]
-    uv run python scripts/nb.py run [--check | --blank]
+    uv run python scripts/nb.py run [--html | --blank]
 
 ``show`` prints a notebook's cells as text: each cell's position, id, kind,
 source and text outputs, with an image as ``[image]``.
@@ -18,11 +18,25 @@ only change git sees. With ``--check`` it changes no file, prints each
 notebook that holds an output or an execution count, and fails if one does;
 the pre-commit hook runs it so.
 
-``run`` runs the two demo notebooks in place and saves their outputs. With
-``--check`` it runs them without saving anything. With ``--blank`` it runs the
-two blank notebooks as copies that read the demo data, once with the demo's
-target and once with no target, and saves nothing. Each run prints the time
-each notebook took and the cells that raised an error.
+``run`` runs the two demo notebooks and saves nothing into them. With
+``--html`` it also writes each demo in which no cell raised into the
+git-ignored folder ``notebooks/eda/html/``, as ``<name>.html``, a page with
+the notebook's code, notes and outputs, and as ``<name>.ipynb``, the executed
+notebook, which ``show`` prints as text; a demo in which a cell raised is
+written to neither, and a line says so. With ``--blank`` it runs the two blank
+notebooks as copies that read the demo data, once with the demo's target and
+once with no target, and saves nothing. Each run prints the time each notebook
+took and the cells that raised an error, and fails when a cell raised.
+
+    uv run python scripts/nb.py run           # run the two demo notebooks, save nothing
+    uv run python scripts/nb.py run --html    # the same, and write each demo as HTML into notebooks/eda/html/
+    uv run python scripts/nb.py run --blank   # run copies of the two blank notebooks on the demo data
+
+A ticket that adds or changes a function runs ``run`` and reports done only
+when no cell raised. The finishing ticket of a spec runs ``run --html`` and
+reads the demo notes against the outputs. The blank notebooks are run only by
+a ticket that changes the notebooks' structure. Nothing is ever saved into a
+notebook in the repo. See docs/guardrails.md.
 """
 
 import argparse
@@ -36,8 +50,11 @@ import nbformat
 from jupyter_client.kernelspec import KernelSpecManager
 from jupyter_client.manager import AsyncKernelManager
 from nbclient import NotebookClient
+from nbconvert import HTMLExporter
 
 NOTEBOOKS_DIR = Path(__file__).parent.parent / "notebooks" / "eda"
+# Where run --html writes each demo as an HTML page and as the executed notebook; git ignores it.
+HTML_DIR = NOTEBOOKS_DIR / "html"
 DEMO_NOTEBOOKS = ["pandas_demo.ipynb", "polars_demo.ipynb"]
 # Each blank notebook, and the demo notebook whose settings cell it borrows the demo data from.
 BLANK_NOTEBOOKS = {"pandas_blank.ipynb": "pandas_demo.ipynb", "polars_blank.ipynb": "polars_demo.ipynb"}
@@ -246,21 +263,39 @@ def execute_and_report(notebook, name):
     return not errors
 
 
-def run_demos(save):
+def write_html(notebook, name):
+    """Write the executed notebook into the HTML folder, as ``<name>.html`` and ``<name>.ipynb``, and print each file.
+
+    The HTML page shows the notebook's code, notes and outputs, plots
+    included, as nbconvert's HTML exporter makes it. The folder is made when
+    it is missing; git ignores it.
+    """
+    HTML_DIR.mkdir(exist_ok=True)
+    stem = Path(name).stem
+    html, _ = HTMLExporter().from_notebook_node(notebook)
+    html_path = HTML_DIR / f"{stem}.html"
+    html_path.write_text(html, encoding="utf-8")
+    notebook_path = HTML_DIR / f"{stem}.ipynb"
+    nbformat.write(notebook, notebook_path)
+    for path in [html_path, notebook_path]:
+        print(f"    Wrote {path.relative_to(NOTEBOOKS_DIR.parent.parent).as_posix()}, {path.stat().st_size:,} bytes")
+
+
+def run_demos(html):
     """Run the two demo notebooks, printing each one's time and errors, and return True if no cell raised.
 
-    With save, each notebook in which no cell raised is saved in place with
-    its new outputs; one in which a cell raised is left as it was.
+    Nothing is saved into the notebooks. With html, each notebook in which no
+    cell raised is written into the HTML folder as an HTML page and as the
+    executed notebook; one in which a cell raised is written to neither.
     """
     all_ran = True
     for name in DEMO_NOTEBOOKS:
-        path = NOTEBOOKS_DIR / name
-        notebook = nbformat.read(path, as_version=4)
+        notebook = nbformat.read(NOTEBOOKS_DIR / name, as_version=4)
         ran = execute_and_report(notebook, name)
-        if save and ran:
-            nbformat.write(notebook, path)
-        elif save:
-            print(f"    {name} was not saved.")
+        if html and ran:
+            write_html(notebook, name)
+        elif html:
+            print(f"    {name} was not written as HTML.")
         all_ran = all_ran and ran
     return all_ran
 
@@ -336,9 +371,9 @@ def main():
     clear_parser = commands.add_parser("clear", help="empty the outputs and execution counts of notebooks")
     clear_parser.add_argument("notebooks", nargs="*", help="the notebook files; the four EDA notebooks if none")
     clear_parser.add_argument("--check", action="store_true", help="change nothing; fail if a notebook holds one")
-    run_parser = commands.add_parser("run", help="run the demo notebooks in place, or as a check, or the blank ones")
+    run_parser = commands.add_parser("run", help="run the demo notebooks, or the blank ones; save nothing into them")
     run_options = run_parser.add_mutually_exclusive_group()
-    run_options.add_argument("--check", action="store_true", help="run the demo notebooks and save nothing")
+    run_options.add_argument("--html", action="store_true", help="also write each demo as HTML into the HTML folder")
     run_options.add_argument("--blank", action="store_true", help="run copies of the blank notebooks on the demo data")
     args = parser.parse_args()
     try:
@@ -350,7 +385,7 @@ def main():
             held = clear(args.notebooks or EDA_NOTEBOOKS, args.check)
             sys.exit(1 if args.check and held else 0)
         elif args.command == "run":
-            all_ran = run_blanks() if args.blank else run_demos(save=not args.check)
+            all_ran = run_blanks() if args.blank else run_demos(html=args.html)
             sys.exit(0 if all_ran else 1)
     except ValueError as error:
         sys.exit(f"nb.py {args.command}: {error}")
