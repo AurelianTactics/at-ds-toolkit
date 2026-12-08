@@ -1,6 +1,6 @@
 # to_do.md
+* git repo is getting huge amount of MB because all the notebooks eat up a ton of memory
 * documentation already out of place? are the notebooks badly referencing docs? they should not reference docs just that there is documentation that can be looked up
-* glossary has a bunch of terms to avoid and I don't know why. seems very nitpicky
 
 ## Backlog
 * research whether an existing tool does the job of `scripts/nb.py` better: papermill (run a notebook with settings passed in), nbmake (run notebooks as pytest tests), jupytext (a notebook as plain text), Claude Code's own notebook tools
@@ -79,3 +79,7 @@
     * reuse an established package when there is one; import it inside the function that uses it, and when it is missing that function prints one line saying what to install and returns nothing, so the notebook carries on. Build this with the first function that needs it.
   * lines above that the three specs now cover: possible NA coded as a value (the possible sentinel data check), numeric that is really categorical (the few distinct values data check), target rate over time, a small decision tree to find interactions (the pair scan), quick LightGBM fits
   * hooks/deterministic reviews/code etc
+* this function requires you to input the NA values from a list for some reason rather than more intelligently:
+  * _ = eda.missing_summary(no_text_df, na_values=[-999, ""])
+* for n_rare in categorical_summary maybe n_rare %, n_outlier % etc
+* cross tables: confirm there is a target version for this
