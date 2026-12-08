@@ -66,6 +66,8 @@ def polars_overview_facts(out, column_names):
         pytest.param(PEOPLE, id="people"),
         pytest.param(empty, id="empty"),
         pytest.param(single_row, id="single_row"),
+        pytest.param(NUMBERS, id="numbers"),
+        pytest.param(SENTINELS, id="sentinels"),
     ],
 )
 def test_overview_parity(data, capsys):
@@ -73,28 +75,6 @@ def test_overview_parity(data, capsys):
     expected = pandas_overview_facts(capsys.readouterr().out)
 
     df = frame(data, "polars")
-    polars_eda.overview(df)
-    facts = polars_overview_facts(capsys.readouterr().out, df.columns)
-
-    assert facts == expected
-
-
-def test_overview_parity_on_numbers(capsys):
-    pandas_eda.overview(frame(NUMBERS, "pandas"))
-    expected = pandas_overview_facts(capsys.readouterr().out)
-
-    df = frame(NUMBERS, "polars")
-    polars_eda.overview(df)
-    facts = polars_overview_facts(capsys.readouterr().out, df.columns)
-
-    assert facts == expected
-
-
-def test_overview_parity_on_sentinels(capsys):
-    pandas_eda.overview(frame(SENTINELS, "pandas"))
-    expected = pandas_overview_facts(capsys.readouterr().out)
-
-    df = frame(SENTINELS, "polars")
     polars_eda.overview(df)
     facts = polars_overview_facts(capsys.readouterr().out, df.columns)
 
@@ -116,6 +96,8 @@ def test_overview_parity_on_sentinels(capsys):
         pytest.param(PEOPLE, ["name", "age"], {}, id="people by name and age"),
         pytest.param(empty, ["name"], {}, id="empty by name"),
         pytest.param(single_row, ["name", "survived"], {}, id="single_row by name and survived"),
+        # a key of dates (polars Date), one missing
+        pytest.param(signups, ["signed_up"], {}, id="signups by signed_up"),
     ],
 )
 def test_duplicate_keys_parity(data, columns, options, capsys):
@@ -142,18 +124,6 @@ def test_duplicate_keys_parity_on_the_demo_data(columns, churn_pd, churn_pl, cap
     expected_out = capsys.readouterr().out
 
     actual = polars_eda.duplicate_keys(churn_pl, columns)
-    actual_out = capsys.readouterr().out
-
-    pd.testing.assert_frame_equal(actual, expected)
-    assert actual_out == expected_out
-
-
-def test_duplicate_keys_parity_on_signups(capsys):
-    # A key of dates (polars Date), one missing.
-    expected = pandas_eda.duplicate_keys(frame(signups, "pandas"), ["signed_up"])
-    expected_out = capsys.readouterr().out
-
-    actual = polars_eda.duplicate_keys(frame(signups, "polars"), ["signed_up"])
     actual_out = capsys.readouterr().out
 
     pd.testing.assert_frame_equal(actual, expected)
