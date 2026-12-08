@@ -13,6 +13,7 @@ import pytest
 from at_ds_toolkit.eda import pandas_eda, polars_eda
 
 from data import frame
+from data.missing import SENTINELS
 from data.overview import (
     CODES,
     KEY_WITH_A_GAP,
@@ -86,12 +87,13 @@ def test_overview_parity_on_numbers(numbers_pd, numbers_pl, capsys):
     assert facts == expected
 
 
-def test_overview_parity_on_sentinels(sentinels_pd, sentinels_pl, capsys):
-    pandas_eda.overview(sentinels_pd)
+def test_overview_parity_on_sentinels(capsys):
+    pandas_eda.overview(frame(SENTINELS, "pandas"))
     expected = pandas_overview_facts(capsys.readouterr().out)
 
-    polars_eda.overview(sentinels_pl)
-    facts = polars_overview_facts(capsys.readouterr().out, sentinels_pl.columns)
+    df = frame(SENTINELS, "polars")
+    polars_eda.overview(df)
+    facts = polars_overview_facts(capsys.readouterr().out, df.columns)
 
     assert facts == expected
 
