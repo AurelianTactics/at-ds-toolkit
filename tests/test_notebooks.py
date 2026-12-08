@@ -16,6 +16,9 @@ without its text, key and date columns, a pandas sample in the polars
 notebooks.
 The settings cell sets ``downcast = True``, and ``no_text_df`` is downcast as
 it is made, only when that setting is True.
+
+No notebook under the notebooks folder, the git-ignored HTML folder apart,
+holds an output or an execution count: notebooks are committed without them.
 """
 
 import ast
@@ -273,3 +276,26 @@ def test_demo_notebook_runs_quick_importance_with_and_without_the_leaked_column(
         "modelling.quick_importance(model_df, target, columns=features)",
     ]
     assert "features = [name for name in model_df.columns if name not in [target, 'exit_survey_score']]" in assignments
+
+
+# Every notebook under the notebooks folder but those in the git-ignored folders:
+# the HTML folder, whose executed notebooks keep their outputs, and Jupyter's checkpoints.
+REPO_NOTEBOOKS = [
+    path
+    for path in sorted(NOTEBOOKS_DIR.parent.rglob("*.ipynb"))
+    if not path.is_relative_to(NOTEBOOKS_DIR / "html") and ".ipynb_checkpoints" not in path.parts
+]
+
+
+@pytest.mark.parametrize(
+    "notebook_path", REPO_NOTEBOOKS, ids=[path.relative_to(NOTEBOOKS_DIR.parent).as_posix() for path in REPO_NOTEBOOKS]
+)
+def test_notebook_holds_no_output_and_no_execution_count(notebook_path):
+    notebook = json.loads(notebook_path.read_text(encoding="utf-8"))
+    ran = [
+        cell.get("id")
+        for cell in notebook["cells"]
+        if cell["cell_type"] == "code" and (cell["outputs"] or cell["execution_count"] is not None)
+    ]
+
+    assert ran == [], f"{notebook_path.name}: cells hold outputs; clear them with uv run python scripts/nb.py clear"
