@@ -489,6 +489,22 @@ def test_plot_target_rate_by_segment_raises_on_a_segment_value_all_before_drawin
     assert shown_figures == []
 
 
+def test_target_rate_by_segment_raises_on_two_segments_written_alike():
+    # segment holds the number 1 and the text "1": two segments, both written 1.
+    df = pd.DataFrame({"y": [0, 1, 1, 0], "feature": ["a", "b", "a", "b"], "segment": [1, 1, "1", "1"]})
+
+    with pytest.raises(ValueError, match=re.escape("Column 'segment' holds two values written '1'")):
+        pandas_eda.target_rate_by_segment(df, "y", "segment")
+
+
+def test_plot_target_rate_by_segment_raises_on_two_segments_written_alike_before_drawing(shown_figures):
+    df = pd.DataFrame({"y": [0, 1, 1, 0], "feature": ["a", "b", "a", "b"], "segment": [1, 1, "1", "1"]})
+
+    with pytest.raises(ValueError, match=re.escape("Column 'segment' holds two values written '1'")):
+        pandas_eda.plot_target_rate_by_segment(df, "y", "segment")
+    assert shown_figures == []
+
+
 def test_target_rate_by_segment_rejects_a_target_that_is_not_binary():
     with pytest.raises(ValueError, match="Target 'pclass' must hold only 0/1 integers or True/False"):
         pandas_eda.target_rate_by_segment(pd.DataFrame(SEGMENTS), "pclass", "sex")

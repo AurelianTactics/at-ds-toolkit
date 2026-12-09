@@ -259,7 +259,10 @@ def target_rate_by_segment(
     ``n_segments`` equal-frequency buckets; then ``(missing)``. The segment
     and the target are never rows. A ``segment`` that is the target, is not
     a column, or is not categorical or numeric (such as a datetime) raises a
-    ValueError, and so does naming the segment in ``columns``.
+    ValueError, and so does naming the segment in ``columns``. Each column
+    group is named by its segment's text, so two segments written alike
+    (in an object column, the number 1 and the text "1") raise a
+    ValueError naming the column and the text.
 
     The table is indexed by (``feature``, ``level``), with the
     (``(all rows)``, ``(all rows)``) baseline first. Its columns have two
@@ -321,15 +324,23 @@ def _target_rate_by_segment(
         raise ValueError(f"Column {segment!r} is the segment, so it cannot be a feature.")
     features = [name for name in _target_features(df, target, columns) if name != segment]
 
-    feature_levels = _feature_levels(known, features, top_n, n_buckets)
     segment_levels, segments = _column_levels(known, segment, n_segments, n_segments)
+    keys = [ALL_SEGMENTS] + [str(level) for level in segments]
+    # Each column group is named by its segment's text, so two segments
+    # written alike (the number 1 and the text "1" in an object column) would clash.
+    for key in keys:
+        if keys.count(key) > 1:
+            raise ValueError(
+                f"Column {segment!r} holds two values written {key!r}, which would name two segments alike. "
+                "Rename one of them first."
+            )
+    feature_levels = _feature_levels(known, features, top_n, n_buckets)
     every_row = pd.Series(True, index=known.index)
     all_counts = _counts_at_each_level(known[target], feature_levels, every_row)
     column_groups = [_n_and_target_rate(all_counts)]
     for place in range(len(segments)):
         counts = _counts_at_each_level(known[target], feature_levels, segment_levels == place)
         column_groups.append(_n_and_target_rate(counts))
-    keys = [ALL_SEGMENTS] + [str(level) for level in segments]
     return pd.concat(column_groups, axis=1, keys=keys, names=["segment", "statistic"])
 
 

@@ -54,7 +54,7 @@ Shows (in display form, starting with `feature` and `level` columns, then flatte
 
 The segments are the levels of `segment` (categorical or numeric), formed by the same rules with `n_segments` in place of `top_n` and `n_buckets`. A level with no rows in a segment shows `n` 0 and a missing `target_rate`.
 
-A `segment` that is the target, is not a column, is a date column or is named in `columns` raises `ValueError`.
+A `segment` that is the target, is not a column, is a date column or is named in `columns` raises `ValueError`. So, in pandas, do two segments written alike, such as the number 1 and the text "1" in an object column, since each column group is named by its segment's text.
 
 How to read it: [`target_rate_by_segment` in the reading guide](../guide/target.md#target_rate_by_segment).
 
