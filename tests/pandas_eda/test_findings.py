@@ -11,6 +11,7 @@ from data.findings import (
     DUPLICATE_COLUMNS,
     FAR_LEVELS,
     FEW_DISTINCT,
+    FLOAT_VALUES,
     LEAKAGE,
     MISSING_TOGETHER,
     MOSTLY_MISSING,
@@ -27,6 +28,9 @@ from data.findings import (
     far_levels_found,
     few_distinct_found,
     findings_table,
+    float16_values,
+    float32_values,
+    float_values_found,
     leakage_found,
     missing_together_found,
     mostly_missing_found,
@@ -171,6 +175,20 @@ def test_findings_writes_a_date_at_midnight_as_its_day():
     table = pandas_eda.findings(constant_dates("pandas"))
 
     pd.testing.assert_frame_equal(table, constant_dates_found())
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        pytest.param(pd.DataFrame(FLOAT_VALUES), id="float64"),
+        pytest.param(float32_values("pandas"), id="float32"),
+        pytest.param(float16_values("pandas"), id="float16"),
+    ],
+)
+def test_findings_writes_a_float_of_any_precision_rounded_to_3_decimals(data):
+    table = pandas_eda.findings(data)
+
+    pd.testing.assert_frame_equal(table, float_values_found())
 
 
 # --- mostly missing ----------------------------------------------------------
