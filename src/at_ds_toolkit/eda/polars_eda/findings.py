@@ -5,6 +5,7 @@ from datetime import datetime, time
 import numpy as np
 import pandas as pd
 import polars as pl
+import polars.selectors as cs
 from IPython.display import display
 
 from ._helpers import (
@@ -342,12 +343,15 @@ def _duplicate_columns(df: pl.DataFrame) -> list[tuple]:
     (numeric, categorical or date) is missing in the same rows and holds
     the same values in the others; the first such column is named. Values
     are compared as Python compares them, so an integer 1 matches a float
-    1.0. A column with every value missing is left out. df's NaNs must
-    already be null.
+    1.0. A Date column is compared as a Datetime at midnight, as pandas
+    stores it, so it matches a Datetime column of the same days. A column
+    with every value missing is left out. df's NaNs must already be null.
     """
     kinds = {name: "numeric" for name in _numeric_columns(df)}
     kinds |= {name: "categorical" for name in _categorical_columns(df)}
     kinds |= {name: "date" for name, dtype in df.schema.items() if dtype == pl.Date or dtype == pl.Datetime}
+    # Python takes date(2024, 1, 1) and datetime(2024, 1, 1) as unequal; pandas has both as datetimes.
+    df = df.with_columns(cs.date().cast(pl.Datetime))
     rows = []
     for i, name in enumerate(df.columns):
         if name not in kinds or df[name].null_count() == df.height:

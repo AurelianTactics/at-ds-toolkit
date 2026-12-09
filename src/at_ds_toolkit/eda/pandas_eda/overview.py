@@ -30,7 +30,7 @@ def duplicate_keys(df: pd.DataFrame, columns: list[str], top_n: int = 10) -> pd.
     The key is one column, or several taken together. A duplicate key is a
     value of the key that more than one row has. Rows with a missing value
     in any key column are left out. A column that is not in df raises a
-    ValueError naming it.
+    ValueError naming it. A column named twice is used once.
 
     Prints how many of the remaining rows share their key with another row,
     and how many duplicate keys there are. When rows were left out for a
@@ -45,6 +45,7 @@ def duplicate_keys(df: pd.DataFrame, columns: list[str], top_n: int = 10) -> pd.
     Displays the table (no index column is added) and returns it.
     """
     _check_columns_exist(df, columns)
+    columns = list(dict.fromkeys(columns))
     keys = df[columns].dropna()
     n_left_out = len(df) - len(keys)
     counts = keys.groupby(columns, observed=True).size().rename("n_rows").reset_index()

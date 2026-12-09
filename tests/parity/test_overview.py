@@ -130,6 +130,21 @@ def test_duplicate_keys_parity_on_the_demo_data(columns, churn_pd, churn_pl, cap
     assert actual_out == expected_out
 
 
+def test_duplicate_keys_parity_on_a_column_named_twice_uses_it_once(capsys):
+    expected = pandas_eda.duplicate_keys(frame(ORDERS, "pandas"), ["customer", "day"])
+    expected_out = capsys.readouterr().out
+
+    pandas_table = pandas_eda.duplicate_keys(frame(ORDERS, "pandas"), ["customer", "day", "customer"])
+    pandas_out = capsys.readouterr().out
+    polars_table = polars_eda.duplicate_keys(frame(ORDERS, "polars"), ["customer", "day", "customer"])
+    polars_out = capsys.readouterr().out
+
+    pd.testing.assert_frame_equal(pandas_table, expected)
+    pd.testing.assert_frame_equal(polars_table, expected)
+    assert pandas_out == expected_out
+    assert polars_out == expected_out
+
+
 # --- guess_column_kinds ---
 
 

@@ -286,6 +286,24 @@ def test_quick_importance_displays_the_table_rounded_to_3_decimals(capsys, every
     assert table.round(3).to_string() in out
 
 
+def test_quick_importance_rejects_a_feature_named_random_noise():
+    # Such as one left over from an earlier run's table; it would be overwritten.
+    df = pd.DataFrame(planted())
+    df = df.assign(**{"(random noise)": df["calls"]})
+
+    with pytest.raises(ValueError, match=r"Feature '\(random noise\)' clashes with the generated noise feature"):
+        modelling.quick_importance(df, "churned")
+
+
+def test_quick_importance_takes_data_with_a_random_noise_column_left_out_of_the_features():
+    df = pd.DataFrame(planted())
+    df = df.assign(**{"(random noise)": df["calls"]})
+
+    table = modelling.quick_importance(df, "churned", columns=["plan", "calls"])
+
+    assert set(table["feature"]) == {"plan", "calls", "(random noise)"}
+
+
 def test_quick_importance_rejects_an_unknown_method():
     with pytest.raises(ValueError, match="Method 'forest' is not one of 'rf' or 'boosted'"):
         modelling.quick_importance(pd.DataFrame(planted()), "churned", method="forest")
@@ -323,6 +341,17 @@ def test_quick_importance_says_when_there_are_too_few_rows_to_hold_out(n_positiv
 
     with pytest.raises(ValueError, match=TOO_FEW_ROWS_MESSAGE):
         modelling.quick_importance(df, "churned", test_pct=test_pct)
+
+
+# A test_pct that holds out no rows, every row, or a negative share.
+OUT_OF_RANGE_TEST_PCT = pytest.mark.parametrize("test_pct", [0, 100, -5])
+
+
+@OUT_OF_RANGE_TEST_PCT
+def test_quick_importance_names_a_test_pct_that_cannot_hold_out_rows(test_pct):
+    message = f"test_pct must be above 0 and below 100, not {test_pct!r}"
+    with pytest.raises(ValueError, match=message):
+        modelling.quick_importance(pd.DataFrame(planted()), "churned", test_pct=test_pct)
 
 
 @pytest.mark.parametrize(
@@ -507,6 +536,13 @@ def test_top_feature_pairs_says_when_there_are_too_few_rows_to_hold_out(n_positi
 
     with pytest.raises(ValueError, match=TOO_FEW_ROWS_MESSAGE):
         modelling.top_feature_pairs(df, "churned", test_pct=test_pct)
+
+
+@OUT_OF_RANGE_TEST_PCT
+def test_top_feature_pairs_names_a_test_pct_that_cannot_hold_out_rows(test_pct):
+    message = f"test_pct must be above 0 and below 100, not {test_pct!r}"
+    with pytest.raises(ValueError, match=message):
+        modelling.top_feature_pairs(pd.DataFrame(planted_pair()), "churned", test_pct=test_pct)
 
 
 @pytest.mark.parametrize(
