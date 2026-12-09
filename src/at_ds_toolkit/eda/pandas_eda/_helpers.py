@@ -74,9 +74,10 @@ def _check_no_reserved_labels(column: pd.Series) -> None:
     """Raise a ValueError when a value of column, written as text, is one of RESERVED_LABELS.
 
     Such a value would merge with the level of the same name that the code
-    makes, so the error names the column and the value. Only string, object
-    and category columns are checked: the text of a number, boolean or
-    datetime is never a reserved label.
+    makes, so the error names the column and the value, in the same words
+    as the polars module. Only string, object and category columns are
+    checked: the text of a number, boolean or datetime is never a reserved
+    label.
     """
     is_text = pd.api.types.is_object_dtype(column) or pd.api.types.is_string_dtype(column)
     if not (is_text or isinstance(column.dtype, pd.CategoricalDtype)):
@@ -84,16 +85,10 @@ def _check_no_reserved_labels(column: pd.Series) -> None:
     as_text = column.dropna().astype(object).map(str)
     for label in RESERVED_LABELS:
         if (as_text == label).any():
-            raise ValueError(_reserved_label_message(column.name, label))
-
-
-def _reserved_label_message(name: str, label: str) -> str:
-    """The error for a column whose value label is one of RESERVED_LABELS, the same in both packages."""
-    reserved = ", ".join(RESERVED_LABELS)
-    return (
-        f"Column {name!r} holds the value {label!r}, which the toolkit keeps for labels of its own "
-        f"({reserved}). Rename the value first."
-    )
+            raise ValueError(
+                f"Column {column.name!r} holds the value {label!r}, which the toolkit keeps for labels of its own "
+                f"({', '.join(RESERVED_LABELS)}). Rename the value first."
+            )
 
 
 def _top_counts(column: pd.Series, top_n: int) -> pd.Series:

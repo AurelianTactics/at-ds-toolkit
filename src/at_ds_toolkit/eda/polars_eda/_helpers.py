@@ -126,16 +126,10 @@ def _check_no_reserved_labels(column: pl.Series) -> None:
     as_text = column.cast(pl.String)
     for label in RESERVED_LABELS:
         if (as_text == label).any():
-            raise ValueError(_reserved_label_message(column.name, label))
-
-
-def _reserved_label_message(name: str, label: str) -> str:
-    """The error for a column whose value label is one of RESERVED_LABELS, the same in both packages."""
-    reserved = ", ".join(RESERVED_LABELS)
-    return (
-        f"Column {name!r} holds the value {label!r}, which the toolkit keeps for labels of its own "
-        f"({reserved}). Rename the value first."
-    )
+            raise ValueError(
+                f"Column {column.name!r} holds the value {label!r}, which the toolkit keeps for labels of its own "
+                f"({', '.join(RESERVED_LABELS)}). Rename the value first."
+            )
 
 
 def _top_counts(column: pl.Series, top_n: int) -> pl.DataFrame:
