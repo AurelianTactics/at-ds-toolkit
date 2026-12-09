@@ -419,7 +419,7 @@ def test_cross_table_keeps_a_value_and_its_text_twin_in_separate_levels():
     table = pandas_eda.cross_table(df, "x", "z", percent=None, top_n=1)
 
     expected = pd.DataFrame(
-        {"n": [2, 2], "2": [2, 0], "(other)": [0, 2]},
+        {"(rows)": [2, 2], "2": [2, 0], "(other)": [0, 2]},
         index=pd.Index(["1", "(other)"], name="x"),
     )
     pd.testing.assert_frame_equal(table, expected)
