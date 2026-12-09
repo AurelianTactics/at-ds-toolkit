@@ -117,19 +117,31 @@ def _check_no_reserved_labels(column: pl.Series) -> None:
     """Raise a ValueError when a value of column, written as text, is one of RESERVED_LABELS.
 
     Such a value would merge with the level of the same name that the code
-    makes, so the error names the column and the value, as in the pandas
-    module. Only String, Categorical and Enum columns are checked: the text
-    of a number, boolean or datetime is never a reserved label.
+    makes, so the error names the column and the value (the first one, in
+    the order of RESERVED_LABELS), as in the pandas module.
+    """
+    held = _reserved_label_rows(column)
+    if held:
+        label = next(iter(held))
+        raise ValueError(
+            f"Column {column.name!r} holds the value {label!r}, which the toolkit keeps for labels of its own "
+            f"({', '.join(RESERVED_LABELS)}). Rename the value first."
+        )
+
+
+def _reserved_label_rows(column: pl.Series) -> dict[str, int]:
+    """Count the rows of column whose value, written as text, is each of RESERVED_LABELS.
+
+    Returns {label: rows} for the labels the column holds, in the order of
+    RESERVED_LABELS, or {} when it holds none. Only String, Categorical and
+    Enum columns are looked at: the text of a number, boolean or datetime
+    is never a reserved label.
     """
     if not isinstance(column.dtype, (pl.String, pl.Categorical, pl.Enum)):
-        return
+        return {}
     as_text = column.cast(pl.String)
-    for label in RESERVED_LABELS:
-        if (as_text == label).any():
-            raise ValueError(
-                f"Column {column.name!r} holds the value {label!r}, which the toolkit keeps for labels of its own "
-                f"({', '.join(RESERVED_LABELS)}). Rename the value first."
-            )
+    rows = {label: int((as_text == label).sum()) for label in RESERVED_LABELS}
+    return {label: n for label, n in rows.items() if n > 0}
 
 
 def _top_counts(column: pl.Series, top_n: int) -> pl.DataFrame:

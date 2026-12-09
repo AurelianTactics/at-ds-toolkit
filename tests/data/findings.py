@@ -112,6 +112,49 @@ def far_levels_found():
     )
 
 
+# --- reserved label ----------------------------------------------------------
+
+# Ten rows, target "churned": 1 in the first 5 rows, 0 in the other 5.
+# - "plan": "(other)" in 2 rows and "(missing)" in 1, two of the toolkit's
+#   own labels: two findings, in the order of RESERVED_LABELS. With a target,
+#   plan is left out of the two data checks on the target, which would
+#   raise a ValueError on it.
+# - "tier": "(Other)" in 5 rows, not a reserved label: a near miss.
+# - "channel": "web" in the churned rows, "store" in the others, so its
+#   cramers_v is 1: possible leakage, found though plan is not checked.
+RESERVED_LABEL = {
+    "churned": [1] * 5 + [0] * 5,
+    "plan": ["(other)", "basic", "(missing)", "pro", "basic", "(other)", "pro", "basic", "pro", "basic"],
+    "tier": ["(Other)", "gold"] * 5,
+    "channel": ["web"] * 5 + ["store"] * 5,
+}
+
+
+def reserved_label_found():
+    """The findings of RESERVED_LABEL with target "churned", worked by hand above."""
+    return findings_table(
+        [
+            ("channel", "possible leakage", "cramers_v 1.0 (0.9 or more)"),
+            (
+                "plan",
+                "reserved label",
+                (
+                    "value '(other)' in 2 of 10 rows (20.0%) is one of the toolkit's own labels: "
+                    "rename it, or every function that forms levels of this column raises a ValueError"
+                ),
+            ),
+            (
+                "plan",
+                "reserved label",
+                (
+                    "value '(missing)' in 1 of 10 rows (10.0%) is one of the toolkit's own labels: "
+                    "rename it, or every function that forms levels of this column raises a ValueError"
+                ),
+            ),
+        ]
+    )
+
+
 # --- constant ----------------------------------------------------------------
 
 # Ten rows.

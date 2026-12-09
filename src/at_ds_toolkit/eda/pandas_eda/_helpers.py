@@ -74,21 +74,32 @@ def _check_no_reserved_labels(column: pd.Series) -> None:
     """Raise a ValueError when a value of column, written as text, is one of RESERVED_LABELS.
 
     Such a value would merge with the level of the same name that the code
-    makes, so the error names the column and the value, in the same words
-    as the polars module. Only string, object and category columns are
-    checked: the text of a number, boolean or datetime is never a reserved
-    label.
+    makes, so the error names the column and the value (the first one, in
+    the order of RESERVED_LABELS), in the same words as the polars module.
+    """
+    held = _reserved_label_rows(column)
+    if held:
+        label = next(iter(held))
+        raise ValueError(
+            f"Column {column.name!r} holds the value {label!r}, which the toolkit keeps for labels of its own "
+            f"({', '.join(RESERVED_LABELS)}). Rename the value first."
+        )
+
+
+def _reserved_label_rows(column: pd.Series) -> dict[str, int]:
+    """Count the rows of column whose value, written as text, is each of RESERVED_LABELS.
+
+    Returns {label: rows} for the labels the column holds, in the order of
+    RESERVED_LABELS, or {} when it holds none. Only string, object and
+    category columns are looked at: the text of a number, boolean or
+    datetime is never a reserved label.
     """
     is_text = pd.api.types.is_object_dtype(column) or pd.api.types.is_string_dtype(column)
     if not (is_text or isinstance(column.dtype, pd.CategoricalDtype)):
-        return
+        return {}
     as_text = column.dropna().astype(object).map(str)
-    for label in RESERVED_LABELS:
-        if (as_text == label).any():
-            raise ValueError(
-                f"Column {column.name!r} holds the value {label!r}, which the toolkit keeps for labels of its own "
-                f"({', '.join(RESERVED_LABELS)}). Rename the value first."
-            )
+    rows = {label: int((as_text == label).sum()) for label in RESERVED_LABELS}
+    return {label: n for label, n in rows.items() if n > 0}
 
 
 def _top_counts(column: pd.Series, top_n: int) -> pd.Series:

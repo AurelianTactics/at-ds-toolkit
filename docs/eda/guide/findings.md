@@ -13,6 +13,7 @@ One long table of findings, read right after the overview: each row is something
 
 With no target they are skipped, and a printed line says so. Then the data checks that need no target, in table order:
 
+- `reserved label`: a categorical column holds a value written as one of the labels the toolkit makes itself, such as `(other)` or `(missing)`. Such a value would merge with the toolkit's own level of that name, so every function that forms levels of the column raises an error until it is renamed, and the two data checks on the target leave the column out. Rename the value, then run `findings` again.
 - `constant`: the column holds a single value (missing values aside). It cannot tell rows apart, so it can be dropped. Demo: `country` and `data_version`.
 - `near constant`: one value fills 99% of the rows or more. The few other rows may matter, or may be noise; either way the column tells little apart. Demo: `account_type` and `is_test`.
 - `mostly missing`: half of the column's rows or more are missing. Decide whether it is usable, and whether being missing means something. Demo: `exit_survey_score`, missing in 76.8% of rows.

@@ -17,6 +17,7 @@ from data.findings import (
     MOSTLY_MISSING,
     NEAR_CONSTANT,
     NOTHING_TO_FIND,
+    RESERVED_LABEL,
     SIMILAR_LEVELS,
     STRONG_CORRELATION,
     TARGET_CHECKS_SKIPPED,
@@ -37,6 +38,7 @@ from data.findings import (
     near_constant_found,
     planted_sentinels,
     planted_sentinels_found,
+    reserved_label_found,
     similar_levels_found,
     strong_correlation_found,
 )
@@ -143,6 +145,21 @@ def test_findings_with_a_target_does_not_change_the_data():
     pandas_eda.findings(df, "churned")
 
     pd.testing.assert_frame_equal(df, before)
+
+
+# --- reserved label ----------------------------------------------------------
+
+
+def test_findings_names_a_value_that_is_a_reserved_label_and_carries_on_with_the_target_checks():
+    table = pandas_eda.findings(pd.DataFrame(RESERVED_LABEL), "churned")
+
+    pd.testing.assert_frame_equal(table, reserved_label_found())
+
+
+def test_findings_names_a_value_that_is_a_reserved_label_with_no_target():
+    table = pandas_eda.findings(pd.DataFrame(RESERVED_LABEL))
+
+    pd.testing.assert_frame_equal(table, reserved_label_found().iloc[1:].reset_index(drop=True))
 
 
 # --- constant ----------------------------------------------------------------
