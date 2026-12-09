@@ -8,6 +8,8 @@ from IPython.display import display
 from matplotlib.colors import TwoSlopeNorm
 
 from ._helpers import (
+    ALL_ROWS,
+    ALL_SEGMENTS,
     MISSING,
     _categorical_and_numeric_columns,
     _check_columns,
@@ -23,11 +25,6 @@ from ._helpers import (
     _target_features,
 )
 
-# Names of the rows and columns that are not a feature's own levels
-# (OTHER and MISSING, shared with other topic modules, are in _helpers).
-ALL_ROWS = "(all rows)"
-ALL_SEGMENTS = "(all)"
-
 
 def plot_numeric_by_target(df: pd.DataFrame, target: str, columns: list[str] | None = None) -> pd.DataFrame:
     """Draw one 8x4-inch violin plot figure per numeric feature, split by the classes of target.
@@ -37,9 +34,10 @@ def plot_numeric_by_target(df: pd.DataFrame, target: str, columns: list[str] | N
     a feature with no values gets an empty figure titled "(all missing)".
     The target's distinct values are the classes whatever its dtype, so a
     0/1 integer target works as it is. The target is never plotted as a
-    feature. ``columns`` restricts the plot to those numeric features; by
-    default every numeric column other than the target is plotted. Each
-    figure is shown and closed before the next is drawn, in column order.
+    feature. ``columns`` restricts the plot to those numeric features, and
+    one named twice is plotted and summarised once; by default every
+    numeric column other than the target is plotted. Each figure is shown
+    and closed before the next is drawn, in column order.
 
     Displays and returns a table with one row per feature and class, in
     feature order then sorted class order: ``feature``, ``class``, and the
@@ -52,7 +50,7 @@ def plot_numeric_by_target(df: pd.DataFrame, target: str, columns: list[str] | N
     nothing, and displays and returns the empty table.
     """
     _check_columns_exist(df, [target])
-    columns = _numeric_features(df, target, columns)
+    columns = list(dict.fromkeys(_numeric_features(df, target, columns)))
     with_target = df[df[target].notna()]
     table = _means_and_medians_by_class(with_target, target, columns)
     if not columns:
@@ -188,7 +186,14 @@ def target_rate_table(
     - then ``(missing)``, if the feature has missing values.
 
     Levels are shown as text (``"1"``, ``"True"``, ``"(22.0, 28.0]"``), so
-    the values of different features can share one index.
+    the values of different features can share one index. Rows are matched
+    to a level by value, not by text: in an object column the number 1 and
+    the text "1" are two levels, both shown as ``"1"``.
+
+    A categorical value whose text is a reserved label, ``(all)``,
+    ``(all rows)``, ``(other)``, ``(missing)`` or ``(rows)``, would merge
+    with the level or column of that name, so it raises a ValueError
+    naming the column and the value.
 
     The table is indexed by (``feature``, ``level``). Its first row,
     (``(all rows)``, ``(all rows)``), is the baseline over all rows with a
@@ -254,7 +259,10 @@ def target_rate_by_segment(
     ``n_segments`` equal-frequency buckets; then ``(missing)``. The segment
     and the target are never rows. A ``segment`` that is the target, is not
     a column, or is not categorical or numeric (such as a datetime) raises a
-    ValueError, and so does naming the segment in ``columns``.
+    ValueError, and so does naming the segment in ``columns``. Each column
+    group is named by its segment's text, so two segments written alike
+    (in an object column, the number 1 and the text "1") raise a
+    ValueError naming the column and the text.
 
     The table is indexed by (``feature``, ``level``), with the
     (``(all rows)``, ``(all rows)``) baseline first. Its columns have two
@@ -316,15 +324,24 @@ def _target_rate_by_segment(
         raise ValueError(f"Column {segment!r} is the segment, so it cannot be a feature.")
     features = [name for name in _target_features(df, target, columns) if name != segment]
 
-    feature_levels = _feature_levels(known, features, top_n, n_buckets)
     segment_levels, segments = _column_levels(known, segment, n_segments, n_segments)
+    keys = [ALL_SEGMENTS] + [str(level) for level in segments]
+    # Each column group is named by its segment's text, so two segments
+    # written alike (the number 1 and the text "1" in an object column) would clash.
+    for key in keys:
+        if keys.count(key) > 1:
+            raise ValueError(
+                f"Column {segment!r} holds two values written {key!r}, which would name two segments alike. "
+                "Rename one of them first."
+            )
+    feature_levels = _feature_levels(known, features, top_n, n_buckets)
     every_row = pd.Series(True, index=known.index)
     all_counts = _counts_at_each_level(known[target], feature_levels, every_row)
     column_groups = [_n_and_target_rate(all_counts)]
-    for level in segments:
-        counts = _counts_at_each_level(known[target], feature_levels, segment_levels == level)
+    for place in range(len(segments)):
+        counts = _counts_at_each_level(known[target], feature_levels, segment_levels == place)
         column_groups.append(_n_and_target_rate(counts))
-    return pd.concat(column_groups, axis=1, keys=[ALL_SEGMENTS] + segments, names=["segment", "statistic"])
+    return pd.concat(column_groups, axis=1, keys=keys, names=["segment", "statistic"])
 
 
 def plot_target_rate_by_segment(
@@ -398,9 +415,9 @@ def _feature_levels(
     """Map (all rows), then each feature, to its (row_levels, order), as made by _column_levels.
 
     (all rows) is the baseline: one level, (all rows), holding every row of
-    known.
+    known, so every row is at place 0.
     """
-    feature_levels = {ALL_ROWS: (pd.Series(ALL_ROWS, index=known.index), [ALL_ROWS])}
+    feature_levels = {ALL_ROWS: (pd.Series(0, index=known.index), [ALL_ROWS])}
     for name in features:
         feature_levels[name] = _column_levels(known, name, top_n, n_buckets)
     return feature_levels

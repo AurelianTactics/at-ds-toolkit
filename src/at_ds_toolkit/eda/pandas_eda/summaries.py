@@ -6,9 +6,11 @@ from IPython.display import display
 from ._helpers import (
     MISSING,
     OTHER,
+    ROWS,
     _categorical_columns,
     _check_columns,
     _check_columns_exist,
+    _check_no_reserved_labels,
     _column_levels,
     _display_form,
     _numeric_columns,
@@ -155,6 +157,11 @@ def level_counts(df: pd.DataFrame, columns: list[str] | None = None, top_n: int 
     values of different columns can share one ``level`` column; -0.0 is
     shown as 0.0, one level with it.
 
+    A categorical value whose text is a reserved label, ``(all)``,
+    ``(all rows)``, ``(other)``, ``(missing)`` or ``(rows)``, would merge
+    with the level or column of that name, so it raises a ValueError
+    naming the column and the value.
+
     The table is long, one row per column and level, with a plain 0..n
     index: ``column``, ``level``, ``n`` (the rows at the level) and ``pct``
     (``n`` as a percent, 0 to 100, of all rows), so each column's ``pct``
@@ -183,6 +190,7 @@ def _levels_of_column(column: pd.Series, top_n: int, n_rows: int) -> list[tuple]
     whole table, which pct is a percent of. See level_counts for the levels.
     """
     name = column.name
+    _check_no_reserved_labels(column)
     column = _zero_without_sign(column)
     top = _top_counts(column, top_n)
     levels = [(str(value), count) for value, count in top.items()]
@@ -216,8 +224,9 @@ def cross_table(
     twice or an unknown ``percent`` raises a ValueError.
 
     The table is indexed by the row levels, the index named after ``row``.
-    Its first column, ``n``, counts the rows at each row level; then comes
-    one column per level of ``column``, in level order. Each cell is, by
+    Its first column, ``(rows)``, counts the rows at each row level; then
+    comes one column per level of ``column``, in level order, so a level
+    named ``n`` or ``y`` gets its own column. Each cell is, by
     ``percent``:
 
     - ``"row"`` (the default): the percent (0 to 100) of its row's rows,
@@ -229,7 +238,7 @@ def cross_table(
 
     A pair of levels with no rows is 0, even in a row or column with no
     rows at all (an empty bucket). With no rows the table is empty, with
-    only ``n``.
+    only ``(rows)``.
 
     Displays the table with the row levels as a plain column (named after
     ``row``), rounded to 3 decimals; returns it indexed, at full precision.
@@ -244,8 +253,8 @@ def cross_table(
     column_levels, column_order = _column_levels(df, column, top_n, n_buckets)
     counts = _pair_counts(row_levels, column_levels, row_order, column_order)
     counts.index.name = row
-    # Summed as int64, so that n stays a count when there are no column levels.
-    n = counts.sum(axis=1).astype("int64").rename("n")
+    # Summed as int64, so that the row count stays a count when there are no column levels.
+    n = counts.sum(axis=1).astype("int64").rename(ROWS)
     if percent == "row":
         cells = counts.div(n, axis=0) * 100
     elif percent == "column":

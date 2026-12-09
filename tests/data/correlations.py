@@ -107,6 +107,20 @@ SIDE_BY_SIDE = {
 }
 
 
+def shown_heatmap(figure):
+    """Read the column order and the annotated values of a shown lower-triangle heatmap.
+
+    Takes one figure recorded by ``shown_figures``. The heatmap's columns
+    are the order without its last column, and its rows the order without
+    its first. Returns (order, sorted annotated values).
+    """
+    ax = figure["panels"][0]
+    columns = [label.get_text() for label in ax.get_xticklabels()]
+    rows = [label.get_text() for label in ax.get_yticklabels()]
+    assert rows[:-1] == columns[1:]
+    return columns + rows[-1:], sorted(text.get_text() for text in ax.texts)
+
+
 # --- associations ----------------------------------------------------------------
 # The association of a pair is the plain Cramér's V of the cross table of
 # the two columns' levels: chi-square is the sum over the cells of

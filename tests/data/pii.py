@@ -2,6 +2,9 @@
 
 from datetime import datetime
 
+import pandas as pd
+import polars as pl
+
 # Five customers with three PII columns and one that is not PII.
 # Masked, each distinct non-missing value becomes <column>_<k>, k counting
 # from 1 in order of first appearance; a repeat keeps its stand-in and a
@@ -40,6 +43,17 @@ MASKED_ALL_MISSING = [None, None, None]
 # Names, for a category column (polars Categorical): Ann (1), Bob (2), missing, Ann again (1).
 NAMES = ["Ann", "Bob", None, "Ann"]
 MASKED_NAMES = ["name_1", "name_2", None, "name_1"]
+
+
+def names(library):
+    """NAMES as a category column, "name", for library ("pandas" or "polars").
+
+    A pandas category column, or a polars Categorical column.
+    """
+    if library == "pandas":
+        return pd.DataFrame({"name": pd.Series(NAMES, dtype="category")})
+    return pl.DataFrame({"name": pl.Series(NAMES, dtype=pl.Categorical)})
+
 
 # --- Suggestions ---------------------------------------------------------------
 # Every column not named is checked, and each one that looks like PII is

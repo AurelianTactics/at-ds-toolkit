@@ -23,6 +23,9 @@ from ..eda.pandas_eda._helpers import (
     _target_features,
 )
 
+# The name of the column of random noise that quick_importance adds beside the features.
+NOISE = "(random noise)"
+
 
 def _check_both_classes(known: pd.DataFrame, target: str) -> None:
     """Raise a ValueError unless the rows with a known target hold both classes.
@@ -31,6 +34,12 @@ def _check_both_classes(known: pd.DataFrame, target: str) -> None:
     """
     if known[target].nunique() < 2:
         raise ValueError(f"Target {target!r} has a single class: a model needs both classes.")
+
+
+def _check_test_pct(test_pct: float) -> None:
+    """Raise a ValueError naming test_pct unless it is above 0 and below 100, so some rows are held out and some fitted."""
+    if not 0 < test_pct < 100:
+        raise ValueError(f"test_pct must be above 0 and below 100, not {test_pct!r}.")
 
 
 def _in_dataset_order(df: pd.DataFrame, names: list[str]) -> list[str]:
@@ -159,7 +168,8 @@ def _lightgbm_features(known: pd.DataFrame, features: list[str], n_levels: int) 
 
     A numeric feature is itself, as floats. A categorical feature is its
     n_levels most frequent levels, then (other), by the level rules of the
-    target rate tables, as a pandas category. Missing values stay missing.
+    target rate tables, as a pandas category whose categories are the
+    levels' places (0 for the first). Missing values stay missing.
     """
     numeric = _numeric_columns(known)
     columns = {}
@@ -168,8 +178,10 @@ def _lightgbm_features(known: pd.DataFrame, features: list[str], n_levels: int) 
             columns[name] = known[name].astype("float64")
         else:
             row_levels, order = _categorical_levels(known[name], n_levels)
-            levels = [level for level in order if level != MISSING]
-            columns[name] = pd.Categorical(row_levels.where(known[name].notna()), categories=levels)
+            n_kept = len([level for level in order if level != MISSING])
+            # Code -1 leaves a row missing.
+            codes = row_levels.where(known[name].notna(), -1)
+            columns[name] = pd.Categorical.from_codes(codes, categories=range(n_kept))
     return pd.DataFrame(columns, index=known.index)
 
 
@@ -231,11 +243,13 @@ def quick_importance(
     the target rate tables, and goes to LightGBM as a category. Missing
     values stay missing; LightGBM handles them. A feature named
     ``(random noise)``, drawn from a generator seeded with ``seed``, is
-    added last.
+    added last; a feature of the data already named ``(random noise)``
+    raises a ValueError naming it.
 
     ``test_pct`` percent of the rows are held out at random with ``seed``,
     each class keeping its share, and one LightGBM model is fitted on the
-    other rows. Too few rows to put both classes among both the fitting
+    other rows. ``test_pct`` must be above 0 and below 100; any other
+    raises a ValueError. Too few rows to put both classes among both the fitting
     rows and the held-out rows (such as a class with a single row) raise a
     ValueError naming the target. With ``method="rf"`` (the default) it is a random forest:
     200 trees, each fitted on a random 63.2% of the fitting rows
@@ -267,13 +281,19 @@ def quick_importance(
     same table. Displays the table rounded to 3 decimals; returns it at
     full precision.
     """
+    _check_test_pct(test_pct)
     _check_target(df, target)
     known = _rows_with_known_target(df, target)
     _check_both_classes(known, target)
     features = _in_dataset_order(df, _target_features(df, target, columns))
+    if NOISE in features:
+        raise ValueError(
+            f"Feature {NOISE!r} clashes with the generated noise feature of the same name: "
+            "rename it, or leave it out of columns."
+        )
     model = _lightgbm_model(method, seed)
     x = _lightgbm_features(known, features, n_levels)
-    x["(random noise)"] = np.random.default_rng(seed).normal(size=len(x))
+    x[NOISE] = np.random.default_rng(seed).normal(size=len(x))
     fit_rows, held_rows = _held_out_split(known, target, test_pct, seed)
     x_fit, y_fit = x.iloc[fit_rows], known[target].iloc[fit_rows]
     x_held_out, y_held_out = x.iloc[held_rows], known[target].iloc[held_rows]
@@ -344,7 +364,7 @@ def _tree_inputs(known: pd.DataFrame, features: list[str], n_levels: int) -> dic
             inputs[name] = known[[name]].astype("float64").to_numpy()
         else:
             row_levels, order = _categorical_levels(known[name], n_levels)
-            yes_no = [(row_levels == level).to_numpy(dtype="float64") for level in order]
+            yes_no = [(row_levels == place).to_numpy(dtype="float64") for place in range(len(order))]
             inputs[name] = np.column_stack(yes_no)
     return inputs
 
@@ -445,7 +465,8 @@ def top_feature_pairs(
 
     ``test_pct`` percent of the rows are held out, chosen at random with
     ``seed``, each class keeping its share; the rest are the fitting rows.
-    Too few rows to put both classes among both (such as a class with a
+    ``test_pct`` must be above 0 and below 100; any other raises a
+    ValueError. Too few rows to put both classes among both (such as a class with a
     single row) raise a ValueError naming the target. One scikit-learn
     decision tree is fitted for every pair of features and one for each
     feature alone, all at most ``max_depth`` deep, on the
@@ -477,6 +498,7 @@ def top_feature_pairs(
     is kept. Displays the table rounded to 3 decimals; returns it at full
     precision.
     """
+    _check_test_pct(test_pct)
     _check_target(df, target)
     known = _rows_with_known_target(df, target)
     _check_both_classes(known, target)

@@ -123,6 +123,16 @@ def planted(n_rows=600, seed=0):
     }
 
 
+def planted_flag():
+    """planted() as a DataFrame, with "plan" an object column of 1, True and 1.0, and churned 1 where it is True.
+
+    Python takes 1, True and 1.0 as equal, so plan says everything about
+    churned only when its three values are three levels. calls is now noise.
+    """
+    flag = pd.Series([1, True, 1.0] * 200, dtype="object")
+    return pd.DataFrame(planted()).assign(plan=flag, churned=(flag.map(type) == bool).astype(int))
+
+
 # --- top_feature_pairs -------------------------------------------------------
 
 

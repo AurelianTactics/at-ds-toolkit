@@ -13,6 +13,13 @@ from sklearn.metrics import roc_auc_score
 # Names of the levels that are not one of a column's own values.
 OTHER = "(other)"
 MISSING = "(missing)"
+# Names of the target tables' baseline row and their column group over all segments.
+ALL_ROWS = "(all rows)"
+ALL_SEGMENTS = "(all)"
+# The cross table's row-count column, named like the other labels so that a level named "n" cannot share its name.
+ROWS = "(rows)"
+# The labels above, which a column's own values may not have as their text.
+RESERVED_LABELS = [ALL_SEGMENTS, ALL_ROWS, OTHER, MISSING, ROWS]
 
 
 def _n_missing(column: pl.Series) -> int:
@@ -104,6 +111,37 @@ def _check_columns(df: pl.DataFrame, columns: list[str], allowed: list[str], kin
         _check_columns_exist(df, [name])
         if name not in allowed:
             raise ValueError(f"Column {name!r} is not a {kind} column.")
+
+
+def _check_no_reserved_labels(column: pl.Series) -> None:
+    """Raise a ValueError when a value of column, written as text, is one of RESERVED_LABELS.
+
+    Such a value would merge with the level of the same name that the code
+    makes, so the error names the column and the value (the first one, in
+    the order of RESERVED_LABELS), as in the pandas module.
+    """
+    held = _reserved_label_rows(column)
+    if held:
+        label = next(iter(held))
+        raise ValueError(
+            f"Column {column.name!r} holds the value {label!r}, which the toolkit keeps for labels of its own "
+            f"({', '.join(RESERVED_LABELS)}). Rename the value first."
+        )
+
+
+def _reserved_label_rows(column: pl.Series) -> dict[str, int]:
+    """Count the rows of column whose value, written as text, is each of RESERVED_LABELS.
+
+    Returns {label: rows} for the labels the column holds, in the order of
+    RESERVED_LABELS, or {} when it holds none. Only String, Categorical and
+    Enum columns are looked at: the text of a number, boolean or datetime
+    is never a reserved label.
+    """
+    if not isinstance(column.dtype, (pl.String, pl.Categorical, pl.Enum)):
+        return {}
+    as_text = column.cast(pl.String)
+    rows = {label: int((as_text == label).sum()) for label in RESERVED_LABELS}
+    return {label: n for label, n in rows.items() if n > 0}
 
 
 def _top_counts(column: pl.Series, top_n: int) -> pl.DataFrame:
@@ -217,8 +255,10 @@ def _categorical_levels(column: pl.Series, top_n: int) -> tuple[pl.Series, list[
     The levels are the top_n most frequent values, most frequent first
     (ties go to the value that sorts first as text), then (other) for all
     the other values and (missing), each only if any rows have it. Every
-    level is the value written as text.
+    level is the value written as text. A value whose text is one of
+    RESERVED_LABELS raises a ValueError naming the column and the value.
     """
+    _check_no_reserved_labels(column)
     top = _top_counts(column, top_n)["value"].to_list()
     labels = [str(value) for value in top]
     row_levels = (

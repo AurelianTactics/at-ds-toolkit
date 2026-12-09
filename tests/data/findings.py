@@ -7,6 +7,7 @@ and is built so that no other check finds anything in it, unless said.
 from datetime import datetime
 
 import pandas as pd
+import polars as pl
 
 
 def findings_table(rows):
@@ -111,6 +112,49 @@ def far_levels_found():
     )
 
 
+# --- reserved label ----------------------------------------------------------
+
+# Ten rows, target "churned": 1 in the first 5 rows, 0 in the other 5.
+# - "plan": "(other)" in 2 rows and "(missing)" in 1, two of the toolkit's
+#   own labels: two findings, in the order of RESERVED_LABELS. With a target,
+#   plan is left out of the two data checks on the target, which would
+#   raise a ValueError on it.
+# - "tier": "(Other)" in 5 rows, not a reserved label: a near miss.
+# - "channel": "web" in the churned rows, "store" in the others, so its
+#   cramers_v is 1: possible leakage, found though plan is not checked.
+RESERVED_LABEL = {
+    "churned": [1] * 5 + [0] * 5,
+    "plan": ["(other)", "basic", "(missing)", "pro", "basic", "(other)", "pro", "basic", "pro", "basic"],
+    "tier": ["(Other)", "gold"] * 5,
+    "channel": ["web"] * 5 + ["store"] * 5,
+}
+
+
+def reserved_label_found():
+    """The findings of RESERVED_LABEL with target "churned", worked by hand above."""
+    return findings_table(
+        [
+            ("channel", "possible leakage", "cramers_v 1.0 (0.9 or more)"),
+            (
+                "plan",
+                "reserved label",
+                (
+                    "value '(other)' in 2 of 10 rows (20.0%) is one of the toolkit's own labels: "
+                    "rename it, or every function that forms levels of this column raises a ValueError"
+                ),
+            ),
+            (
+                "plan",
+                "reserved label",
+                (
+                    "value '(missing)' in 1 of 10 rows (10.0%) is one of the toolkit's own labels: "
+                    "rename it, or every function that forms levels of this column raises a ValueError"
+                ),
+            ),
+        ]
+    )
+
+
 # --- constant ----------------------------------------------------------------
 
 # Ten rows.
@@ -184,6 +228,17 @@ CONSTANT_DATES = {
 }
 
 
+def constant_dates(library):
+    """CONSTANT_DATES for library ("pandas" or "polars").
+
+    pandas has no date dtype, so its columns are pandas datetimes; polars gets
+    "signed_up" and "renewed" as Date columns.
+    """
+    if library == "pandas":
+        return pd.DataFrame(CONSTANT_DATES).astype("datetime64[ns]")
+    return pl.DataFrame(CONSTANT_DATES, schema_overrides={"signed_up": pl.Date, "renewed": pl.Date})
+
+
 def constant_dates_found():
     """The findings of CONSTANT_DATES, worked by hand above."""
     return findings_table(
@@ -191,6 +246,44 @@ def constant_dates_found():
             ("signed_up", "constant", "only value 2024-01-01, in 99 of 100 rows (99.0%)"),
             ("logged_in", "constant", "only value 2024-01-01 10:30:00, in 100 of 100 rows (100.0%)"),
             ("renewed", "near constant", "most frequent value 2024-02-01, in 99 of 100 rows (99.0%)"),
+        ]
+    )
+
+
+# --- float values rounded to 3 decimals ---------------------------------------
+
+# A hundred rows of float columns, held as float64, float32 or float16. A
+# float32 or float16 holds a number near the one written, such as
+# 0.12347412109375 for 0.123456 in float16, and each rounds to the same 3
+# decimals.
+# - "score": 0.123456 in every row: constant, written 0.123.
+# - "share": 0.333333 in 99 rows, 1.666666 in 1: near constant, written 0.333.
+FLOAT_VALUES = {
+    "score": [0.123456] * 100,
+    "share": [0.333333] * 99 + [1.666666],
+}
+
+
+def float32_values(library):
+    """FLOAT_VALUES as float32 columns, for library ("pandas" or "polars")."""
+    if library == "pandas":
+        return pd.DataFrame(FLOAT_VALUES).astype("float32")
+    return pl.DataFrame(FLOAT_VALUES).cast(pl.Float32)
+
+
+def float16_values(library):
+    """FLOAT_VALUES as float16 columns, for library ("pandas" or "polars")."""
+    if library == "pandas":
+        return pd.DataFrame(FLOAT_VALUES).astype("float16")
+    return pl.DataFrame(FLOAT_VALUES).cast(pl.Float16)
+
+
+def float_values_found():
+    """The findings of FLOAT_VALUES, worked by hand above, at any float precision."""
+    return findings_table(
+        [
+            ("score", "constant", "only value 0.123, in 100 of 100 rows (100.0%)"),
+            ("share", "near constant", "most frequent value 0.333, in 99 of 100 rows (99.0%)"),
         ]
     )
 
@@ -242,6 +335,16 @@ PLANTED_SENTINELS = {
     "plan": ["basic"] * 7 + ["Unknown ", "Unknown ", " None", "", "n/a"],
     "status": ["active"] * 11 + ["?"],
 }
+
+
+def planted_sentinels(library):
+    """PLANTED_SENTINELS for library ("pandas" or "polars").
+
+    "status" is a category column in pandas and a Categorical column in polars.
+    """
+    if library == "pandas":
+        return pd.DataFrame(PLANTED_SENTINELS).astype({"status": "category"})
+    return pl.DataFrame(PLANTED_SENTINELS).with_columns(pl.col("status").cast(pl.Categorical))
 
 
 def planted_sentinels_found():
@@ -407,6 +510,35 @@ def duplicate_columns_found():
             ("amount", "strong correlation", "correlation 1.0 with 'amount_float'"),
         ]
     )
+
+
+# Twelve rows, none missing, so all three columns are missing in the same rows.
+# - "signed_up" (dates): twelve days of January 2024, at midnight.
+# - "signed_up_at" (datetimes): the same days at midnight: found. polars
+#   holds "signed_up" as a Date column and this one as a Datetime column.
+# - "logged_in_at" (datetimes): the same days, but the first at 10:30: a
+#   near miss.
+DUPLICATE_DATES = {
+    "signed_up": [datetime(2024, 1, day) for day in range(1, 13)],
+    "signed_up_at": [datetime(2024, 1, day) for day in range(1, 13)],
+    "logged_in_at": [datetime(2024, 1, 1, 10, 30)] + [datetime(2024, 1, day) for day in range(2, 13)],
+}
+
+
+def duplicate_dates(library):
+    """DUPLICATE_DATES for library ("pandas" or "polars").
+
+    pandas has no date dtype, so its columns are pandas datetimes; polars gets
+    "signed_up" as a Date column and the others as Datetime columns.
+    """
+    if library == "pandas":
+        return pd.DataFrame(DUPLICATE_DATES).astype("datetime64[ns]")
+    return pl.DataFrame(DUPLICATE_DATES, schema_overrides={"signed_up": pl.Date})
+
+
+def duplicate_dates_found():
+    """The findings of DUPLICATE_DATES, worked by hand above."""
+    return findings_table([("signed_up_at", "duplicate column", "same values and missing rows as 'signed_up'")])
 
 
 # --- strong correlation ------------------------------------------------------

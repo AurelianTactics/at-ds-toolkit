@@ -24,7 +24,7 @@ plot_numeric_by_target(df, target, columns=None)
 
 Draws one 8×4-inch violin plot figure per numeric feature (or the named `columns`), in column order, split by the classes of `target`, whatever its dtype (a 0/1 integer target works), with one violin per class in sorted class order. Each figure is titled with its feature's name ("(all missing)" for a feature with no values), shown and closed straight away.
 
-Shows (in display form: rounded, with no index column added) and returns a table of each feature's `mean` and `median` per class. Rows with a missing target are left out.
+Shows (in display form: rounded, with no index column added) and returns a table of each feature's `mean` and `median` per class. Rows with a missing target are left out. A feature named twice in `columns` is plotted and summarised once.
 
 The polars version takes `max_rows=100_000`: larger data is plotted from a seeded random sample, and each figure's title says "(sample of N of M rows)", but the table is always computed on all rows.
 
@@ -38,7 +38,7 @@ target_rate_table(df, target, columns=None, top_n=10, n_buckets=10)
 
 Shows (in display form, starting with `feature` and `level` columns) and returns, for a binary `target` (0/1 or True/False; 1/True is the positive class), one row per level of each categorical and numeric feature (or the named `columns`; never date columns), indexed by (`feature`, `level`) under an `(all rows)` baseline: `n`, `pct_rows` (percent of rows with a known target), `n_positive` and `target_rate` (`n_positive / n`, 0 to 1).
 
-A categorical feature's levels are its `top_n` most frequent values, then `(other)`; a numeric feature's are its values if it has `n_buckets` or fewer, else `pd.qcut` equal-frequency buckets labelled like `(22.0, 28.0]`; then `(missing)`. Levels are text, and -0.0 reads as 0.0.
+A categorical feature's levels are its `top_n` most frequent values, then `(other)`; a numeric feature's are its values if it has `n_buckets` or fewer, else `pd.qcut` equal-frequency buckets labelled like `(22.0, 28.0]`; then `(missing)`. Levels are text, and -0.0 reads as 0.0. Rows are matched to a level by value, not by text: in a pandas object column the number 1 and the text "1" are two levels, both shown as `1`, and 1, True and 1.0 are three levels, though Python takes them as equal. A value that is one of the [reserved labels](index.md) raises `ValueError`.
 
 Rows with a missing target are left out; any other target raises `ValueError`.
 
@@ -54,7 +54,7 @@ Shows (in display form, starting with `feature` and `level` columns, then flatte
 
 The segments are the levels of `segment` (categorical or numeric), formed by the same rules with `n_segments` in place of `top_n` and `n_buckets`. A level with no rows in a segment shows `n` 0 and a missing `target_rate`.
 
-A `segment` that is the target, is not a column, is a date column or is named in `columns` raises `ValueError`.
+A `segment` that is the target, is not a column, is a date column or is named in `columns` raises `ValueError`. So, in pandas, do two segments written alike, such as the number 1 and the text "1" in an object column, since each column group is named by its segment's text.
 
 How to read it: [`target_rate_by_segment` in the reading guide](../guide/target.md#target_rate_by_segment).
 

@@ -5,6 +5,7 @@ from datetime import datetime, time
 import numpy as np
 import pandas as pd
 import polars as pl
+import polars.selectors as cs
 from IPython.display import display
 
 from ._helpers import (
@@ -16,6 +17,7 @@ from ._helpers import (
     _missing_pairs,
     _missing_values_as_in_pandas,
     _numeric_columns,
+    _reserved_label_rows,
     _rows_with_known_target,
     _score_feature,
     _similar_levels_of_column,
@@ -60,6 +62,12 @@ def findings(
       per feature: the detail names the level farthest from the baseline,
       with its target rate, the baseline and its rows, and says how many
       more levels qualify.
+    - ``reserved label``: the column holds a value whose text is one of the
+      toolkit's own labels, ``(all)``, ``(all rows)``, ``(other)``,
+      ``(missing)`` or ``(rows)``, one finding per label held, in that
+      order. Every function that forms levels of the column raises a
+      ValueError, so with a target the column is left out of the two data
+      checks on the target.
     - ``constant``: the column has a single distinct non-missing value.
     - ``near constant``: the column's most frequent value fills
       ``near_constant_pct`` percent of all rows or more. A constant column is
@@ -120,9 +128,11 @@ def findings(
     else:
         _check_target(df, target)
         known = _rows_with_known_target(df, target)
-        features = _target_features(df, target, None)
+        # A feature holding a reserved label cannot be formed into levels: it is a reserved label finding instead.
+        features = [name for name in _target_features(df, target, None) if not _reserved_label_rows(df[name])]
         rows += _possible_leakage(known, target, features, leakage_auc, leakage_cramers_v, top_n, n_buckets)
         rows += _levels_far_from_baseline(known, target, features, min_level_rows, level_ratio, top_n, n_buckets)
+    rows += _reserved_labels(df)
     rows += _constant(df)
     rows += _near_constant(df, near_constant_pct)
     rows += _mostly_missing(df, mostly_missing_pct)
@@ -234,6 +244,25 @@ def _more_levels_text(n_more: int) -> str:
     return f"{n_more} more levels qualify"
 
 
+def _reserved_labels(df: pl.DataFrame) -> list[tuple]:
+    """The reserved label findings: one per value of a column that is one of the toolkit's own labels.
+
+    A value whose text is one of RESERVED_LABELS, such as (other) or
+    (missing), would merge with the level the toolkit makes of that name,
+    so every function that forms levels of the column raises a ValueError.
+    Each label held comes in the order of RESERVED_LABELS, in column order.
+    """
+    rows = []
+    for name in df.columns:
+        for label, n in _reserved_label_rows(df[name]).items():
+            detail = (
+                f"value {_value_text(label)} {_rows_text(n, df.height)} is one of the toolkit's own labels: "
+                "rename it, or every function that forms levels of this column raises a ValueError"
+            )
+            rows.append((name, "reserved label", detail))
+    return rows
+
+
 def _constant(df: pl.DataFrame) -> list[tuple]:
     """The constant findings: columns with a single distinct non-missing value, in column order."""
     rows = []
@@ -342,12 +371,15 @@ def _duplicate_columns(df: pl.DataFrame) -> list[tuple]:
     (numeric, categorical or date) is missing in the same rows and holds
     the same values in the others; the first such column is named. Values
     are compared as Python compares them, so an integer 1 matches a float
-    1.0. A column with every value missing is left out. df's NaNs must
-    already be null.
+    1.0. A Date column is compared as a Datetime at midnight, as pandas
+    stores it, so it matches a column of dtype ``pl.Datetime`` of the same days. A column
+    with every value missing is left out. df's NaNs must already be null.
     """
     kinds = {name: "numeric" for name in _numeric_columns(df)}
     kinds |= {name: "categorical" for name in _categorical_columns(df)}
     kinds |= {name: "date" for name, dtype in df.schema.items() if dtype == pl.Date or dtype == pl.Datetime}
+    # Python takes date(2024, 1, 1) and datetime(2024, 1, 1) as unequal; pandas has both as datetimes.
+    df = df.with_columns(cs.date().cast(pl.Datetime))
     rows = []
     for i, name in enumerate(df.columns):
         if name not in kinds or df[name].null_count() == df.height:

@@ -32,7 +32,7 @@ Shows (in display form: rounded, with no index column added) and returns, for ev
 
 One long table with a plain 0..n index: `column`, `level` (text; -0.0 reads as 0.0), `n` and `pct` (percent of all rows, so each column's adds up to 100).
 
-An unknown column raises `ValueError`.
+An unknown column raises `ValueError`, and so does a value that is one of the [reserved labels](index.md).
 
 How to read it: [`level_counts` in the reading guide](../guide/summaries.md#level_counts).
 
@@ -42,7 +42,7 @@ How to read it: [`level_counts` in the reading guide](../guide/summaries.md#leve
 cross_table(df, row, column, percent="row", top_n=10, n_buckets=10)
 ```
 
-Shows (in display form: the row levels as a plain column named after `row`, rounded) and returns the cross table of two categorical or numeric columns, indexed by the row levels: `n` (the row level's count), then one column per level of `column`.
+Shows (in display form: the row levels as a plain column named after `row`, rounded) and returns the cross table of two categorical or numeric columns, indexed by the row levels: `(rows)` (the row level's count), then one column per level of `column`, so a level named `n` gets its own column.
 
 Levels follow the rules of `target_rate_table`: the `top_n` most frequent values, `(other)`, `(missing)`, and up to `n_buckets` equal-frequency buckets for a numeric column with more values.
 

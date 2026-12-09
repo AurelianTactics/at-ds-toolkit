@@ -2,7 +2,7 @@
 
 Part of the [function catalogue](index.md), which states the rules these entries share.
 
-Text columns are named by the caller, in `columns`: a column that is not in the data, or does not hold strings, raises `ValueError`. Missing values are ignored. The text functions show words from the raw text, so PII written inside a text column will be shown; `screen_pii` masks whole values only.
+Text columns are named by the caller, in `columns`: a column that is not in the data, or does not hold strings, raises `ValueError`; a column named twice is summarised once. Missing values are ignored. The text functions show words from the raw text, so PII written inside a text column will be shown; `screen_pii` masks whole values only.
 
 ## `text_length_summary`
 

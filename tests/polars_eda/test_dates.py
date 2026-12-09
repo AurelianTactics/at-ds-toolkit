@@ -2,128 +2,138 @@
 
 import matplotlib.pyplot as plt
 import pandas as pd
+import polars as pl
 import pytest
 
 from at_ds_toolkit.eda import polars_eda
 
+from data.dates import (
+    SIGNUP_TEXT,
+    SIGNUP_TIMES,
+    churn_words,
+    churns,
+    churns_by_day_first_four,
+    churns_first_three_by_month,
+    counts_by_period,
+    no_rates_table,
+    no_rows_table,
+    no_signups,
+    rates_by_period,
+    signups,
+    signups_by_day_first_four,
+    signups_by_month_and_plan,
+)
+
 
 @pytest.mark.parametrize("period", ["week", "month", "quarter", "year"])
-def test_plot_counts_over_time_labels_each_period_by_its_first_day(signups_pl, counts_by_period, period, shown_figures):
+def test_plot_counts_over_time_labels_each_period_by_its_first_day(period, shown_figures):
     # Weeks start on Monday: Sunday 2024-01-07 is in the week of 2024-01-01.
-    table = polars_eda.plot_counts_over_time(signups_pl, "signed_up", period=period)
+    table = polars_eda.plot_counts_over_time(signups("polars"), "signed_up", period=period)
 
-    pd.testing.assert_frame_equal(table, counts_by_period[period])
-
-
-def test_plot_counts_over_time_counts_rows_per_month_by_default(signups_pl, counts_by_period, shown_figures):
-    table = polars_eda.plot_counts_over_time(signups_pl, "signed_up")
-
-    pd.testing.assert_frame_equal(table, counts_by_period["month"])
+    pd.testing.assert_frame_equal(table, counts_by_period()[period])
 
 
-def test_plot_counts_over_time_counts_days_with_none_as_0(signups_pl, signups_by_day_first_four, shown_figures):
-    table = polars_eda.plot_counts_over_time(signups_pl.head(4), "signed_up", period="day")
+def test_plot_counts_over_time_counts_rows_per_month_by_default(shown_figures):
+    table = polars_eda.plot_counts_over_time(signups("polars"), "signed_up")
 
-    pd.testing.assert_frame_equal(table, signups_by_day_first_four)
+    pd.testing.assert_frame_equal(table, counts_by_period()["month"])
 
 
-def test_plot_counts_over_time_takes_a_column_with_times_of_day(signup_times_pl, counts_by_period, shown_figures):
+def test_plot_counts_over_time_counts_days_with_none_as_0(shown_figures):
+    table = polars_eda.plot_counts_over_time(signups("polars").head(4), "signed_up", period="day")
+
+    pd.testing.assert_frame_equal(table, signups_by_day_first_four())
+
+
+def test_plot_counts_over_time_takes_a_column_with_times_of_day(shown_figures):
     # Late on Sunday 2024-01-07 is still in the week of Monday 2024-01-01.
-    table = polars_eda.plot_counts_over_time(signup_times_pl, "signed_up", period="week")
+    table = polars_eda.plot_counts_over_time(pl.DataFrame(SIGNUP_TIMES), "signed_up", period="week")
 
-    pd.testing.assert_frame_equal(table, counts_by_period["week"])
+    pd.testing.assert_frame_equal(table, counts_by_period()["week"])
 
 
-def test_plot_counts_over_time_prints_how_many_rows_have_no_date(signups_pl, capsys, shown_figures):
-    polars_eda.plot_counts_over_time(signups_pl, "signed_up")
+def test_plot_counts_over_time_prints_how_many_rows_have_no_date(capsys, shown_figures):
+    polars_eda.plot_counts_over_time(signups("polars"), "signed_up")
 
     assert capsys.readouterr().out.strip() == "1 of 8 rows have a missing signed_up and are left out."
 
 
-def test_plot_counts_over_time_prints_nothing_when_every_row_has_a_date(signups_pl, capsys, shown_figures):
-    polars_eda.plot_counts_over_time(signups_pl.head(4), "signed_up")
+def test_plot_counts_over_time_prints_nothing_when_every_row_has_a_date(capsys, shown_figures):
+    polars_eda.plot_counts_over_time(signups("polars").head(4), "signed_up")
 
     assert capsys.readouterr().out == ""
 
 
-def test_plot_counts_over_time_splits_by_segment_with_other_and_missing(
-    signups_pl, signups_by_month_and_plan, shown_figures
-):
-    table = polars_eda.plot_counts_over_time(signups_pl, "signed_up", segment="plan", n_segments=1)
+def test_plot_counts_over_time_splits_by_segment_with_other_and_missing(shown_figures):
+    table = polars_eda.plot_counts_over_time(signups("polars"), "signed_up", segment="plan", n_segments=1)
 
-    pd.testing.assert_frame_equal(table, signups_by_month_and_plan)
+    pd.testing.assert_frame_equal(table, signups_by_month_and_plan())
 
 
-def test_plot_counts_over_time_tells_to_parse_a_column_of_text_first(signup_text_pl):
+def test_plot_counts_over_time_tells_to_parse_a_column_of_text_first():
     with pytest.raises(ValueError, match="'signed_up' is not a date column; parse it into dates first"):
-        polars_eda.plot_counts_over_time(signup_text_pl, "signed_up")
+        polars_eda.plot_counts_over_time(pl.DataFrame(SIGNUP_TEXT), "signed_up")
 
 
-def test_plot_counts_over_time_names_an_unknown_column(signups_pl):
+def test_plot_counts_over_time_names_an_unknown_column():
     with pytest.raises(ValueError, match="'joined'"):
-        polars_eda.plot_counts_over_time(signups_pl, "joined")
+        polars_eda.plot_counts_over_time(signups("polars"), "joined")
 
 
-def test_plot_counts_over_time_names_an_unknown_period(signups_pl):
+def test_plot_counts_over_time_names_an_unknown_period():
     with pytest.raises(ValueError, match="'hour'"):
-        polars_eda.plot_counts_over_time(signups_pl, "signed_up", period="hour")
+        polars_eda.plot_counts_over_time(signups("polars"), "signed_up", period="hour")
 
 
 @pytest.mark.parametrize("segment", ["signed_up", "renewed"])
-def test_plot_counts_over_time_will_not_split_by_a_date_column(signups_pl, segment):
+def test_plot_counts_over_time_will_not_split_by_a_date_column(segment):
     with pytest.raises(ValueError, match=f"'{segment}' is not a categorical or numeric column"):
-        polars_eda.plot_counts_over_time(signups_pl, "signed_up", segment=segment)
+        polars_eda.plot_counts_over_time(signups("polars"), "signed_up", segment=segment)
 
 
-def test_plot_counts_over_time_shows_one_figure_titled_with_the_column_and_period(signups_pl, shown_figures):
-    polars_eda.plot_counts_over_time(signups_pl, "signed_up", period="week")
+def test_plot_counts_over_time_shows_one_figure_titled_with_the_column_and_period(shown_figures):
+    polars_eda.plot_counts_over_time(signups("polars"), "signed_up", period="week")
 
     assert [figure["titles"] for figure in shown_figures] == [["signed_up by week"]]
     assert plt.get_fignums() == []
 
 
-def test_plot_counts_over_time_draws_one_line_per_segment_with_a_legend(signups_pl, shown_figures):
-    polars_eda.plot_counts_over_time(signups_pl, "signed_up", segment="plan", n_segments=1)
+def test_plot_counts_over_time_draws_one_line_per_segment_with_a_legend(shown_figures):
+    polars_eda.plot_counts_over_time(signups("polars"), "signed_up", segment="plan", n_segments=1)
 
     (panel,) = shown_figures[0]["panels"]
     assert [line.get_label() for line in panel.get_lines()] == ["basic", "(other)", "(missing)"]
     assert [text.get_text() for text in panel.get_legend().get_texts()] == ["basic", "(other)", "(missing)"]
 
 
-def test_plot_counts_over_time_does_not_display_the_table(signups_pl, capsys, shown_figures):
-    polars_eda.plot_counts_over_time(signups_pl.head(4), "signed_up")
+def test_plot_counts_over_time_does_not_display_the_table(capsys, shown_figures):
+    polars_eda.plot_counts_over_time(signups("polars").head(4), "signed_up")
 
     assert capsys.readouterr().out == ""
 
 
-def test_plot_counts_over_time_with_no_rows_prints_and_draws_nothing(
-    signups_pl, no_rows_counts_table, capsys, shown_figures
-):
-    table = polars_eda.plot_counts_over_time(signups_pl.head(0), "signed_up")
+def test_plot_counts_over_time_with_no_rows_prints_and_draws_nothing(capsys, shown_figures):
+    table = polars_eda.plot_counts_over_time(signups("polars").head(0), "signed_up")
 
     assert capsys.readouterr().out.strip() == "No rows to plot."
     assert shown_figures == []
     assert plt.get_fignums() == []
-    pd.testing.assert_frame_equal(table, no_rows_counts_table)
+    pd.testing.assert_frame_equal(table, no_rows_table())
 
 
-def test_plot_counts_over_time_with_no_dates_prints_and_draws_nothing(
-    no_signups_pl, no_rows_counts_table, capsys, shown_figures
-):
-    table = polars_eda.plot_counts_over_time(no_signups_pl, "signed_up")
+def test_plot_counts_over_time_with_no_dates_prints_and_draws_nothing(capsys, shown_figures):
+    table = polars_eda.plot_counts_over_time(no_signups("polars"), "signed_up")
 
     assert capsys.readouterr().out.splitlines() == [
         "3 of 3 rows have a missing signed_up and are left out.",
         "No rows to plot.",
     ]
     assert shown_figures == []
-    pd.testing.assert_frame_equal(table, no_rows_counts_table)
+    pd.testing.assert_frame_equal(table, no_rows_table())
 
 
-def test_plot_counts_over_time_with_no_dates_and_a_segment_returns_a_table_with_no_columns(
-    no_signups_pl, shown_figures
-):
-    table = polars_eda.plot_counts_over_time(no_signups_pl, "signed_up", segment="plan")
+def test_plot_counts_over_time_with_no_dates_and_a_segment_returns_a_table_with_no_columns(shown_figures):
+    table = polars_eda.plot_counts_over_time(no_signups("polars"), "signed_up", segment="plan")
 
     assert table.empty
     assert list(table.columns) == []
@@ -131,47 +141,43 @@ def test_plot_counts_over_time_with_no_dates_and_a_segment_returns_a_table_with_
     assert shown_figures == []
 
 
-def test_plot_counts_over_time_names_an_unknown_segment(signups_pl):
+def test_plot_counts_over_time_names_an_unknown_segment():
     with pytest.raises(ValueError, match="'tier'"):
-        polars_eda.plot_counts_over_time(signups_pl, "signed_up", segment="tier")
+        polars_eda.plot_counts_over_time(signups("polars"), "signed_up", segment="tier")
 
 
 # --- plot_target_rate_over_time ----------------------------------------------
 
 
-def test_plot_target_rate_over_time_gives_each_months_rows_and_target_rate(churns_pl, rates_by_period, shown_figures):
+def test_plot_target_rate_over_time_gives_each_months_rows_and_target_rate(shown_figures):
     # February has no rows: n 0 and a missing target rate, not a rate of 0.
-    table = polars_eda.plot_target_rate_over_time(churns_pl, "churned", "signed_up")
+    table = polars_eda.plot_target_rate_over_time(churns("polars"), "churned", "signed_up")
 
-    pd.testing.assert_frame_equal(table, rates_by_period["month"])
+    pd.testing.assert_frame_equal(table, rates_by_period()["month"])
 
 
 @pytest.mark.parametrize("period", ["week", "month", "quarter", "year"])
-def test_plot_target_rate_over_time_labels_each_period_by_its_first_day(
-    churns_pl, rates_by_period, period, shown_figures
-):
+def test_plot_target_rate_over_time_labels_each_period_by_its_first_day(period, shown_figures):
     # Weeks start on Monday: Sunday 2024-01-07 is in the week of 2024-01-01.
-    table = polars_eda.plot_target_rate_over_time(churns_pl, "churned", "signed_up", period=period)
+    table = polars_eda.plot_target_rate_over_time(churns("polars"), "churned", "signed_up", period=period)
 
-    pd.testing.assert_frame_equal(table, rates_by_period[period])
-
-
-def test_plot_target_rate_over_time_gives_days_with_no_rows_a_missing_target_rate(
-    churns_pl, churns_by_day_first_four, shown_figures
-):
-    table = polars_eda.plot_target_rate_over_time(churns_pl.head(4), "churned", "signed_up", period="day")
-
-    pd.testing.assert_frame_equal(table, churns_by_day_first_four)
+    pd.testing.assert_frame_equal(table, rates_by_period()[period])
 
 
-def test_plot_target_rate_over_time_with_a_single_period(churns_pl, churns_first_three_by_month, shown_figures):
-    table = polars_eda.plot_target_rate_over_time(churns_pl.head(3), "churned", "signed_up")
+def test_plot_target_rate_over_time_gives_days_with_no_rows_a_missing_target_rate(shown_figures):
+    table = polars_eda.plot_target_rate_over_time(churns("polars").head(4), "churned", "signed_up", period="day")
 
-    pd.testing.assert_frame_equal(table, churns_first_three_by_month)
+    pd.testing.assert_frame_equal(table, churns_by_day_first_four())
 
 
-def test_plot_target_rate_over_time_prints_how_many_rows_have_no_date_and_no_target(churns_pl, capsys, shown_figures):
-    polars_eda.plot_target_rate_over_time(churns_pl, "churned", "signed_up")
+def test_plot_target_rate_over_time_with_a_single_period(shown_figures):
+    table = polars_eda.plot_target_rate_over_time(churns("polars").head(3), "churned", "signed_up")
+
+    pd.testing.assert_frame_equal(table, churns_first_three_by_month())
+
+
+def test_plot_target_rate_over_time_prints_how_many_rows_have_no_date_and_no_target(capsys, shown_figures):
+    polars_eda.plot_target_rate_over_time(churns("polars"), "churned", "signed_up")
 
     assert capsys.readouterr().out.splitlines() == [
         "1 of 9 rows have a missing signed_up and are left out.",
@@ -179,16 +185,14 @@ def test_plot_target_rate_over_time_prints_how_many_rows_have_no_date_and_no_tar
     ]
 
 
-def test_plot_target_rate_over_time_prints_nothing_when_every_row_has_a_date_and_a_target(
-    churns_pl, capsys, shown_figures
-):
-    polars_eda.plot_target_rate_over_time(churns_pl.head(4), "churned", "signed_up")
+def test_plot_target_rate_over_time_prints_nothing_when_every_row_has_a_date_and_a_target(capsys, shown_figures):
+    polars_eda.plot_target_rate_over_time(churns("polars").head(4), "churned", "signed_up")
 
     assert capsys.readouterr().out == ""
 
 
-def test_plot_target_rate_over_time_shows_one_figure_of_two_panels_sharing_the_time_axis(churns_pl, shown_figures):
-    polars_eda.plot_target_rate_over_time(churns_pl, "churned", "signed_up")
+def test_plot_target_rate_over_time_shows_one_figure_of_two_panels_sharing_the_time_axis(shown_figures):
+    polars_eda.plot_target_rate_over_time(churns("polars"), "churned", "signed_up")
 
     (figure,) = shown_figures
     assert figure["titles"] == ["churned rate by month of signed_up", ""]
@@ -198,47 +202,43 @@ def test_plot_target_rate_over_time_shows_one_figure_of_two_panels_sharing_the_t
     assert plt.get_fignums() == []
 
 
-def test_plot_target_rate_over_time_names_a_target_that_is_not_binary(churn_words_pl):
+def test_plot_target_rate_over_time_names_a_target_that_is_not_binary():
     with pytest.raises(ValueError, match="Target 'churned' must hold only 0/1 integers or True/False"):
-        polars_eda.plot_target_rate_over_time(churn_words_pl, "churned", "signed_up")
+        polars_eda.plot_target_rate_over_time(churn_words("polars"), "churned", "signed_up")
 
 
-def test_plot_target_rate_over_time_names_an_unknown_target(churns_pl):
+def test_plot_target_rate_over_time_names_an_unknown_target():
     with pytest.raises(ValueError, match="'left'"):
-        polars_eda.plot_target_rate_over_time(churns_pl, "left", "signed_up")
+        polars_eda.plot_target_rate_over_time(churns("polars"), "left", "signed_up")
 
 
-def test_plot_target_rate_over_time_names_an_unknown_column(churns_pl):
+def test_plot_target_rate_over_time_names_an_unknown_column():
     with pytest.raises(ValueError, match="'joined'"):
-        polars_eda.plot_target_rate_over_time(churns_pl, "churned", "joined")
+        polars_eda.plot_target_rate_over_time(churns("polars"), "churned", "joined")
 
 
-def test_plot_target_rate_over_time_tells_to_parse_a_column_that_is_not_dates_first(churns_pl):
+def test_plot_target_rate_over_time_tells_to_parse_a_column_that_is_not_dates_first():
     with pytest.raises(ValueError, match="'plan' is not a date column; parse it into dates first"):
-        polars_eda.plot_target_rate_over_time(churns_pl, "churned", "plan")
+        polars_eda.plot_target_rate_over_time(churns("polars"), "churned", "plan")
 
 
-def test_plot_target_rate_over_time_names_an_unknown_period(churns_pl):
+def test_plot_target_rate_over_time_names_an_unknown_period():
     with pytest.raises(ValueError, match="'hour'"):
-        polars_eda.plot_target_rate_over_time(churns_pl, "churned", "signed_up", period="hour")
+        polars_eda.plot_target_rate_over_time(churns("polars"), "churned", "signed_up", period="hour")
 
 
-def test_plot_target_rate_over_time_with_no_rows_prints_and_draws_nothing(
-    churns_pl, no_rates_table, capsys, shown_figures
-):
-    table = polars_eda.plot_target_rate_over_time(churns_pl.head(0), "churned", "signed_up")
+def test_plot_target_rate_over_time_with_no_rows_prints_and_draws_nothing(capsys, shown_figures):
+    table = polars_eda.plot_target_rate_over_time(churns("polars").head(0), "churned", "signed_up")
 
     assert capsys.readouterr().out.strip() == "No rows to plot."
     assert shown_figures == []
     assert plt.get_fignums() == []
-    pd.testing.assert_frame_equal(table, no_rates_table)
+    pd.testing.assert_frame_equal(table, no_rates_table())
 
 
-def test_plot_target_rate_over_time_with_no_target_where_there_is_a_date_draws_nothing(
-    churns_pl, no_rates_table, capsys, shown_figures
-):
+def test_plot_target_rate_over_time_with_no_target_where_there_is_a_date_draws_nothing(capsys, shown_figures):
     # Row 4 has a target but no date; rows 5 and 8 a date but no target.
-    table = polars_eda.plot_target_rate_over_time(churns_pl[[4, 5, 8]], "churned", "signed_up")
+    table = polars_eda.plot_target_rate_over_time(churns("polars")[[4, 5, 8]], "churned", "signed_up")
 
     assert capsys.readouterr().out.splitlines() == [
         "1 of 3 rows have a missing signed_up and are left out.",
@@ -246,4 +246,4 @@ def test_plot_target_rate_over_time_with_no_target_where_there_is_a_date_draws_n
         "No rows to plot.",
     ]
     assert shown_figures == []
-    pd.testing.assert_frame_equal(table, no_rates_table)
+    pd.testing.assert_frame_equal(table, no_rates_table())

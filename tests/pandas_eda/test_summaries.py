@@ -1,11 +1,41 @@
 """Tests for categorical_summary and numeric_summary in pandas_eda."""
 
+import re
+
 import pandas as pd
 import pytest
 
 from at_ds_toolkit.eda import pandas_eda
 
-from data.summaries import PASSENGERS_RARE_AT_25, TAILS_OUTLIERS, TAILS_SKEW
+from data.summaries import (
+    CROSS,
+    LEVELS,
+    NUMBERS,
+    PASSENGERS_RARE_AT_25,
+    RARE,
+    TAILS,
+    TAILS_OUTLIERS,
+    TAILS_SKEW,
+    age_by_colour_counts,
+    colour_by_size_all_pct,
+    colour_by_size_column_pct,
+    colour_by_size_column_pct_display,
+    colour_by_size_counts,
+    colour_by_size_row_pct,
+    cross,
+    first_three_levels_display,
+    first_three_passengers_display,
+    level_table,
+    levels_top_2,
+    numbers_display,
+    numbers_summary,
+    passengers,
+    shirts,
+    similar,
+    similar_found,
+    similar_table,
+)
+from data.target import EMPTY_BUCKET
 
 # --- categorical_summary ---
 
@@ -16,50 +46,50 @@ def categorical_row(summary, column):
     return row["n_unique"], row["top"], row["top_pct"]
 
 
-def test_categorical_summary_tie_goes_to_value_that_sorts_first(passengers_pd):
-    summary = pandas_eda.categorical_summary(passengers_pd)
+def test_categorical_summary_tie_goes_to_value_that_sorts_first():
+    summary = pandas_eda.categorical_summary(passengers("pandas"))
 
     assert categorical_row(summary, "sex") == (2, "female", 50.0)
 
 
-def test_categorical_summary_tie_ignores_the_declared_category_order(shirts_pd):
-    summary = pandas_eda.categorical_summary(shirts_pd)
+def test_categorical_summary_tie_ignores_the_declared_category_order():
+    summary = pandas_eda.categorical_summary(shirts("pandas"))
 
     assert categorical_row(summary, "size") == (3, "large", 37.5)
 
 
-def test_categorical_summary_includes_boolean_column(passengers_pd):
-    summary = pandas_eda.categorical_summary(passengers_pd)
+def test_categorical_summary_includes_boolean_column():
+    summary = pandas_eda.categorical_summary(passengers("pandas"))
 
     assert categorical_row(summary, "alone") == (2, True, 60.0)
 
 
-def test_categorical_summary_top_pct_is_share_of_all_rows_with_some_missing(passengers_pd):
-    summary = pandas_eda.categorical_summary(passengers_pd)
+def test_categorical_summary_top_pct_is_share_of_all_rows_with_some_missing():
+    summary = pandas_eda.categorical_summary(passengers("pandas"))
 
     assert categorical_row(summary, "deck") == (3, "B", 40.0)
 
 
-def test_categorical_summary_column_with_every_value_unique(passengers_pd):
-    summary = pandas_eda.categorical_summary(passengers_pd)
+def test_categorical_summary_column_with_every_value_unique():
+    summary = pandas_eda.categorical_summary(passengers("pandas"))
 
     assert categorical_row(summary, "ticket") == (10, "A1", 10.0)
 
 
-def test_categorical_summary_column_with_single_distinct_value(passengers_pd):
-    summary = pandas_eda.categorical_summary(passengers_pd)
+def test_categorical_summary_column_with_single_distinct_value():
+    summary = pandas_eda.categorical_summary(passengers("pandas"))
 
     assert categorical_row(summary, "country") == (1, "UK", 100.0)
 
 
-def test_categorical_summary_includes_category_column(passengers_pd):
-    summary = pandas_eda.categorical_summary(passengers_pd)
+def test_categorical_summary_includes_category_column():
+    summary = pandas_eda.categorical_summary(passengers("pandas"))
 
     assert categorical_row(summary, "klass") == (3, "Third", 50.0)
 
 
-def test_categorical_summary_all_missing_column_has_no_top(passengers_pd):
-    summary = pandas_eda.categorical_summary(passengers_pd)
+def test_categorical_summary_all_missing_column_has_no_top():
+    summary = pandas_eda.categorical_summary(passengers("pandas"))
 
     n_unique, top, top_pct = categorical_row(summary, "cabin")
     assert n_unique == 0
@@ -67,75 +97,73 @@ def test_categorical_summary_all_missing_column_has_no_top(passengers_pd):
     assert pd.isna(top_pct)
 
 
-def test_categorical_summary_has_one_row_per_categorical_column_only(passengers_pd):
-    summary = pandas_eda.categorical_summary(passengers_pd)
+def test_categorical_summary_has_one_row_per_categorical_column_only():
+    summary = pandas_eda.categorical_summary(passengers("pandas"))
 
     assert list(summary.index) == ["sex", "alone", "deck", "ticket", "country", "cabin", "klass"]
     assert list(summary.columns) == ["n_unique", "top", "top_pct", "n_rare"]
 
 
-def test_categorical_summary_with_no_categorical_columns_is_empty(passengers_pd):
-    summary = pandas_eda.categorical_summary(passengers_pd[["age", "fare", "boarded"]])
+def test_categorical_summary_with_no_categorical_columns_is_empty():
+    summary = pandas_eda.categorical_summary(passengers("pandas")[["age", "fare", "boarded"]])
 
     assert len(summary) == 0
     assert list(summary.columns) == ["n_unique", "top", "top_pct", "n_rare"]
 
 
-def test_categorical_summary_with_no_rows_is_empty(passengers_pd):
-    summary = pandas_eda.categorical_summary(passengers_pd.head(0))
+def test_categorical_summary_with_no_rows_is_empty():
+    summary = pandas_eda.categorical_summary(passengers("pandas").head(0))
 
     assert len(summary) == 0
     assert list(summary.columns) == ["n_unique", "top", "top_pct", "n_rare"]
 
 
-def test_categorical_summary_counts_levels_held_by_less_than_rare_pct_of_rows(rare_pd):
-    summary = pandas_eda.categorical_summary(rare_pd)
+def test_categorical_summary_counts_levels_held_by_less_than_rare_pct_of_rows():
+    summary = pandas_eda.categorical_summary(pd.DataFrame(RARE))
 
     assert summary.loc["source", "n_rare"] == 2
     assert summary.loc["plan", "n_rare"] == 0
 
 
-def test_categorical_summary_n_rare_with_a_chosen_rare_pct(passengers_pd):
-    summary = pandas_eda.categorical_summary(passengers_pd, rare_pct=25)
+def test_categorical_summary_n_rare_with_a_chosen_rare_pct():
+    summary = pandas_eda.categorical_summary(passengers("pandas"), rare_pct=25)
 
     assert summary["n_rare"].to_dict() == PASSENGERS_RARE_AT_25
 
 
-def test_categorical_summary_n_rare_leaves_out_unused_categories(similar_pd):
+def test_categorical_summary_n_rare_leaves_out_unused_categories():
     # plan: Basic 6, Pro 4, then basic, pro. and Plus 1 each, of 14 rows;
     # the category BASIC is never used. Under 10% means 1 row: 3 levels.
-    summary = pandas_eda.categorical_summary(similar_pd, rare_pct=10)
+    summary = pandas_eda.categorical_summary(similar("pandas"), rare_pct=10)
 
     assert summary.loc["plan", "n_rare"] == 3
 
 
-def test_categorical_summary_displays_column_names_as_a_column_rounded_to_3_decimals(
-    passengers_pd, first_three_passengers_display, every_column_printed, capsys
-):
-    pandas_eda.categorical_summary(passengers_pd.head(3))
+def test_categorical_summary_displays_column_names_as_a_column_rounded_to_3_decimals(every_column_printed, capsys):
+    pandas_eda.categorical_summary(passengers("pandas").head(3))
 
     out = capsys.readouterr().out
-    assert out.strip() == first_three_passengers_display.to_string().strip()
+    assert out.strip() == first_three_passengers_display().to_string().strip()
     assert "e+" not in out and "e-" not in out
 
 
 # --- numeric_summary -------------------------------------------------------
 
 
-def test_numeric_summary_gives_describe_statistics_zeros_and_unique_counts(numbers_pd, numbers_summary):
-    summary = pandas_eda.numeric_summary(numbers_pd)
+def test_numeric_summary_gives_describe_statistics_zeros_and_unique_counts():
+    summary = pandas_eda.numeric_summary(pd.DataFrame(NUMBERS))
 
-    pd.testing.assert_frame_equal(summary, numbers_summary, check_dtype=False)
+    pd.testing.assert_frame_equal(summary, numbers_summary(), check_dtype=False)
 
 
-def test_numeric_summary_ignores_boolean_datetime_and_string_columns(numbers_pd):
-    summary = pandas_eda.numeric_summary(numbers_pd)
+def test_numeric_summary_ignores_boolean_datetime_and_string_columns():
+    summary = pandas_eda.numeric_summary(pd.DataFrame(NUMBERS))
 
     assert list(summary.index) == ["visits", "price", "constant", "unrecorded"]
 
 
-def test_numeric_summary_shows_only_the_requested_percentiles(numbers_pd):
-    summary = pandas_eda.numeric_summary(numbers_pd, percentiles=[0.01, 0.99])
+def test_numeric_summary_shows_only_the_requested_percentiles():
+    summary = pandas_eda.numeric_summary(pd.DataFrame(NUMBERS), percentiles=[0.01, 0.99])
 
     assert list(summary.columns) == [
         "count",
@@ -157,22 +185,22 @@ def test_numeric_summary_shows_only_the_requested_percentiles(numbers_pd):
     assert summary.loc["price", "99%"] == pytest.approx(8.36)
 
 
-def test_numeric_summary_with_no_numeric_columns_is_empty(numbers_pd, numbers_summary):
-    summary = pandas_eda.numeric_summary(numbers_pd[["member", "joined", "city"]])
+def test_numeric_summary_with_no_numeric_columns_is_empty():
+    summary = pandas_eda.numeric_summary(pd.DataFrame(NUMBERS)[["member", "joined", "city"]])
 
     assert len(summary) == 0
-    assert list(summary.columns) == list(numbers_summary.columns)
+    assert list(summary.columns) == list(numbers_summary().columns)
 
 
-def test_numeric_summary_with_no_rows_is_empty(numbers_pd, numbers_summary):
-    summary = pandas_eda.numeric_summary(numbers_pd.head(0))
+def test_numeric_summary_with_no_rows_is_empty():
+    summary = pandas_eda.numeric_summary(pd.DataFrame(NUMBERS).head(0))
 
     assert len(summary) == 0
-    assert list(summary.columns) == list(numbers_summary.columns)
+    assert list(summary.columns) == list(numbers_summary().columns)
 
 
-def test_numeric_summary_on_single_row(numbers_pd):
-    summary = pandas_eda.numeric_summary(numbers_pd.head(1))
+def test_numeric_summary_on_single_row():
+    summary = pandas_eda.numeric_summary(pd.DataFrame(NUMBERS).head(1))
 
     nan = float("nan")
     expected = pd.DataFrame.from_dict(
@@ -202,26 +230,26 @@ def test_numeric_summary_on_single_row(numbers_pd):
 
 
 @pytest.mark.parametrize("column", list(TAILS_SKEW))
-def test_numeric_summary_skew_is_the_sample_skewness(tails_pd, column):
-    summary = pandas_eda.numeric_summary(tails_pd)
+def test_numeric_summary_skew_is_the_sample_skewness(column):
+    summary = pandas_eda.numeric_summary(pd.DataFrame(TAILS))
 
     assert summary.loc[column, "skew"] == pytest.approx(TAILS_SKEW[column], nan_ok=True)
 
 
 @pytest.mark.parametrize("column", list(TAILS_OUTLIERS))
-def test_numeric_summary_counts_values_beyond_one_and_a_half_interquartile_ranges(tails_pd, column):
-    summary = pandas_eda.numeric_summary(tails_pd)
+def test_numeric_summary_counts_values_beyond_one_and_a_half_interquartile_ranges(column):
+    summary = pandas_eda.numeric_summary(pd.DataFrame(TAILS))
 
     assert summary.loc[column, "n_outliers"] == TAILS_OUTLIERS[column]
 
 
 def test_numeric_summary_displays_column_names_as_a_column_with_whole_counts_and_3_decimals(
-    numbers_pd, numbers_display, every_column_printed, capsys
+    every_column_printed, capsys
 ):
-    pandas_eda.numeric_summary(numbers_pd)
+    pandas_eda.numeric_summary(pd.DataFrame(NUMBERS))
 
     out = capsys.readouterr().out
-    assert out.strip() == numbers_display.to_string().strip()
+    assert out.strip() == numbers_display().to_string().strip()
     assert "e+" not in out and "e-" not in out
 
 
@@ -234,20 +262,20 @@ def levels_of(table, column):
     return list(zip(rows["level"], rows["n"], rows["pct"]))
 
 
-def test_level_counts_keeps_top_n_levels_then_other(levels_pd):
-    table = pandas_eda.level_counts(levels_pd, top_n=2)
+def test_level_counts_keeps_top_n_levels_then_other():
+    table = pandas_eda.level_counts(pd.DataFrame(LEVELS), top_n=2)
 
     assert levels_of(table, "visits") == [("3", 4, 40.0), ("1", 3, 30.0), ("(other)", 3, 30.0)]
 
 
-def test_level_counts_shows_missing_last_even_when_rarer_than_the_top_levels(levels_pd):
-    table = pandas_eda.level_counts(levels_pd, top_n=2)
+def test_level_counts_shows_missing_last_even_when_rarer_than_the_top_levels():
+    table = pandas_eda.level_counts(pd.DataFrame(LEVELS), top_n=2)
 
     assert levels_of(table, "colour")[-1] == ("(missing)", 1, 10.0)
 
 
-def test_level_counts_tie_goes_to_value_that_sorts_first(levels_pd):
-    table = pandas_eda.level_counts(levels_pd, top_n=2)
+def test_level_counts_tie_goes_to_value_that_sorts_first():
+    table = pandas_eda.level_counts(pd.DataFrame(LEVELS), top_n=2)
 
     assert levels_of(table, "colour") == [
         ("red", 4, 40.0),
@@ -257,8 +285,8 @@ def test_level_counts_tie_goes_to_value_that_sorts_first(levels_pd):
     ]
 
 
-def test_level_counts_shows_negative_zero_as_zero(levels_pd):
-    table = pandas_eda.level_counts(levels_pd, top_n=2)
+def test_level_counts_shows_negative_zero_as_zero():
+    table = pandas_eda.level_counts(pd.DataFrame(LEVELS), top_n=2)
 
     assert levels_of(table, "score") == [
         ("0.0", 3, 30.0),
@@ -268,8 +296,8 @@ def test_level_counts_shows_negative_zero_as_zero(levels_pd):
     ]
 
 
-def test_level_counts_shows_boolean_and_datetime_levels_as_text(levels_pd):
-    table = pandas_eda.level_counts(levels_pd, top_n=2)
+def test_level_counts_shows_boolean_and_datetime_levels_as_text():
+    table = pandas_eda.level_counts(pd.DataFrame(LEVELS), top_n=2)
 
     assert levels_of(table, "member") == [("True", 7, 70.0), ("False", 3, 30.0)]
     assert levels_of(table, "joined") == [
@@ -279,38 +307,55 @@ def test_level_counts_shows_boolean_and_datetime_levels_as_text(levels_pd):
     ]
 
 
-def test_level_counts_all_missing_column_has_one_missing_level(levels_pd):
-    table = pandas_eda.level_counts(levels_pd, top_n=2)
+def test_level_counts_keeps_values_python_takes_as_equal_in_separate_levels():
+    # Python takes 1, True and 1.0 as equal, but they are three values of x.
+    df = pd.DataFrame({"x": pd.Series([1, 1, True, "a", 1.0], dtype="object")})
+
+    table = pandas_eda.level_counts(df)
+
+    assert levels_of(table, "x") == [("1", 2, 40.0), ("1.0", 1, 20.0), ("True", 1, 20.0), ("a", 1, 20.0)]
+
+
+def test_level_counts_all_missing_column_has_one_missing_level():
+    table = pandas_eda.level_counts(pd.DataFrame(LEVELS), top_n=2)
 
     assert levels_of(table, "notes") == [("(missing)", 10, 100.0)]
 
 
-def test_level_counts_gives_every_column_in_order_with_pcts_adding_up_to_100(levels_pd, levels_top_2):
-    table = pandas_eda.level_counts(levels_pd, top_n=2)
+def test_level_counts_gives_every_column_in_order_with_pcts_adding_up_to_100():
+    table = pandas_eda.level_counts(pd.DataFrame(LEVELS), top_n=2)
 
-    pd.testing.assert_frame_equal(table, levels_top_2)
+    pd.testing.assert_frame_equal(table, levels_top_2())
     assert table.groupby("column")["pct"].sum().tolist() == [100.0] * 6
 
 
-def test_level_counts_shows_only_the_named_columns_in_the_order_given(levels_pd):
-    table = pandas_eda.level_counts(levels_pd, columns=["member", "visits"], top_n=2)
+def test_level_counts_shows_only_the_named_columns_in_the_order_given():
+    table = pandas_eda.level_counts(pd.DataFrame(LEVELS), columns=["member", "visits"], top_n=2)
 
     assert table["column"].unique().tolist() == ["member", "visits"]
 
 
-def test_level_counts_unknown_column_raises_naming_it(levels_pd):
+def test_level_counts_unknown_column_raises_naming_it():
     with pytest.raises(ValueError, match="'colur'"):
-        pandas_eda.level_counts(levels_pd, columns=["colour", "colur"])
+        pandas_eda.level_counts(pd.DataFrame(LEVELS), columns=["colour", "colur"])
 
 
-def test_level_counts_with_no_rows_is_empty(levels_pd, level_table):
-    table = pandas_eda.level_counts(levels_pd.head(0))
+@pytest.mark.parametrize("label", ["(other)", "(missing)", "(all)", "(all rows)", "(rows)"])
+def test_level_counts_raises_on_a_value_that_is_a_reserved_label(label):
+    df = pd.DataFrame({"size": [1, 2, 3], "colour": ["red", label, "blue"]})
+
+    with pytest.raises(ValueError, match=re.escape(f"Column 'colour' holds the value '{label}'")):
+        pandas_eda.level_counts(df, top_n=1)
+
+
+def test_level_counts_with_no_rows_is_empty():
+    table = pandas_eda.level_counts(pd.DataFrame(LEVELS).head(0))
 
     pd.testing.assert_frame_equal(table, level_table([]))
 
 
-def test_level_counts_on_single_row(levels_pd, level_table):
-    table = pandas_eda.level_counts(levels_pd.head(1))
+def test_level_counts_on_single_row():
+    table = pandas_eda.level_counts(pd.DataFrame(LEVELS).head(1))
 
     expected = level_table(
         [
@@ -325,13 +370,11 @@ def test_level_counts_on_single_row(levels_pd, level_table):
     pd.testing.assert_frame_equal(table, expected)
 
 
-def test_level_counts_displays_the_table_rounded_to_3_decimals_with_no_index_column(
-    levels_pd, first_three_levels_display, every_column_printed, capsys
-):
-    table = pandas_eda.level_counts(levels_pd.head(3))
+def test_level_counts_displays_the_table_rounded_to_3_decimals_with_no_index_column(every_column_printed, capsys):
+    table = pandas_eda.level_counts(pd.DataFrame(LEVELS).head(3))
 
     out = capsys.readouterr().out
-    assert out.strip() == first_three_levels_display.to_string().strip()
+    assert out.strip() == first_three_levels_display().to_string().strip()
     assert "e+" not in out and "e-" not in out
     assert table.loc[0, "pct"] == 2 / 3 * 100  # returned at full precision
 
@@ -339,37 +382,66 @@ def test_level_counts_displays_the_table_rounded_to_3_decimals_with_no_index_col
 # --- cross_table ---
 
 
-def test_cross_table_counts_each_pair_of_levels_with_other_and_missing_on_both_sides(cross_pd, colour_by_size_counts):
-    table = pandas_eda.cross_table(cross_pd, "colour", "size", percent=None, top_n=2)
+def test_cross_table_counts_each_pair_of_levels_with_other_and_missing_on_both_sides():
+    table = pandas_eda.cross_table(pd.DataFrame(CROSS), "colour", "size", percent=None, top_n=2)
 
-    pd.testing.assert_frame_equal(table, colour_by_size_counts)
-
-
-def test_cross_table_gives_percents_of_each_row_by_default(cross_pd, colour_by_size_row_pct):
-    table = pandas_eda.cross_table(cross_pd, "colour", "size", top_n=2)
-
-    pd.testing.assert_frame_equal(table, colour_by_size_row_pct)
-    assert (table.drop(columns="n").sum(axis=1) == 100).all()
+    pd.testing.assert_frame_equal(table, colour_by_size_counts())
 
 
-def test_cross_table_column_percents_add_up_to_100_in_each_column(cross_pd, colour_by_size_column_pct):
-    table = pandas_eda.cross_table(cross_pd, "colour", "size", percent="column", top_n=2)
+def test_cross_table_gives_percents_of_each_row_by_default():
+    table = pandas_eda.cross_table(pd.DataFrame(CROSS), "colour", "size", top_n=2)
 
-    pd.testing.assert_frame_equal(table, colour_by_size_column_pct)
-    assert table.drop(columns="n").sum(axis=0).round(9).eq(100).all()
-
-
-def test_cross_table_all_percents_add_up_to_100_over_the_whole_table(cross_pd, colour_by_size_all_pct):
-    table = pandas_eda.cross_table(cross_pd, "colour", "size", percent="all", top_n=2)
-
-    pd.testing.assert_frame_equal(table, colour_by_size_all_pct)
-    assert table.drop(columns="n").to_numpy().sum() == 100
+    pd.testing.assert_frame_equal(table, colour_by_size_row_pct())
+    assert (table.drop(columns="(rows)").sum(axis=1) == 100).all()
 
 
-def test_cross_table_puts_a_numeric_column_with_many_values_into_buckets(cross_pd, age_by_colour_counts):
-    table = pandas_eda.cross_table(cross_pd, "age", "colour", percent=None, top_n=2, n_buckets=2)
+def test_cross_table_column_percents_add_up_to_100_in_each_column():
+    table = pandas_eda.cross_table(pd.DataFrame(CROSS), "colour", "size", percent="column", top_n=2)
 
-    pd.testing.assert_frame_equal(table, age_by_colour_counts)
+    pd.testing.assert_frame_equal(table, colour_by_size_column_pct())
+    assert table.drop(columns="(rows)").sum(axis=0).round(9).eq(100).all()
+
+
+def test_cross_table_all_percents_add_up_to_100_over_the_whole_table():
+    table = pandas_eda.cross_table(pd.DataFrame(CROSS), "colour", "size", percent="all", top_n=2)
+
+    pd.testing.assert_frame_equal(table, colour_by_size_all_pct())
+    assert table.drop(columns="(rows)").to_numpy().sum() == 100
+
+
+def test_cross_table_keeps_the_row_count_apart_from_a_level_named_n():
+    # "answer" is a y/n flag: n 2 and y 2 tie, so n (sorts first) comes first.
+    df = pd.DataFrame({"group": ["x", "x", "x", "z"], "answer": ["n", "n", "y", "y"]})
+
+    table = pandas_eda.cross_table(df, "group", "answer", percent=None)
+
+    pd.testing.assert_frame_equal(table, cross("group", ["n", "y"], [("x", 3, 2, 1), ("z", 1, 0, 1)]))
+    assert list(table.columns) == ["(rows)", "n", "y"]
+
+
+def test_cross_table_puts_a_numeric_column_with_many_values_into_buckets():
+    table = pandas_eda.cross_table(pd.DataFrame(CROSS), "age", "colour", percent=None, top_n=2, n_buckets=2)
+
+    pd.testing.assert_frame_equal(table, age_by_colour_counts())
+
+
+def test_cross_table_keeps_a_value_and_its_text_twin_in_separate_levels():
+    # In x, the text "1" is the top value and the number 1 is (other); in z,
+    # the number 2 is the top value and the text "2" is (other).
+    df = pd.DataFrame(
+        {
+            "x": pd.Series([1, "1", "1", "a"], dtype="object"),
+            "z": pd.Series(["b", 2, 2, "2"], dtype="object"),
+        }
+    )
+
+    table = pandas_eda.cross_table(df, "x", "z", percent=None, top_n=1)
+
+    expected = pd.DataFrame(
+        {"(rows)": [2, 2], "2": [2, 0], "(other)": [0, 2]},
+        index=pd.Index(["1", "(other)"], name="x"),
+    )
+    pd.testing.assert_frame_equal(table, expected)
 
 
 @pytest.mark.parametrize(
@@ -381,43 +453,49 @@ def test_cross_table_puts_a_numeric_column_with_many_values_into_buckets(cross_p
         ("colour", "size", "rows", "'rows'"),  # an unknown percent
     ],
 )
-def test_cross_table_raises_naming_what_is_wrong(cross_pd, row, column, percent, message):
+def test_cross_table_raises_naming_what_is_wrong(row, column, percent, message):
     with pytest.raises(ValueError, match=message):
-        pandas_eda.cross_table(cross_pd, row, column, percent=percent)
+        pandas_eda.cross_table(pd.DataFrame(CROSS), row, column, percent=percent)
 
 
-def test_cross_table_shows_0_for_an_empty_bucket_even_as_percents(empty_bucket_pd):
+@pytest.mark.parametrize("label", ["(rows)", "(other)"])
+def test_cross_table_raises_on_a_column_value_that_is_a_reserved_label(label):
+    df = pd.DataFrame({"size": ["S", "M", "L"], "colour": ["red", label, "blue"]})
+
+    with pytest.raises(ValueError, match=re.escape(f"Column 'colour' holds the value '{label}'")):
+        pandas_eda.cross_table(df, "size", "colour")
+
+
+def test_cross_table_shows_0_for_an_empty_bucket_even_as_percents():
     # x in 3 buckets leaves (1.0, 1.667] empty (see data/target.py); y's levels are 0 and 1.
-    table = pandas_eda.cross_table(empty_bucket_pd, "x", "y", n_buckets=3)
+    table = pandas_eda.cross_table(pd.DataFrame(EMPTY_BUCKET), "x", "y", n_buckets=3)
 
     assert table.loc["(1.0, 1.667]"].tolist() == [0, 0.0, 0.0]
     assert table.loc["(1.667, 9.0]"].tolist() == pytest.approx([3, 200 / 3, 100 / 3])
 
 
-def test_cross_table_with_no_rows_is_empty_with_only_n(cross_pd):
-    table = pandas_eda.cross_table(cross_pd.head(0), "colour", "age")
+def test_cross_table_with_no_rows_is_empty_with_only_the_row_count():
+    table = pandas_eda.cross_table(pd.DataFrame(CROSS).head(0), "colour", "age")
 
-    expected = pd.DataFrame({"n": pd.Series([], dtype="int64")}, index=pd.Index([], name="colour"))
+    expected = pd.DataFrame({"(rows)": pd.Series([], dtype="int64")}, index=pd.Index([], name="colour"))
     pd.testing.assert_frame_equal(table, expected)
 
 
-def test_cross_table_displays_the_row_levels_as_a_column_rounded_to_3_decimals(
-    cross_pd, colour_by_size_column_pct_display, every_column_printed, capsys
-):
-    table = pandas_eda.cross_table(cross_pd, "colour", "size", percent="column", top_n=2)
+def test_cross_table_displays_the_row_levels_as_a_column_rounded_to_3_decimals(every_column_printed, capsys):
+    table = pandas_eda.cross_table(pd.DataFrame(CROSS), "colour", "size", percent="column", top_n=2)
 
     out = capsys.readouterr().out
-    assert out.strip() == colour_by_size_column_pct_display.to_string().strip()
+    assert out.strip() == colour_by_size_column_pct_display().to_string().strip()
     assert table.loc["red", "M"] == pytest.approx(100 / 3)  # returned indexed, at full precision
 
 
 # --- similar_levels ----------------------------------------------------------
 
 
-def test_similar_levels_lists_levels_that_differ_by_case_spacing_or_punctuation_together(similar_pd, similar_found):
-    table = pandas_eda.similar_levels(similar_pd)
+def test_similar_levels_lists_levels_that_differ_by_case_spacing_or_punctuation_together():
+    table = pandas_eda.similar_levels(similar("pandas"))
 
-    pd.testing.assert_frame_equal(table, similar_found)
+    pd.testing.assert_frame_equal(table, similar_found())
 
 
 def similar_of(table, column):
@@ -426,14 +504,14 @@ def similar_of(table, column):
     return list(zip(rows["shared_form"], rows["level"], rows["n"]))
 
 
-def test_similar_levels_leaves_out_levels_that_match_no_other_level(similar_pd):
-    table = pandas_eda.similar_levels(similar_pd)
+def test_similar_levels_leaves_out_levels_that_match_no_other_level():
+    table = pandas_eda.similar_levels(similar("pandas"))
 
     assert not {"E-mail", "email", "Podcast", "Plus"} & set(table["level"])
 
 
-def test_similar_levels_orders_groups_by_total_rows_then_levels_by_n_with_ties_by_text(similar_pd):
-    table = pandas_eda.similar_levels(similar_pd)
+def test_similar_levels_orders_groups_by_total_rows_then_levels_by_n_with_ties_by_text():
+    table = pandas_eda.similar_levels(similar("pandas"))
 
     assert similar_of(table, "source") == [
         ("web search", "Web Search", 3),
@@ -446,10 +524,8 @@ def test_similar_levels_orders_groups_by_total_rows_then_levels_by_n_with_ties_b
     ]
 
 
-def test_similar_levels_works_on_category_and_boolean_columns_and_ignores_missing_values(
-    similar_pd,
-):
-    table = pandas_eda.similar_levels(similar_pd, columns=["plan", "member", "notes"])
+def test_similar_levels_works_on_category_and_boolean_columns_and_ignores_missing_values():
+    table = pandas_eda.similar_levels(similar("pandas"), columns=["plan", "member", "notes"])
 
     assert table["column"].unique().tolist() == ["plan"]
     assert similar_of(table, "plan") == [
@@ -460,8 +536,8 @@ def test_similar_levels_works_on_category_and_boolean_columns_and_ignores_missin
     ]
 
 
-def test_similar_levels_checks_only_the_named_columns(similar_pd):
-    table = pandas_eda.similar_levels(similar_pd, columns=["source"])
+def test_similar_levels_checks_only_the_named_columns():
+    table = pandas_eda.similar_levels(similar("pandas"), columns=["source"])
 
     assert table["column"].unique().tolist() == ["source"]
     assert len(table) == 7
@@ -471,35 +547,34 @@ def test_similar_levels_checks_only_the_named_columns(similar_pd):
     ("column", "message"),
     [("sourc", "'sourc' is not in the DataFrame"), ("visits", "'visits' is not a categorical column")],
 )
-def test_similar_levels_unknown_or_not_categorical_column_raises_naming_it(similar_pd, column, message):
+def test_similar_levels_unknown_or_not_categorical_column_raises_naming_it(column, message):
     with pytest.raises(ValueError, match=message):
-        pandas_eda.similar_levels(similar_pd, columns=["source", column])
+        pandas_eda.similar_levels(similar("pandas"), columns=["source", column])
 
 
-def test_similar_levels_with_nothing_found_prints_so_and_returns_an_empty_table(similar_pd, similar_table, capsys):
-    table = pandas_eda.similar_levels(similar_pd, columns=["member", "notes"])
+def test_similar_levels_with_nothing_found_prints_so_and_returns_an_empty_table(capsys):
+    table = pandas_eda.similar_levels(similar("pandas"), columns=["member", "notes"])
 
     assert capsys.readouterr().out == "No column has similar levels.\n"
     pd.testing.assert_frame_equal(table, similar_table([]))
 
 
-def test_similar_levels_with_no_rows_finds_nothing(similar_pd, similar_table):
-    table = pandas_eda.similar_levels(similar_pd.head(0))
+def test_similar_levels_with_no_rows_finds_nothing():
+    table = pandas_eda.similar_levels(similar("pandas").head(0))
 
     pd.testing.assert_frame_equal(table, similar_table([]))
 
 
-def test_similar_levels_does_not_change_the_data(similar_pd):
-    before = similar_pd.copy()
+def test_similar_levels_does_not_change_the_data():
+    df = similar("pandas")
+    before = df.copy()
 
-    pandas_eda.similar_levels(similar_pd)
+    pandas_eda.similar_levels(df)
 
-    pd.testing.assert_frame_equal(similar_pd, before)
+    pd.testing.assert_frame_equal(df, before)
 
 
-def test_similar_levels_displays_the_table_with_no_index_column_added(
-    similar_pd, similar_found, every_column_printed, capsys
-):
-    pandas_eda.similar_levels(similar_pd)
+def test_similar_levels_displays_the_table_with_no_index_column_added(every_column_printed, capsys):
+    pandas_eda.similar_levels(similar("pandas"))
 
-    assert capsys.readouterr().out.strip() == similar_found.to_string().strip()
+    assert capsys.readouterr().out.strip() == similar_found().to_string().strip()

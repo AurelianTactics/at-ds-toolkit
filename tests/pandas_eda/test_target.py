@@ -1,6 +1,7 @@
 """Tests for plot_numeric_by_target and target_rate_table in pandas_eda."""
 
 import math
+import re
 
 import matplotlib.pyplot as plt
 import pandas as pd
@@ -9,29 +10,61 @@ import seaborn as sns
 
 from at_ds_toolkit.eda import pandas_eda
 
+from data.target import (
+    ALL_POSITIVES,
+    BY_TARGET,
+    CLASSES,
+    EMPTY_BUCKET,
+    GAMES,
+    LOW_BASELINE,
+    NEGATIVE_ZERO,
+    NO_POSITIVES,
+    RATES,
+    SEGMENTS,
+    by_age_table,
+    by_deck_display,
+    by_deck_table,
+    by_klass,
+    by_klass_display,
+    by_sex_table,
+    by_survived,
+    class_table,
+    classes_summary,
+    ranking,
+    rate_table,
+    rates_display,
+    rates_ranking,
+    rates_ranking_display,
+    rates_table,
+    rates_woe,
+    rates_woe_display,
+    segment_table,
+    woe_rows,
+)
+
 
 @pytest.mark.usefixtures("shown_figures")
-def test_plot_numeric_by_target_returns_mean_and_median_per_integer_class(by_target_pd, by_survived):
-    table = pandas_eda.plot_numeric_by_target(by_target_pd, "survived")
+def test_plot_numeric_by_target_returns_mean_and_median_per_integer_class():
+    table = pandas_eda.plot_numeric_by_target(pd.DataFrame(BY_TARGET), "survived")
 
-    pd.testing.assert_frame_equal(table, by_survived)
+    pd.testing.assert_frame_equal(table, by_survived())
 
 
 @pytest.mark.usefixtures("shown_figures")
-def test_plot_numeric_by_target_with_a_string_target_leaves_out_rows_where_it_is_missing(by_target_pd, by_klass):
+def test_plot_numeric_by_target_with_a_string_target_leaves_out_rows_where_it_is_missing():
     # klass is missing in two rows, "second" has a single row, fare has gaps,
     # and the numeric column survived becomes a feature.
-    table = pandas_eda.plot_numeric_by_target(by_target_pd, "klass")
+    table = pandas_eda.plot_numeric_by_target(pd.DataFrame(BY_TARGET), "klass")
 
-    pd.testing.assert_frame_equal(table, by_klass)
+    pd.testing.assert_frame_equal(table, by_klass())
 
 
 @pytest.mark.usefixtures("shown_figures")
-def test_plot_numeric_by_target_displays_the_table_rounded_to_3_decimals(by_target_pd, by_klass_display, capsys):
-    pandas_eda.plot_numeric_by_target(by_target_pd, "klass")
+def test_plot_numeric_by_target_displays_the_table_rounded_to_3_decimals(capsys):
+    pandas_eda.plot_numeric_by_target(pd.DataFrame(BY_TARGET), "klass")
 
     out = capsys.readouterr().out
-    assert out.strip() == by_klass_display.to_string().strip()
+    assert out.strip() == by_klass_display().to_string().strip()
     assert "e+" not in out and "e-" not in out
 
 
@@ -47,8 +80,8 @@ def test_plot_numeric_by_target_with_a_target_named_like_a_table_column(target):
     pd.testing.assert_frame_equal(table, expected)
 
 
-def test_plot_numeric_by_target_shows_one_8_by_4_inch_figure_per_feature_never_the_target(by_target_pd, shown_figures):
-    pandas_eda.plot_numeric_by_target(by_target_pd, "survived")
+def test_plot_numeric_by_target_shows_one_8_by_4_inch_figure_per_feature_never_the_target(shown_figures):
+    pandas_eda.plot_numeric_by_target(pd.DataFrame(BY_TARGET), "survived")
 
     assert [figure["titles"] for figure in shown_figures] == [["age"], ["fare"]]
     assert [figure["xticklabels"] for figure in shown_figures] == [["0", "1"], ["0", "1"]]
@@ -56,17 +89,18 @@ def test_plot_numeric_by_target_shows_one_8_by_4_inch_figure_per_feature_never_t
     assert plt.get_fignums() == []
 
 
-def test_plot_numeric_by_target_draws_no_class_for_a_missing_target(by_target_pd, shown_figures):
-    pandas_eda.plot_numeric_by_target(by_target_pd, "klass")
+def test_plot_numeric_by_target_draws_no_class_for_a_missing_target(shown_figures):
+    pandas_eda.plot_numeric_by_target(pd.DataFrame(BY_TARGET), "klass")
 
     assert shown_figures[0]["xticklabels"] == ["first", "second", "third"]
 
 
-def test_plot_numeric_by_target_restricts_plot_and_table_to_named_columns(by_target_pd, by_survived, shown_figures):
-    table = pandas_eda.plot_numeric_by_target(by_target_pd, "survived", columns=["fare"])
+def test_plot_numeric_by_target_restricts_plot_and_table_to_named_columns(shown_figures):
+    table = pandas_eda.plot_numeric_by_target(pd.DataFrame(BY_TARGET), "survived", columns=["fare"])
 
     assert [figure["titles"] for figure in shown_figures] == [["fare"]]
-    expected = by_survived[by_survived["feature"] == "fare"].reset_index(drop=True)
+    expected = by_survived()
+    expected = expected[expected["feature"] == "fare"].reset_index(drop=True)
     pd.testing.assert_frame_equal(table, expected)
 
 
@@ -79,15 +113,15 @@ def test_plot_numeric_by_target_restricts_plot_and_table_to_named_columns(by_tar
         ("survived", ["survived"], "'survived' is not a numeric feature"),
     ],
 )
-def test_plot_numeric_by_target_names_a_column_it_cannot_use(by_target_pd, target, columns, message):
+def test_plot_numeric_by_target_names_a_column_it_cannot_use(target, columns, message):
     with pytest.raises(ValueError, match=message):
-        pandas_eda.plot_numeric_by_target(by_target_pd, target, columns=columns)
+        pandas_eda.plot_numeric_by_target(pd.DataFrame(BY_TARGET), target, columns=columns)
 
 
 def test_plot_numeric_by_target_with_no_numeric_features_displays_the_empty_table_and_draws_nothing(
-    by_target_pd, capsys, shown_figures
+    capsys, shown_figures
 ):
-    pandas_eda.plot_numeric_by_target(by_target_pd[["survived", "klass", "name"]], "survived")
+    pandas_eda.plot_numeric_by_target(pd.DataFrame(BY_TARGET)[["survived", "klass", "name"]], "survived")
 
     out = capsys.readouterr().out
     assert out.startswith("No numeric features to plot.\n")
@@ -96,10 +130,8 @@ def test_plot_numeric_by_target_with_no_numeric_features_displays_the_empty_tabl
     assert shown_figures == []
 
 
-def test_plot_numeric_by_target_with_no_rows_displays_the_empty_table_and_draws_nothing(
-    by_target_pd, capsys, shown_figures
-):
-    pandas_eda.plot_numeric_by_target(by_target_pd.head(0), "survived")
+def test_plot_numeric_by_target_with_no_rows_displays_the_empty_table_and_draws_nothing(capsys, shown_figures):
+    pandas_eda.plot_numeric_by_target(pd.DataFrame(BY_TARGET).head(0), "survived")
 
     out = capsys.readouterr().out
     assert out.startswith("No rows to plot.\n")
@@ -108,8 +140,8 @@ def test_plot_numeric_by_target_with_no_rows_displays_the_empty_table_and_draws_
     assert shown_figures == []
 
 
-def test_plot_numeric_by_target_on_an_all_missing_feature(by_target_pd, shown_figures):
-    df = by_target_pd.assign(unrecorded=float("nan"))
+def test_plot_numeric_by_target_on_an_all_missing_feature(shown_figures):
+    df = pd.DataFrame(BY_TARGET).assign(unrecorded=float("nan"))
 
     table = pandas_eda.plot_numeric_by_target(df, "survived", columns=["unrecorded"])
 
@@ -121,38 +153,38 @@ def test_plot_numeric_by_target_on_an_all_missing_feature(by_target_pd, shown_fi
 # --- target_rate_table -------------------------------------------------------
 
 
-def test_target_rate_table_shows_each_level_of_each_feature(rates_pd, rates_table):
+def test_target_rate_table_shows_each_level_of_each_feature():
     # Covers (other), (missing), numeric buckets, a numeric feature with few
     # values, a boolean feature, a skipped datetime, a dropped missing target
     # and a 0/1 target stored as floats. Worked by hand in data/target.py.
-    table = pandas_eda.target_rate_table(rates_pd, "survived", top_n=2, n_buckets=3)
+    table = pandas_eda.target_rate_table(pd.DataFrame(RATES), "survived", top_n=2, n_buckets=3)
 
-    pd.testing.assert_frame_equal(table, rates_table)
+    pd.testing.assert_frame_equal(table, rates_table())
 
 
-def test_target_rate_table_displays_feature_and_level_as_columns_rounded_to_3_decimals(
-    rates_pd, rates_display, rates_table, capsys, every_column_printed
-):
-    table = pandas_eda.target_rate_table(rates_pd, "survived", top_n=2, n_buckets=3)
+def test_target_rate_table_displays_feature_and_level_as_columns_rounded_to_3_decimals(capsys, every_column_printed):
+    table = pandas_eda.target_rate_table(pd.DataFrame(RATES), "survived", top_n=2, n_buckets=3)
 
     out = capsys.readouterr().out
-    assert out.strip() == rates_display.to_string().strip()
+    assert out.strip() == rates_display().to_string().strip()
     assert "e+" not in out and "e-" not in out
-    pd.testing.assert_frame_equal(table, rates_table)
+    pd.testing.assert_frame_equal(table, rates_table())
 
 
-def test_target_rate_table_with_columns_shows_only_those_features_in_that_order(rates_pd, rates_table):
-    table = pandas_eda.target_rate_table(rates_pd, "survived", columns=["sibsp", "deck"], top_n=2, n_buckets=3)
+def test_target_rate_table_with_columns_shows_only_those_features_in_that_order():
+    table = pandas_eda.target_rate_table(
+        pd.DataFrame(RATES), "survived", columns=["sibsp", "deck"], top_n=2, n_buckets=3
+    )
 
-    expected = rates_table.loc[["(all rows)", "sibsp", "deck"]]
+    expected = rates_table().loc[["(all rows)", "sibsp", "deck"]]
     pd.testing.assert_frame_equal(table, expected)
 
 
-def test_target_rate_table_with_default_top_n_and_n_buckets(rates_pd, rate_table):
+def test_target_rate_table_with_default_top_n_and_n_buckets():
     # deck has 4 values, fewer than 10: B 3, C 3, then D and E with 1 each
     # (D sorts first), no (other). fare has 9 distinct values, not more than
     # 10, so each value is a level, written as text ("2.0").
-    table = pandas_eda.target_rate_table(rates_pd, "survived", columns=["deck", "fare"])
+    table = pandas_eda.target_rate_table(pd.DataFrame(RATES), "survived", columns=["deck", "fare"])
 
     expected = rate_table(
         [
@@ -177,9 +209,9 @@ def test_target_rate_table_with_default_top_n_and_n_buckets(rates_pd, rate_table
     pd.testing.assert_frame_equal(table, expected)
 
 
-def test_target_rate_table_shows_a_bucket_with_no_rows(empty_bucket_pd, rate_table):
+def test_target_rate_table_shows_a_bucket_with_no_rows():
     # Worked by hand in data/target.py: ties leave the middle bucket empty.
-    table = pandas_eda.target_rate_table(empty_bucket_pd, "y", n_buckets=3)
+    table = pandas_eda.target_rate_table(pd.DataFrame(EMPTY_BUCKET), "y", n_buckets=3)
 
     expected = rate_table(
         [
@@ -192,10 +224,10 @@ def test_target_rate_table_shows_a_bucket_with_no_rows(empty_bucket_pd, rate_tab
     pd.testing.assert_frame_equal(table, expected)
 
 
-def test_target_rate_table_shows_negative_zero_as_zero(negative_zero_pd, rate_table):
+def test_target_rate_table_shows_negative_zero_as_zero():
     # Worked by hand in data/target.py: -0.0 and 0.0 are one level, "0.0",
     # both as a value (x) and as a bucket edge (z).
-    table = pandas_eda.target_rate_table(negative_zero_pd, "y", n_buckets=2)
+    table = pandas_eda.target_rate_table(pd.DataFrame(NEGATIVE_ZERO), "y", n_buckets=2)
 
     expected = rate_table(
         [
@@ -209,8 +241,46 @@ def test_target_rate_table_shows_negative_zero_as_zero(negative_zero_pd, rate_ta
     pd.testing.assert_frame_equal(table, expected)
 
 
-def test_target_rate_table_with_a_true_false_target(games_pd, rate_table):
-    table = pandas_eda.target_rate_table(games_pd, "won")
+def test_target_rate_table_keeps_a_value_and_its_text_twin_in_separate_levels():
+    # x mixes the number 1 and the text "1". "1" is the top value (2 rows,
+    # both y 0), so its level holds those 2 rows; the number 1 (y 1) and "a"
+    # (y 0) are (other), though 1 prints as "1" too.
+    df = pd.DataFrame({"x": pd.Series([1, "1", "1", "a"], dtype="object"), "y": [1, 0, 0, 0]})
+
+    table = pandas_eda.target_rate_table(df, "y", top_n=1)
+
+    expected = rate_table(
+        [
+            ("(all rows)", "(all rows)", 4, 100.0, 1, 0.25),
+            ("x", "1", 2, 50.0, 0, 0.0),
+            ("x", "(other)", 2, 50.0, 1, 0.5),
+        ]
+    )
+    pd.testing.assert_frame_equal(table, expected)
+
+
+def test_target_rate_table_keeps_values_python_takes_as_equal_in_separate_levels():
+    # Python takes 1, True and 1.0 as equal, but they are three values of x:
+    # the number 1 (2 rows, y 1 and 0), True (y 1) and 1.0 (y 1), then "a"
+    # (y 0). Ties of 1 row go to the value whose text sorts first.
+    df = pd.DataFrame({"x": pd.Series([1, 1, True, "a", 1.0], dtype="object"), "y": [1, 0, 1, 0, 1]})
+
+    table = pandas_eda.target_rate_table(df, "y")
+
+    expected = rate_table(
+        [
+            ("(all rows)", "(all rows)", 5, 100.0, 3, 0.6),
+            ("x", "1", 2, 40.0, 1, 0.5),
+            ("x", "1.0", 1, 20.0, 1, 1.0),
+            ("x", "True", 1, 20.0, 1, 1.0),
+            ("x", "a", 1, 20.0, 0, 0.0),
+        ]
+    )
+    pd.testing.assert_frame_equal(table, expected)
+
+
+def test_target_rate_table_with_a_true_false_target():
+    table = pandas_eda.target_rate_table(pd.DataFrame(GAMES), "won")
 
     expected = rate_table(
         [
@@ -223,10 +293,10 @@ def test_target_rate_table_with_a_true_false_target(games_pd, rate_table):
 
 
 @pytest.mark.parametrize("target", ["deck", "sibsp", "fare"])
-def test_target_rate_table_rejects_a_target_that_is_not_binary(rates_pd, target):
+def test_target_rate_table_rejects_a_target_that_is_not_binary(target):
     # deck holds text, sibsp holds 0 1 2, fare holds other numbers.
     with pytest.raises(ValueError, match=f"Target '{target}' must hold only 0/1 integers or True/False"):
-        pandas_eda.target_rate_table(rates_pd, target)
+        pandas_eda.target_rate_table(pd.DataFrame(RATES), target)
 
 
 @pytest.mark.parametrize(
@@ -238,31 +308,32 @@ def test_target_rate_table_rejects_a_target_that_is_not_binary(rates_pd, target)
         ("survived", ["survived"], "'survived' is not a categorical or numeric feature"),
     ],
 )
-def test_target_rate_table_names_a_column_it_cannot_use(rates_pd, target, columns, message):
+def test_target_rate_table_names_a_column_it_cannot_use(target, columns, message):
     with pytest.raises(ValueError, match=message):
-        pandas_eda.target_rate_table(rates_pd, target, columns=columns)
+        pandas_eda.target_rate_table(pd.DataFrame(RATES), target, columns=columns)
 
 
-def test_target_rate_table_on_an_empty_frame_shows_only_the_all_rows_row(rates_pd, rate_table):
-    table = pandas_eda.target_rate_table(rates_pd.head(0), "survived")
+def test_target_rate_table_on_an_empty_frame_shows_only_the_all_rows_row():
+    table = pandas_eda.target_rate_table(pd.DataFrame(RATES).head(0), "survived")
 
     expected = rate_table([("(all rows)", "(all rows)", 0, float("nan"), 0, float("nan"))])
     pd.testing.assert_frame_equal(table, expected)
 
 
-def test_target_rate_table_with_a_target_of_one_class_has_rates_of_zero(rates_pd, rates_table):
+def test_target_rate_table_with_a_target_of_one_class_has_rates_of_zero():
     # Every known target becomes 0; row 10's target stays missing.
-    df = rates_pd.assign(survived=rates_pd["survived"] * 0)
+    df = pd.DataFrame(RATES)
+    df = df.assign(survived=df["survived"] * 0)
 
     table = pandas_eda.target_rate_table(df, "survived", top_n=2, n_buckets=3)
 
-    expected = rates_table.assign(n_positive=0, target_rate=0.0)
+    expected = rates_table().assign(n_positive=0, target_rate=0.0)
     pd.testing.assert_frame_equal(table, expected)
 
 
-def test_target_rate_table_on_all_missing_features_shows_one_missing_level(rates_pd, rate_table):
+def test_target_rate_table_on_all_missing_features_shows_one_missing_level():
     # cabin is text that is never present, weight a float that is always NaN.
-    df = rates_pd.assign(cabin=None, weight=float("nan"))
+    df = pd.DataFrame(RATES).assign(cabin=None, weight=float("nan"))
 
     table = pandas_eda.target_rate_table(df, "survived", columns=["cabin", "weight"])
 
@@ -276,8 +347,8 @@ def test_target_rate_table_on_all_missing_features_shows_one_missing_level(rates
     pd.testing.assert_frame_equal(table, expected)
 
 
-def test_target_rate_table_on_constant_features_shows_one_level(rates_pd, rate_table):
-    df = rates_pd.assign(country="UK", seats=7)
+def test_target_rate_table_on_constant_features_shows_one_level():
+    df = pd.DataFrame(RATES).assign(country="UK", seats=7)
 
     table = pandas_eda.target_rate_table(df, "survived", columns=["country", "seats"])
 
@@ -291,9 +362,9 @@ def test_target_rate_table_on_constant_features_shows_one_level(rates_pd, rate_t
     pd.testing.assert_frame_equal(table, expected)
 
 
-def test_target_rate_table_on_a_single_row(rates_pd, rate_table):
+def test_target_rate_table_on_a_single_row():
     # Row 0: survived 1, deck B, fare 2.0, sibsp 0, alone True.
-    table = pandas_eda.target_rate_table(rates_pd.head(1), "survived", top_n=2, n_buckets=3)
+    table = pandas_eda.target_rate_table(pd.DataFrame(RATES).head(1), "survived", top_n=2, n_buckets=3)
 
     expected = rate_table(
         [
@@ -307,9 +378,9 @@ def test_target_rate_table_on_a_single_row(rates_pd, rate_table):
     pd.testing.assert_frame_equal(table, expected)
 
 
-def test_target_rate_table_with_no_features_left_shows_only_the_all_rows_row(rates_pd, rate_table):
+def test_target_rate_table_with_no_features_left_shows_only_the_all_rows_row():
     # The datetime boarded is never a feature.
-    table = pandas_eda.target_rate_table(rates_pd[["survived", "boarded"]], "survived")
+    table = pandas_eda.target_rate_table(pd.DataFrame(RATES)[["survived", "boarded"]], "survived")
 
     expected = rate_table([("(all rows)", "(all rows)", 10, 100.0, 5, 0.5)])
     pd.testing.assert_frame_equal(table, expected)
@@ -318,56 +389,54 @@ def test_target_rate_table_with_no_features_left_shows_only_the_all_rows_row(rat
 # --- target_rate_by_segment --------------------------------------------------
 
 
-def test_target_rate_by_segment_splits_by_a_categorical_segment(segments_pd, by_sex_table):
+def test_target_rate_by_segment_splits_by_a_categorical_segment():
     # Worked by hand in data/target.py. pclass 2 has no m rows and pclass 3
     # no f rows: those cells show n 0 and a missing rate.
-    table = pandas_eda.target_rate_by_segment(segments_pd, "y", "sex", columns=["pclass"])
+    table = pandas_eda.target_rate_by_segment(pd.DataFrame(SEGMENTS), "y", "sex", columns=["pclass"])
 
-    pd.testing.assert_frame_equal(table, by_sex_table)
+    pd.testing.assert_frame_equal(table, by_sex_table())
 
 
 def test_target_rate_by_segment_displays_feature_and_level_as_columns_and_flattened_headers(
-    segments_pd, by_deck_display, by_deck_table, capsys, every_column_printed
+    capsys, every_column_printed
 ):
-    table = pandas_eda.target_rate_by_segment(segments_pd, "y", "deck", columns=["sex"], n_segments=2)
+    table = pandas_eda.target_rate_by_segment(pd.DataFrame(SEGMENTS), "y", "deck", columns=["sex"], n_segments=2)
 
     out = capsys.readouterr().out
-    assert out.strip() == by_deck_display.to_string().strip()
+    assert out.strip() == by_deck_display().to_string().strip()
     assert "e+" not in out and "e-" not in out
-    pd.testing.assert_frame_equal(table, by_deck_table)
+    pd.testing.assert_frame_equal(table, by_deck_table())
 
 
-def test_target_rate_by_segment_splits_by_the_buckets_of_a_numeric_segment(segments_pd, by_age_table):
+def test_target_rate_by_segment_splits_by_the_buckets_of_a_numeric_segment():
     # Worked by hand in data/target.py: 2 age buckets, then (missing).
-    table = pandas_eda.target_rate_by_segment(segments_pd, "y", "age", columns=["sex"], n_segments=2)
+    table = pandas_eda.target_rate_by_segment(pd.DataFrame(SEGMENTS), "y", "age", columns=["sex"], n_segments=2)
 
-    pd.testing.assert_frame_equal(table, by_age_table)
+    pd.testing.assert_frame_equal(table, by_age_table())
 
 
-def test_target_rate_by_segment_shows_other_and_missing_segments(segments_pd, by_deck_table):
+def test_target_rate_by_segment_shows_other_and_missing_segments():
     # Worked by hand in data/target.py: A and B, then (other) and (missing).
-    table = pandas_eda.target_rate_by_segment(segments_pd, "y", "deck", columns=["sex"], n_segments=2)
+    table = pandas_eda.target_rate_by_segment(pd.DataFrame(SEGMENTS), "y", "deck", columns=["sex"], n_segments=2)
 
-    pd.testing.assert_frame_equal(table, by_deck_table)
+    pd.testing.assert_frame_equal(table, by_deck_table())
 
 
-def test_target_rate_by_segment_leaves_the_segment_and_the_target_out_of_the_rows(segments_pd):
+def test_target_rate_by_segment_leaves_the_segment_and_the_target_out_of_the_rows():
     # The datetime boarded is never a feature either.
-    table = pandas_eda.target_rate_by_segment(segments_pd, "y", "sex")
+    table = pandas_eda.target_rate_by_segment(pd.DataFrame(SEGMENTS), "y", "sex")
 
     features = list(table.index.get_level_values("feature").unique())
     assert features == ["(all rows)", "deck", "age", "pclass"]
 
 
-def test_target_rate_by_segment_forms_rows_with_top_n_and_n_buckets_and_segments_with_n_segments(
-    segments_pd, segment_table
-):
+def test_target_rate_by_segment_forms_rows_with_top_n_and_n_buckets_and_segments_with_n_segments():
     # Rows: deck's 2 most frequent values, then (other) and (missing); age in
     # 2 buckets, then (missing). Segments: sex's 1 most frequent value, f
     # (f and m tie on 5, f sorts first), then (other), which is m.
     # Worked from the rows of each level in data/target.py.
     table = pandas_eda.target_rate_by_segment(
-        segments_pd, "y", "sex", columns=["deck", "age"], top_n=2, n_buckets=2, n_segments=1
+        pd.DataFrame(SEGMENTS), "y", "sex", columns=["deck", "age"], top_n=2, n_buckets=2, n_segments=1
     )
 
     expected = segment_table(
@@ -395,28 +464,63 @@ def test_target_rate_by_segment_forms_rows_with_top_n_and_n_buckets_and_segments
         ("sex", ["pclass", "sex"], "'sex' is the segment, so it cannot be a feature"),
     ],
 )
-def test_target_rate_by_segment_rejects_a_segment_it_cannot_use(segments_pd, segment, columns, message):
+def test_target_rate_by_segment_rejects_a_segment_it_cannot_use(segment, columns, message):
     with pytest.raises(ValueError, match=message):
-        pandas_eda.target_rate_by_segment(segments_pd, "y", segment, columns=columns)
+        pandas_eda.target_rate_by_segment(pd.DataFrame(SEGMENTS), "y", segment, columns=columns)
 
 
-def test_target_rate_by_segment_rejects_a_target_that_is_not_binary(segments_pd):
+@pytest.mark.parametrize(
+    ("column", "label"),
+    [("feature", "(other)"), ("feature", "(missing)"), ("segment", "(all)"), ("segment", "(other)")],
+)
+def test_target_rate_by_segment_raises_on_a_value_that_is_a_reserved_label(column, label):
+    df = pd.DataFrame({"y": [0, 1, 1, 0], "feature": ["a", "b", "a", "b"], "segment": ["x", "x", "y", "y"]})
+    df.loc[2, column] = label
+
+    with pytest.raises(ValueError, match=re.escape(f"Column {column!r} holds the value {label!r}")):
+        pandas_eda.target_rate_by_segment(df, "y", "segment", top_n=1, n_segments=1)
+
+
+def test_plot_target_rate_by_segment_raises_on_a_segment_value_all_before_drawing(shown_figures):
+    df = pd.DataFrame({"y": [0, 1, 1, 0], "feature": ["a", "b", "a", "b"], "segment": ["x", "(all)", "y", "y"]})
+
+    with pytest.raises(ValueError, match=re.escape("Column 'segment' holds the value '(all)'")):
+        pandas_eda.plot_target_rate_by_segment(df, "y", "segment")
+    assert shown_figures == []
+
+
+def test_target_rate_by_segment_raises_on_two_segments_written_alike():
+    # segment holds the number 1 and the text "1": two segments, both written 1.
+    df = pd.DataFrame({"y": [0, 1, 1, 0], "feature": ["a", "b", "a", "b"], "segment": [1, 1, "1", "1"]})
+
+    with pytest.raises(ValueError, match=re.escape("Column 'segment' holds two values written '1'")):
+        pandas_eda.target_rate_by_segment(df, "y", "segment")
+
+
+def test_plot_target_rate_by_segment_raises_on_two_segments_written_alike_before_drawing(shown_figures):
+    df = pd.DataFrame({"y": [0, 1, 1, 0], "feature": ["a", "b", "a", "b"], "segment": [1, 1, "1", "1"]})
+
+    with pytest.raises(ValueError, match=re.escape("Column 'segment' holds two values written '1'")):
+        pandas_eda.plot_target_rate_by_segment(df, "y", "segment")
+    assert shown_figures == []
+
+
+def test_target_rate_by_segment_rejects_a_target_that_is_not_binary():
     with pytest.raises(ValueError, match="Target 'pclass' must hold only 0/1 integers or True/False"):
-        pandas_eda.target_rate_by_segment(segments_pd, "pclass", "sex")
+        pandas_eda.target_rate_by_segment(pd.DataFrame(SEGMENTS), "pclass", "sex")
 
 
-def test_target_rate_by_segment_on_an_empty_frame_shows_only_the_all_rows_row_and_all_column_group(
-    segments_pd, segment_table
-):
-    table = pandas_eda.target_rate_by_segment(segments_pd.head(0), "y", "sex")
+def test_target_rate_by_segment_on_an_empty_frame_shows_only_the_all_rows_row_and_all_column_group():
+    table = pandas_eda.target_rate_by_segment(pd.DataFrame(SEGMENTS).head(0), "y", "sex")
 
     expected = segment_table(["(all)"], [("(all rows)", "(all rows)", 0, float("nan"))])
     pd.testing.assert_frame_equal(table, expected)
 
 
-def test_target_rate_by_segment_with_a_target_of_one_class_has_rates_of_zero(segments_pd, segment_table):
+def test_target_rate_by_segment_with_a_target_of_one_class_has_rates_of_zero():
     # Every known target becomes 0; cells with no rows keep a missing rate.
-    df = segments_pd.assign(y=segments_pd["y"] * 0)
+    df = pd.DataFrame(SEGMENTS)
+    df = df.assign(y=df["y"] * 0)
 
     table = pandas_eda.target_rate_by_segment(df, "y", "sex", columns=["pclass"])
 
@@ -433,9 +537,9 @@ def test_target_rate_by_segment_with_a_target_of_one_class_has_rates_of_zero(seg
     pd.testing.assert_frame_equal(table, expected)
 
 
-def test_target_rate_by_segment_on_an_all_missing_segment_and_feature(segments_pd, segment_table):
+def test_target_rate_by_segment_on_an_all_missing_segment_and_feature():
     # cabin is text that is never present, weight a float that is always NaN.
-    df = segments_pd.assign(cabin=None, weight=float("nan"))
+    df = pd.DataFrame(SEGMENTS).assign(cabin=None, weight=float("nan"))
 
     table = pandas_eda.target_rate_by_segment(df, "y", "cabin", columns=["weight"])
 
@@ -449,8 +553,8 @@ def test_target_rate_by_segment_on_an_all_missing_segment_and_feature(segments_p
     pd.testing.assert_frame_equal(table, expected)
 
 
-def test_target_rate_by_segment_on_a_constant_segment_and_feature(segments_pd, segment_table):
-    df = segments_pd.assign(country="UK", seats=7)
+def test_target_rate_by_segment_on_a_constant_segment_and_feature():
+    df = pd.DataFrame(SEGMENTS).assign(country="UK", seats=7)
 
     table = pandas_eda.target_rate_by_segment(df, "y", "country", columns=["seats"])
 
@@ -464,9 +568,9 @@ def test_target_rate_by_segment_on_a_constant_segment_and_feature(segments_pd, s
     pd.testing.assert_frame_equal(table, expected)
 
 
-def test_target_rate_by_segment_on_a_single_row(segments_pd, segment_table):
+def test_target_rate_by_segment_on_a_single_row():
     # Row 0: y 1, sex f, deck A, age 5.0, pclass 1.
-    table = pandas_eda.target_rate_by_segment(segments_pd.head(1), "y", "sex")
+    table = pandas_eda.target_rate_by_segment(pd.DataFrame(SEGMENTS).head(1), "y", "sex")
 
     expected = segment_table(
         ["(all)", "f"],
@@ -480,10 +584,10 @@ def test_target_rate_by_segment_on_a_single_row(segments_pd, segment_table):
     pd.testing.assert_frame_equal(table, expected)
 
 
-def test_target_rate_by_segment_shows_an_empty_bucket_of_the_segment(empty_bucket_pd, segment_table):
+def test_target_rate_by_segment_shows_an_empty_bucket_of_the_segment():
     # Worked by hand in data/target.py: ties leave the middle bucket of x
     # empty. x is the only feature, so no features are left for the rows.
-    table = pandas_eda.target_rate_by_segment(empty_bucket_pd, "y", "x", n_segments=3)
+    table = pandas_eda.target_rate_by_segment(pd.DataFrame(EMPTY_BUCKET), "y", "x", n_segments=3)
 
     expected = segment_table(
         ["(all)", "(-0.001, 1.0]", "(1.0, 1.667]", "(1.667, 9.0]"],
@@ -492,26 +596,26 @@ def test_target_rate_by_segment_shows_an_empty_bucket_of_the_segment(empty_bucke
     pd.testing.assert_frame_equal(table, expected)
 
 
-def test_target_rate_by_segment_with_no_features_left_shows_only_the_all_rows_row(segments_pd, segment_table):
+def test_target_rate_by_segment_with_no_features_left_shows_only_the_all_rows_row():
     # The datetime boarded is never a feature, and the segment sex is not one.
-    table = pandas_eda.target_rate_by_segment(segments_pd[["y", "sex", "boarded"]], "y", "sex")
+    table = pandas_eda.target_rate_by_segment(pd.DataFrame(SEGMENTS)[["y", "sex", "boarded"]], "y", "sex")
 
     expected = segment_table(["(all)", "f", "m"], [("(all rows)", "(all rows)", 10, 0.5, 5, 0.8, 5, 0.2)])
     pd.testing.assert_frame_equal(table, expected)
 
 
-def test_target_rate_by_segment_with_a_true_false_target(games_pd, segment_table):
+def test_target_rate_by_segment_with_a_true_false_target():
     # GAMES: won True False True True; hand L R R L. Split by hand, no features left.
-    table = pandas_eda.target_rate_by_segment(games_pd, "won", "hand")
+    table = pandas_eda.target_rate_by_segment(pd.DataFrame(GAMES), "won", "hand")
 
     expected = segment_table(["(all)", "L", "R"], [("(all rows)", "(all rows)", 4, 0.75, 2, 1.0, 2, 0.5)])
     pd.testing.assert_frame_equal(table, expected)
 
 
-def test_target_rate_by_segment_shows_negative_zero_as_zero(negative_zero_pd, segment_table):
+def test_target_rate_by_segment_shows_negative_zero_as_zero():
     # Worked by hand in data/target.py: the segment x has one zero segment,
     # "0.0", holding the -0.0 row too; z's bucket edge reads 0.0.
-    table = pandas_eda.target_rate_by_segment(negative_zero_pd, "y", "x", n_buckets=2)
+    table = pandas_eda.target_rate_by_segment(pd.DataFrame(NEGATIVE_ZERO), "y", "x", n_buckets=2)
 
     expected = segment_table(
         ["(all)", "0.0", "1.0"],
@@ -527,10 +631,10 @@ def test_target_rate_by_segment_shows_negative_zero_as_zero(negative_zero_pd, se
 # --- plot_target_rate_by_segment ---------------------------------------------
 
 
-def test_plot_target_rate_by_segment_shows_one_heatmap_per_feature_in_column_order(segments_pd, shown_figures):
+def test_plot_target_rate_by_segment_shows_one_heatmap_per_feature_in_column_order(shown_figures):
     # Rows are each feature's levels, columns (all) then the segments f and m.
     # The second panel of each figure is its colour bar.
-    pandas_eda.plot_target_rate_by_segment(segments_pd, "y", "sex")
+    pandas_eda.plot_target_rate_by_segment(pd.DataFrame(SEGMENTS), "y", "sex")
 
     assert [figure["titles"][0] for figure in shown_figures] == ["deck", "age", "pclass"]
     assert [figure["xticklabels"][:3] for figure in shown_figures] == [["(all)", "f", "m"]] * 3
@@ -538,12 +642,10 @@ def test_plot_target_rate_by_segment_shows_one_heatmap_per_feature_in_column_ord
     assert plt.get_fignums() == []
 
 
-def test_plot_target_rate_by_segment_annotates_rate_and_n_and_leaves_cells_with_no_rows_blank(
-    segments_pd, shown_figures
-):
+def test_plot_target_rate_by_segment_annotates_rate_and_n_and_leaves_cells_with_no_rows_blank(shown_figures):
     # by_sex_table in data/target.py, row by row: pclass 2 has no m rows and
     # pclass 3 no f rows, so those two cells hold no text.
-    result = pandas_eda.plot_target_rate_by_segment(segments_pd, "y", "sex", columns=["pclass"])
+    result = pandas_eda.plot_target_rate_by_segment(pd.DataFrame(SEGMENTS), "y", "sex", columns=["pclass"])
 
     heatmap = shown_figures[0]["panels"][0]
     assert [text.get_text() for text in heatmap.texts] == [
@@ -554,9 +656,9 @@ def test_plot_target_rate_by_segment_annotates_rate_and_n_and_leaves_cells_with_
     assert result is None
 
 
-def test_plot_target_rate_by_segment_figures_are_8_inches_wide_and_grow_with_the_levels(segments_pd, shown_figures):
+def test_plot_target_rate_by_segment_figures_are_8_inches_wide_and_grow_with_the_levels(shown_figures):
     # deck has 5 levels, age 10 (9 values, then (missing)), pclass 3.
-    pandas_eda.plot_target_rate_by_segment(segments_pd, "y", "sex")
+    pandas_eda.plot_target_rate_by_segment(pd.DataFrame(SEGMENTS), "y", "sex")
 
     widths = [figure["size"][0] for figure in shown_figures]
     deck, age, pclass = [figure["size"][1] for figure in shown_figures]
@@ -564,8 +666,8 @@ def test_plot_target_rate_by_segment_figures_are_8_inches_wide_and_grow_with_the
     assert pclass < deck < age
 
 
-def test_plot_target_rate_by_segment_with_columns_draws_only_those_features_in_that_order(segments_pd, shown_figures):
-    pandas_eda.plot_target_rate_by_segment(segments_pd, "y", "sex", columns=["pclass", "deck"])
+def test_plot_target_rate_by_segment_with_columns_draws_only_those_features_in_that_order(shown_figures):
+    pandas_eda.plot_target_rate_by_segment(pd.DataFrame(SEGMENTS), "y", "sex", columns=["pclass", "deck"])
 
     assert [figure["titles"][0] for figure in shown_figures] == ["pclass", "deck"]
 
@@ -582,30 +684,28 @@ def test_plot_target_rate_by_segment_with_columns_draws_only_those_features_in_t
     ],
 )
 def test_plot_target_rate_by_segment_raises_the_errors_of_target_rate_by_segment(
-    segments_pd, shown_figures, target, segment, columns, message
+    shown_figures, target, segment, columns, message
 ):
     with pytest.raises(ValueError, match=message):
-        pandas_eda.plot_target_rate_by_segment(segments_pd, target, segment, columns=columns)
+        pandas_eda.plot_target_rate_by_segment(pd.DataFrame(SEGMENTS), target, segment, columns=columns)
     assert shown_figures == []
 
 
-def test_plot_target_rate_by_segment_with_no_features_prints_a_message_and_draws_nothing(
-    segments_pd, capsys, shown_figures
-):
+def test_plot_target_rate_by_segment_with_no_features_prints_a_message_and_draws_nothing(capsys, shown_figures):
     # The datetime boarded is never a feature, and the segment sex is not one.
-    pandas_eda.plot_target_rate_by_segment(segments_pd[["y", "sex", "boarded"]], "y", "sex")
+    pandas_eda.plot_target_rate_by_segment(pd.DataFrame(SEGMENTS)[["y", "sex", "boarded"]], "y", "sex")
 
     assert capsys.readouterr().out == "No features to plot.\n"
     assert shown_figures == []
 
 
 def test_plot_target_rate_by_segment_colours_levels_below_and_above_the_baseline_to_each_end_of_the_scale(
-    low_baseline_pd, shown_figures
+    shown_figures,
 ):
     # The baseline is 0.25. Level "a" (rate 0) is closer to it than level "b"
     # (rate 1), yet each gets its end of the scale: full blue and full red.
     # The cells, row by row, are a's (all), u, v, then b's.
-    pandas_eda.plot_target_rate_by_segment(low_baseline_pd, "y", "s", columns=["f"])
+    pandas_eda.plot_target_rate_by_segment(pd.DataFrame(LOW_BASELINE), "y", "s", columns=["f"])
 
     mesh = shown_figures[0]["panels"][0].collections[0]
     colours = mesh.cmap(mesh.norm(mesh.get_array().ravel()))
@@ -615,12 +715,12 @@ def test_plot_target_rate_by_segment_colours_levels_below_and_above_the_baseline
     assert mesh.cmap(mesh.norm(0.25)) == pytest.approx(vlag(0.5))
 
 
-@pytest.mark.parametrize("frame", ["no_positives_pd", "all_positives_pd"])
-def test_plot_target_rate_by_segment_with_a_baseline_of_0_or_1_colours_every_cell_neutral(
-    frame, request, shown_figures
-):
+@pytest.mark.parametrize(
+    "data", [pytest.param(NO_POSITIVES, id="no_positives"), pytest.param(ALL_POSITIVES, id="all_positives")]
+)
+def test_plot_target_rate_by_segment_with_a_baseline_of_0_or_1_colours_every_cell_neutral(data, shown_figures):
     # Every target is 0, or every target is 1, so every level's rate is the baseline.
-    pandas_eda.plot_target_rate_by_segment(request.getfixturevalue(frame), "y", "s")
+    pandas_eda.plot_target_rate_by_segment(pd.DataFrame(data), "y", "s")
 
     assert [figure["titles"][0] for figure in shown_figures] == ["f"]
     mesh = shown_figures[0]["panels"][0].collections[0]
@@ -632,26 +732,24 @@ def test_plot_target_rate_by_segment_with_a_baseline_of_0_or_1_colours_every_cel
 # --- rank_features -----------------------------------------------------------
 
 
-def test_rank_features_scores_each_feature_on_the_levels_of_target_rate_table(rates_pd, rates_ranking):
+def test_rank_features_scores_each_feature_on_the_levels_of_target_rate_table():
     # Cramér's V on the levels rates_table shows for the same data, (missing)
     # and (other) included; auc for the numeric features only (fare with a
     # missing value and a value below 0.5, sibsp with ties). Strongest first.
     # Worked by hand in data/target.py.
-    table = pandas_eda.rank_features(rates_pd, "survived", top_n=2, n_buckets=3)
+    table = pandas_eda.rank_features(pd.DataFrame(RATES), "survived", top_n=2, n_buckets=3)
 
-    pd.testing.assert_frame_equal(table, rates_ranking)
-
-
-def test_rank_features_displays_the_table_rounded_to_3_decimals(
-    rates_pd, rates_ranking, rates_ranking_display, capsys, every_column_printed
-):
-    table = pandas_eda.rank_features(rates_pd, "survived", top_n=2, n_buckets=3)
-
-    assert capsys.readouterr().out.strip() == rates_ranking_display.to_string().strip()
-    pd.testing.assert_frame_equal(table, rates_ranking)
+    pd.testing.assert_frame_equal(table, rates_ranking())
 
 
-def test_rank_features_counts_missing_as_a_level(rates_pd, ranking):
+def test_rank_features_displays_the_table_rounded_to_3_decimals(capsys, every_column_printed):
+    table = pandas_eda.rank_features(pd.DataFrame(RATES), "survived", top_n=2, n_buckets=3)
+
+    assert capsys.readouterr().out.strip() == rates_ranking_display().to_string().strip()
+    pd.testing.assert_frame_equal(table, rates_ranking())
+
+
+def test_rank_features_counts_missing_as_a_level():
     # paid is 1.0 on the 5 rows of class 0 and missing on the 5 of class 1
     # (row 10, whose target is missing, is left out). Levels 1.0 (5 rows,
     # 0 positive) and (missing) (5, 5): chi-square 4 * (2.5^2/5 + 2.5^2/5)
@@ -660,7 +758,7 @@ def test_rank_features_counts_missing_as_a_level(rates_pd, ranking):
     # its counts. 1.0: 0.5/5 and 5.5/5, woe ln(1/11), iv_part (0.1 - 1.1) *
     # -ln 11 = ln 11; (missing) the other way round, ln 11 too: iv 2 ln 11.
     paid = [float("nan"), 1.0, float("nan"), float("nan"), 1.0, 1.0, float("nan"), 1.0, 1.0]
-    df = rates_pd.assign(paid=paid + [float("nan"), 1.0])
+    df = pd.DataFrame(RATES).assign(paid=paid + [float("nan"), 1.0])
 
     table = pandas_eda.rank_features(df, "survived", columns=["paid"])
 
@@ -668,11 +766,11 @@ def test_rank_features_counts_missing_as_a_level(rates_pd, ranking):
     pd.testing.assert_frame_equal(table, expected)
 
 
-def test_rank_features_scores_single_level_features_0_and_keeps_column_order_on_ties(rates_pd, ranking):
+def test_rank_features_scores_single_level_features_0_and_keeps_column_order_on_ties():
     # Each of these has one level, so scores 0 (iv too: the level holds 100%
     # of each class, woe ln 1 = 0); the order given is kept.
     # seats is 7 in both classes, all ties: auc 0.5. weight has no values: auc missing.
-    df = rates_pd.assign(country="UK", seats=7, cabin=None, weight=float("nan"))
+    df = pd.DataFrame(RATES).assign(country="UK", seats=7, cabin=None, weight=float("nan"))
 
     table = pandas_eda.rank_features(df, "survived", columns=["seats", "country", "weight", "cabin"])
 
@@ -687,8 +785,8 @@ def test_rank_features_scores_single_level_features_0_and_keeps_column_order_on_
     pd.testing.assert_frame_equal(table, expected)
 
 
-def test_rank_features_puts_the_strongest_first_whatever_the_column_order(rates_pd):
-    df = rates_pd.assign(country="UK")
+def test_rank_features_puts_the_strongest_first_whatever_the_column_order():
+    df = pd.DataFrame(RATES).assign(country="UK")
 
     table = pandas_eda.rank_features(
         df, "survived", columns=["country", "alone", "sibsp", "fare"], top_n=2, n_buckets=3
@@ -697,11 +795,12 @@ def test_rank_features_puts_the_strongest_first_whatever_the_column_order(rates_
     assert list(table["feature"]) == ["fare", "sibsp", "alone", "country"]
 
 
-def test_rank_features_gives_an_auc_above_half_when_higher_values_go_with_the_positive_class(rates_pd, ranking):
+def test_rank_features_gives_an_auc_above_half_when_higher_values_go_with_the_positive_class():
     # fare negated: the buckets hold the same rows, so V is unchanged, and the
     # one pair of 20 where the positive was higher becomes the one where it
     # is lower: auc = 19/20. iv is unchanged too (see data/target.py).
-    df = rates_pd.assign(fare=-rates_pd["fare"])
+    df = pd.DataFrame(RATES)
+    df = df.assign(fare=-df["fare"])
 
     table = pandas_eda.rank_features(df, "survived", columns=["fare"], n_buckets=3)
 
@@ -709,8 +808,9 @@ def test_rank_features_gives_an_auc_above_half_when_higher_values_go_with_the_po
     pd.testing.assert_frame_equal(table, ranking([("fare", 4, (11 / 15) ** 0.5, 0.95, iv)]))
 
 
-def test_rank_features_with_a_target_of_one_class_scores_0_with_no_auc(rates_pd, ranking):
-    df = rates_pd.assign(survived=rates_pd["survived"] * 0)
+def test_rank_features_with_a_target_of_one_class_scores_0_with_no_auc():
+    df = pd.DataFrame(RATES)
+    df = df.assign(survived=df["survived"] * 0)
 
     table = pandas_eda.rank_features(df, "survived", top_n=2, n_buckets=3)
 
@@ -726,9 +826,9 @@ def test_rank_features_with_a_target_of_one_class_scores_0_with_no_auc(rates_pd,
 
 
 @pytest.mark.parametrize("target", ["deck", "sibsp", "fare"])
-def test_rank_features_rejects_a_target_that_is_not_binary(rates_pd, target):
+def test_rank_features_rejects_a_target_that_is_not_binary(target):
     with pytest.raises(ValueError, match=f"Target '{target}' must hold only 0/1 integers or True/False"):
-        pandas_eda.rank_features(rates_pd, target)
+        pandas_eda.rank_features(pd.DataFrame(RATES), target)
 
 
 @pytest.mark.parametrize(
@@ -740,13 +840,13 @@ def test_rank_features_rejects_a_target_that_is_not_binary(rates_pd, target):
         ("survived", ["survived"], "'survived' is not a categorical or numeric feature"),
     ],
 )
-def test_rank_features_names_a_column_it_cannot_use(rates_pd, target, columns, message):
+def test_rank_features_names_a_column_it_cannot_use(target, columns, message):
     with pytest.raises(ValueError, match=message):
-        pandas_eda.rank_features(rates_pd, target, columns=columns)
+        pandas_eda.rank_features(pd.DataFrame(RATES), target, columns=columns)
 
 
-def test_rank_features_on_an_empty_frame_scores_every_feature_0(rates_pd, ranking):
-    table = pandas_eda.rank_features(rates_pd.head(0), "survived")
+def test_rank_features_on_an_empty_frame_scores_every_feature_0():
+    table = pandas_eda.rank_features(pd.DataFrame(RATES).head(0), "survived")
 
     expected = ranking([(name, 0, 0.0, float("nan"), 0.0) for name in ["deck", "fare", "sibsp", "alone"]])
     pd.testing.assert_frame_equal(table, expected)
@@ -755,21 +855,21 @@ def test_rank_features_on_an_empty_frame_scores_every_feature_0(rates_pd, rankin
 # --- woe_table ---------------------------------------------------------------
 
 
-def test_woe_table_shows_each_level_of_each_feature_on_the_levels_of_target_rate_table(rates_pd, rates_woe):
+def test_woe_table_shows_each_level_of_each_feature_on_the_levels_of_target_rate_table():
     # The levels of rates_table, (other) and (missing) included, with no
     # (all rows) row. Levels with no positive rows (deck (other), fare
     # (12.667, 18.0], sibsp 1) and with only positive rows (deck B, fare
     # (1.999, 7.333]) get half a row added to both counts for woe and
     # iv_part only. Worked by hand in data/target.py.
-    table = pandas_eda.woe_table(rates_pd, "survived", top_n=2, n_buckets=3)
+    table = pandas_eda.woe_table(pd.DataFrame(RATES), "survived", top_n=2, n_buckets=3)
 
-    pd.testing.assert_frame_equal(table, rates_woe)
+    pd.testing.assert_frame_equal(table, rates_woe())
 
 
-def test_woe_table_on_a_level_with_both_classes_follows_from_its_own_counts(rates_pd):
+def test_woe_table_on_a_level_with_both_classes_follows_from_its_own_counts():
     # deck C: 3 rows, 1 positive, so 2 of the other class. 5 rows of each
     # class in all. Shares 1/5 = 0.2 and 2/5 = 0.4, with no adjustment.
-    table = pandas_eda.woe_table(rates_pd, "survived", columns=["deck"], top_n=2)
+    table = pandas_eda.woe_table(pd.DataFrame(RATES), "survived", columns=["deck"], top_n=2)
 
     row = table.loc[("deck", "C")]
     assert row["pct_positive"] == pytest.approx(20.0)
@@ -778,29 +878,28 @@ def test_woe_table_on_a_level_with_both_classes_follows_from_its_own_counts(rate
     assert row["iv_part"] == pytest.approx((0.2 - 0.4) * math.log(0.2 / 0.4))
 
 
-def test_woe_table_displays_feature_and_level_as_columns_rounded_to_3_decimals(
-    rates_pd, rates_woe, rates_woe_display, capsys, every_column_printed
-):
-    table = pandas_eda.woe_table(rates_pd, "survived", top_n=2, n_buckets=3)
+def test_woe_table_displays_feature_and_level_as_columns_rounded_to_3_decimals(capsys, every_column_printed):
+    table = pandas_eda.woe_table(pd.DataFrame(RATES), "survived", top_n=2, n_buckets=3)
 
     out = capsys.readouterr().out
-    assert out.strip() == rates_woe_display.to_string().strip()
-    pd.testing.assert_frame_equal(table, rates_woe)
+    assert out.strip() == rates_woe_display().to_string().strip()
+    pd.testing.assert_frame_equal(table, rates_woe())
 
 
-def test_woe_table_on_a_single_level_feature_gives_woe_and_iv_part_0(rates_pd, woe_rows):
+def test_woe_table_on_a_single_level_feature_gives_woe_and_iv_part_0():
     # Every row is at the one level: 100% of each class, ln(1 / 1) = 0.
-    df = rates_pd.assign(country="UK")
+    df = pd.DataFrame(RATES).assign(country="UK")
 
     table = pandas_eda.woe_table(df, "survived", columns=["country"])
 
     pd.testing.assert_frame_equal(table, woe_rows([("country", "UK", 10, 5, 100.0, 100.0, 0.0, 0.0)]))
 
 
-def test_woe_table_with_a_target_of_one_class_gives_missing_woe_and_iv_part(rates_pd, woe_rows):
+def test_woe_table_with_a_target_of_one_class_gives_missing_woe_and_iv_part():
     # Every known target becomes 0: no positive rows, so pct_positive is
     # 0 / 0 and woe has nothing to compare.
-    df = rates_pd.assign(survived=rates_pd["survived"] * 0)
+    df = pd.DataFrame(RATES)
+    df = df.assign(survived=df["survived"] * 0)
 
     table = pandas_eda.woe_table(df, "survived", columns=["alone"])
 
@@ -814,11 +913,11 @@ def test_woe_table_with_a_target_of_one_class_gives_missing_woe_and_iv_part(rate
     pd.testing.assert_frame_equal(table, expected)
 
 
-def test_woe_table_gives_a_level_with_no_rows_missing_woe_and_iv_part(empty_bucket_pd, woe_rows):
+def test_woe_table_gives_a_level_with_no_rows_missing_woe_and_iv_part():
     # Worked by hand in data/target.py: 4 rows of each class; the middle
     # bucket holds no rows. (-0.001, 1.0]: 3 and 2, shares 0.75 and 0.5.
     # (1.667, 9.0]: 1 and 2, shares 0.25 and 0.5.
-    table = pandas_eda.woe_table(empty_bucket_pd, "y", n_buckets=3)
+    table = pandas_eda.woe_table(pd.DataFrame(EMPTY_BUCKET), "y", n_buckets=3)
 
     nan = float("nan")
     expected = woe_rows(
@@ -831,8 +930,8 @@ def test_woe_table_gives_a_level_with_no_rows_missing_woe_and_iv_part(empty_buck
     pd.testing.assert_frame_equal(table, expected)
 
 
-def test_woe_table_on_an_empty_frame_is_empty(rates_pd, woe_rows):
-    table = pandas_eda.woe_table(rates_pd.head(0), "survived")
+def test_woe_table_on_an_empty_frame_is_empty():
+    table = pandas_eda.woe_table(pd.DataFrame(RATES).head(0), "survived")
 
     assert len(table) == 0
     assert list(table.columns) == list(woe_rows([]).columns)
@@ -840,9 +939,9 @@ def test_woe_table_on_an_empty_frame_is_empty(rates_pd, woe_rows):
 
 
 @pytest.mark.parametrize("target", ["deck", "sibsp", "fare"])
-def test_woe_table_rejects_a_target_that_is_not_binary(rates_pd, target):
+def test_woe_table_rejects_a_target_that_is_not_binary(target):
     with pytest.raises(ValueError, match=f"Target '{target}' must hold only 0/1 integers or True/False"):
-        pandas_eda.woe_table(rates_pd, target)
+        pandas_eda.woe_table(pd.DataFrame(RATES), target)
 
 
 @pytest.mark.parametrize(
@@ -854,35 +953,35 @@ def test_woe_table_rejects_a_target_that_is_not_binary(rates_pd, target):
         ("survived", ["survived"], "'survived' is not a categorical or numeric feature"),
     ],
 )
-def test_woe_table_names_a_column_it_cannot_use(rates_pd, target, columns, message):
+def test_woe_table_names_a_column_it_cannot_use(target, columns, message):
     with pytest.raises(ValueError, match=message):
-        pandas_eda.woe_table(rates_pd, target, columns=columns)
+        pandas_eda.woe_table(pd.DataFrame(RATES), target, columns=columns)
 
 
 # --- target_summary ----------------------------------------------------------
 
 
-def test_target_summary_counts_each_class_then_the_missing_target(classes_pd, classes_summary):
+def test_target_summary_counts_each_class_then_the_missing_target():
     # churned is missing in one row (so pandas stores it as floats): classes
     # 0 and 1, then (missing), each as a percent of all 8 rows.
-    table = pandas_eda.target_summary(classes_pd, "churned")
+    table = pandas_eda.target_summary(pd.DataFrame(CLASSES), "churned")
 
-    pd.testing.assert_frame_equal(table, classes_summary)
+    pd.testing.assert_frame_equal(table, classes_summary())
 
 
-def test_target_summary_displays_class_as_a_column_then_prints_the_baseline(classes_pd, classes_summary, capsys):
+def test_target_summary_displays_class_as_a_column_then_prints_the_baseline(capsys):
     # Baseline: 2 rows of the positive class of the 7 with a known target.
-    table = pandas_eda.target_summary(classes_pd, "churned")
+    table = pandas_eda.target_summary(pd.DataFrame(CLASSES), "churned")
 
-    shown = classes_summary.reset_index().to_string()
+    shown = classes_summary().reset_index().to_string()
     baseline = "Baseline target rate: 0.286 (2 rows of the positive class / 7 rows with a known target)"
     assert capsys.readouterr().out == f"{shown}\n{baseline}\n"
-    pd.testing.assert_frame_equal(table, classes_summary)
+    pd.testing.assert_frame_equal(table, classes_summary())
 
 
-def test_target_summary_with_a_target_of_one_class_gives_one_class_row_and_a_baseline(classes_pd, class_table, capsys):
+def test_target_summary_with_a_target_of_one_class_gives_one_class_row_and_a_baseline(capsys):
     # Every known target is 0: 7 rows (87.5%), then the missing one (12.5%).
-    df = classes_pd.assign(churned=[0, 0, 0, 0, None, 0, 0, 0])
+    df = pd.DataFrame(CLASSES).assign(churned=[0, 0, 0, 0, None, 0, 0, 0])
 
     table = pandas_eda.target_summary(df, "churned")
 
@@ -891,26 +990,26 @@ def test_target_summary_with_a_target_of_one_class_gives_one_class_row_and_a_bas
     assert capsys.readouterr().out.splitlines()[-1] == baseline
 
 
-def test_target_summary_with_a_true_false_target_and_no_missing_target(games_pd, class_table, capsys):
+def test_target_summary_with_a_true_false_target_and_no_missing_target(capsys):
     # won is True, False, True, True: False shows as class 0, True as class 1.
     # No target is missing, so there is no (missing) row. Baseline 3 / 4.
-    table = pandas_eda.target_summary(games_pd, "won")
+    table = pandas_eda.target_summary(pd.DataFrame(GAMES), "won")
 
     pd.testing.assert_frame_equal(table, class_table([("0", 1, 25.0), ("1", 3, 75.0)]))
     baseline = "Baseline target rate: 0.750 (3 rows of the positive class / 4 rows with a known target)"
     assert capsys.readouterr().out.splitlines()[-1] == baseline
 
 
-def test_target_summary_on_a_single_row(classes_pd, class_table, capsys):
-    table = pandas_eda.target_summary(classes_pd.head(1), "churned")
+def test_target_summary_on_a_single_row(capsys):
+    table = pandas_eda.target_summary(pd.DataFrame(CLASSES).head(1), "churned")
 
     pd.testing.assert_frame_equal(table, class_table([("0", 1, 100.0)]))
     baseline = "Baseline target rate: 0.000 (0 rows of the positive class / 1 rows with a known target)"
     assert capsys.readouterr().out.splitlines()[-1] == baseline
 
 
-def test_target_summary_on_an_all_missing_target_has_no_baseline(classes_pd, class_table, capsys):
-    df = classes_pd.assign(churned=float("nan"))
+def test_target_summary_on_an_all_missing_target_has_no_baseline(capsys):
+    df = pd.DataFrame(CLASSES).assign(churned=float("nan"))
 
     table = pandas_eda.target_summary(df, "churned")
 
@@ -919,8 +1018,8 @@ def test_target_summary_on_an_all_missing_target_has_no_baseline(classes_pd, cla
     assert capsys.readouterr().out.splitlines()[-1] == baseline
 
 
-def test_target_summary_on_an_empty_frame_gives_an_empty_table(classes_pd, class_table, capsys):
-    table = pandas_eda.target_summary(classes_pd.head(0), "churned")
+def test_target_summary_on_an_empty_frame_gives_an_empty_table(capsys):
+    table = pandas_eda.target_summary(pd.DataFrame(CLASSES).head(0), "churned")
 
     pd.testing.assert_frame_equal(table, class_table([]))
     baseline = "Baseline target rate: missing, no rows with a known target."
@@ -934,6 +1033,6 @@ def test_target_summary_on_an_empty_frame_gives_an_empty_table(classes_pd, class
         ("left", "'left' is not in the DataFrame"),
     ],
 )
-def test_target_summary_raises_the_target_errors_of_target_rate_table(classes_pd, target, message):
+def test_target_summary_raises_the_target_errors_of_target_rate_table(target, message):
     with pytest.raises(ValueError, match=message):
-        pandas_eda.target_summary(classes_pd, target)
+        pandas_eda.target_summary(pd.DataFrame(CLASSES), target)
