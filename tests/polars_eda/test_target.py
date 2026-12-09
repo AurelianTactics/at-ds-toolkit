@@ -104,6 +104,15 @@ def test_plot_numeric_by_target_restricts_plot_and_table_to_named_columns(shown_
     pd.testing.assert_frame_equal(table, expected)
 
 
+def test_plot_numeric_by_target_draws_and_summarises_a_column_named_twice_once(shown_figures):
+    table = polars_eda.plot_numeric_by_target(pl.DataFrame(BY_TARGET), "survived", columns=["fare", "fare"])
+
+    assert [figure["titles"] for figure in shown_figures] == [["fare"]]
+    expected = by_survived()
+    expected = expected[expected["feature"] == "fare"].reset_index(drop=True)
+    pd.testing.assert_frame_equal(table, expected)
+
+
 def test_plot_numeric_by_target_samples_the_plot_but_not_the_table_of_a_large_frame(shown_figures):
     # 1,000 rows: x is the row number, the target is even (0) or odd (1).
     # Class 0 holds 0 2 ... 998, mean and median 499; class 1 holds

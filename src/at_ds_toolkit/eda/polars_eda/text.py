@@ -25,6 +25,7 @@ def text_length_summary(df: pl.DataFrame, columns: list[str]) -> pd.DataFrame:
 
     ``columns`` names the text columns. Each must hold strings; a column
     that is not in df, or holds anything else, raises a ValueError naming it.
+    A column named twice is summarised once.
 
     Warning: text functions show words from the raw text, so PII written
     inside a text column will be shown. ``screen_pii`` masks whole values
@@ -50,6 +51,7 @@ def text_length_summary(df: pl.DataFrame, columns: list[str]) -> pd.DataFrame:
     DataFrame, indexed, at full precision.
     """
     _check_text_columns(df, columns)
+    columns = list(dict.fromkeys(columns))
     rows = {}
     for name in columns:
         values = df[name].drop_nulls()
@@ -98,6 +100,7 @@ def top_ngrams(
 
     ``columns`` names the text columns. Each must hold strings; a column
     that is not in df, or holds anything else, raises a ValueError naming it.
+    A column named twice is summarised once.
 
     Warning: text functions show words from the raw text, so PII written
     inside a text column will be shown. ``screen_pii`` masks whole values
@@ -130,6 +133,7 @@ def top_ngrams(
     DataFrame, at full precision.
     """
     _check_text_columns(df, columns)
+    columns = list(dict.fromkeys(columns))
     sample = _sample_and_print_note(df, columns, max_rows)
     tables = []
     for name in columns:
@@ -167,6 +171,7 @@ def top_tfidf(
 
     ``columns`` names the text columns. Each must hold strings; a column
     that is not in df, or holds anything else, raises a ValueError naming it.
+    A column named twice is summarised once.
 
     Warning: text functions show words from the raw text, so PII written
     inside a text column will be shown. ``screen_pii`` masks whole values
@@ -203,6 +208,7 @@ def top_tfidf(
     DataFrame, at full precision.
     """
     _check_text_columns(df, columns)
+    columns = list(dict.fromkeys(columns))
     sample = _sample_and_print_note(df, columns, max_rows)
     tables = []
     for name in columns:
@@ -240,6 +246,7 @@ def nmf_topics(
 
     ``columns`` names the text columns. Each must hold strings; a column
     that is not in df, or holds anything else, raises a ValueError naming it.
+    A column named twice is summarised once.
 
     Warning: text functions show words from the raw text, so PII written
     inside a text column will be shown. ``screen_pii`` masks whole values
@@ -283,6 +290,7 @@ def nmf_topics(
     DataFrame, at full precision.
     """
     _check_text_columns(df, columns)
+    columns = list(dict.fromkeys(columns))
     sample = _sample_and_print_note(df, columns, max_rows)
     tables = []
     for name in columns:
