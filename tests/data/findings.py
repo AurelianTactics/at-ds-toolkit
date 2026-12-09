@@ -469,6 +469,35 @@ def duplicate_columns_found():
     )
 
 
+# Twelve rows, none missing, so all three columns are missing in the same rows.
+# - "signed_up" (dates): twelve days of January 2024, at midnight.
+# - "signed_up_at" (datetimes): the same days at midnight: found. polars
+#   holds "signed_up" as a Date column and this one as a Datetime column.
+# - "logged_in_at" (datetimes): the same days, but the first at 10:30: a
+#   near miss.
+DUPLICATE_DATES = {
+    "signed_up": [datetime(2024, 1, day) for day in range(1, 13)],
+    "signed_up_at": [datetime(2024, 1, day) for day in range(1, 13)],
+    "logged_in_at": [datetime(2024, 1, 1, 10, 30)] + [datetime(2024, 1, day) for day in range(2, 13)],
+}
+
+
+def duplicate_dates(library):
+    """DUPLICATE_DATES for library ("pandas" or "polars").
+
+    pandas has no date dtype, so its columns are pandas datetimes; polars gets
+    "signed_up" as a Date column and the others as Datetime columns.
+    """
+    if library == "pandas":
+        return pd.DataFrame(DUPLICATE_DATES).astype("datetime64[ns]")
+    return pl.DataFrame(DUPLICATE_DATES, schema_overrides={"signed_up": pl.Date})
+
+
+def duplicate_dates_found():
+    """The findings of DUPLICATE_DATES, worked by hand above."""
+    return findings_table([("signed_up_at", "duplicate column", "same values and missing rows as 'signed_up'")])
+
+
 # --- strong correlation ------------------------------------------------------
 
 # Twelve rows, each numeric column with 12 distinct values. Two patterns
