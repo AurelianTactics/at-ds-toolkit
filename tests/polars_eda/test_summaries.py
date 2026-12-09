@@ -23,6 +23,7 @@ from data.summaries import (
     colour_by_size_column_pct_display,
     colour_by_size_counts,
     colour_by_size_row_pct,
+    cross,
     first_three_levels_display,
     first_three_passengers_display,
     level_table,
@@ -408,21 +409,31 @@ def test_cross_table_gives_percents_of_each_row_by_default():
     table = polars_eda.cross_table(pl.DataFrame(CROSS), "colour", "size", top_n=2)
 
     pd.testing.assert_frame_equal(table, colour_by_size_row_pct())
-    assert (table.drop(columns="n").sum(axis=1) == 100).all()
+    assert (table.drop(columns="(rows)").sum(axis=1) == 100).all()
 
 
 def test_cross_table_column_percents_add_up_to_100_in_each_column():
     table = polars_eda.cross_table(pl.DataFrame(CROSS), "colour", "size", percent="column", top_n=2)
 
     pd.testing.assert_frame_equal(table, colour_by_size_column_pct())
-    assert table.drop(columns="n").sum(axis=0).round(9).eq(100).all()
+    assert table.drop(columns="(rows)").sum(axis=0).round(9).eq(100).all()
 
 
 def test_cross_table_all_percents_add_up_to_100_over_the_whole_table():
     table = polars_eda.cross_table(pl.DataFrame(CROSS), "colour", "size", percent="all", top_n=2)
 
     pd.testing.assert_frame_equal(table, colour_by_size_all_pct())
-    assert table.drop(columns="n").to_numpy().sum() == 100
+    assert table.drop(columns="(rows)").to_numpy().sum() == 100
+
+
+def test_cross_table_keeps_the_row_count_apart_from_a_level_named_n():
+    # "answer" is a y/n flag: n 2 and y 2 tie, so n (sorts first) comes first.
+    df = pl.DataFrame({"group": ["x", "x", "x", "z"], "answer": ["n", "n", "y", "y"]})
+
+    table = polars_eda.cross_table(df, "group", "answer", percent=None)
+
+    pd.testing.assert_frame_equal(table, cross("group", ["n", "y"], [("x", 3, 2, 1), ("z", 1, 0, 1)]))
+    assert list(table.columns) == ["(rows)", "n", "y"]
 
 
 def test_cross_table_puts_a_numeric_column_with_many_values_into_buckets():
@@ -453,10 +464,10 @@ def test_cross_table_shows_0_for_an_empty_bucket_even_as_percents():
     assert table.loc["(1.667, 9.0]"].tolist() == pytest.approx([3, 200 / 3, 100 / 3])
 
 
-def test_cross_table_with_no_rows_is_empty_with_only_n():
+def test_cross_table_with_no_rows_is_empty_with_only_the_row_count():
     table = polars_eda.cross_table(pl.DataFrame(CROSS).head(0), "colour", "age")
 
-    expected = pd.DataFrame({"n": pd.Series([], dtype="int64")}, index=pd.Index([], name="colour"))
+    expected = pd.DataFrame({"(rows)": pd.Series([], dtype="int64")}, index=pd.Index([], name="colour"))
     pd.testing.assert_frame_equal(table, expected)
 
 

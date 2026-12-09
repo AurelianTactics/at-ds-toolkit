@@ -45,6 +45,17 @@ def test_plot_numeric_by_target_parity(data, target):
     pd.testing.assert_frame_equal(table, expected)
 
 
+@pytest.mark.usefixtures("shown_figures")
+def test_plot_numeric_by_target_parity_on_a_column_named_twice_summarises_it_once():
+    expected = pandas_eda.plot_numeric_by_target(frame(BY_TARGET, "pandas"), "survived", ["fare"])
+
+    pandas_table = pandas_eda.plot_numeric_by_target(frame(BY_TARGET, "pandas"), "survived", ["fare", "fare"])
+    polars_table = polars_eda.plot_numeric_by_target(frame(BY_TARGET, "polars"), "survived", ["fare", "fare"])
+
+    pd.testing.assert_frame_equal(pandas_table, expected)
+    pd.testing.assert_frame_equal(polars_table, expected)
+
+
 # --- target_rate_table -------------------------------------------------------
 
 

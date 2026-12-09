@@ -24,7 +24,7 @@ plot_numeric_by_target(df, target, columns=None)
 
 Draws one 8×4-inch violin plot figure per numeric feature (or the named `columns`), in column order, split by the classes of `target`, whatever its dtype (a 0/1 integer target works), with one violin per class in sorted class order. Each figure is titled with its feature's name ("(all missing)" for a feature with no values), shown and closed straight away.
 
-Shows (in display form: rounded, with no index column added) and returns a table of each feature's `mean` and `median` per class. Rows with a missing target are left out.
+Shows (in display form: rounded, with no index column added) and returns a table of each feature's `mean` and `median` per class. Rows with a missing target are left out. A feature named twice in `columns` is plotted and summarised once.
 
 The polars version takes `max_rows=100_000`: larger data is plotted from a seeded random sample, and each figure's title says "(sample of N of M rows)", but the table is always computed on all rows.
 

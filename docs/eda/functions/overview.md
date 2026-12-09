@@ -24,7 +24,7 @@ Most rows first; ties go to the key that sorts first as text, column by column; 
 
 First prints `Rows that share their key with another row: N (K duplicate keys)`, counting every duplicate key, then, only when rows were left out, `Rows left out for a missing key value: M`.
 
-With no duplicate keys the table is empty but has its columns. An unknown column raises `ValueError`.
+With no duplicate keys the table is empty but has its columns. A column named twice is used once. An unknown column raises `ValueError`.
 
 The polars version prints the same lines; as in pandas, NaN counts as missing and an integer key column with missing values is shown as floats.
 

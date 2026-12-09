@@ -42,7 +42,7 @@ How to read it: [`level_counts` in the reading guide](../guide/summaries.md#leve
 cross_table(df, row, column, percent="row", top_n=10, n_buckets=10)
 ```
 
-Shows (in display form: the row levels as a plain column named after `row`, rounded) and returns the cross table of two categorical or numeric columns, indexed by the row levels: `n` (the row level's count), then one column per level of `column`.
+Shows (in display form: the row levels as a plain column named after `row`, rounded) and returns the cross table of two categorical or numeric columns, indexed by the row levels: `(rows)` (the row level's count), then one column per level of `column`, so a level named `n` gets its own column.
 
 Levels follow the rules of `target_rate_table`: the `top_n` most frequent values, `(other)`, `(missing)`, and up to `n_buckets` equal-frequency buckets for a numeric column with more values.
 

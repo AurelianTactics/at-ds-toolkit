@@ -19,6 +19,9 @@ from ._helpers import (
     _zero_without_sign,
 )
 
+# The cross table's row-count column, named like the other labels so that a level named "n" cannot share its name.
+ROWS = "(rows)"
+
 
 def categorical_summary(df: pd.DataFrame, rare_pct: float = 1) -> pd.DataFrame:
     """Display and return the categorical summary: one row per categorical column.
@@ -223,8 +226,9 @@ def cross_table(
     twice or an unknown ``percent`` raises a ValueError.
 
     The table is indexed by the row levels, the index named after ``row``.
-    Its first column, ``n``, counts the rows at each row level; then comes
-    one column per level of ``column``, in level order. Each cell is, by
+    Its first column, ``(rows)``, counts the rows at each row level; then
+    comes one column per level of ``column``, in level order, so a level
+    named ``n`` or ``y`` gets its own column. Each cell is, by
     ``percent``:
 
     - ``"row"`` (the default): the percent (0 to 100) of its row's rows,
@@ -236,7 +240,7 @@ def cross_table(
 
     A pair of levels with no rows is 0, even in a row or column with no
     rows at all (an empty bucket). With no rows the table is empty, with
-    only ``n``.
+    only ``(rows)``.
 
     Displays the table with the row levels as a plain column (named after
     ``row``), rounded to 3 decimals; returns it indexed, at full precision.
@@ -251,8 +255,8 @@ def cross_table(
     column_levels, column_order = _column_levels(df, column, top_n, n_buckets)
     counts = _pair_counts(row_levels, column_levels, row_order, column_order)
     counts.index.name = row
-    # Summed as int64, so that n stays a count when there are no column levels.
-    n = counts.sum(axis=1).astype("int64").rename("n")
+    # Summed as int64, so that the row count stays a count when there are no column levels.
+    n = counts.sum(axis=1).astype("int64").rename(ROWS)
     if percent == "row":
         cells = counts.div(n, axis=0) * 100
     elif percent == "column":

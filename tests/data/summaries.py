@@ -368,11 +368,11 @@ def first_three_levels_display():
 #   3 red (other)  8 (other) S
 #   4 (other) S    9 (missing) M
 # Counted, colour down and size across (S, M, (other), (missing)):
-#   red        1 1 2 0   n 4
-#   blue       1 0 0 1   n 2
-#   (other)    2 0 0 0   n 2
-#   (missing)  0 2 0 0   n 2
-#   size total 4 3 2 1   n 10
+#   red        1 1 2 0   (rows) 4
+#   blue       1 0 0 1   (rows) 2
+#   (other)    2 0 0 0   (rows) 2
+#   (missing)  0 2 0 0   (rows) 2
+#   size total 4 3 2 1   (rows) 10
 CROSS = {
     "colour": ["red", "red", "blue", "red", "green", None, "blue", "red", "yellow", None],
     "size": ["S", "M", "S", "L", "S", "M", None, "XL", "S", "M"],
@@ -387,11 +387,11 @@ SIZE_LEVELS = ["S", "M", "(other)", "(missing)"]
 def cross(row, columns, rows):
     """Build an expected cross table from (level, n, cell, cell, ...) rows.
 
-    Indexed by the levels, with the index named row; ``n`` comes first, then
-    one column per name in columns.
+    Indexed by the levels, with the index named row; the row count,
+    ``(rows)``, comes first, then one column per name in columns.
     """
     index = pd.Index([level for level, *_ in rows], name=row)
-    return pd.DataFrame([cells for _, *cells in rows], index=index, columns=["n"] + columns)
+    return pd.DataFrame([cells for _, *cells in rows], index=index, columns=["(rows)"] + columns)
 
 
 def colour_by_size_counts():
@@ -409,9 +409,9 @@ def colour_by_size_counts():
 
 
 def colour_by_size_row_pct():
-    """The cross table of CROSS, colour down and size across, as percents of each row's n.
+    """The cross table of CROSS, colour down and size across, as percents of each row's count.
 
-    Each count over its row's n: red 1, 1, 2, 0 of 4; blue 1, 0, 0, 1 of 2;
+    Each count over its row's count, ``(rows)``: red 1, 1, 2, 0 of 4; blue 1, 0, 0, 1 of 2;
     (other) 2 of 2 in S; (missing) 2 of 2 in M. Each row adds up to 100.
     """
     return cross(
@@ -431,7 +431,7 @@ def colour_by_size_column_pct():
 
     Each count over its column's total (S 4, M 3, (other) 2, (missing) 1):
     S is 1, 1, 2, 0 of 4; M is 1 and 2 of 3; (other) is 2 of 2 for red;
-    (missing) is 1 of 1 for blue. Each column adds up to 100; n stays a count.
+    (missing) is 1 of 1 for blue. Each column adds up to 100; ``(rows)`` stays a count.
     """
     return cross(
         "colour",
@@ -454,7 +454,7 @@ def colour_by_size_column_pct_display():
     return pd.DataFrame(
         {
             "colour": COLOUR_LEVELS,
-            "n": [4, 2, 2, 2],
+            "(rows)": [4, 2, 2, 2],
             "S": [25.0, 25.0, 50.0, 0.0],
             "M": [33.333, 0.0, 0.0, 66.667],
             "(other)": [100.0, 0.0, 0.0, 0.0],
@@ -467,7 +467,7 @@ def colour_by_size_all_pct():
     """The cross table of CROSS, colour down and size across, as percents of all 10 rows.
 
     Each count over 10: a count of 1 is 10, of 2 is 20. The whole table adds
-    up to 100; n stays a count.
+    up to 100; ``(rows)`` stays a count.
     """
     return cross(
         "colour",

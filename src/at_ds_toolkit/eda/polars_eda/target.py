@@ -41,9 +41,10 @@ def plot_numeric_by_target(
     a feature with no values gets an empty figure titled "(all missing)".
     The target's distinct values are the classes whatever its dtype, so a
     0/1 integer target works as it is. The target is never plotted as a
-    feature. ``columns`` restricts the plot to those numeric features; by
-    default every numeric column other than the target is plotted. Each
-    figure is shown and closed before the next is drawn, in column order.
+    feature. ``columns`` restricts the plot to those numeric features, and
+    one named twice is plotted and summarised once; by default every
+    numeric column other than the target is plotted. Each figure is shown
+    and closed before the next is drawn, in column order.
 
     Displays and returns a pandas table with one row per feature and class,
     in feature order then sorted class order: ``feature``, ``class``, and
@@ -68,6 +69,7 @@ def plot_numeric_by_target(
         columns = features
     else:
         _check_columns(df, columns, features, "numeric feature")
+        columns = list(dict.fromkeys(columns))
     # Turn NaN into missing (null) so polars matches pandas; then drop rows with no target.
     with_target = df.select(target, *columns).with_columns(cs.float().fill_nan(None))
     with_target = with_target.filter(pl.col(target).is_not_null())
