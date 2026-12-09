@@ -16,8 +16,10 @@ MISSING = "(missing)"
 # Names of the target tables' baseline row and their column group over all segments.
 ALL_ROWS = "(all rows)"
 ALL_SEGMENTS = "(all)"
+# The cross table's row-count column, named like the other labels so that a level named "n" cannot share its name.
+ROWS = "(rows)"
 # The labels above, which a column's own values may not have as their text.
-RESERVED_LABELS = [ALL_SEGMENTS, ALL_ROWS, OTHER, MISSING]
+RESERVED_LABELS = [ALL_SEGMENTS, ALL_ROWS, OTHER, MISSING, ROWS]
 
 
 def _n_missing(column: pl.Series) -> int:

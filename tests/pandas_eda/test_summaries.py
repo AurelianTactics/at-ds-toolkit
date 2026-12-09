@@ -331,7 +331,7 @@ def test_level_counts_unknown_column_raises_naming_it():
         pandas_eda.level_counts(pd.DataFrame(LEVELS), columns=["colour", "colur"])
 
 
-@pytest.mark.parametrize("label", ["(other)", "(missing)", "(all)", "(all rows)"])
+@pytest.mark.parametrize("label", ["(other)", "(missing)", "(all)", "(all rows)", "(rows)"])
 def test_level_counts_raises_on_a_value_that_is_a_reserved_label(label):
     df = pd.DataFrame({"size": [1, 2, 3], "colour": ["red", label, "blue"]})
 
@@ -428,6 +428,14 @@ def test_cross_table_puts_a_numeric_column_with_many_values_into_buckets():
 def test_cross_table_raises_naming_what_is_wrong(row, column, percent, message):
     with pytest.raises(ValueError, match=message):
         pandas_eda.cross_table(pd.DataFrame(CROSS), row, column, percent=percent)
+
+
+@pytest.mark.parametrize("label", ["(rows)", "(other)"])
+def test_cross_table_raises_on_a_column_value_that_is_a_reserved_label(label):
+    df = pd.DataFrame({"size": ["S", "M", "L"], "colour": ["red", label, "blue"]})
+
+    with pytest.raises(ValueError, match=re.escape(f"Column 'colour' holds the value '{label}'")):
+        pandas_eda.cross_table(df, "size", "colour")
 
 
 def test_cross_table_shows_0_for_an_empty_bucket_even_as_percents():

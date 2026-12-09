@@ -148,7 +148,7 @@ def test_level_counts_parity_with_no_rows():
     pd.testing.assert_frame_equal(table, expected)
 
 
-@pytest.mark.parametrize("label", ["(other)", "(missing)", "(all)", "(all rows)"])
+@pytest.mark.parametrize("label", ["(other)", "(missing)", "(all)", "(all rows)", "(rows)"])
 def test_level_counts_parity_on_a_value_that_is_a_reserved_label(label):
     data = {"size": [1, 2, 3], "colour": ["red", label, "blue"]}
 

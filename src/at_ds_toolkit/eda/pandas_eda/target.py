@@ -189,9 +189,9 @@ def target_rate_table(
     the values of different features can share one index.
 
     A categorical value whose text is a reserved label, ``(all)``,
-    ``(all rows)``, ``(other)`` or ``(missing)``, would merge with the
-    level of that name, so it raises a ValueError naming the column and
-    the value.
+    ``(all rows)``, ``(other)``, ``(missing)`` or ``(rows)``, would merge
+    with the level or column of that name, so it raises a ValueError
+    naming the column and the value.
 
     The table is indexed by (``feature``, ``level``). Its first row,
     (``(all rows)``, ``(all rows)``), is the baseline over all rows with a

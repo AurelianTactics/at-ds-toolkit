@@ -6,6 +6,7 @@ from IPython.display import display
 from ._helpers import (
     MISSING,
     OTHER,
+    ROWS,
     _categorical_columns,
     _check_columns,
     _check_columns_exist,
@@ -18,9 +19,6 @@ from ._helpers import (
     _top_counts,
     _zero_without_sign,
 )
-
-# The cross table's row-count column, named like the other labels so that a level named "n" cannot share its name.
-ROWS = "(rows)"
 
 
 def categorical_summary(df: pd.DataFrame, rare_pct: float = 1) -> pd.DataFrame:
@@ -160,9 +158,9 @@ def level_counts(df: pd.DataFrame, columns: list[str] | None = None, top_n: int 
     shown as 0.0, one level with it.
 
     A categorical value whose text is a reserved label, ``(all)``,
-    ``(all rows)``, ``(other)`` or ``(missing)``, would merge with the
-    level of that name, so it raises a ValueError naming the column and
-    the value.
+    ``(all rows)``, ``(other)``, ``(missing)`` or ``(rows)``, would merge
+    with the level or column of that name, so it raises a ValueError
+    naming the column and the value.
 
     The table is long, one row per column and level, with a plain 0..n
     index: ``column``, ``level``, ``n`` (the rows at the level) and ``pct``

@@ -350,7 +350,7 @@ def test_level_counts_unknown_column_raises_naming_it():
         polars_eda.level_counts(pl.DataFrame(LEVELS), columns=["colour", "colur"])
 
 
-@pytest.mark.parametrize("label", ["(other)", "(missing)", "(all)", "(all rows)"])
+@pytest.mark.parametrize("label", ["(other)", "(missing)", "(all)", "(all rows)", "(rows)"])
 @pytest.mark.parametrize("dtype", [pl.String, pl.Categorical])
 def test_level_counts_raises_on_a_value_that_is_a_reserved_label(label, dtype):
     df = pl.DataFrame({"size": [1, 2, 3], "colour": ["red", label, "blue"]}, schema_overrides={"colour": dtype})
@@ -454,6 +454,14 @@ def test_cross_table_puts_a_numeric_column_with_many_values_into_buckets():
 def test_cross_table_raises_naming_what_is_wrong(row, column, percent, message):
     with pytest.raises(ValueError, match=message):
         polars_eda.cross_table(pl.DataFrame(CROSS), row, column, percent=percent)
+
+
+@pytest.mark.parametrize("label", ["(rows)", "(other)"])
+def test_cross_table_raises_on_a_column_value_that_is_a_reserved_label(label):
+    df = pl.DataFrame({"size": ["S", "M", "L"], "colour": ["red", label, "blue"]})
+
+    with pytest.raises(ValueError, match=re.escape(f"Column 'colour' holds the value '{label}'")):
+        polars_eda.cross_table(df, "size", "colour")
 
 
 def test_cross_table_shows_0_for_an_empty_bucket_even_as_percents():
