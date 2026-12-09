@@ -186,7 +186,9 @@ def target_rate_table(
     - then ``(missing)``, if the feature has missing values.
 
     Levels are shown as text (``"1"``, ``"True"``, ``"(22.0, 28.0]"``), so
-    the values of different features can share one index.
+    the values of different features can share one index. Rows are matched
+    to a level by value, not by text: in an object column the number 1 and
+    the text "1" are two levels, both shown as ``"1"``.
 
     A categorical value whose text is a reserved label, ``(all)``,
     ``(all rows)``, ``(other)``, ``(missing)`` or ``(rows)``, would merge
@@ -327,7 +329,8 @@ def _target_rate_by_segment(
     for level in segments:
         counts = _counts_at_each_level(known[target], feature_levels, segment_levels == level)
         column_groups.append(_n_and_target_rate(counts))
-    return pd.concat(column_groups, axis=1, keys=[ALL_SEGMENTS] + segments, names=["segment", "statistic"])
+    keys = [ALL_SEGMENTS] + [str(level) for level in segments]
+    return pd.concat(column_groups, axis=1, keys=keys, names=["segment", "statistic"])
 
 
 def plot_target_rate_by_segment(

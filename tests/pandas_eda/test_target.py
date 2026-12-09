@@ -241,6 +241,24 @@ def test_target_rate_table_shows_negative_zero_as_zero():
     pd.testing.assert_frame_equal(table, expected)
 
 
+def test_target_rate_table_keeps_a_value_and_its_text_twin_in_separate_levels():
+    # x mixes the number 1 and the text "1". "1" is the top value (2 rows,
+    # both y 0), so its level holds those 2 rows; the number 1 (y 1) and "a"
+    # (y 0) are (other), though 1 prints as "1" too.
+    df = pd.DataFrame({"x": pd.Series([1, "1", "1", "a"], dtype="object"), "y": [1, 0, 0, 0]})
+
+    table = pandas_eda.target_rate_table(df, "y", top_n=1)
+
+    expected = rate_table(
+        [
+            ("(all rows)", "(all rows)", 4, 100.0, 1, 0.25),
+            ("x", "1", 2, 50.0, 0, 0.0),
+            ("x", "(other)", 2, 50.0, 1, 0.5),
+        ]
+    )
+    pd.testing.assert_frame_equal(table, expected)
+
+
 def test_target_rate_table_with_a_true_false_target():
     table = pandas_eda.target_rate_table(pd.DataFrame(GAMES), "won")
 
