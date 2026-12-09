@@ -26,6 +26,8 @@ from data.findings import (
     SIMILAR_LEVELS,
     STRONG_CORRELATION,
     constant_dates,
+    float16_values,
+    float32_values,
     planted_sentinels,
 )
 from data.overview import empty
@@ -67,6 +69,8 @@ def test_with_pandas_lines_rewrites_the_polars_line():
         pytest.param(NEAR_CONSTANT, {}, id="near_constant"),
         pytest.param(NEAR_CONSTANT, {"near_constant_pct": 98}, id="near_constant, near_constant_pct"),
         pytest.param(constant_dates, {}, id="constant_dates"),  # pandas datetimes at midnight, polars Date columns
+        pytest.param(float32_values, {}, id="float32_values"),
+        pytest.param(float16_values, {}, id="float16_values"),
         pytest.param(MOSTLY_MISSING, {}, id="mostly_missing"),
         pytest.param(MOSTLY_MISSING, {"mostly_missing_pct": 40}, id="mostly_missing, mostly_missing_pct"),
         # an integer, a float with NaN, a string and a category column
