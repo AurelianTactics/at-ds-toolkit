@@ -3,6 +3,7 @@
 from datetime import date, datetime
 
 import pandas as pd
+import polars as pl
 
 # --- plot_counts_over_time ---------------------------------------------------
 
@@ -25,6 +26,18 @@ SIGNUPS = {
     "plan": ["basic", "pro", "basic", "pro", "pro", "basic", "gold", None],
 }
 
+
+def signups(library):
+    """SIGNUPS for library ("pandas" or "polars").
+
+    pandas has no date dtype, so its dates are pandas datetimes at midnight;
+    polars gets Date columns.
+    """
+    if library == "pandas":
+        return pd.DataFrame(SIGNUPS).astype({"signed_up": "datetime64[ns]", "renewed": "datetime64[ns]"})
+    return pl.DataFrame(SIGNUPS)
+
+
 # The same sign-ups, each at a time of day. Row 2 is late on the Sunday, so
 # it still falls in the first week.
 SIGNUP_TIMES = {
@@ -46,6 +59,13 @@ SIGNUP_TEXT = {"signed_up": ["2024-01-01", "2024-01-03", None]}
 
 # A date column with no dates at all.
 NO_SIGNUPS = {"signed_up": [None, None, None], "plan": ["basic", "pro", None]}
+
+
+def no_signups(library):
+    """NO_SIGNUPS for library ("pandas" or "polars"), with signed_up a date column of missing values."""
+    if library == "pandas":
+        return pd.DataFrame(NO_SIGNUPS).astype({"signed_up": "datetime64[ns]"})
+    return pl.DataFrame(NO_SIGNUPS, schema_overrides={"signed_up": pl.Date})
 
 
 def counts_table(period_starts: list[str], n: list[int]) -> pd.DataFrame:
@@ -94,6 +114,16 @@ def signups_by_year():
     return counts_table(["2024-01-01"], [7])
 
 
+def counts_by_period():
+    """The counts of SIGNUPS for each period, as a dict from period to table."""
+    return {
+        "week": signups_by_week(),
+        "month": signups_by_month(),
+        "quarter": signups_by_quarter(),
+        "year": signups_by_year(),
+    }
+
+
 def signups_by_month_and_plan():
     """SIGNUPS by month, split by plan with n_segments=1.
 
@@ -140,8 +170,28 @@ CHURNS = {
     "plan": ["basic", "pro", "basic", "pro", "pro", "basic", "gold", "pro", "basic"],
 }
 
+
+def churns(library):
+    """CHURNS for library ("pandas" or "polars").
+
+    pandas gets signed_up as pandas datetimes at midnight, and churned as
+    0.0/1.0 floats with NaN; polars gets signed_up as a Date column, and
+    churned as integers with nulls.
+    """
+    if library == "pandas":
+        return pd.DataFrame(CHURNS).astype({"signed_up": "datetime64[ns]"})
+    return pl.DataFrame(CHURNS)
+
+
 # CHURNS' target as text, which is not a binary target.
 CHURN_WORDS = {"signed_up": [date(2024, 1, 1), date(2024, 1, 3)], "churned": ["yes", "no"]}
+
+
+def churn_words(library):
+    """CHURN_WORDS for library ("pandas" or "polars"), with signed_up as pandas datetimes at midnight in pandas."""
+    if library == "pandas":
+        return pd.DataFrame(CHURN_WORDS).astype({"signed_up": "datetime64[ns]"})
+    return pl.DataFrame(CHURN_WORDS)
 
 
 def rates_table(period_starts: list[str], n: list[int], n_positive: list[int]) -> pd.DataFrame:
@@ -206,6 +256,16 @@ def churns_by_quarter():
 def churns_by_year():
     """CHURNS by year: the six plotted rows, three churned, all in 2024."""
     return rates_table(["2024-01-01"], [6], [3])
+
+
+def rates_by_period():
+    """The target rates of CHURNS for each period, as a dict from period to table."""
+    return {
+        "week": churns_by_week(),
+        "month": churns_by_month(),
+        "quarter": churns_by_quarter(),
+        "year": churns_by_year(),
+    }
 
 
 def churns_first_three_by_month():
