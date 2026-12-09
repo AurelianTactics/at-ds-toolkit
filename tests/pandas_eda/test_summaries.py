@@ -395,6 +395,25 @@ def test_cross_table_puts_a_numeric_column_with_many_values_into_buckets():
     pd.testing.assert_frame_equal(table, age_by_colour_counts())
 
 
+def test_cross_table_keeps_a_value_and_its_text_twin_in_separate_levels():
+    # In x, the text "1" is the top value and the number 1 is (other); in z,
+    # the number 2 is the top value and the text "2" is (other).
+    df = pd.DataFrame(
+        {
+            "x": pd.Series([1, "1", "1", "a"], dtype="object"),
+            "z": pd.Series(["b", 2, 2, "2"], dtype="object"),
+        }
+    )
+
+    table = pandas_eda.cross_table(df, "x", "z", percent=None, top_n=1)
+
+    expected = pd.DataFrame(
+        {"n": [2, 2], "2": [2, 0], "(other)": [0, 2]},
+        index=pd.Index(["1", "(other)"], name="x"),
+    )
+    pd.testing.assert_frame_equal(table, expected)
+
+
 @pytest.mark.parametrize(
     ("row", "column", "percent", "message"),
     [

@@ -78,9 +78,12 @@ def plot_counts_over_time(
         groups, order = _column_levels(dated, segment, n_segments, n_segments)
     if len(dated) == 0:
         print("No rows to plot.")
-        return pd.DataFrame(index=pd.DatetimeIndex([], name="period"), columns=order, dtype="int64")
+        columns = [str(group) for group in order]
+        return pd.DataFrame(index=pd.DatetimeIndex([], name="period"), columns=columns, dtype="int64")
 
     table = _counts_per_period(dated[column], PERIOD_CODES[period], groups, order)
+    # A segment's levels may be its values (see _column_levels); the table shows them as text.
+    table.columns = pd.Index([str(group) for group in order])
     fig, ax = plt.subplots(figsize=(8, 4))
     for name in table.columns:
         ax.plot(table.index, table[name], marker="o", markersize=3, label=_cut_label(name))
@@ -196,7 +199,7 @@ def _check_date_column(df: pd.DataFrame, column: str) -> None:
         )
 
 
-def _counts_per_period(dates: pd.Series, period_code: str, groups: pd.Series, order: list[str]) -> pd.DataFrame:
+def _counts_per_period(dates: pd.Series, period_code: str, groups: pd.Series, order: list) -> pd.DataFrame:
     """Count the rows of each group in each period of dates.
 
     dates holds no missing values; groups holds each row's group, with the
