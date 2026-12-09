@@ -203,6 +203,17 @@ def test_cross_table_parity_on_the_demo_data(row, column, options, churn_pd, chu
     pd.testing.assert_frame_equal(table, expected)
 
 
+def test_cross_table_parity_across_a_y_n_column():
+    # A level named "n" gets its own column, apart from the row count, in both packages.
+    yes_no = {"group": ["x", "x", "x", "z"], "answer": ["n", "n", "y", "y"]}
+    expected = pandas_eda.cross_table(frame(yes_no, "pandas"), "group", "answer")
+
+    table = polars_eda.cross_table(frame(yes_no, "polars"), "group", "answer")
+
+    pd.testing.assert_frame_equal(table, expected)
+    assert list(table.columns) == ["(rows)", "n", "y"]
+
+
 def test_cross_table_parity_with_no_rows():
     expected = pandas_eda.cross_table(frame(CROSS, "pandas").head(0), "colour", "size")
 

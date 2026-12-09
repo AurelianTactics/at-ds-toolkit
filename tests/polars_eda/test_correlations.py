@@ -335,7 +335,7 @@ def test_top_associations_is_cramers_v_of_the_pairs_cross_table():
 
     # The cross table's counts (see data/correlations.py), (other) and (missing) included ...
     assert list(counts.index) == ["Oslo", "(other)", "(missing)"]
-    assert counts.drop(columns="n").to_numpy().tolist() == BUCKETED_COUNTS
+    assert counts.drop(columns="(rows)").to_numpy().tolist() == BUCKETED_COUNTS
     # ... give chi-square 4/3 over 6 rows: V = sqrt((4/3) / 6) = sqrt(2) / 3.
     pd.testing.assert_frame_equal(summary, association_table([("city", "age", 2**0.5 / 3)]))
 
