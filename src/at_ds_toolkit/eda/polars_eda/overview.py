@@ -51,6 +51,7 @@ def duplicate_keys(df: pl.DataFrame, columns: list[str], top_n: int = 10) -> pd.
     value of the key that more than one row has. Rows with a missing value
     in any key column are left out; as in pandas, null and NaN both count
     as missing. A column that is not in df raises a ValueError naming it.
+    A column named twice is used once.
 
     Prints how many of the remaining rows share their key with another row,
     and how many duplicate keys there are. When rows were left out for a
@@ -67,6 +68,7 @@ def duplicate_keys(df: pl.DataFrame, columns: list[str], top_n: int = 10) -> pd.
     Displays the table (no index column is added) and returns it.
     """
     _check_columns_exist(df, columns)
+    columns = list(dict.fromkeys(columns))
     # Store values as pandas would, so both packages show the same keys.
     keys = _missing_values_as_in_pandas(df.select(columns)).drop_nulls()
     n_left_out = df.height - keys.height

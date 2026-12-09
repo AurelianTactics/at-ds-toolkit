@@ -148,3 +148,25 @@ def test_nmf_topics_parity_on_the_demo_data_prints_nothing_about_sampling(churn_
 
     pd.testing.assert_frame_equal(table, expected)
     assert "sample" not in capsys.readouterr().out
+
+
+# --- a column named twice ----------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("function", "data", "columns", "arguments"),
+    [
+        pytest.param("top_ngrams", REVIEWS, ["review", "tag"], {}, id="top_ngrams"),
+        pytest.param("top_tfidf", REVIEWS, ["review", "tag"], {}, id="top_tfidf"),
+        pytest.param("nmf_topics", TOPICS, ["note"], {"n_topics": 2}, id="nmf_topics"),
+    ],
+)
+def test_text_functions_parity_on_a_column_named_twice_summarise_it_once(function, data, columns, arguments):
+    expected = getattr(pandas_eda, function)(frame(data, "pandas"), columns, **arguments)
+    twice = columns + [columns[0]]
+
+    pandas_table = getattr(pandas_eda, function)(frame(data, "pandas"), twice, **arguments)
+    polars_table = getattr(polars_eda, function)(frame(data, "polars"), twice, **arguments)
+
+    pd.testing.assert_frame_equal(pandas_table, expected)
+    pd.testing.assert_frame_equal(polars_table, expected)
