@@ -231,7 +231,8 @@ def quick_importance(
     the target rate tables, and goes to LightGBM as a category. Missing
     values stay missing; LightGBM handles them. A feature named
     ``(random noise)``, drawn from a generator seeded with ``seed``, is
-    added last.
+    added last; a feature of the data already named ``(random noise)``
+    raises a ValueError naming it.
 
     ``test_pct`` percent of the rows are held out at random with ``seed``,
     each class keeping its share, and one LightGBM model is fitted on the
@@ -271,6 +272,11 @@ def quick_importance(
     known = _rows_with_known_target(df, target)
     _check_both_classes(known, target)
     features = _in_dataset_order(df, _target_features(df, target, columns))
+    if "(random noise)" in features:
+        raise ValueError(
+            "Feature '(random noise)' clashes with the generated noise feature of the same name: "
+            "rename it, or leave it out of columns."
+        )
     model = _lightgbm_model(method, seed)
     x = _lightgbm_features(known, features, n_levels)
     x["(random noise)"] = np.random.default_rng(seed).normal(size=len(x))

@@ -286,6 +286,24 @@ def test_quick_importance_displays_the_table_rounded_to_3_decimals(capsys, every
     assert table.round(3).to_string() in out
 
 
+def test_quick_importance_rejects_a_feature_named_random_noise():
+    # Such as one left over from an earlier run's table; it would be overwritten.
+    df = pd.DataFrame(planted())
+    df = df.assign(**{"(random noise)": df["calls"]})
+
+    with pytest.raises(ValueError, match=r"Feature '\(random noise\)' clashes with the generated noise feature"):
+        modelling.quick_importance(df, "churned")
+
+
+def test_quick_importance_takes_data_with_a_random_noise_column_left_out_of_the_features():
+    df = pd.DataFrame(planted())
+    df = df.assign(**{"(random noise)": df["calls"]})
+
+    table = modelling.quick_importance(df, "churned", columns=["plan", "calls"])
+
+    assert set(table["feature"]) == {"plan", "calls", "(random noise)"}
+
+
 def test_quick_importance_rejects_an_unknown_method():
     with pytest.raises(ValueError, match="Method 'forest' is not one of 'rf' or 'boosted'"):
         modelling.quick_importance(pd.DataFrame(planted()), "churned", method="forest")
