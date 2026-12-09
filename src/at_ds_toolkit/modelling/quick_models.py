@@ -23,6 +23,9 @@ from ..eda.pandas_eda._helpers import (
     _target_features,
 )
 
+# The name of the column of random noise that quick_importance adds beside the features.
+NOISE = "(random noise)"
+
 
 def _check_both_classes(known: pd.DataFrame, target: str) -> None:
     """Raise a ValueError unless the rows with a known target hold both classes.
@@ -31,6 +34,12 @@ def _check_both_classes(known: pd.DataFrame, target: str) -> None:
     """
     if known[target].nunique() < 2:
         raise ValueError(f"Target {target!r} has a single class: a model needs both classes.")
+
+
+def _check_test_pct(test_pct: float) -> None:
+    """Raise a ValueError naming test_pct unless it is above 0 and below 100, so some rows are held out and some fitted."""
+    if not 0 < test_pct < 100:
+        raise ValueError(f"test_pct must be above 0 and below 100, not {test_pct!r}.")
 
 
 def _in_dataset_order(df: pd.DataFrame, names: list[str]) -> list[str]:
@@ -272,20 +281,19 @@ def quick_importance(
     same table. Displays the table rounded to 3 decimals; returns it at
     full precision.
     """
-    if not 0 < test_pct < 100:
-        raise ValueError(f"test_pct must be above 0 and below 100, not {test_pct!r}.")
+    _check_test_pct(test_pct)
     _check_target(df, target)
     known = _rows_with_known_target(df, target)
     _check_both_classes(known, target)
     features = _in_dataset_order(df, _target_features(df, target, columns))
-    if "(random noise)" in features:
+    if NOISE in features:
         raise ValueError(
-            "Feature '(random noise)' clashes with the generated noise feature of the same name: "
+            f"Feature {NOISE!r} clashes with the generated noise feature of the same name: "
             "rename it, or leave it out of columns."
         )
     model = _lightgbm_model(method, seed)
     x = _lightgbm_features(known, features, n_levels)
-    x["(random noise)"] = np.random.default_rng(seed).normal(size=len(x))
+    x[NOISE] = np.random.default_rng(seed).normal(size=len(x))
     fit_rows, held_rows = _held_out_split(known, target, test_pct, seed)
     x_fit, y_fit = x.iloc[fit_rows], known[target].iloc[fit_rows]
     x_held_out, y_held_out = x.iloc[held_rows], known[target].iloc[held_rows]
@@ -490,8 +498,7 @@ def top_feature_pairs(
     is kept. Displays the table rounded to 3 decimals; returns it at full
     precision.
     """
-    if not 0 < test_pct < 100:
-        raise ValueError(f"test_pct must be above 0 and below 100, not {test_pct!r}.")
+    _check_test_pct(test_pct)
     _check_target(df, target)
     known = _rows_with_known_target(df, target)
     _check_both_classes(known, target)
