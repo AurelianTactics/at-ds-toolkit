@@ -325,6 +325,17 @@ def test_quick_importance_says_when_there_are_too_few_rows_to_hold_out(n_positiv
         modelling.quick_importance(df, "churned", test_pct=test_pct)
 
 
+# A test_pct that holds out no rows, every row, or a negative share.
+OUT_OF_RANGE_TEST_PCT = pytest.mark.parametrize("test_pct", [0, 100, -5])
+
+
+@OUT_OF_RANGE_TEST_PCT
+def test_quick_importance_names_a_test_pct_that_cannot_hold_out_rows(test_pct):
+    message = f"test_pct must be above 0 and below 100, not {test_pct!r}"
+    with pytest.raises(ValueError, match=message):
+        modelling.quick_importance(pd.DataFrame(planted()), "churned", test_pct=test_pct)
+
+
 @pytest.mark.parametrize(
     "target, columns, message",
     [
@@ -507,6 +518,13 @@ def test_top_feature_pairs_says_when_there_are_too_few_rows_to_hold_out(n_positi
 
     with pytest.raises(ValueError, match=TOO_FEW_ROWS_MESSAGE):
         modelling.top_feature_pairs(df, "churned", test_pct=test_pct)
+
+
+@OUT_OF_RANGE_TEST_PCT
+def test_top_feature_pairs_names_a_test_pct_that_cannot_hold_out_rows(test_pct):
+    message = f"test_pct must be above 0 and below 100, not {test_pct!r}"
+    with pytest.raises(ValueError, match=message):
+        modelling.top_feature_pairs(pd.DataFrame(planted_pair()), "churned", test_pct=test_pct)
 
 
 @pytest.mark.parametrize(

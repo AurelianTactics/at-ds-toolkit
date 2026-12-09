@@ -26,6 +26,9 @@ from data.findings import (
     SIMILAR_LEVELS,
     STRONG_CORRELATION,
     constant_dates,
+    duplicate_dates,
+    float16_values,
+    float32_values,
     planted_sentinels,
 )
 from data.overview import empty
@@ -67,6 +70,8 @@ def test_with_pandas_lines_rewrites_the_polars_line():
         pytest.param(NEAR_CONSTANT, {}, id="near_constant"),
         pytest.param(NEAR_CONSTANT, {"near_constant_pct": 98}, id="near_constant, near_constant_pct"),
         pytest.param(constant_dates, {}, id="constant_dates"),  # pandas datetimes at midnight, polars Date columns
+        pytest.param(float32_values, {}, id="float32_values"),
+        pytest.param(float16_values, {}, id="float16_values"),
         pytest.param(MOSTLY_MISSING, {}, id="mostly_missing"),
         pytest.param(MOSTLY_MISSING, {"mostly_missing_pct": 40}, id="mostly_missing, mostly_missing_pct"),
         # an integer, a float with NaN, a string and a category column
@@ -77,6 +82,8 @@ def test_with_pandas_lines_rewrites_the_polars_line():
         pytest.param(SIMILAR_LEVELS, {}, id="similar_levels"),
         # an integer and a float, strings, booleans and dates
         pytest.param(DUPLICATE_COLUMNS, {}, id="duplicate_columns"),
+        # pandas datetimes, polars a Date column and two Datetime columns, one at another time of day
+        pytest.param(duplicate_dates, {}, id="duplicate_dates"),
         pytest.param(STRONG_CORRELATION, {}, id="strong_correlation"),
         pytest.param(STRONG_CORRELATION, {"min_correlation": 0.85}, id="strong_correlation, min_correlation"),
         pytest.param(MISSING_TOGETHER, {}, id="missing_together"),

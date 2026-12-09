@@ -235,7 +235,8 @@ def quick_importance(
 
     ``test_pct`` percent of the rows are held out at random with ``seed``,
     each class keeping its share, and one LightGBM model is fitted on the
-    other rows. Too few rows to put both classes among both the fitting
+    other rows. ``test_pct`` must be above 0 and below 100; any other
+    raises a ValueError. Too few rows to put both classes among both the fitting
     rows and the held-out rows (such as a class with a single row) raise a
     ValueError naming the target. With ``method="rf"`` (the default) it is a random forest:
     200 trees, each fitted on a random 63.2% of the fitting rows
@@ -267,6 +268,8 @@ def quick_importance(
     same table. Displays the table rounded to 3 decimals; returns it at
     full precision.
     """
+    if not 0 < test_pct < 100:
+        raise ValueError(f"test_pct must be above 0 and below 100, not {test_pct!r}.")
     _check_target(df, target)
     known = _rows_with_known_target(df, target)
     _check_both_classes(known, target)
@@ -445,7 +448,8 @@ def top_feature_pairs(
 
     ``test_pct`` percent of the rows are held out, chosen at random with
     ``seed``, each class keeping its share; the rest are the fitting rows.
-    Too few rows to put both classes among both (such as a class with a
+    ``test_pct`` must be above 0 and below 100; any other raises a
+    ValueError. Too few rows to put both classes among both (such as a class with a
     single row) raise a ValueError naming the target. One scikit-learn
     decision tree is fitted for every pair of features and one for each
     feature alone, all at most ``max_depth`` deep, on the
@@ -477,6 +481,8 @@ def top_feature_pairs(
     is kept. Displays the table rounded to 3 decimals; returns it at full
     precision.
     """
+    if not 0 < test_pct < 100:
+        raise ValueError(f"test_pct must be above 0 and below 100, not {test_pct!r}.")
     _check_target(df, target)
     known = _rows_with_known_target(df, target)
     _check_both_classes(known, target)
