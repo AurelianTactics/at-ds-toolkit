@@ -1,5 +1,7 @@
 """Tests for categorical_summary and numeric_summary in pandas_eda."""
 
+import re
+
 import pandas as pd
 import pytest
 
@@ -326,6 +328,14 @@ def test_level_counts_shows_only_the_named_columns_in_the_order_given():
 def test_level_counts_unknown_column_raises_naming_it():
     with pytest.raises(ValueError, match="'colur'"):
         pandas_eda.level_counts(pd.DataFrame(LEVELS), columns=["colour", "colur"])
+
+
+@pytest.mark.parametrize("label", ["(other)", "(missing)", "(all)", "(all rows)"])
+def test_level_counts_raises_on_a_value_that_is_a_reserved_label(label):
+    df = pd.DataFrame({"size": [1, 2, 3], "colour": ["red", label, "blue"]})
+
+    with pytest.raises(ValueError, match=re.escape(f"Column 'colour' holds the value '{label}'")):
+        pandas_eda.level_counts(df, top_n=1)
 
 
 def test_level_counts_with_no_rows_is_empty():

@@ -32,7 +32,7 @@ Shows (in display form: rounded, with no index column added) and returns, for ev
 
 One long table with a plain 0..n index: `column`, `level` (text; -0.0 reads as 0.0), `n` and `pct` (percent of all rows, so each column's adds up to 100).
 
-An unknown column raises `ValueError`.
+An unknown column raises `ValueError`, and so does a value that is one of the [reserved labels](index.md).
 
 How to read it: [`level_counts` in the reading guide](../guide/summaries.md#level_counts).
 

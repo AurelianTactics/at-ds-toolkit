@@ -10,6 +10,11 @@ from sklearn.metrics import roc_auc_score
 # Names of the levels that are not one of a column's own values.
 OTHER = "(other)"
 MISSING = "(missing)"
+# Names of the target tables' baseline row and their column group over all segments.
+ALL_ROWS = "(all rows)"
+ALL_SEGMENTS = "(all)"
+# The labels above, which a column's own values may not have as their text.
+RESERVED_LABELS = [ALL_SEGMENTS, ALL_ROWS, OTHER, MISSING]
 
 
 def _categorical_columns(df: pd.DataFrame) -> list[str]:
@@ -60,6 +65,32 @@ def _check_columns(df: pd.DataFrame, columns: list[str], allowed: list[str], kin
         _check_columns_exist(df, [name])
         if name not in allowed:
             raise ValueError(f"Column {name!r} is not a {kind} column.")
+
+
+def _check_no_reserved_labels(column: pd.Series) -> None:
+    """Raise a ValueError when a value of column, written as text, is one of RESERVED_LABELS.
+
+    Such a value would merge with the level of the same name that the code
+    makes, so the error names the column and the value. Only string, object
+    and category columns are checked: the text of a number, boolean or
+    datetime is never a reserved label.
+    """
+    is_text = pd.api.types.is_object_dtype(column) or pd.api.types.is_string_dtype(column)
+    if not (is_text or isinstance(column.dtype, pd.CategoricalDtype)):
+        return
+    as_text = column.dropna().astype(object).map(str)
+    for label in RESERVED_LABELS:
+        if (as_text == label).any():
+            raise ValueError(_reserved_label_message(column.name, label))
+
+
+def _reserved_label_message(name: str, label: str) -> str:
+    """The error for a column whose value label is one of RESERVED_LABELS, the same in both packages."""
+    reserved = ", ".join(RESERVED_LABELS)
+    return (
+        f"Column {name!r} holds the value {label!r}, which the toolkit keeps for labels of its own "
+        f"({reserved}). Rename the value first."
+    )
 
 
 def _top_counts(column: pd.Series, top_n: int) -> pd.Series:
@@ -157,8 +188,10 @@ def _categorical_levels(column: pd.Series, top_n: int) -> tuple[pd.Series, list[
     The levels are the top_n most frequent values, most frequent first
     (ties go to the value that sorts first as text), then (other) for all
     the other values and (missing), each only if any rows have it. Every
-    level is the value written as text.
+    level is the value written as text. A value whose text is one of
+    RESERVED_LABELS raises a ValueError naming the column and the value.
     """
+    _check_no_reserved_labels(column)
     top = [str(value) for value in _top_counts(column, top_n).index]
     as_text = column.astype(object).map(str)
     row_levels = as_text.where(as_text.isin(top), OTHER).where(column.notna(), MISSING)

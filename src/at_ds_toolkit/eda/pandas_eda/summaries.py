@@ -9,6 +9,7 @@ from ._helpers import (
     _categorical_columns,
     _check_columns,
     _check_columns_exist,
+    _check_no_reserved_labels,
     _column_levels,
     _display_form,
     _numeric_columns,
@@ -155,6 +156,11 @@ def level_counts(df: pd.DataFrame, columns: list[str] | None = None, top_n: int 
     values of different columns can share one ``level`` column; -0.0 is
     shown as 0.0, one level with it.
 
+    A categorical value whose text is a reserved label, ``(all)``,
+    ``(all rows)``, ``(other)`` or ``(missing)``, would merge with the
+    level of that name, so it raises a ValueError naming the column and
+    the value.
+
     The table is long, one row per column and level, with a plain 0..n
     index: ``column``, ``level``, ``n`` (the rows at the level) and ``pct``
     (``n`` as a percent, 0 to 100, of all rows), so each column's ``pct``
@@ -183,6 +189,7 @@ def _levels_of_column(column: pd.Series, top_n: int, n_rows: int) -> list[tuple]
     whole table, which pct is a percent of. See level_counts for the levels.
     """
     name = column.name
+    _check_no_reserved_labels(column)
     column = _zero_without_sign(column)
     top = _top_counts(column, top_n)
     levels = [(str(value), count) for value, count in top.items()]

@@ -221,6 +221,22 @@ def test_target_rate_by_segment_parity_on_random_numbers(seed):
     pd.testing.assert_frame_equal(table, expected)
 
 
+@pytest.mark.parametrize(
+    ("column", "label"),
+    [("feature", "(other)"), ("feature", "(missing)"), ("segment", "(all)"), ("segment", "(all rows)")],
+)
+def test_target_rate_by_segment_parity_on_a_value_that_is_a_reserved_label(column, label):
+    data = {"y": [0, 1, 1, 0], "feature": ["a", "b", "a", "b"], "segment": ["x", "x", "y", "y"]}
+    data[column][2] = label
+
+    with pytest.raises(ValueError) as expected:
+        pandas_eda.target_rate_by_segment(pd.DataFrame(data), "y", "segment")
+    with pytest.raises(ValueError) as raised:
+        polars_eda.target_rate_by_segment(pl.DataFrame(data), "y", "segment")
+
+    assert str(raised.value) == str(expected.value)
+
+
 # --- plot_target_rate_by_segment ---------------------------------------------
 
 

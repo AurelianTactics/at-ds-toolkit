@@ -1,5 +1,7 @@
 """Tests for categorical_summary and numeric_summary in polars_eda."""
 
+import re
+
 import pandas as pd
 import polars as pl
 import pytest
@@ -345,6 +347,15 @@ def test_level_counts_shows_only_the_named_columns_in_the_order_given():
 def test_level_counts_unknown_column_raises_naming_it():
     with pytest.raises(ValueError, match="'colur'"):
         polars_eda.level_counts(pl.DataFrame(LEVELS), columns=["colour", "colur"])
+
+
+@pytest.mark.parametrize("label", ["(other)", "(missing)", "(all)", "(all rows)"])
+@pytest.mark.parametrize("dtype", [pl.String, pl.Categorical])
+def test_level_counts_raises_on_a_value_that_is_a_reserved_label(label, dtype):
+    df = pl.DataFrame({"size": [1, 2, 3], "colour": ["red", label, "blue"]}, schema_overrides={"colour": dtype})
+
+    with pytest.raises(ValueError, match=re.escape(f"Column 'colour' holds the value '{label}'")):
+        polars_eda.level_counts(df, top_n=1)
 
 
 def test_level_counts_returns_a_pandas_dataframe():

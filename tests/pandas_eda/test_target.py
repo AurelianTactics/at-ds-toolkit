@@ -1,6 +1,7 @@
 """Tests for plot_numeric_by_target and target_rate_table in pandas_eda."""
 
 import math
+import re
 
 import matplotlib.pyplot as plt
 import pandas as pd
@@ -428,6 +429,26 @@ def test_target_rate_by_segment_forms_rows_with_top_n_and_n_buckets_and_segments
 def test_target_rate_by_segment_rejects_a_segment_it_cannot_use(segment, columns, message):
     with pytest.raises(ValueError, match=message):
         pandas_eda.target_rate_by_segment(pd.DataFrame(SEGMENTS), "y", segment, columns=columns)
+
+
+@pytest.mark.parametrize(
+    ("column", "label"),
+    [("feature", "(other)"), ("feature", "(missing)"), ("segment", "(all)"), ("segment", "(other)")],
+)
+def test_target_rate_by_segment_raises_on_a_value_that_is_a_reserved_label(column, label):
+    df = pd.DataFrame({"y": [0, 1, 1, 0], "feature": ["a", "b", "a", "b"], "segment": ["x", "x", "y", "y"]})
+    df.loc[2, column] = label
+
+    with pytest.raises(ValueError, match=re.escape(f"Column {column!r} holds the value {label!r}")):
+        pandas_eda.target_rate_by_segment(df, "y", "segment", top_n=1, n_segments=1)
+
+
+def test_plot_target_rate_by_segment_raises_on_a_segment_value_all_before_drawing(shown_figures):
+    df = pd.DataFrame({"y": [0, 1, 1, 0], "feature": ["a", "b", "a", "b"], "segment": ["x", "(all)", "y", "y"]})
+
+    with pytest.raises(ValueError, match=re.escape("Column 'segment' holds the value '(all)'")):
+        pandas_eda.plot_target_rate_by_segment(df, "y", "segment")
+    assert shown_figures == []
 
 
 def test_target_rate_by_segment_rejects_a_target_that_is_not_binary():

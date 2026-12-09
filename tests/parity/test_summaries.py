@@ -148,6 +148,18 @@ def test_level_counts_parity_with_no_rows():
     pd.testing.assert_frame_equal(table, expected)
 
 
+@pytest.mark.parametrize("label", ["(other)", "(missing)", "(all)", "(all rows)"])
+def test_level_counts_parity_on_a_value_that_is_a_reserved_label(label):
+    data = {"size": [1, 2, 3], "colour": ["red", label, "blue"]}
+
+    with pytest.raises(ValueError) as expected:
+        pandas_eda.level_counts(frame(data, "pandas"))
+    with pytest.raises(ValueError) as raised:
+        polars_eda.level_counts(frame(data, "polars"))
+
+    assert str(raised.value) == str(expected.value)
+
+
 # --- cross_table -------------------------------------------------------------
 
 

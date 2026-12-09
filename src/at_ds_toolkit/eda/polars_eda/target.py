@@ -10,6 +10,8 @@ from IPython.display import display
 from matplotlib.colors import TwoSlopeNorm
 
 from ._helpers import (
+    ALL_ROWS,
+    ALL_SEGMENTS,
     MISSING,
     _categorical_and_numeric_columns,
     _check_columns,
@@ -27,11 +29,6 @@ from ._helpers import (
     _target_features,
     _with_sample_note,
 )
-
-# Names of the rows and columns that are not a feature's own levels
-# (OTHER and MISSING, shared with other topic modules, are in _helpers).
-ALL_ROWS = "(all rows)"
-ALL_SEGMENTS = "(all)"
 
 
 def plot_numeric_by_target(
@@ -231,6 +228,11 @@ def target_rate_table(
     feature with missing values (even only in rows whose target is missing)
     is shown as floats (``"1.0"``), as pandas, which stores such a column
     as floats, shows it.
+
+    A categorical value whose text is a reserved label, ``(all)``,
+    ``(all rows)``, ``(other)`` or ``(missing)``, would merge with the
+    level of that name, so it raises a ValueError naming the column and
+    the value.
 
     The table is indexed by (``feature``, ``level``). Its first row,
     (``(all rows)``, ``(all rows)``), is the baseline over all rows with a

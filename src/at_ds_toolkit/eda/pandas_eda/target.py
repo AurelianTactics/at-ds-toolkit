@@ -8,6 +8,8 @@ from IPython.display import display
 from matplotlib.colors import TwoSlopeNorm
 
 from ._helpers import (
+    ALL_ROWS,
+    ALL_SEGMENTS,
     MISSING,
     _categorical_and_numeric_columns,
     _check_columns,
@@ -22,11 +24,6 @@ from ._helpers import (
     _show_and_close,
     _target_features,
 )
-
-# Names of the rows and columns that are not a feature's own levels
-# (OTHER and MISSING, shared with other topic modules, are in _helpers).
-ALL_ROWS = "(all rows)"
-ALL_SEGMENTS = "(all)"
 
 
 def plot_numeric_by_target(df: pd.DataFrame, target: str, columns: list[str] | None = None) -> pd.DataFrame:
@@ -189,6 +186,11 @@ def target_rate_table(
 
     Levels are shown as text (``"1"``, ``"True"``, ``"(22.0, 28.0]"``), so
     the values of different features can share one index.
+
+    A categorical value whose text is a reserved label, ``(all)``,
+    ``(all rows)``, ``(other)`` or ``(missing)``, would merge with the
+    level of that name, so it raises a ValueError naming the column and
+    the value.
 
     The table is indexed by (``feature``, ``level``). Its first row,
     (``(all rows)``, ``(all rows)``), is the baseline over all rows with a

@@ -11,6 +11,7 @@ from ._helpers import (
     _categorical_columns,
     _check_columns,
     _check_columns_exist,
+    _check_no_reserved_labels,
     _column_levels,
     _display_form,
     _missing_values_as_in_pandas,
@@ -201,6 +202,11 @@ def level_counts(df: pl.DataFrame, columns: list[str] | None = None, top_n: int 
     (``"1.0"``), and a date is shown as a datetime at midnight
     (``"2024-01-01 00:00:00"``), as pandas reads dates.
 
+    A categorical value whose text is a reserved label, ``(all)``,
+    ``(all rows)``, ``(other)`` or ``(missing)``, would merge with the
+    level of that name, so it raises a ValueError naming the column and
+    the value.
+
     The table is long, one row per column and level, with a plain 0..n
     index: ``column``, ``level``, ``n`` (the rows at the level) and ``pct``
     (``n`` as a percent, 0 to 100, of all rows), so each column's ``pct``
@@ -232,6 +238,7 @@ def _levels_of_column(column: pl.Series, top_n: int, n_rows: int) -> list[tuple]
     level_counts for the levels.
     """
     name = column.name
+    _check_no_reserved_labels(column)
     column = _zero_without_sign(column)
     top = _top_counts(column, top_n)
     levels = [(str(value), count) for value, count in top.iter_rows()]

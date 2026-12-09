@@ -38,7 +38,7 @@ target_rate_table(df, target, columns=None, top_n=10, n_buckets=10)
 
 Shows (in display form, starting with `feature` and `level` columns) and returns, for a binary `target` (0/1 or True/False; 1/True is the positive class), one row per level of each categorical and numeric feature (or the named `columns`; never date columns), indexed by (`feature`, `level`) under an `(all rows)` baseline: `n`, `pct_rows` (percent of rows with a known target), `n_positive` and `target_rate` (`n_positive / n`, 0 to 1).
 
-A categorical feature's levels are its `top_n` most frequent values, then `(other)`; a numeric feature's are its values if it has `n_buckets` or fewer, else `pd.qcut` equal-frequency buckets labelled like `(22.0, 28.0]`; then `(missing)`. Levels are text, and -0.0 reads as 0.0.
+A categorical feature's levels are its `top_n` most frequent values, then `(other)`; a numeric feature's are its values if it has `n_buckets` or fewer, else `pd.qcut` equal-frequency buckets labelled like `(22.0, 28.0]`; then `(missing)`. Levels are text, and -0.0 reads as 0.0. A value that is one of the [reserved labels](index.md) raises `ValueError`.
 
 Rows with a missing target are left out; any other target raises `ValueError`.
 
