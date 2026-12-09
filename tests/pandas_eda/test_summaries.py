@@ -307,6 +307,15 @@ def test_level_counts_shows_boolean_and_datetime_levels_as_text():
     ]
 
 
+def test_level_counts_keeps_values_python_takes_as_equal_in_separate_levels():
+    # Python takes 1, True and 1.0 as equal, but they are three values of x.
+    df = pd.DataFrame({"x": pd.Series([1, 1, True, "a", 1.0], dtype="object")})
+
+    table = pandas_eda.level_counts(df)
+
+    assert levels_of(table, "x") == [("1", 2, 40.0), ("1.0", 1, 20.0), ("True", 1, 20.0), ("a", 1, 20.0)]
+
+
 def test_level_counts_all_missing_column_has_one_missing_level():
     table = pandas_eda.level_counts(pd.DataFrame(LEVELS), top_n=2)
 

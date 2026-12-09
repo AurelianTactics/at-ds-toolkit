@@ -6,7 +6,7 @@ import pytest
 
 from at_ds_toolkit import modelling
 
-from data.quick_models import SLIVER, SPLITS, planted, planted_pair, splits_table, splits_worked_by_hand
+from data.quick_models import SLIVER, SPLITS, planted, planted_flag, planted_pair, splits_table, splits_worked_by_hand
 
 # --- best_single_splits ------------------------------------------------------
 
@@ -264,6 +264,13 @@ def test_quick_importance_finds_a_planted_categorical_feature_with_missing_value
     assert table.loc[0, "auc_drop"] > 0.1
 
 
+def test_quick_importance_keeps_values_python_takes_as_equal_in_separate_levels():
+    table = modelling.quick_importance(planted_flag(), "churned")
+
+    assert table.loc[0, "feature"] == "plan"
+    assert table.loc[0, "auc_drop"] > 0.1
+
+
 def test_quick_importance_uses_only_the_named_columns():
     table = modelling.quick_importance(pd.DataFrame(planted()), "churned", columns=["plan", "calls"])
 
@@ -405,6 +412,14 @@ def test_top_feature_pairs_pairs_every_feature_but_the_target_and_dates():
     assert list(table.columns) == ["feature_a", "feature_b", "auc", "auc_a", "auc_b", "auc_gain"]
     assert table["auc_gain"].is_monotonic_decreasing
     assert list(table.index) == list(range(6))
+
+
+def test_top_feature_pairs_keeps_values_python_takes_as_equal_in_separate_levels():
+    # plan alone, as three levels, predicts churned all but perfectly.
+    table = modelling.top_feature_pairs(planted_flag(), "churned", columns=["calls", "plan"])
+
+    assert list(table[["feature_a", "feature_b"]].iloc[0]) == ["calls", "plan"]
+    assert table.loc[0, "auc_b"] > 0.95
 
 
 def test_top_feature_pairs_keeps_the_top_n_pairs():

@@ -159,7 +159,8 @@ def _lightgbm_features(known: pd.DataFrame, features: list[str], n_levels: int) 
 
     A numeric feature is itself, as floats. A categorical feature is its
     n_levels most frequent levels, then (other), by the level rules of the
-    target rate tables, as a pandas category. Missing values stay missing.
+    target rate tables, as a pandas category whose categories are the
+    levels' places (0 for the first). Missing values stay missing.
     """
     numeric = _numeric_columns(known)
     columns = {}
@@ -168,8 +169,10 @@ def _lightgbm_features(known: pd.DataFrame, features: list[str], n_levels: int) 
             columns[name] = known[name].astype("float64")
         else:
             row_levels, order = _categorical_levels(known[name], n_levels)
-            levels = [level for level in order if level != MISSING]
-            columns[name] = pd.Categorical(row_levels.where(known[name].notna()), categories=levels)
+            n_kept = len([level for level in order if level != MISSING])
+            # Code -1 leaves a row missing.
+            codes = row_levels.where(known[name].notna(), -1)
+            columns[name] = pd.Categorical.from_codes(codes, categories=range(n_kept))
     return pd.DataFrame(columns, index=known.index)
 
 
@@ -353,7 +356,7 @@ def _tree_inputs(known: pd.DataFrame, features: list[str], n_levels: int) -> dic
             inputs[name] = known[[name]].astype("float64").to_numpy()
         else:
             row_levels, order = _categorical_levels(known[name], n_levels)
-            yes_no = [(row_levels == level).to_numpy(dtype="float64") for level in order]
+            yes_no = [(row_levels == place).to_numpy(dtype="float64") for place in range(len(order))]
             inputs[name] = np.column_stack(yes_no)
     return inputs
 

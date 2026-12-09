@@ -326,8 +326,8 @@ def _target_rate_by_segment(
     every_row = pd.Series(True, index=known.index)
     all_counts = _counts_at_each_level(known[target], feature_levels, every_row)
     column_groups = [_n_and_target_rate(all_counts)]
-    for level in segments:
-        counts = _counts_at_each_level(known[target], feature_levels, segment_levels == level)
+    for place in range(len(segments)):
+        counts = _counts_at_each_level(known[target], feature_levels, segment_levels == place)
         column_groups.append(_n_and_target_rate(counts))
     keys = [ALL_SEGMENTS] + [str(level) for level in segments]
     return pd.concat(column_groups, axis=1, keys=keys, names=["segment", "statistic"])
@@ -404,9 +404,9 @@ def _feature_levels(
     """Map (all rows), then each feature, to its (row_levels, order), as made by _column_levels.
 
     (all rows) is the baseline: one level, (all rows), holding every row of
-    known.
+    known, so every row is at place 0.
     """
-    feature_levels = {ALL_ROWS: (pd.Series(ALL_ROWS, index=known.index), [ALL_ROWS])}
+    feature_levels = {ALL_ROWS: (pd.Series(0, index=known.index), [ALL_ROWS])}
     for name in features:
         feature_levels[name] = _column_levels(known, name, top_n, n_buckets)
     return feature_levels

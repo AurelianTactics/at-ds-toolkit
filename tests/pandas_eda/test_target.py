@@ -259,6 +259,26 @@ def test_target_rate_table_keeps_a_value_and_its_text_twin_in_separate_levels():
     pd.testing.assert_frame_equal(table, expected)
 
 
+def test_target_rate_table_keeps_values_python_takes_as_equal_in_separate_levels():
+    # Python takes 1, True and 1.0 as equal, but they are three values of x:
+    # the number 1 (2 rows, y 1 and 0), True (y 1) and 1.0 (y 1), then "a"
+    # (y 0). Ties of 1 row go to the value whose text sorts first.
+    df = pd.DataFrame({"x": pd.Series([1, 1, True, "a", 1.0], dtype="object"), "y": [1, 0, 1, 0, 1]})
+
+    table = pandas_eda.target_rate_table(df, "y")
+
+    expected = rate_table(
+        [
+            ("(all rows)", "(all rows)", 5, 100.0, 3, 0.6),
+            ("x", "1", 2, 40.0, 1, 0.5),
+            ("x", "1.0", 1, 20.0, 1, 1.0),
+            ("x", "True", 1, 20.0, 1, 1.0),
+            ("x", "a", 1, 20.0, 0, 0.0),
+        ]
+    )
+    pd.testing.assert_frame_equal(table, expected)
+
+
 def test_target_rate_table_with_a_true_false_target():
     table = pandas_eda.target_rate_table(pd.DataFrame(GAMES), "won")
 

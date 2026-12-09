@@ -1,6 +1,7 @@
 """Helpers shared by several pandas_eda topic modules."""
 
 import math
+from collections import Counter
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -101,9 +102,18 @@ def _top_counts(column: pd.Series, top_n: int) -> pd.Series:
     Returns the counts indexed by the values, most frequent first. Equal
     counts go to the value whose text sorts first, whatever the declared
     order of a category column's categories. Categories that never occur
-    are left out.
+    are left out. In an object column, a value of one type is counted apart
+    from an equal value of another, so 1, True and 1.0 are three values.
     """
-    counts = column.dropna().value_counts()
+    values = column.dropna()
+    if values.dtype == object:
+        # Python takes 1, True and 1.0 as equal, so value_counts would count
+        # them as one value: count each value together with its type instead.
+        typed = Counter((type(value), value) for value in values)
+        index = pd.Index([value for _, value in typed], dtype=object)
+        counts = pd.Series(list(typed.values()), index=index, dtype="int64")
+    else:
+        counts = values.value_counts()
     counts = counts[counts > 0]
     # Sort by the values written as text, then (stable) by count, most first.
     counts = counts.sort_index(key=lambda values: values.astype(str))
@@ -177,8 +187,11 @@ def _column_levels(df: pd.DataFrame, name: str, top_n: int, n_buckets: int) -> t
     _numeric_levels, with at most n_buckets buckets; any other column's from
     _categorical_levels, with its top_n most frequent values. A numeric
     level is text; a categorical top level is the value itself, which the
-    tables write as text. Returns a Series of levels with df's index, and
-    the list of levels.
+    tables write as text. Returns a Series with df's index that holds each
+    row's level as its place in the list of levels (0 for the first), and
+    the list of levels. Places, not the levels themselves, tell the rows
+    apart, since two levels can be equal in Python (1 and True) or share
+    their text (1 and "1").
     """
     if name in _numeric_columns(df):
         return _numeric_levels(df[name], n_buckets)
@@ -186,26 +199,33 @@ def _column_levels(df: pd.DataFrame, name: str, top_n: int, n_buckets: int) -> t
 
 
 def _categorical_levels(column: pd.Series, top_n: int) -> tuple[pd.Series, list]:
-    """Each row's level of a categorical column, and its levels in order.
+    """Each row's level of a categorical column, as its place in the levels, and its levels in order.
 
     The levels are the top_n most frequent values, most frequent first
     (ties go to the value that sorts first as text), then (other) for all
     the other values and (missing), each only if any rows have it. A top
     level is the value itself, not its text, so in an object column the
     number 1 and the text "1" are two levels, though both print as 1. A
-    value whose text is one of RESERVED_LABELS raises a ValueError naming
-    the column and the value.
+    row matches a top level of the same type only, so 1, True and 1.0 are
+    three levels too, though Python takes them as equal. A value whose text
+    is one of RESERVED_LABELS raises a ValueError naming the column and the
+    value.
     """
     _check_no_reserved_labels(column)
     top = list(_top_counts(column, top_n).index)
-    values = column.astype(object)
-    row_levels = values.where(values.isin(top), OTHER).where(column.notna(), MISSING)
-    order = top + [level for level in [OTHER, MISSING] if (row_levels == level).any()]
-    return row_levels, order
+    place_of = {(type(value), value): place for place, value in enumerate(top)}
+    # A value that is not a top value gets the place after the top values, (other)'s.
+    places = column.astype(object).map(lambda value: place_of.get((type(value), value), len(top)))
+    is_present = column.notna()
+    order = top + ([OTHER] if (places[is_present] == len(top)).any() else [])
+    if not is_present.all():
+        places = places.where(is_present, len(order))
+        order.append(MISSING)
+    return places.astype("int64"), order
 
 
 def _numeric_levels(column: pd.Series, n_buckets: int) -> tuple[pd.Series, list[str]]:
-    """Each row's level of a numeric column, and its levels in order.
+    """Each row's level of a numeric column, as its place in the levels, and its levels in order.
 
     With n_buckets or fewer distinct values, each value is a level;
     otherwise the levels are pd.qcut's equal-frequency buckets
@@ -217,16 +237,17 @@ def _numeric_levels(column: pd.Series, n_buckets: int) -> tuple[pd.Series, list[
     column = _zero_without_sign(column)
     values = column.dropna()
     if values.nunique() <= n_buckets:
-        order = [str(value) for value in sorted(values.unique())]
-        row_levels = column.astype(object).map(str)
+        distinct = sorted(values.unique())
+        order = [str(value) for value in distinct]
+        places = column.map({value: place for place, value in enumerate(distinct)})
     else:
         buckets = pd.qcut(column, q=n_buckets, duplicates="drop")
         order = [str(bucket) for bucket in buckets.cat.categories]
-        row_levels = buckets.astype(object).map(str)
-    row_levels = row_levels.where(column.notna(), MISSING)
+        places = pd.Series(buckets.cat.codes, index=column.index)
     if column.isna().any():
+        places = places.where(column.notna(), len(order))
         order.append(MISSING)
-    return row_levels, order
+    return places.astype("int64"), order
 
 
 def _zero_without_sign(column: pd.Series) -> pd.Series:
@@ -245,11 +266,12 @@ def _pair_counts(row_levels: pd.Series, column_levels: pd.Series, row_order: lis
     """Count the rows at each pair of levels: one row per level of row_order, one column per level of column_order.
 
     row_levels and column_levels hold each row's level of the two columns,
-    with the same index. The rows and columns are labelled with the levels
-    written as text. A pair of levels with no rows gets 0.
+    as its place in row_order and column_order (as _column_levels makes
+    them), with the same index. The rows and columns are labelled with the
+    levels written as text. A pair of levels with no rows gets 0.
     """
     counts = row_levels.groupby([row_levels, column_levels], sort=False).size().unstack(fill_value=0)
-    counts = counts.reindex(index=row_order, columns=column_order, fill_value=0)
+    counts = counts.reindex(index=range(len(row_order)), columns=range(len(column_order)), fill_value=0)
     counts.index = pd.Index([str(level) for level in row_order], name=counts.index.name)
     counts.columns = pd.Index([str(level) for level in column_order])
     return counts.astype("int64")
@@ -385,12 +407,13 @@ def _numeric_features(df: pd.DataFrame, target: str, columns: list[str] | None) 
 def _level_counts(target: pd.Series, row_levels: pd.Series, order: list) -> pd.DataFrame:
     """Count the rows (n) and positive-class rows (n_positive) at each level.
 
-    target holds 0/1 integers and row_levels each row's level, with the same
-    index. Returns one row per level of order, in that order, indexed by
-    the level written as text; a level with no rows gets 0.
+    target holds 0/1 integers and row_levels each row's level, as its place
+    in order (as _column_levels makes them), with the same index. Returns
+    one row per level of order, in that order, indexed by the level written
+    as text; a level with no rows gets 0.
     """
     counts = target.groupby(row_levels, sort=False).agg(["size", "sum"])
-    counts = counts.reindex(order, fill_value=0).astype("int64")
+    counts = counts.reindex(range(len(order)), fill_value=0).astype("int64")
     counts.columns = ["n", "n_positive"]
     counts.index = pd.Index([str(level) for level in order], name=counts.index.name)
     return counts

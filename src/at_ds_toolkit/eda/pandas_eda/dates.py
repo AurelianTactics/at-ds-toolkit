@@ -73,7 +73,7 @@ def plot_counts_over_time(
     if n_missing > 0:
         print(f"{n_missing:,} of {len(df):,} rows have a missing {column} and are left out.")
     if segment is None:
-        groups, order = pd.Series("n", index=dated.index), ["n"]
+        groups, order = pd.Series(0, index=dated.index), ["n"]
     else:
         groups, order = _column_levels(dated, segment, n_segments, n_segments)
     if len(dated) == 0:
@@ -202,14 +202,15 @@ def _check_date_column(df: pd.DataFrame, column: str) -> None:
 def _counts_per_period(dates: pd.Series, period_code: str, groups: pd.Series, order: list) -> pd.DataFrame:
     """Count the rows of each group in each period of dates.
 
-    dates holds no missing values; groups holds each row's group, with the
-    same index, and order lists the groups. Returns one row per period from
-    the first to the last, indexed by its first day (``period``), and one
-    column per group of order; a period or group with no rows gets 0.
+    dates holds no missing values; groups holds each row's group, as its
+    place in order (as _column_levels makes them), with the same index, and
+    order lists the groups. Returns one row per period from the first to
+    the last, indexed by its first day (``period``), and one column per
+    group of order; a period or group with no rows gets 0.
     """
     periods = dates.dt.to_period(period_code)
     all_periods = pd.period_range(periods.min(), periods.max(), freq=period_code)
-    table = pd.crosstab(periods, groups).reindex(index=all_periods, columns=order, fill_value=0)
+    table = pd.crosstab(periods, groups).reindex(index=all_periods, columns=range(len(order)), fill_value=0)
     table.index = pd.DatetimeIndex(all_periods.start_time, freq=None, name="period")
     table.columns = pd.Index(order)
     return table.astype("int64")
