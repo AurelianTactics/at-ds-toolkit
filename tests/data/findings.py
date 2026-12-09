@@ -207,6 +207,44 @@ def constant_dates_found():
     )
 
 
+# --- float values rounded to 3 decimals ---------------------------------------
+
+# A hundred rows of float columns, held as float64, float32 or float16. A
+# float32 or float16 holds a number near the one written, such as
+# 0.12347412109375 for 0.123456 in float16, and each rounds to the same 3
+# decimals.
+# - "score": 0.123456 in every row: constant, written 0.123.
+# - "share": 0.333333 in 99 rows, 1.666666 in 1: near constant, written 0.333.
+FLOAT_VALUES = {
+    "score": [0.123456] * 100,
+    "share": [0.333333] * 99 + [1.666666],
+}
+
+
+def float32_values(library):
+    """FLOAT_VALUES as float32 columns, for library ("pandas" or "polars")."""
+    if library == "pandas":
+        return pd.DataFrame(FLOAT_VALUES).astype("float32")
+    return pl.DataFrame(FLOAT_VALUES).cast(pl.Float32)
+
+
+def float16_values(library):
+    """FLOAT_VALUES as float16 columns, for library ("pandas" or "polars")."""
+    if library == "pandas":
+        return pd.DataFrame(FLOAT_VALUES).astype("float16")
+    return pl.DataFrame(FLOAT_VALUES).cast(pl.Float16)
+
+
+def float_values_found():
+    """The findings of FLOAT_VALUES, worked by hand above, at any float precision."""
+    return findings_table(
+        [
+            ("score", "constant", "only value 0.123, in 100 of 100 rows (100.0%)"),
+            ("share", "near constant", "most frequent value 0.333, in 99 of 100 rows (99.0%)"),
+        ]
+    )
+
+
 # --- mostly missing ----------------------------------------------------------
 
 # Ten rows.
