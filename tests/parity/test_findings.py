@@ -26,6 +26,7 @@ from data.findings import (
     SIMILAR_LEVELS,
     STRONG_CORRELATION,
     constant_dates,
+    duplicate_dates,
     planted_sentinels,
 )
 from data.overview import empty
@@ -77,6 +78,8 @@ def test_with_pandas_lines_rewrites_the_polars_line():
         pytest.param(SIMILAR_LEVELS, {}, id="similar_levels"),
         # an integer and a float, strings, booleans and dates
         pytest.param(DUPLICATE_COLUMNS, {}, id="duplicate_columns"),
+        # pandas datetimes, polars a Date column and two Datetime columns, one at another time of day
+        pytest.param(duplicate_dates, {}, id="duplicate_dates"),
         pytest.param(STRONG_CORRELATION, {}, id="strong_correlation"),
         pytest.param(STRONG_CORRELATION, {"min_correlation": 0.85}, id="strong_correlation, min_correlation"),
         pytest.param(MISSING_TOGETHER, {}, id="missing_together"),
