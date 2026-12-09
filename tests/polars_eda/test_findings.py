@@ -25,6 +25,8 @@ from data.findings import (
     constant_dates_found,
     constant_found,
     duplicate_columns_found,
+    duplicate_dates,
+    duplicate_dates_found,
     far_levels_found,
     few_distinct_found,
     findings_table,
@@ -237,6 +239,12 @@ def test_findings_names_a_column_with_the_same_values_and_missing_rows_as_an_ear
     table = polars_eda.findings(pl.DataFrame(DUPLICATE_COLUMNS))
 
     pd.testing.assert_frame_equal(table, duplicate_columns_found())
+
+
+def test_findings_names_a_datetime_column_with_the_same_days_as_an_earlier_date_column():
+    table = polars_eda.findings(duplicate_dates("polars"))
+
+    pd.testing.assert_frame_equal(table, duplicate_dates_found())
 
 
 # --- strong correlation ------------------------------------------------------
