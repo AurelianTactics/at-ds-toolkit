@@ -372,7 +372,7 @@ def _duplicate_columns(df: pl.DataFrame) -> list[tuple]:
     the same values in the others; the first such column is named. Values
     are compared as Python compares them, so an integer 1 matches a float
     1.0. A Date column is compared as a Datetime at midnight, as pandas
-    stores it, so it matches a Datetime column of the same days. A column
+    stores it, so it matches a column of dtype ``pl.Datetime`` of the same days. A column
     with every value missing is left out. df's NaNs must already be null.
     """
     kinds = {name: "numeric" for name in _numeric_columns(df)}
