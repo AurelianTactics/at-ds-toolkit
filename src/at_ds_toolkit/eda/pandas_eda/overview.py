@@ -1,9 +1,8 @@
 """Overview of a pandas DataFrame: its size, column types, duplicate rows, duplicate keys and column kinds, the settings filled from the guessed kinds, a downcast copy, and the data the quick models run on."""
 
 import pandas as pd
-from IPython.display import display
 
-from ._helpers import _check_columns_exist, _display_form
+from ._helpers import _check_columns_exist, _display_form, _show_whole
 
 # The smallest and largest values a 32-bit integer holds.
 INT32_MIN = -(2**31)
@@ -15,12 +14,16 @@ def overview(df: pd.DataFrame) -> None:
 
     Shows pandas' own ``info()`` output (rows, columns, each column's dtype
     and non-missing count, memory use), then one line with the number of
-    duplicate rows. A duplicate row matches an earlier row in every column,
-    so three identical rows count as two duplicates.
+    duplicate rows. Every column is listed with its dtype and non-missing
+    count, whatever the number of columns and rows: pandas' own limits,
+    ``display.max_info_columns`` and ``display.max_info_rows``, would drop
+    the lines above 100 columns and the counts above 1,690,785 rows. A
+    duplicate row matches an earlier row in every column, so three
+    identical rows count as two duplicates.
 
     Returns nothing.
     """
-    df.info(memory_usage="deep")
+    df.info(verbose=True, show_counts=True, memory_usage="deep")
     print(f"Duplicate rows: {df.duplicated().sum()}")
 
 
@@ -42,7 +45,7 @@ def duplicate_keys(df: pd.DataFrame, columns: list[str], top_n: int = 10) -> pd.
     At most ``top_n`` rows; the printed counts cover every duplicate key.
     With no duplicate keys the table is empty but has its columns.
 
-    Displays the table (no index column is added) and returns it.
+    Displays the table whole (no index column is added) and returns it.
     """
     _check_columns_exist(df, columns)
     columns = list(dict.fromkeys(columns))
@@ -59,7 +62,7 @@ def duplicate_keys(df: pd.DataFrame, columns: list[str], top_n: int = 10) -> pd.
     )
     if n_left_out > 0:
         print(f"Rows left out for a missing key value: {n_left_out}")
-    display(_display_form(table))
+    _show_whole(_display_form(table))
     return table
 
 
@@ -84,12 +87,12 @@ def guess_column_kinds(df: pd.DataFrame, min_words: int = 8, min_distinct_pct: f
     The table is indexed by column name, in column order: ``kind`` and
     ``reason``, a short fixed phrase with the number behind the guess.
 
-    Displays the table (in display form, starting with a ``column`` column)
+    Displays the table whole (in display form, starting with a ``column`` column)
     and returns it.
     """
     rows = [_guess_kind(df[name], len(df), min_words, min_distinct_pct) for name in df.columns]
     table = pd.DataFrame(rows, index=df.columns, columns=["kind", "reason"])
-    display(_display_form(table))
+    _show_whole(_display_form(table))
     return table
 
 

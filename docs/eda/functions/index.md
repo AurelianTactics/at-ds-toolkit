@@ -10,6 +10,8 @@ The polars versions return their summaries as pandas DataFrames; the two excepti
 
 **Display form.** Snowflake's table widget does not show a DataFrame's index. So a function below that shows its table "in display form" shows it with its index turned into plain columns, first (an index of column names becomes a `column` column, a named index keeps its names, such as `feature` and `level`; a plain 0..n index is left alone), with two-level column headers flattened to `segment | statistic` (such as `female | n`), and with every float rounded to 3 decimals. The table it returns is unchanged: it keeps its index and full precision.
 
+**Shown whole.** A function below that shows a table shows it whole: every row and every column, whatever pandas' display limits (`display.max_rows`, `display.max_columns`) are set to. The limits are lifted for that table only, and are as they were after the call. The limits still apply to the frames you display yourself.
+
 **Reserved labels.** The toolkit names some levels and column groups itself: `(all)`, `(all rows)`, `(other)`, `(missing)` and `(rows)`. A real value with the same text would merge with them, so every function that turns a column into levels or segments (such as `level_counts`, `cross_table`, `top_associations`, the target tables and the quick models) raises a `ValueError` naming the column and the value when a categorical column holds one of these texts. Rename the value first. `findings` does not raise: it reports each such value as a `reserved label` finding and leaves the column out of its data checks on the target.
 
 Each topic module has one page, with one entry per function: its signature, then what it shows and returns.
