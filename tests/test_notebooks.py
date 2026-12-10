@@ -6,9 +6,11 @@ for their library's package, or ``modelling.<name>(...)`` for the modelling
 package. Calls inside comments or strings do not count.
 
 Each notebook's settings cell leaves ``text_columns``, ``key_columns`` and
-``date_column`` as None, so the guess of ``guess_column_kinds`` is used: one
+``date_columns`` as None, so the guess of ``guess_column_kinds`` is used: one
 cell fills them with ``settings_from_guess``, which takes ``kinds``, the table
-of the guess. The polars notebooks set ``max_rows`` once and pass it to every
+of the guess. The Dates section draws ``plot_counts_over_time``, and
+``plot_target_rate_over_time`` when there is a target, once per date column,
+in a loop over ``date_columns`` that draws nothing when there are none. The polars notebooks set ``max_rows`` once and pass it to every
 function that samples. ``screen_pii`` and ``guess_column_kinds`` run on
 ``data_df``, the whole screened dataset. Then one cell makes ``text_df``, the
 text columns, makes ``data_df`` the dataset without them, and downcasts it,
@@ -215,9 +217,10 @@ def test_each_modelling_call_runs_on_model_df(notebook_name):
 def test_settings_cell_leaves_the_guessed_settings_as_none(notebook_name):
     values = settings(NOTEBOOKS_DIR / notebook_name)
 
-    for name in ["text_columns", "key_columns", "date_column"]:
+    for name in ["text_columns", "key_columns", "date_columns"]:
         assert name in values, f"the settings cell does not set {name}"
         assert ast.literal_eval(values[name]) is None, f"{name} is not None"
+    assert "date_column" not in values, "the settings cell still sets date_column"
 
 
 @pytest.mark.parametrize("notebook_name", POLARS_NOTEBOOKS)
@@ -375,8 +378,24 @@ def test_settings_are_filled_from_the_guess_by_one_call(notebook_name):
     [cell] = [tree for tree in trees if "settings_from_guess" in ast.unparse(tree)]
 
     assert [ast.unparse(statement) for statement in cell.body] == [
-        "text_columns, keys, date_column = eda.settings_from_guess(kinds, text_columns, key_columns, date_column)"
+        "text_columns, keys, date_columns = eda.settings_from_guess(kinds, text_columns, key_columns, date_columns)"
     ]
+
+
+@pytest.mark.parametrize("notebook_name", [name for name, _ in NOTEBOOKS])
+def test_dates_section_draws_both_date_plots_once_per_date_column(notebook_name):
+    cells = [
+        [ast.unparse(statement) for statement in tree.body] for tree in code_cell_trees(NOTEBOOKS_DIR / notebook_name)
+    ]
+    counts = "for date_column in date_columns:\n    _ = eda.plot_counts_over_time(data_df, date_column, period='month')"
+    rates = "for date_column in date_columns:\n    _ = eda.plot_target_rate_over_time(data_df, target, date_column, period='month')"
+    if notebook_name in ["pandas_blank.ipynb", "polars_blank.ipynb"]:
+        # A blank notebook may have no target; the demo's target is set.
+        rates = "if target is not None:\n" + "\n".join("    " + line for line in rates.splitlines())
+
+    # A loop over an empty list draws nothing, so the cells skip themselves when there are no date columns.
+    assert [counts] in cells
+    assert [rates] in cells
 
 
 @pytest.mark.parametrize("notebook_name", [name for name, _ in NOTEBOOKS])
@@ -392,7 +411,7 @@ def test_model_df_is_made_by_one_call_that_passes_the_pii_setting(notebook_name)
     trees = code_cell_trees(NOTEBOOKS_DIR / notebook_name)
     [cell] = [tree for tree in trees if "model_df" in assignments(tree)]
     made = [ast.unparse(node) for node in ast.walk(cell) if isinstance(node, ast.Assign)]
-    arguments = "data_df, kinds, keys, date_column, pii_columns, drop_pii=drop_pii_from_models"
+    arguments = "data_df, kinds, keys, date_columns, pii_columns, drop_pii=drop_pii_from_models"
     if notebook_name in POLARS_NOTEBOOKS:
         arguments += ", max_rows=max_rows"
     expected = f"model_df = eda.quick_models_data({arguments})"

@@ -313,7 +313,7 @@ def test_quick_models_data_leaves_df_unchanged():
     before = df.clone()
 
     polars_eda.quick_models_data(
-        df, kinds_table(MODELS_DATA_KINDS), [["customer"]], "joined", ["email"], drop_pii=True, max_rows=4
+        df, kinds_table(MODELS_DATA_KINDS), [["customer"]], ["joined"], ["email"], drop_pii=True, max_rows=4
     )
 
     assert df.equals(before)
@@ -321,7 +321,7 @@ def test_quick_models_data_leaves_df_unchanged():
 
 def test_quick_models_data_with_max_rows_under_the_rows_returns_a_pandas_sample_and_says_so(capsys):
     result = polars_eda.quick_models_data(
-        models_data("polars"), kinds_table(MODELS_DATA_KINDS), [["customer"]], "joined", ["email"], max_rows=4
+        models_data("polars"), kinds_table(MODELS_DATA_KINDS), [["customer"]], ["joined"], ["email"], max_rows=4
     )
 
     assert isinstance(result, pd.DataFrame)
@@ -335,7 +335,7 @@ def test_quick_models_data_with_max_rows_under_the_rows_returns_a_pandas_sample_
 
 
 def test_quick_models_data_takes_the_same_sample_on_every_run():
-    arguments = (models_data("polars"), kinds_table(MODELS_DATA_KINDS), [["customer"]], "joined", ["email"])
+    arguments = (models_data("polars"), kinds_table(MODELS_DATA_KINDS), [["customer"]], ["joined"], ["email"])
 
     first = polars_eda.quick_models_data(*arguments, max_rows=3)
     second = polars_eda.quick_models_data(*arguments, max_rows=3)
@@ -351,7 +351,7 @@ def test_quick_models_data_on_no_rows_and_on_one_row_keeps_every_row(n_rows, max
         models_data("polars").head(n_rows),
         kinds_table(MODELS_DATA_KINDS),
         [["customer"]],
-        "joined",
+        ["joined"],
         ["email"],
         max_rows=max_rows,
     )

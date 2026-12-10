@@ -115,13 +115,13 @@ def churn_model_pd(churn_pd, churn_no_text_pd):
 
     That is data_df (PII masked, the text column dropped), downcast, then
     passed to quick_models_data with the kinds guessed on the screened data
-    and the keys and date column that settings_from_guess fills from them,
+    and the keys and date columns that settings_from_guess fills from them,
     keeping the masked PII columns, as the demo notebooks do.
     """
     kinds = pandas_eda.guess_column_kinds(pandas_eda.screen_pii(churn_pd, CHURN_PII_COLUMNS))
-    _, keys, date_column = pandas_eda.settings_from_guess(kinds)
+    _, keys, date_columns = pandas_eda.settings_from_guess(kinds)
     data_df = pandas_eda.downcast(churn_no_text_pd)
-    return pandas_eda.quick_models_data(data_df, kinds, keys, date_column, CHURN_PII_COLUMNS)
+    return pandas_eda.quick_models_data(data_df, kinds, keys, date_columns, CHURN_PII_COLUMNS)
 
 
 @pytest.fixture

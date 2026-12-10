@@ -127,9 +127,9 @@ def settings_from_guess(
     kinds: pd.DataFrame,
     text_columns: list[str] | None = None,
     key_columns: list[str] | None = None,
-    date_column: str | None = None,
-) -> tuple[list[str], list[list[str]], str | None]:
-    """Return the text columns, the keys and the date column to use, each from the guess unless named.
+    date_columns: list[str] | None = None,
+) -> tuple[list[str], list[list[str]], list[str]]:
+    """Return the text columns, the keys and the date columns to use, each from the guess unless named.
 
     kinds is the table of guess_column_kinds, a pandas DataFrame in this
     package too, so this function is the same plain pandas as the pandas
@@ -140,16 +140,16 @@ def settings_from_guess(
       even an empty one, is returned as given.
     - key_columns: None gives each column whose kind is key as a key on its
       own; a list gives one key of those columns; an empty list gives no keys.
-    - date_column: None gives the first column whose kind is date, or None
-      when there is none; a name is returned as given.
+    - date_columns: None gives every column whose kind is date, in column
+      order; a list, even an empty one, is returned as given, so an empty
+      list means no date columns.
 
     Prints one line per setting: what is used, and whether it was guessed or
-    named. When more than one date column is guessed, prints the others on
-    a fourth line. Makes no guess of its own, checks no column against the
-    data, and shows no table.
+    named. Makes no guess of its own, checks no column against the data,
+    and shows no table.
 
     Returns the text columns (a list), the keys (a list of keys, each a list
-    of columns) and the date column (a name, or None), in that order.
+    of columns) and the date columns (a list), in that order.
     """
     if text_columns is None:
         text_columns = kinds.index[kinds["kind"] == "text"].tolist()
@@ -165,16 +165,13 @@ def settings_from_guess(
         keys = [key_columns] if key_columns else []  # the named columns as one key; an empty list, no key
         print(f"Key columns: {key_columns} (named, one key)")
 
-    if date_column is None:
+    if date_columns is None:
         date_columns = kinds.index[kinds["kind"] == "date"].tolist()
-        date_column = date_columns[0] if date_columns else None
-        print(f"Date column: {date_column} (guessed)")
-        if len(date_columns) > 1:
-            print(f"Other date columns: {date_columns[1:]}")
+        print(f"Date columns: {date_columns} (guessed)")
     else:
-        print(f"Date column: {date_column} (named)")
+        print(f"Date columns: {date_columns} (named)")
 
-    return text_columns, keys, date_column
+    return text_columns, keys, date_columns
 
 
 def _guess_kind(column: pl.Series, n_rows: int, min_words: int, min_distinct_pct: float) -> tuple[str, str]:
@@ -248,19 +245,18 @@ def quick_models_data(
     df: pl.DataFrame,
     kinds: pd.DataFrame,
     keys: list[list[str]],
-    date_column: str | None,
+    date_columns: list[str],
     pii_columns: list[str],
     drop_pii: bool = False,
     max_rows: int = 100_000,
 ) -> pd.DataFrame:
     """Return the data the quick models run on, as a pandas DataFrame: df without its keys and date columns.
 
-    kinds is the table of guess_column_kinds; keys and date_column are as
+    kinds is the table of guess_column_kinds; keys and date_columns are as
     settings_from_guess returns them. Left out:
 
     - every column of every key;
-    - every column whose kind is date, and date_column when it is not one
-      of them;
+    - every column whose kind is date, and every column of date_columns;
     - the PII columns, only when drop_pii is True. By default they are
       kept, masked as the rest of the notebook shows them.
 
@@ -278,8 +274,7 @@ def quick_models_data(
     """
     left_out = [name for key in keys for name in key]
     left_out += kinds.index[kinds["kind"] == "date"].tolist()
-    if date_column is not None:
-        left_out.append(date_column)
+    left_out += date_columns
     if drop_pii:
         left_out += pii_columns
     kept = [name for name in df.columns if name not in left_out]
