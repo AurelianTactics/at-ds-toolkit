@@ -60,6 +60,24 @@ The polars version uses all rows and returns a pandas DataFrame.
 
 How to read it: [`plot_target_rate_over_time` in the reading guide](../guide/dates.md#plot_target_rate_over_time).
 
+## `calendar_counts`
+
+```python
+calendar_counts(df, columns=None)
+```
+
+Shows (whole, in display form: rounded, with no index column added) and returns, for every date column (a date or datetime dtype, with or without times of day), or the named `columns` in the order given, its rows by the two calendar parts, day of the week and month of the year, and by year. The `part` column holds them in this order: `day of week` (`Monday` to `Sunday`), `month` (`January` to `December`) and `year` (every year from the first to the last, as text such as `"2024"`). Every level is listed, with an `n` of 0 where it has no rows.
+
+One long table with a plain 0..n index: `column`, `part`, `level`, `n` and `pct` (percent of the column's rows that have a date, so each part of each column adds up to 100).
+
+Rows with a missing date are left out, and their count is printed for each column that has any, worded as the date plots word it. A column with no dates at all has no rows in the table, and a printed line says so. With no date columns the table is empty.
+
+A named column that is not in the frame, or is not a date column (a column of text is never parsed), raises `ValueError` naming it.
+
+The polars version counts all rows and returns a pandas DataFrame.
+
+How to read it: [`calendar_counts` in the reading guide](../guide/dates.md#calendar_counts).
+
 ## `days_between`
 
 ```python

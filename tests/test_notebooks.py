@@ -10,9 +10,10 @@ Each notebook's settings cell leaves ``text_columns``, ``key_columns`` and
 cell fills them with ``settings_from_guess``, which takes ``kinds``, the table
 of the guess. The Dates section draws ``plot_counts_over_time``, and
 ``plot_target_rate_over_time`` when there is a target, once per date column,
-in a loop over ``date_columns`` that draws nothing when there are none. The
-settings cell sets ``date_pairs``, never guessed: an empty list in the blank
-notebooks, ``signup_date`` and ``last_updated`` in the demos; the Dates
+in a loop over ``date_columns`` that draws nothing when there are none, then
+``calendar_counts`` once, on ``date_columns``, in a cell skipped when there are
+none. The settings cell sets ``date_pairs``, never guessed: an empty list in the
+blank notebooks, ``signup_date`` and ``last_updated`` in the demos; the Dates
 section ends with ``days_between`` once per pair, in a loop that does nothing
 when there are none. The polars notebooks set ``max_rows`` once and pass it to every
 function that samples. ``screen_pii`` and ``guess_column_kinds`` run on
@@ -422,11 +423,13 @@ def test_dates_section_ends_with_days_between_once_per_date_pair(notebook_name):
         [ast.unparse(statement) for statement in tree.body] for tree in code_cell_trees(NOTEBOOKS_DIR / notebook_name)
     ]
     days = "for first, second in date_pairs:\n    _ = eda.days_between(data_df, first, second)"
+    calendar = "if date_columns:\n    _ = eda.calendar_counts(data_df, columns=date_columns)"
     [rates] = [index for index, cell in enumerate(cells) if "plot_target_rate_over_time" in "".join(cell)]
 
     # A loop over an empty list does nothing, so the cell skips itself when date_pairs is empty.
     assert [days] in cells
     assert cells.index([days]) > rates
+    assert cells.index([days]) > cells.index([calendar])
 
 
 @pytest.mark.parametrize("notebook_name", [name for name, _ in NOTEBOOKS])
@@ -441,6 +444,23 @@ def test_overview_summarises_the_date_columns_after_the_frames_cell_and_before_t
     # The cell skips itself when there are no date columns.
     assert summary in cells
     assert frames < cells.index(summary) < findings
+
+
+@pytest.mark.parametrize("notebook_name", [name for name, _ in NOTEBOOKS])
+def test_dates_section_counts_the_date_columns_by_calendar_part_once_after_the_date_plots(notebook_name):
+    notebook_path = NOTEBOOKS_DIR / notebook_name
+    cells = [[ast.unparse(statement) for statement in tree.body] for tree in code_cell_trees(notebook_path)]
+    calendar = "if date_columns:\n    _ = eda.calendar_counts(data_df, columns=date_columns)"
+    plots = [
+        index
+        for index, tree in enumerate(code_cell_trees(notebook_path))
+        if "plot_counts_over_time" in ast.unparse(tree) or "plot_target_rate_over_time" in ast.unparse(tree)
+    ]
+    calls = [call for call in eda_calls(notebook_path) if call.func.attr == "calendar_counts"]
+
+    assert [calendar] in cells
+    assert len(calls) == 1
+    assert cells.index([calendar]) > max(plots)
 
 
 @pytest.mark.parametrize("notebook_name", [name for name, _ in NOTEBOOKS])

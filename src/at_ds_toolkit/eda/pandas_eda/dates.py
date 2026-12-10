@@ -1,4 +1,4 @@
-"""The date columns of a pandas DataFrame: their summary, counts and target rates over time, and days between two."""
+"""The date columns of a pandas DataFrame: summary, counts and target rates over time, calendar counts, days between."""
 
 import math
 
@@ -20,6 +20,13 @@ from ._helpers import (
     _show_and_close,
     _show_whole,
 )
+
+# The levels of calendar_counts' day of week and month parts, in order.
+DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+MONTHS = [
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December",
+]  # fmt: skip
 
 # The pandas code of each period. "W" is pandas' week ending on Sunday, so
 # each week starts on a Monday.
@@ -280,6 +287,88 @@ def plot_target_rate_over_time(df: pd.DataFrame, target: str, column: str, perio
     baseline = known[target].mean()
     _draw_target_rate_over_time(table, baseline, f"{target} rate by {period} of {column}", period)
     return table
+
+
+def calendar_counts(df: pd.DataFrame, columns: list[str] | None = None) -> pd.DataFrame:
+    """Display and return the rows of each date column by day of the week, by month of the year and by year.
+
+    Shows weekday patterns, seasons and how the data is spread over the
+    years. Every date column (a pandas datetime64 dtype, with or without
+    times of day), in column order, or only the named ``columns``, in the
+    order given. A named column that is not in df, or is not a date column,
+    raises a ValueError naming it; a column of text that looks like dates is
+    never guessed at.
+
+    The table is long, with a plain 0..n index: ``column``, ``part``,
+    ``level``, ``n`` (the rows at the level) and ``pct`` (``n`` as a
+    percent, 0 to 100, of the column's rows that have a date). Each
+    column's parts come in this order, every level listed, with an ``n`` of
+    0 where it has no rows:
+
+    - ``day of week``: ``Monday`` to ``Sunday``
+    - ``month``: ``January`` to ``December``
+    - ``year``: every year from the first date's to the last date's, as text
+      (``"2024"``)
+
+    So each part of each column has a ``pct`` that adds up to 100.
+
+    Rows with a missing date are left out; for each column that has any, a
+    line such as ``1 of 5 rows have a missing visited and are left out.``
+    is printed. A column with no dates at all has no rows in the table,
+    and a line such as ``renewed has no dates, so it has no rows in the
+    table.`` is printed. With no date columns, the table is empty but has
+    those columns.
+
+    Displays the table whole, rounded to 3 decimals (no index column is
+    added); returns it at full precision.
+    """
+    rows = []
+    for name in _date_columns_to_use(df, columns):
+        rows += _calendar_rows(df[name])
+    table = pd.DataFrame(rows, columns=["column", "part", "level", "n", "pct"])
+    table = table.astype({"column": "object", "part": "object", "level": "object", "n": "int64", "pct": "float64"})
+    _show_whole(_display_form(table))
+    return table
+
+
+def _calendar_rows(column: pd.Series) -> list[tuple]:
+    """One date column's (column, part, level, n, pct) rows of the calendar_counts table, in part and level order.
+
+    The rows are named by column.name. Prints how many rows have a missing
+    date, when there are any, and says so when the column has no dates at
+    all, which gives no rows. See calendar_counts for the parts and levels.
+    """
+    name = column.name
+    dates = column.dropna()
+    n_missing = len(column) - len(dates)
+    if n_missing > 0:
+        print(f"{n_missing:,} of {len(column):,} rows have a missing {name} and are left out.")
+    if len(dates) == 0:
+        print(f"{name} has no dates, so it has no rows in the table.")
+        return []
+    years = list(range(int(dates.dt.year.min()), int(dates.dt.year.max()) + 1))
+    return [
+        # pandas numbers the days of the week from Monday, 0, to Sunday, 6.
+        *_part_rows(name, "day of week", dates.dt.dayofweek, list(range(7)), DAYS),
+        *_part_rows(name, "month", dates.dt.month, list(range(1, 13)), MONTHS),
+        *_part_rows(name, "year", dates.dt.year, years, [str(year) for year in years]),
+    ]
+
+
+def _part_rows(name: str, part: str, values: pd.Series, codes: list[int], levels: list[str]) -> list[tuple]:
+    """The (column, part, level, n, pct) rows of one calendar part of one date column.
+
+    values holds the part of each date, as a number (such as 1 for
+    January); codes lists the numbers of every level, in order, and levels
+    their names. A level with no rows gets an n of 0. pct is a percent of
+    all the values.
+    """
+    counts = values.value_counts().to_dict()
+    n_dates = len(values)
+    return [
+        (name, part, level, counts.get(code, 0), counts.get(code, 0) / n_dates * 100)
+        for code, level in zip(codes, levels)
+    ]
 
 
 def days_between(df: pd.DataFrame, first: str, second: str) -> pd.DataFrame:

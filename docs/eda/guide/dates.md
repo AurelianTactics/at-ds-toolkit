@@ -91,6 +91,35 @@ Gives the target rate of the rows in each period of a date column, such as each 
 
 What it shows and returns: [`plot_target_rate_over_time` in the function catalogue](../functions/dates.md#plot_target_rate_over_time).
 
+## `calendar_counts`
+
+**What it is**
+
+Counts each date column's rows by day of the week, by month of the year and by year, every level listed, with each count also as a percent of the column's rows that have a date. It answers "on which days, in which months and in which years were the rows recorded?"
+
+**What to look for**
+
+- A day of the week with few rows or none, such as nothing at weekends: rows entered by staff on working days, or a batch that runs on one day. Each day holds about 14% when rows fall evenly.
+- A month that stands out, about 8% each when even: a season, a yearly campaign, or a month whose data is missing.
+- A year with few rows or none between others: a gap in the data. A first or last year with few rows is often partly covered.
+- Years after today, or long before the business began: dates that are wrong, or sentinels such as `1900-01-01`.
+- In the demo data, `signup_date` is spread evenly over the days, the months and the years 2019 to 2024; `last_updated` runs on to 2026, with few rows in its last two years.
+
+**Traps**
+
+- A percent is of the rows that have a date: read the printed count of rows left out before comparing columns.
+- A year is counted whole: a first or last year partly covered looks like a fall. `plot_counts_over_time` shows where in the year the rows stop.
+- With times of day, a date is the day of its own time zone, or of none: a row recorded late in the evening in one zone may fall on the next day in another.
+- A date written as text is not a date column: parse it first.
+
+**Read more**
+
+- [Wikipedia: Seasonality](https://en.wikipedia.org/wiki/Seasonality)
+- [pandas: `Series.dt.dayofweek`](https://pandas.pydata.org/docs/reference/api/pandas.Series.dt.dayofweek.html)
+- [polars: `Expr.dt.weekday`](https://docs.pola.rs/api/python/stable/reference/expressions/api/polars.Expr.dt.weekday.html)
+
+What it shows and returns: [`calendar_counts` in the function catalogue](../functions/dates.md#calendar_counts).
+
 ## `days_between`
 
 **What it is**
