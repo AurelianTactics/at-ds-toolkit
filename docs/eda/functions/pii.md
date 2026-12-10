@@ -8,7 +8,7 @@ Part of the [function catalogue](index.md), which states the rules these entries
 screen_pii(df, columns, method="mask")
 ```
 
-Returns a copy of `df` with the PII columns named in `columns` masked or cleared; `df` itself is not changed. Run it first, before anything is shown.
+Returns `df` with the PII columns named in `columns` masked or cleared. The returned frame shares the columns it did not screen with `df`, so screening one column does not copy the whole dataset, and holds new columns only for those screened; `df` itself is not changed. Run it first, before anything is shown.
 
 `method="mask"` turns each distinct non-missing value into `<column>_<k>`, k counting from 1 in order of first appearance (a repeated value keeps its stand-in), keeps missing values missing, and makes the column text whatever its dtype. `method="clear"` makes every value of the column missing and keeps the column. A column named twice is screened once. An unknown column or any other `method` raises `ValueError`.
 

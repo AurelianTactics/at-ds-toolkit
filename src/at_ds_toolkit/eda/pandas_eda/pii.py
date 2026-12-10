@@ -35,7 +35,7 @@ PHONE = r"\+?(?:[\s.\-()]*\d){7,15}[\s.\-()]*"
 
 
 def screen_pii(df: pd.DataFrame, columns: list[str], method: str = "mask") -> pd.DataFrame:
-    """Return a copy of df with the named PII columns masked or cleared.
+    """Return df with the named PII columns masked or cleared, sharing the columns it did not screen.
 
     - ``method="mask"``: each distinct non-missing value of a column becomes
       ``<column>_<k>``, where k counts from 1 in order of first appearance,
@@ -45,8 +45,9 @@ def screen_pii(df: pd.DataFrame, columns: list[str], method: str = "mask") -> pd
       column keeps its name.
 
     Only the owner decides which columns are PII; the other columns are
-    returned as they are. A column named twice is screened once. ``df``
-    itself is not changed.
+    returned as they are, not copied: the returned frame shares them with
+    ``df``, and holds new columns only for those screened. A column named
+    twice is screened once. ``df`` itself is not changed.
 
     It also prints the other columns (those not in ``columns``) that look
     like PII, one line each with its reasons, in column order, for the
@@ -58,14 +59,16 @@ def screen_pii(df: pd.DataFrame, columns: list[str], method: str = "mask") -> pd
     so. ``screen_pii(df, [])`` changes nothing and only prints these.
 
     Prints the suggestions and displays no table; returns the screened
-    copy. Raises a ValueError for a column not in ``df`` or a ``method``
+    frame. Raises a ValueError for a column not in ``df`` or a ``method``
     other than "mask" or "clear".
     """
     if method not in ("mask", "clear"):
         raise ValueError(f"method must be 'mask' or 'clear', not {method!r}.")
     _check_columns_exist(df, columns)
 
-    screened = df.copy()
+    # A shallow copy: a new frame that shares every column's data with df. Each
+    # screened column is then replaced by a new one, which leaves df as it was.
+    screened = df.copy(deep=False)
     for name in columns:
         if method == "mask":
             screened[name] = _mask(screened[name])
