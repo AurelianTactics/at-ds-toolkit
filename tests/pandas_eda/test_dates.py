@@ -9,11 +9,13 @@ from at_ds_toolkit.eda import pandas_eda
 from data.dates import (
     SIGNUP_TEXT,
     SIGNUP_TIMES,
+    UPDATE_TIMES,
     churn_words,
     churns,
     churns_by_day_first_four,
     churns_first_three_by_month,
     counts_by_period,
+    no_dates_days_between,
     no_rates_table,
     no_rows_table,
     no_signups,
@@ -21,6 +23,9 @@ from data.dates import (
     signups,
     signups_by_day_first_four,
     signups_by_month_and_plan,
+    update_times_days_between,
+    updates,
+    updates_days_between,
 )
 
 
@@ -246,3 +251,77 @@ def test_plot_target_rate_over_time_with_no_target_where_there_is_a_date_draws_n
     ]
     assert shown_figures == []
     pd.testing.assert_frame_equal(table, no_rates_table())
+
+
+# --- days_between --------------------------------------------------------------
+
+
+def test_days_between_buckets_whole_days_with_every_level_in_order():
+    table = pandas_eda.days_between(updates("pandas"), "created", "updated")
+
+    pd.testing.assert_frame_equal(table, updates_days_between())
+
+
+def test_days_between_gives_pcts_of_the_rows_with_a_first_date_adding_up_to_100():
+    table = pandas_eda.days_between(updates("pandas"), "created", "updated")
+
+    assert table["pct"].sum() == pytest.approx(100)
+    assert table["n"].sum() == 12
+
+
+def test_days_between_rounds_times_of_day_down_to_whole_days():
+    table = pandas_eda.days_between(pd.DataFrame(UPDATE_TIMES), "created", "updated")
+
+    pd.testing.assert_frame_equal(table, update_times_days_between())
+
+
+def test_days_between_prints_how_many_rows_have_no_first_date(capsys):
+    pandas_eda.days_between(updates("pandas"), "created", "updated")
+
+    assert capsys.readouterr().out.splitlines()[0] == "2 of 14 rows have a missing created and are left out."
+
+
+def test_days_between_prints_nothing_when_every_row_has_a_first_date(capsys, every_column_printed):
+    pandas_eda.days_between(pd.DataFrame(UPDATE_TIMES), "created", "updated")
+
+    assert capsys.readouterr().out.strip() == update_times_days_between().round(3).to_string().strip()
+
+
+def test_days_between_displays_the_table_whole_rounded_to_3_decimals(capsys, every_column_printed):
+    with pd.option_context("display.max_rows", 2):
+        table = pandas_eda.days_between(updates("pandas"), "created", "updated")
+
+    out = capsys.readouterr().out
+    shown = updates_days_between().round(3).to_string()
+    assert out.strip() == f"2 of 14 rows have a missing created and are left out.\n{shown}"
+    assert table.loc[0, "pct"] == 100 / 12  # returned at full precision
+
+
+def test_days_between_with_no_first_dates_lists_every_level_with_n_0(capsys):
+    table = pandas_eda.days_between(updates("pandas").iloc[[12, 13]], "created", "updated")
+
+    pd.testing.assert_frame_equal(table, no_dates_days_between())
+    assert capsys.readouterr().out.splitlines()[0] == "2 of 2 rows have a missing created and are left out."
+
+
+def test_days_between_with_no_rows_lists_every_level_with_n_0():
+    table = pandas_eda.days_between(updates("pandas").head(0), "created", "updated")
+
+    pd.testing.assert_frame_equal(table, no_dates_days_between())
+
+
+@pytest.mark.parametrize(("first", "second"), [("created", "status"), ("status", "updated")])
+def test_days_between_tells_to_parse_a_column_that_is_not_dates_first(first, second):
+    with pytest.raises(ValueError, match="'status' is not a date column; parse it into dates first"):
+        pandas_eda.days_between(updates("pandas"), first, second)
+
+
+@pytest.mark.parametrize(("first", "second"), [("created", "changed"), ("changed", "updated")])
+def test_days_between_names_an_unknown_column(first, second):
+    with pytest.raises(ValueError, match="'changed'"):
+        pandas_eda.days_between(updates("pandas"), first, second)
+
+
+def test_days_between_will_not_compare_a_column_with_itself():
+    with pytest.raises(ValueError, match="'created' is given as both the first and the second date column"):
+        pandas_eda.days_between(updates("pandas"), "created", "created")

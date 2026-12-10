@@ -62,6 +62,7 @@ Each topic module has one page, with one entry per function: its signature, then
 
 - [`plot_counts_over_time`](dates.md#plot_counts_over_time): the number of rows in each period of a date column, as a line plot and a table.
 - [`plot_target_rate_over_time`](dates.md#plot_target_rate_over_time): the target rate and the rows in each period of a date column, as a line over the baseline, bars, and a table.
+- [`days_between`](dates.md#days_between): how far a second date column is from a first, in fixed buckets of whole days, with a missing second date counted on its own.
 
 ## [`target`](target.md)
 

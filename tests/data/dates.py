@@ -276,3 +276,121 @@ def churns_first_three_by_month():
 def no_rates_table():
     """The empty target rate over time table: n, n_positive and target_rate, no periods."""
     return rates_table([], [], [])
+
+
+# --- days_between --------------------------------------------------------------
+
+# Fourteen rows: when each was created, and when it was last updated. Dates
+# only, no times of day. Row 0's update is before its creation; row 1's is
+# the same day. Rows 2 to 10 are each on one edge of a bucket of whole days
+# elapsed from 2024-01-01 (2024 is a leap year: 2024-03-31 is 90 days on,
+# 2024-12-31 365). Row 11 was never updated; rows 12 and 13 have no created
+# date and are left out, so the percents are of the 12 rows left.
+UPDATES = {
+    "created": [date(2024, 1, 10)] + [date(2024, 1, 1)] * 11 + [None, None],
+    "updated": [
+        date(2024, 1, 9),  # second before first
+        date(2024, 1, 1),  # same
+        date(2024, 1, 2),  # 1 day
+        date(2024, 1, 8),  # 7 days
+        date(2024, 1, 9),  # 8 days
+        date(2024, 1, 31),  # 30 days
+        date(2024, 2, 1),  # 31 days
+        date(2024, 3, 31),  # 90 days
+        date(2024, 4, 1),  # 91 days
+        date(2024, 12, 31),  # 365 days
+        date(2025, 1, 1),  # 366 days
+        None,  # (missing)
+        date(2024, 1, 5),  # no created date: left out
+        None,  # no created date: left out
+    ],
+    "status": ["open"] * 14,
+}
+
+
+def updates(library):
+    """UPDATES for library ("pandas" or "polars").
+
+    pandas has no date dtype, so its dates are pandas datetimes at midnight;
+    polars gets Date columns.
+    """
+    if library == "pandas":
+        return pd.DataFrame(UPDATES).astype({"created": "datetime64[ns]", "updated": "datetime64[ns]"})
+    return pl.DataFrame(UPDATES)
+
+
+# Seven rows with times of day, every one with a created date. Elapsed time
+# is rounded down to whole days, so 7 days and 23 hours is 7 days, and two
+# hours across midnight is under 1 day.
+UPDATE_TIMES = {
+    "created": [
+        datetime(2024, 1, 1, 8, 0),
+        datetime(2024, 1, 1, 8, 0),
+        datetime(2024, 1, 31, 23, 0),
+        datetime(2024, 1, 1, 8, 0),
+        datetime(2024, 1, 1, 0, 0),
+        datetime(2024, 1, 1, 8, 0),
+        datetime(2024, 1, 1, 8, 0),
+    ],
+    "updated": [
+        datetime(2024, 1, 1, 8, 0),  # same, times of day included
+        datetime(2024, 1, 2, 7, 59),  # 23 hours 59 minutes: under 1 day
+        datetime(2024, 2, 1, 1, 0),  # 2 hours, across midnight: under 1 day
+        datetime(2024, 1, 1, 7, 0),  # an hour earlier: second before first
+        datetime(2024, 1, 8, 23, 0),  # 7 days 23 hours: 1 to 7 days
+        datetime(2024, 1, 2, 8, 0),  # exactly 1 day: 1 to 7 days
+        None,  # (missing)
+    ],
+}
+
+# The levels of the days_between table, in order.
+DAYS_BETWEEN_LEVELS = [
+    "second before first",
+    "same",
+    "under 1 day",
+    "1 to 7 days",
+    "8 to 30 days",
+    "31 to 90 days",
+    "91 to 365 days",
+    "over 365 days",
+    "(missing)",
+]
+
+
+def days_between_table(n: list[int], pct: list[float]) -> pd.DataFrame:
+    """Build an expected days_between table: level (every level, in order), n and pct, with a plain index."""
+    table = pd.DataFrame({"level": DAYS_BETWEEN_LEVELS, "n": n, "pct": pct})
+    return table.astype({"level": "object", "n": "int64", "pct": "float64"})
+
+
+def updates_days_between():
+    """days_between of UPDATES, created then updated: the 12 rows with a created date.
+
+    before 1 (row 0), same 1 (row 1), under 1 day 0, 1 to 7 days 2 (rows 2
+    and 3), 8 to 30 days 2 (rows 4 and 5), 31 to 90 days 2 (rows 6 and 7),
+    91 to 365 days 2 (rows 8 and 9), over 365 days 1 (row 10), (missing) 1
+    (row 11). A twelfth of the rows is 8.333%.
+    """
+    twelfth = 100 / 12
+    return days_between_table(
+        [1, 1, 0, 2, 2, 2, 2, 1, 1],
+        [twelfth, twelfth, 0.0, 2 * twelfth, 2 * twelfth, 2 * twelfth, 2 * twelfth, twelfth, twelfth],
+    )
+
+
+def update_times_days_between():
+    """days_between of UPDATE_TIMES, created then updated: all 7 rows.
+
+    before 1 (row 3), same 1 (row 0), under 1 day 2 (rows 1 and 2), 1 to 7
+    days 2 (rows 4 and 5), (missing) 1 (row 6), none in the longer buckets.
+    """
+    seventh = 100 / 7
+    return days_between_table(
+        [1, 1, 2, 2, 0, 0, 0, 0, 1],
+        [seventh, seventh, 2 * seventh, 2 * seventh, 0.0, 0.0, 0.0, 0.0, seventh],
+    )
+
+
+def no_dates_days_between():
+    """The days_between table with no row to compare: every level, n 0, pct missing."""
+    return days_between_table([0] * 9, [float("nan")] * 9)

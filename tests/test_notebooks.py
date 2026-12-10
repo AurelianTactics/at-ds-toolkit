@@ -10,7 +10,11 @@ Each notebook's settings cell leaves ``text_columns``, ``key_columns`` and
 cell fills them with ``settings_from_guess``, which takes ``kinds``, the table
 of the guess. The Dates section draws ``plot_counts_over_time``, and
 ``plot_target_rate_over_time`` when there is a target, once per date column,
-in a loop over ``date_columns`` that draws nothing when there are none. The polars notebooks set ``max_rows`` once and pass it to every
+in a loop over ``date_columns`` that draws nothing when there are none. The
+settings cell sets ``date_pairs``, never guessed: an empty list in the blank
+notebooks, ``signup_date`` and ``last_updated`` in the demos; the Dates
+section ends with ``days_between`` once per pair, in a loop that does nothing
+when there are none. The polars notebooks set ``max_rows`` once and pass it to every
 function that samples. ``screen_pii`` and ``guess_column_kinds`` run on
 ``data_df``, the whole screened dataset. Then one cell makes ``text_df``, the
 text columns, makes ``data_df`` the dataset without them, and downcasts it,
@@ -396,6 +400,30 @@ def test_dates_section_draws_both_date_plots_once_per_date_column(notebook_name)
     # A loop over an empty list draws nothing, so the cells skip themselves when there are no date columns.
     assert [counts] in cells
     assert [rates] in cells
+
+
+@pytest.mark.parametrize("notebook_name", [name for name, _ in NOTEBOOKS])
+def test_settings_cell_sets_date_pairs_empty_in_the_blank_notebooks_and_to_the_demo_pair_in_the_demos(notebook_name):
+    values = settings(NOTEBOOKS_DIR / notebook_name)
+    expected = (
+        [] if notebook_name in ["pandas_blank.ipynb", "polars_blank.ipynb"] else [("signup_date", "last_updated")]
+    )
+
+    assert "date_pairs" in values, "the settings cell does not set date_pairs"
+    assert ast.literal_eval(values["date_pairs"]) == expected
+
+
+@pytest.mark.parametrize("notebook_name", [name for name, _ in NOTEBOOKS])
+def test_dates_section_ends_with_days_between_once_per_date_pair(notebook_name):
+    cells = [
+        [ast.unparse(statement) for statement in tree.body] for tree in code_cell_trees(NOTEBOOKS_DIR / notebook_name)
+    ]
+    days = "for first, second in date_pairs:\n    _ = eda.days_between(data_df, first, second)"
+    [rates] = [index for index, cell in enumerate(cells) if "plot_target_rate_over_time" in "".join(cell)]
+
+    # A loop over an empty list does nothing, so the cell skips itself when date_pairs is empty.
+    assert [days] in cells
+    assert cells.index([days]) > rates
 
 
 @pytest.mark.parametrize("notebook_name", [name for name, _ in NOTEBOOKS])

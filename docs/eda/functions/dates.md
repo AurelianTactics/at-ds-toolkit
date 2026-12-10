@@ -41,3 +41,30 @@ An unknown column or period, a column that is not a date column, or a target tha
 The polars version uses all rows and returns a pandas DataFrame.
 
 How to read it: [`plot_target_rate_over_time` in the reading guide](../guide/dates.md#plot_target_rate_over_time).
+
+## `days_between`
+
+```python
+days_between(df, first, second)
+```
+
+Shows (whole, in display form: rounded, with no index column added) and returns how far the date column `second` (such as an updated-on date) is from the date column `first` (such as an inserted-on date), in fixed buckets. Both are date columns (a date or datetime dtype; a column of text raises `ValueError` saying to parse it first), and they must differ.
+
+Rows with a missing `first` are left out, and their count is printed when there are any.
+
+One table with a plain 0..n index: `level`, `n` and `pct` (percent of the rows with a `first` date, so it adds up to 100). Every level is always listed, in this order, with an `n` of 0 where it has no rows:
+
+| `level` | The rows whose `second` is |
+| --- | --- |
+| `second before first` | earlier than `first` |
+| `same` | exactly equal to `first`, times of day included |
+| `under 1 day`, `1 to 7 days`, `8 to 30 days`, `31 to 90 days`, `91 to 365 days`, `over 365 days` | later than `first`, by the whole days elapsed (the difference rounded down) |
+| `(missing)` | missing |
+
+With no row that has a `first` date, every `n` is 0 and every `pct` is missing.
+
+An unknown column, a column that is not a date column, or the same column given as both raises `ValueError`.
+
+The polars version uses all rows and returns a pandas DataFrame.
+
+How to read it: [`days_between` in the reading guide](../guide/dates.md#days_between).

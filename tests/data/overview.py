@@ -533,6 +533,7 @@ TABLE_CALLS_ON_THE_DEMO_DATA = [
     ("plot_counts_over_time", ("signup_date",), {}),
     ("plot_counts_over_time", ("signup_date",), {"period": "quarter", "segment": "plan"}),
     ("plot_target_rate_over_time", ("churned", "signup_date"), {}),
+    ("days_between", ("signup_date", "last_updated"), {}),
     ("target_summary", ("churned",), {}),
     ("plot_numeric_by_target", ("churned",), {}),
     ("rank_features", ("churned",), {}),

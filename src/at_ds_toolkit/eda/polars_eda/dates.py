@@ -1,20 +1,23 @@
-"""Row counts and target rates over time, from a date column of a polars DataFrame."""
+"""Row counts and target rates over time, from a date column of a polars DataFrame, and the days between two."""
 
 import matplotlib.pyplot as plt
 import pandas as pd
 import polars as pl
 
 from ._helpers import (
+    MISSING,
     _categorical_columns,
     _check_columns,
     _check_columns_exist,
     _check_target,
     _column_levels,
     _cut_label,
+    _display_form,
     _missing_values_as_in_pandas,
     _numeric_columns,
     _rows_with_known_target,
     _show_and_close,
+    _show_whole,
 )
 
 # The polars code of each period. polars starts a "1w" week on Monday.
@@ -22,6 +25,20 @@ PERIOD_CODES = {"day": "1d", "week": "1w", "month": "1mo", "quarter": "1q", "yea
 
 # About how many days each period lasts, to size the bars of the row counts.
 PERIOD_DAYS = {"day": 1, "week": 7, "month": 30, "quarter": 91, "year": 365}
+
+# The levels of the days_between table, in order. Each bucket of whole days
+# elapsed is named by its first and last day; "over 365 days" is 366 or more.
+DAYS_BETWEEN_LEVELS = [
+    "second before first",
+    "same",
+    "under 1 day",
+    "1 to 7 days",
+    "8 to 30 days",
+    "31 to 90 days",
+    "91 to 365 days",
+    "over 365 days",
+    MISSING,
+]
 
 
 def plot_counts_over_time(
@@ -158,6 +175,79 @@ def plot_target_rate_over_time(df: pl.DataFrame, target: str, column: str, perio
     table["target_rate"] = table["n_positive"] / table["n"]
     baseline = known[target].mean()
     _draw_target_rate_over_time(table, baseline, f"{target} rate by {period} of {column}", period)
+    return table
+
+
+def days_between(df: pl.DataFrame, first: str, second: str) -> pd.DataFrame:
+    """Display and return how far a second date column is from a first, in fixed buckets of whole days, as a pandas DataFrame.
+
+    Shows how often a row's second date (such as an updated-on date) is
+    missing, the same as its first (such as an inserted-on date), or later,
+    and by how much. ``first`` and ``second`` must be date columns (polars
+    ``Date`` or ``Datetime``; a ``Date`` is at midnight), as in
+    plot_counts_over_time; and they must differ. A column that is not in
+    df, is not a date column, or is given twice raises a ValueError. Every
+    row is counted, never a sample.
+
+    Rows with a missing first date are left out; when there are any, a line
+    such as ``2 of 14 rows have a missing created and are left out.`` is
+    printed.
+
+    The pandas table has a plain 0..n index and one row per level, every
+    level always listed, in this order, with an ``n`` of 0 where it has no
+    rows:
+
+    - ``second before first``
+    - ``same``: the two values are exactly equal, times of day included
+    - by whole days elapsed, the difference rounded down: ``under 1 day``,
+      ``1 to 7 days``, ``8 to 30 days``, ``31 to 90 days``,
+      ``91 to 365 days``, ``over 365 days``
+    - ``(missing)``: the rows whose second date is missing
+
+    Its columns are ``level``, ``n`` (the rows at the level) and ``pct``
+    (``n`` as a percent, 0 to 100, of the rows with a first date), so
+    ``pct`` adds up to 100. With no row that has a first date, every ``n``
+    is 0 and every ``pct`` is missing.
+
+    Displays the table whole, rounded to 3 decimals; returns it at full precision.
+    """
+    _check_date_column(df, first)
+    _check_date_column(df, second)
+    if first == second:
+        raise ValueError(f"Column {first!r} is given as both the first and the second date column.")
+
+    known = df.filter(pl.col(first).is_not_null())
+    n_missing = df.height - known.height
+    if n_missing > 0:
+        print(f"{n_missing:,} of {df.height:,} rows have a missing {first} and are left out.")
+    gap = pl.col(second) - pl.col(first)
+    # Whole days: total_days rounds toward 0, which is down for the positive gaps it is used on.
+    days = gap.dt.total_days()
+    zero = pl.duration(days=0)
+    level = (
+        pl.when(gap.is_null())
+        .then(pl.lit(MISSING))
+        .when(gap < zero)
+        .then(pl.lit("second before first"))
+        .when(gap == zero)
+        .then(pl.lit("same"))
+        .when(days < 1)
+        .then(pl.lit("under 1 day"))
+        .when(days <= 7)
+        .then(pl.lit("1 to 7 days"))
+        .when(days <= 30)
+        .then(pl.lit("8 to 30 days"))
+        .when(days <= 90)
+        .then(pl.lit("31 to 90 days"))
+        .when(days <= 365)
+        .then(pl.lit("91 to 365 days"))
+        .otherwise(pl.lit("over 365 days"))
+    )
+    counts = dict(known.select(level.alias("level"))["level"].value_counts().iter_rows())
+    n = [counts.get(name, 0) for name in DAYS_BETWEEN_LEVELS]
+    table = pd.DataFrame({"level": DAYS_BETWEEN_LEVELS, "n": n}).astype({"level": "object", "n": "int64"})
+    table["pct"] = 100 * table["n"] / known.height
+    _show_whole(_display_form(table))
     return table
 
 

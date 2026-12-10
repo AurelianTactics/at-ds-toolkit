@@ -60,3 +60,33 @@ Gives the target rate of the rows in each period of a date column, such as each 
 - [Wikipedia: Base rate](https://en.wikipedia.org/wiki/Base_rate), the share each period's rate is read against.
 
 What it shows and returns: [`plot_target_rate_over_time` in the function catalogue](../functions/dates.md#plot_target_rate_over_time).
+
+## `days_between`
+
+**What it is**
+
+Compares two date columns of each row, a first, such as when a row was inserted, and a second, such as when it was last updated, and counts the rows in fixed levels: the second missing, the same as the first, before it, or later by whole days in buckets. It answers "how often are rows updated after they are made, and how long after?"
+
+**What to look for**
+
+- `(missing)`: the rows never updated, when the second date is only filled in by an update. In the demo data it is 59.84% of customers.
+- `same`: the rows whose second date was set when the row was made, by the same step, so not a sign of a later update. A system that fills the updated-on date at insert puts every row that was never updated here, not in `(missing)`.
+- `second before first`: bad data, a clock or a time zone out of step between the two columns, or columns swapped. Any count here is worth a look; the demo data has none.
+- `under 1 day`: an update made straight after the insert, often a second step of the same load rather than a real change.
+- Where the later rows fall: most within a month suggests corrections soon after entry; many over a year suggests a long-lived record that is still maintained.
+
+**Traps**
+
+- A second date holds only the last update: a row updated every week and one updated once a year ago both have one value. The table counts rows, not updates.
+- The buckets are whole days elapsed, rounded down: 7 days and 23 hours is `1 to 7 days`, and two hours across midnight is `under 1 day`, even though the calendar dates differ.
+- `same` needs the two values exactly equal, times of day included: an update a second later is `under 1 day`. Dates with no times of day are at midnight, so two on the same day are `same`.
+- `pct` is of the rows with a first date; read the printed count of the rows left out.
+- The order of the two columns matters: swapped, every later update is `second before first`.
+
+**Read more**
+
+- [pandas: Time deltas](https://pandas.pydata.org/docs/user_guide/timedeltas.html), the differences between datetimes that the buckets are made from.
+- [polars: `Expr.dt.total_days`](https://docs.pola.rs/api/python/stable/reference/expressions/api/polars.Expr.dt.total_days.html)
+- [Wikipedia: Slowly changing dimension](https://en.wikipedia.org/wiki/Slowly_changing_dimension), how tables record when a row was made and when it changed.
+
+What it shows and returns: [`days_between` in the function catalogue](../functions/dates.md#days_between).

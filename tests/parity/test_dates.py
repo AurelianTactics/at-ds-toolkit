@@ -1,4 +1,4 @@
-"""Parity tests for plot_counts_over_time and plot_target_rate_over_time.
+"""Parity tests for plot_counts_over_time, plot_target_rate_over_time and days_between.
 
 The same data fed to both packages gives the same table, and
 prints the same lines. The polars version counts all rows, so the demo data
@@ -11,7 +11,7 @@ import pytest
 from at_ds_toolkit.eda import pandas_eda, polars_eda
 
 from data import frame
-from data.dates import SIGNUP_TIMES, churns, no_signups, signups
+from data.dates import SIGNUP_TIMES, UPDATE_TIMES, churns, no_signups, signups, updates
 
 
 @pytest.mark.usefixtures("shown_figures")
@@ -119,3 +119,50 @@ def test_plot_target_rate_over_time_parity_on_no_rows():
     table = polars_eda.plot_target_rate_over_time(frame(churns, "polars").head(0), "churned", "signed_up")
 
     pd.testing.assert_frame_equal(table, expected)
+
+
+@pytest.mark.parametrize(
+    ("data", "first", "second"),
+    [
+        # dates only: before, same, every bucket edge, a missing second date, missing first dates
+        pytest.param(updates, "created", "updated", id="updates"),
+        pytest.param(updates, "updated", "created", id="updates, swapped"),  # a missing first date and a later one
+        pytest.param(UPDATE_TIMES, "created", "updated", id="update_times"),  # times of day
+    ],
+)
+def test_days_between_parity(data, first, second, capsys):
+    expected = pandas_eda.days_between(frame(data, "pandas"), first, second)
+    expected_lines = capsys.readouterr().out
+
+    table = polars_eda.days_between(frame(data, "polars"), first, second)
+
+    pd.testing.assert_frame_equal(table, expected)
+    assert capsys.readouterr().out == expected_lines
+
+
+def test_days_between_parity_on_no_first_dates(capsys):
+    expected = pandas_eda.days_between(frame(updates, "pandas").iloc[[12, 13]], "created", "updated")
+    expected_lines = capsys.readouterr().out
+
+    table = polars_eda.days_between(frame(updates, "polars")[[12, 13]], "created", "updated")
+
+    pd.testing.assert_frame_equal(table, expected)
+    assert capsys.readouterr().out == expected_lines
+
+
+# The demo notebooks' data, all rows: signup_date and last_updated, as the demo notebooks set date_pairs.
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        pytest.param("signup_date", "last_updated", id="signup_date, last_updated"),
+        pytest.param("last_updated", "signup_date", id="last_updated, signup_date"),  # mostly missing first dates
+    ],
+)
+def test_days_between_parity_on_the_demo_data(first, second, churn_pd, churn_pl, capsys):
+    expected = pandas_eda.days_between(churn_pd, first, second)
+    expected_lines = capsys.readouterr().out
+
+    table = polars_eda.days_between(churn_pl, first, second)
+
+    pd.testing.assert_frame_equal(table, expected)
+    assert capsys.readouterr().out == expected_lines
