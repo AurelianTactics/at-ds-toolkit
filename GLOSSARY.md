@@ -98,6 +98,10 @@ _Avoid_: Datetime column, time column, timestamp column
 A span of the calendar that rows are counted in: a day, week, month, quarter or year.
 _Avoid_: Frequency, interval, time bucket
 
+**Calendar part**:
+A piece of a date that comes round again, such as its day of the week or its month of the year. A period happens once; a calendar part repeats.
+_Avoid_: Date part, cycle, seasonality
+
 **Target**:
 The column an analysis is trying to explain or predict.
 _Avoid_: Label, outcome, y, response
@@ -177,7 +181,7 @@ A column whose values could identify a person, such as a name, email, phone numb
 _Avoid_: Sensitive column, personal column
 
 **Mask**:
-To replace each distinct value of a column with a stand-in that hides it, while keeping which rows share a value and which are missing.
+To replace each distinct value of a column with a stand-in that hides it, while keeping which rows share a value, which are missing and which hold a sentinel.
 _Avoid_: Anonymize, obfuscate, redact, hash
 
 **Clear**:
@@ -193,7 +197,7 @@ _Avoid_: Shrink, compress, reduce
 ### Notebooks
 
 **Setting**:
-A choice the owner makes at the top of a notebook about how its dataset is read, such as the target, the key or the date column. A setting the owner leaves unset is filled from the guessed kinds, where a kind can stand for it.
+A choice the owner makes at the top of a notebook about how its dataset is read, such as the target, the key or the date columns. A setting the owner leaves unset is filled from the guessed kinds, where a kind can stand for it.
 _Avoid_: Parameter, option, config
 
 **Demo notebook**:
