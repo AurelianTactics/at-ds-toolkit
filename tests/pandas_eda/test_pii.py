@@ -6,6 +6,7 @@ import pytest
 
 from at_ds_toolkit.eda import pandas_eda
 
+from data.findings import findings_table
 from data.pii import (
     ALL_MISSING,
     BOTH_REASONS,
@@ -13,19 +14,25 @@ from data.pii import (
     CONTACTS,
     CONTACTS_LINES,
     CUSTOMERS,
+    EMAIL_SENTINELS,
+    EMAIL_SENTINELS_FOUND,
     LOOKALIKE_VALUES,
     LOOKALIKE_VALUES_LINES,
     MASKED_ALL_MISSING,
     MASKED_DOB,
     MASKED_EMAIL,
+    MASKED_EMAIL_SENTINELS,
+    MASKED_NAME_SENTINELS,
     MASKED_SCORE,
     MASKED_ZIP,
+    MIXED_VALUES,
     NOTHING_LINES,
     NOTHING_TO_SUGGEST,
     PII_NAMES,
     PLAIN_WORDS,
     SCORES,
     WORDS_THEN_EMAILS,
+    name_sentinels,
 )
 
 
@@ -124,6 +131,33 @@ def test_screen_pii_masks_an_all_missing_column_to_all_missing():
     pd.testing.assert_series_equal(screened["email"], text_column(MASKED_ALL_MISSING), check_names=False)
 
 
+def test_screen_pii_mask_keeps_text_sentinels_as_written_and_numbers_the_other_values():
+    screened = pandas_eda.screen_pii(pd.DataFrame(EMAIL_SENTINELS), ["email"])
+
+    pd.testing.assert_series_equal(screened["email"], text_column(MASKED_EMAIL_SENTINELS), check_names=False)
+
+
+def test_screen_pii_mask_keeps_text_sentinels_of_a_category_column():
+    screened = pandas_eda.screen_pii(name_sentinels("pandas"), ["name"])
+
+    pd.testing.assert_series_equal(screened["name"], text_column(MASKED_NAME_SENTINELS), check_names=False)
+
+
+def test_findings_on_masked_data_reports_the_sentinels_it_kept():
+    screened = pandas_eda.screen_pii(pd.DataFrame(EMAIL_SENTINELS), ["email"])
+
+    table = pandas_eda.findings(screened)
+
+    sentinels = table[table["check"] == "possible sentinel"].reset_index(drop=True)
+    pd.testing.assert_frame_equal(sentinels, findings_table(EMAIL_SENTINELS_FOUND))
+
+
+def test_screen_pii_clear_makes_text_sentinels_missing_too():
+    screened = pandas_eda.screen_pii(pd.DataFrame(EMAIL_SENTINELS), ["email"], method="clear")
+
+    assert screened["email"].isna().all()
+
+
 def test_screen_pii_on_an_empty_frame_keeps_the_columns_and_no_rows():
     empty = pd.DataFrame(CUSTOMERS).head(0)
 
@@ -189,6 +223,12 @@ def test_screen_pii_suggests_text_columns_by_their_values_only_when_more_than_ha
     pandas_eda.screen_pii(pd.DataFrame(LOOKALIKE_VALUES), [])
 
     assert printed_lines(capsys) == LOOKALIKE_VALUES_LINES
+
+
+def test_screen_pii_checks_only_the_text_values_of_a_mixed_column(capsys):
+    pandas_eda.screen_pii(pd.DataFrame(MIXED_VALUES), [])
+
+    assert printed_lines(capsys) == NOTHING_LINES
 
 
 def test_screen_pii_says_so_when_no_other_column_looks_like_pii(capsys):

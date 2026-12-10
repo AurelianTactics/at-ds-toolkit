@@ -18,6 +18,8 @@ uv run pytest -n auto
 
 Serial is the default: `uv run pytest tests/pandas_eda/test_overview.py` runs one test file without starting a worker per core, which is faster for one file. The suite passes serially too, with the same number of tests.
 
+Test coverage is not a guardrail. The command that measures it, and its last measurement, are on the [coverage page](coverage.md).
+
 `uv run` runs the ruff pinned in the dev group of [`pyproject.toml`](../pyproject.toml), never another ruff installed on the machine. Its settings are there too: a line length of 120, and the notebooks left out of the linter and the formatter, so that a notebook's cells stay as the owner wrote them.
 
 ## Notebooks are committed without outputs
@@ -90,7 +92,7 @@ The script also shows a notebook as text and adds a cell to notebooks; its docst
 ```bash
 uv run python scripts/nb.py show notebooks/eda/pandas_demo.ipynb --section "Overview"
 uv run python scripts/nb.py add-cell notebooks/eda/pandas_demo.ipynb notebooks/eda/pandas_blank.ipynb \
-    --after cross-table-code --id new-function-code --kind code --source "eda.new_function(no_text_df)"
+    --after cross-table-code --id new-function-code --kind code --source "eda.new_function(data_df)"
 ```
 
 `show` prints each cell's position, id, kind and source, and a code cell's text outputs, with an image as `[image]`; `--section` limits it to the section under that heading. It reads any notebook file, such as a copy taken from another branch. `add-cell` inserts one cell after the named cell id in each notebook named, and the new cell is the only change git sees. Only some cells have the same id in several notebooks, such as `pii-again-code` in the two demos; most cells, some added since the notebooks were first written among them, have a different id in each. Run `show` to find the id in each notebook: where it is the same, one command adds the cell to them all; where it differs, run `add-cell` once per notebook.

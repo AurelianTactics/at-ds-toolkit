@@ -418,6 +418,39 @@ def downcast_frame(library):
     return pl.DataFrame(DOWNCAST, schema_overrides={"small": pl.Int8})
 
 
+# A memory use of 2 TB, written "2.0 TB". No test can hold 2 TB, so each
+# frame below only reports that size.
+TWO_TERABYTES = 2 * 1024**4
+
+
+class _TwoTerabyteValue:
+    """A value whose size, as Python reports it, is 2 TB."""
+
+    def __sizeof__(self):
+        return TWO_TERABYTES
+
+
+class _TwoTerabyteFrame(pl.DataFrame):
+    """A polars DataFrame whose estimated size is 2 TB, whatever it holds."""
+
+    def estimated_size(self, unit="b"):
+        return TWO_TERABYTES
+
+
+def two_terabytes(library):
+    """A frame of one row whose memory use is reported as 2 TB, for library ("pandas" or "polars").
+
+    In pandas, one value of an object column, which pandas' deep memory
+    count adds in at the size Python reports for it. In polars, a frame
+    whose estimated size is 2 TB, since polars counts the bytes it holds;
+    a frame made from it, such as downcast's copy, is a plain polars
+    DataFrame again and reports its own size.
+    """
+    if library == "pandas":
+        return pd.DataFrame({"blob": [_TwoTerabyteValue()]})
+    return _TwoTerabyteFrame({"blob": [1]})
+
+
 # Ten rows of integers with a missing value, made pandas' nullable Int64 in
 # nullable_integers below (polars holds them as Int64 with a null).
 # - "fits": 1 to 9 and a missing value: becomes 32-bit, the missing value kept.
@@ -439,7 +472,7 @@ def nullable_integers(library):
 
 
 # Every public function that returns a table, called as the demo notebooks
-# call it on no_text_df, the demo data without its text column. Downcasting
+# call it on data_df, the demo data without its text column. Downcasting
 # must give the same table. Each call is (function name, arguments, keyword
 # arguments), the data coming first.
 TABLE_CALLS_ON_THE_DEMO_DATA = [

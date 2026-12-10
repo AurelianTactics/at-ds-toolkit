@@ -9,17 +9,22 @@ Each notebook's settings cell leaves ``text_columns``, ``key_columns`` and
 ``date_column`` as None, so the guess of ``guess_column_kinds`` is used: one
 cell fills them with ``settings_from_guess``, which takes ``kinds``, the table
 of the guess. The polars notebooks set ``max_rows`` once and pass it to every
-function that samples. ``screen_pii`` and ``guess_column_kinds`` run on ``data_df``, the
-whole screened dataset, the text section on ``data_df`` too, with its text
-columns, and every other EDA section on ``no_text_df``, the dataset without
-them. The last section, Quick models, runs on ``model_df``, which one call
-of ``quick_models_data`` makes from ``no_text_df``: the dataset without its
+function that samples. ``screen_pii`` and ``guess_column_kinds`` run on
+``data_df``, the whole screened dataset. Then one cell makes ``text_df``, the
+text columns, makes ``data_df`` the dataset without them, and downcasts it,
+only when the ``downcast`` setting is True, so each column is held once. The
+text functions run on ``text_df``, and the text section starts with a
+``level_counts`` cell on ``text_df``; every other EDA function runs on
+``data_df``. The last section, Quick models, runs on ``model_df``, which one
+call of ``quick_models_data`` makes from ``data_df``: the dataset without its
 keys and date columns, and without its PII columns when the
 ``drop_pii_from_models`` setting is True, a pandas sample in the polars
 notebooks.
-The settings cell sets ``downcast = True``, and ``no_text_df`` is downcast as
-it is made, only when that setting is True. It sets ``drop_pii_from_models =
-False``, so the quick models see the masked PII columns unless the owner says.
+The settings cell sets ``downcast = True``, and its comment names
+``data_df``. It sets ``drop_pii_from_models = False``, so the quick models see
+the masked PII columns unless the owner says. The first code cell sets the
+display limits, and each call writes out the one argument most worth
+changing, with its default value.
 
 No notebook under the notebooks folder, the git-ignored HTML folder apart,
 holds an output or an execution count: notebooks are committed without them.
@@ -48,11 +53,52 @@ NOTEBOOKS = [
 
 POLARS_NOTEBOOKS = ["polars_demo.ipynb", "polars_blank.ipynb"]
 
-# The functions that run on the whole screened dataset.
-ON_THE_WHOLE_DATASET = {"screen_pii", "guess_column_kinds"}
-
 # The functions that run on the table of guess_column_kinds, not on a dataset.
 ON_THE_KINDS = {"settings_from_guess"}
+
+# The one argument of each function most worth changing, which every call writes out.
+# The functions not named here have none worth writing out.
+ARGUMENT_WORTH_CHANGING = {
+    "eda": {
+        "categorical_summary": "rare_pct",
+        "cross_table": "percent",
+        "downcast": "max_distinct_pct",
+        "duplicate_keys": "top_n",
+        "findings": "near_constant_pct",
+        "guess_column_kinds": "min_words",
+        "level_counts": "top_n",
+        "missing_summary": "na_values",
+        "nmf_topics": "n_topics",
+        "numeric_summary": "percentiles",
+        "plot_association_heatmap": "cluster",
+        "plot_categorical_distributions": "top_n",
+        "plot_correlation_heatmap": "method",
+        "plot_counts_over_time": "period",
+        "plot_target_rate_by_segment": "n_segments",
+        "plot_target_rate_over_time": "period",
+        "rank_features": "top_n",
+        "screen_pii": "method",
+        "target_rate_by_segment": "n_segments",
+        "target_rate_table": "top_n",
+        "top_associations": "n",
+        "top_correlations": "method",
+        "top_missing_together": "n",
+        "top_ngrams": "top_n",
+        "top_tfidf": "top_n",
+        "woe_table": "top_n",
+    },
+    "modelling": {
+        "best_single_splits": "min_rows_pct",
+        "quick_importance": "method",
+        "top_feature_pairs": "top_n",
+    },
+}
+
+
+def code_cell_sources(notebook_path: Path) -> list[str]:
+    """The source of each of the notebook's code cells, comments and magics included, in order."""
+    notebook = json.loads(notebook_path.read_text(encoding="utf-8"))
+    return ["".join(cell["source"]) for cell in notebook["cells"] if cell["cell_type"] == "code"]
 
 
 def code_cell_trees(notebook_path: Path) -> list[ast.Module]:
@@ -61,12 +107,8 @@ def code_cell_trees(notebook_path: Path) -> list[ast.Module]:
     Lines starting with ``%`` (IPython magics such as ``%autoreload 2``) are
     dropped before each cell is parsed as Python.
     """
-    notebook = json.loads(notebook_path.read_text(encoding="utf-8"))
     trees = []
-    for cell in notebook["cells"]:
-        if cell["cell_type"] != "code":
-            continue
-        source = "".join(cell["source"])
+    for source in code_cell_sources(notebook_path):
         lines = [line for line in source.splitlines() if not line.lstrip().startswith("%")]
         trees.append(ast.parse("\n".join(lines)))
     return trees
@@ -123,9 +165,21 @@ def settings(notebook_path: Path) -> dict[str, ast.expr]:
     raise AssertionError(f"{notebook_path.name} has no settings cell.")
 
 
-def names_in(node: ast.AST) -> set[str]:
-    """The variable names used anywhere in node."""
-    return {child.id for child in ast.walk(node) if isinstance(child, ast.Name)}
+def settings_source(notebook_path: Path) -> list[str]:
+    """The lines of the settings cell, comments included."""
+    for source in code_cell_sources(notebook_path):
+        if any(line.startswith("target = ") for line in source.splitlines()):
+            return source.splitlines()
+    raise AssertionError(f"{notebook_path.name} has no settings cell.")
+
+
+def text_df_filtered(node: ast.AST) -> bool:
+    """Whether node takes some rows of text_df: ``text_df[...]`` in pandas, ``text_df.filter(...)`` in polars."""
+    if isinstance(node, ast.Subscript):
+        return ast.unparse(node.value) == "text_df"
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+        return ast.unparse(node.func.value) == "text_df" and node.func.attr == "filter"
+    return False
 
 
 @pytest.mark.parametrize(("notebook_name", "package"), NOTEBOOKS, ids=[name for name, _ in NOTEBOOKS])
@@ -198,16 +252,17 @@ def test_each_call_runs_on_the_dataset_of_its_section(notebook_name, package):
     for call in eda_calls(NOTEBOOKS_DIR / notebook_name):
         name = call.func.attr
         first_argument = call.args[0]
-        if name in ON_THE_WHOLE_DATASET:
-            right = ast.unparse(first_argument) == "data_df"
-        elif name in ON_THE_KINDS:
+        if name in ON_THE_KINDS:
             right = ast.unparse(first_argument) == "kinds"
         elif getattr(package, name).__module__.endswith(".text"):
-            # The text section may filter the rows first, e.g. data_df[data_df[target] == 1].
-            right = "data_df" in names_in(first_argument) and "no_text_df" not in names_in(first_argument)
+            # The text section may filter the rows first, e.g. text_df[data_df[target] == 1].
+            right = ast.unparse(first_argument) == "text_df" or text_df_filtered(first_argument)
+        elif name == "level_counts":
+            # level_counts runs on data_df, and once, in the text section, on text_df.
+            right = ast.unparse(first_argument) in ["data_df", "text_df"]
         else:
-            # Every other EDA section, and quick_models_data, which makes model_df from no_text_df.
-            right = ast.unparse(first_argument) == "no_text_df"
+            # Every other EDA function, quick_models_data included, which makes model_df from data_df.
+            right = ast.unparse(first_argument) == "data_df"
         if not right:
             wrong.append(ast.unparse(call))
 
@@ -223,18 +278,95 @@ def test_settings_cell_downcasts_by_default(notebook_name):
 
 
 @pytest.mark.parametrize("notebook_name", [name for name, _ in NOTEBOOKS])
-def test_no_text_df_is_downcast_as_it_is_made_only_when_the_setting_is_true(notebook_name):
+def test_one_cell_makes_text_df_then_data_df_without_its_text_columns_downcast_only_when_the_setting_is_true(
+    notebook_name,
+):
     trees = code_cell_trees(NOTEBOOKS_DIR / notebook_name)
-    [cell] = [tree for tree in trees if "no_text_df" in assignments(tree)]
+    [cell] = [tree for tree in trees if "text_df" in assignments(tree)]
     statements = [ast.unparse(statement) for statement in cell.body]
     downcast_calls = [call for call in eda_calls(NOTEBOOKS_DIR / notebook_name) if call.func.attr == "downcast"]
+    if notebook_name in POLARS_NOTEBOOKS:
+        made = ["text_df = data_df.select(text_columns)", "data_df = data_df.drop(text_columns)"]
+    else:
+        made = ["text_df = data_df[text_columns]", "data_df = data_df.drop(columns=text_columns)"]
 
-    # The cell drops the text columns, then downcasts what is left, so a text
-    # column is never made a category.
-    assert len(statements) == 2
-    assert statements[0].startswith("no_text_df = data_df.drop(")
-    assert statements[1] == "if downcast:\n    no_text_df = eda.downcast(no_text_df)"
+    # The cell takes the text columns out first, then downcasts what is left,
+    # so a text column is never made a category, and each column is held once.
+    assert statements == [*made, "if downcast:\n    data_df = eda.downcast(data_df, max_distinct_pct=50)"]
     assert len(downcast_calls) == 1
+
+
+@pytest.mark.parametrize("notebook_name", [name for name, _ in NOTEBOOKS])
+def test_no_text_df_is_named_nowhere_in_the_notebook(notebook_name):
+    text = (NOTEBOOKS_DIR / notebook_name).read_text(encoding="utf-8")
+
+    assert "no_text_df" not in text
+
+
+@pytest.mark.parametrize("notebook_name", [name for name, _ in NOTEBOOKS])
+def test_the_downcast_setting_comment_names_data_df(notebook_name):
+    [line] = [line for line in settings_source(NOTEBOOKS_DIR / notebook_name) if line.startswith("downcast = ")]
+
+    assert "data_df" in line.partition("#")[2]
+
+
+@pytest.mark.parametrize(("notebook_name", "package"), NOTEBOOKS, ids=[name for name, _ in NOTEBOOKS])
+def test_text_section_starts_with_level_counts_on_text_df_alone_in_its_cell_with_a_pii_comment(notebook_name, package):
+    notebook_path = NOTEBOOKS_DIR / notebook_name
+    trees = code_cell_trees(notebook_path)
+    text_functions = {name for name in package.__all__ if getattr(package, name).__module__.endswith(".text")}
+    first_text_cell = next(
+        index
+        for index, tree in enumerate(trees)
+        if any(isinstance(node, ast.Attribute) and node.attr in text_functions for node in ast.walk(tree))
+    )
+    cell = first_text_cell - 1
+    comments = [line for line in code_cell_sources(notebook_path)[cell].splitlines() if line.lstrip().startswith("#")]
+
+    # The cell just before the first text function's is the text section's first.
+    assert [ast.unparse(statement) for statement in trees[cell].body] == [
+        "if text_columns:\n    _ = eda.level_counts(text_df, top_n=10)"
+    ]
+    assert any("PII" in comment for comment in comments)
+
+
+@pytest.mark.parametrize(("notebook_name", "package"), NOTEBOOKS, ids=[name for name, _ in NOTEBOOKS])
+@pytest.mark.parametrize("alias", ["eda", "modelling"])
+def test_each_call_writes_out_the_argument_most_worth_changing(notebook_name, package, alias):
+    library = package if alias == "eda" else modelling
+    without = []
+    not_the_default = []
+    seen = set()
+    for call in package_calls(NOTEBOOKS_DIR / notebook_name, alias):
+        name = call.func.attr
+        argument = ARGUMENT_WORTH_CHANGING[alias].get(name)
+        if argument is None:
+            continue
+        written = {keyword.arg: keyword.value for keyword in call.keywords}
+        if argument not in written:
+            without.append(ast.unparse(call))
+            continue
+        default = inspect.signature(getattr(library, name)).parameters[argument].default
+        # A function's first call, when it passes no other argument but the polars max_rows, writes out
+        # the default; a later demo call may change it, as top_correlations(data_df, method="spearman").
+        plain = set(written) <= {argument, "max_rows"}
+        if name not in seen and plain and ast.literal_eval(written[argument]) != default:
+            not_the_default.append(ast.unparse(call))
+        seen.add(name)
+
+    assert without == []
+    assert not_the_default == []
+
+
+@pytest.mark.parametrize("notebook_name", [name for name, _ in NOTEBOOKS])
+def test_first_code_cell_sets_the_display_limits(notebook_name):
+    [first] = code_cell_trees(NOTEBOOKS_DIR / notebook_name)[:1]
+    statements = [ast.unparse(statement) for statement in first.body]
+    limits = ["pd.set_option('display.max_rows', 300)", "pd.set_option('display.max_columns', 600)"]
+    if notebook_name in POLARS_NOTEBOOKS:
+        limits += ["pl.Config.set_tbl_rows(300)", "pl.Config.set_tbl_cols(600)"]
+
+    assert [statement for statement in statements if not statement.startswith(("import ", "from "))] == limits
 
 
 @pytest.mark.parametrize("notebook_name", [name for name, _ in NOTEBOOKS])
@@ -260,7 +392,7 @@ def test_model_df_is_made_by_one_call_that_passes_the_pii_setting(notebook_name)
     trees = code_cell_trees(NOTEBOOKS_DIR / notebook_name)
     [cell] = [tree for tree in trees if "model_df" in assignments(tree)]
     made = [ast.unparse(node) for node in ast.walk(cell) if isinstance(node, ast.Assign)]
-    arguments = "no_text_df, kinds, keys, date_column, pii_columns, drop_pii=drop_pii_from_models"
+    arguments = "data_df, kinds, keys, date_column, pii_columns, drop_pii=drop_pii_from_models"
     if notebook_name in POLARS_NOTEBOOKS:
         arguments += ", max_rows=max_rows"
     expected = f"model_df = eda.quick_models_data({arguments})"
@@ -292,7 +424,7 @@ def test_demo_notebook_shows_channel_and_offer_together(notebook_name):
         if call.func.attr == "target_rate_by_segment"
     ]
 
-    assert "eda.target_rate_by_segment(no_text_df, target, 'channel', columns=['offer'])" in calls
+    assert "eda.target_rate_by_segment(data_df, target, 'channel', columns=['offer'], n_segments=5)" in calls
 
 
 @pytest.mark.parametrize("notebook_name", ["pandas_demo.ipynb", "polars_demo.ipynb"])
@@ -304,8 +436,8 @@ def test_demo_notebook_runs_quick_importance_with_and_without_the_leaked_column(
     assignments = [ast.unparse(node) for node in code_cell_nodes(notebook_path) if isinstance(node, ast.Assign)]
 
     assert calls == [
-        "modelling.quick_importance(model_df, target)",
-        "modelling.quick_importance(model_df, target, columns=features)",
+        "modelling.quick_importance(model_df, target, method='rf')",
+        "modelling.quick_importance(model_df, target, columns=features, method='rf')",
     ]
     assert "features = [name for name in model_df.columns if name not in [target, 'exit_survey_score']]" in assignments
 

@@ -519,6 +519,17 @@ def wide_cross_display():
     return table
 
 
+# Four sizes so near the largest float that rounding a bucket edge for its
+# label overflows to inf, at every number of digits, with numpy's overflow
+# warning. In 2 buckets both labels are "(inf, inf]", and as pd.qcut does,
+# the two buckets make one level of all 4 rows: red 2, blue 2.
+HUGE = {
+    "size": [2e305, 4e305, 6e305, 8e305],
+    "colour": ["red", "blue", "red", "blue"],
+}
+HUGE_OVERFLOW = "ignore:overflow encountered in multiply:RuntimeWarning"
+
+
 # --- similar_levels ----------------------------------------------------------
 
 # Fourteen rows for similar_levels. A level's shared form is its text
