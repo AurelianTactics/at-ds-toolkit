@@ -173,7 +173,7 @@ def _is_string_column(column: pd.Series) -> bool:
 
 
 def downcast(df: pd.DataFrame, max_distinct_pct: float = 50) -> pd.DataFrame:
-    """Return a copy of df with its columns downcast: in smaller dtypes that hold exactly the same values.
+    """Return df with its columns downcast, in smaller dtypes that hold exactly the same values, sharing the rest.
 
     Two rules, and nothing else is changed:
 
@@ -186,14 +186,20 @@ def downcast(df: pd.DataFrame, max_distinct_pct: float = 50) -> pd.DataFrame:
     left alone. A string column is one whose non-missing values are all
     strings; a column with no non-missing value is not one. An integer
     column with missing values is stored by pandas as floats, so it is left
-    alone, unless it is a nullable Int64 column. df itself is not changed.
+    alone, unless it is a nullable Int64 column.
+
+    The columns left alone are not copied: the returned frame shares them
+    with df, and holds new columns only for those downcast. df itself is
+    not changed.
 
     Prints one line: how many columns were downcast, of which sort, and the
     memory use (counting every string) before and after. Shows no table.
 
-    Returns the copy.
+    Returns the downcast frame.
     """
-    result = df.copy()
+    # A shallow copy: a new frame that shares every column's data with df. Each
+    # downcast column is then replaced by a new one, which leaves df as it was.
+    result = df.copy(deep=False)
     to_32_bit = {"int64": "int32", "Int64": "Int32"}
     n_integer = 0
     n_string = 0

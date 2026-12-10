@@ -18,7 +18,7 @@ Each topic module has one page, with one entry per function: its signature, then
 
 ## [`pii`](pii.md)
 
-- [`screen_pii`](pii.md#screen_pii): a copy of the dataset with its PII columns masked or cleared, and the other columns that look like PII.
+- [`screen_pii`](pii.md#screen_pii): the dataset with its PII columns masked or cleared, sharing the columns it did not screen, and the other columns that look like PII.
 
 ## [`overview`](overview.md)
 
@@ -26,7 +26,7 @@ Each topic module has one page, with one entry per function: its signature, then
 - [`duplicate_keys`](overview.md#duplicate_keys): the key values that more than one row has.
 - [`guess_column_kinds`](overview.md#guess_column_kinds): one kind per column (numeric, categorical, date, text or key), with the reason for it.
 - [`settings_from_guess`](overview.md#settings_from_guess): the text columns, the keys and the date column to use, each from the guess unless named, with one printed line per setting.
-- [`downcast`](overview.md#downcast): a copy of the dataset in smaller dtypes that hold exactly the same values, and the memory before and after.
+- [`downcast`](overview.md#downcast): the dataset in smaller dtypes that hold exactly the same values, sharing the columns it did not downcast, and the memory before and after.
 - [`quick_models_data`](overview.md#quick_models_data): the data the quick models run on, without the keys and date columns, and without the PII columns when asked.
 
 ## [`findings`](findings.md)
