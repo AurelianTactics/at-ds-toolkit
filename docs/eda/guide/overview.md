@@ -112,7 +112,7 @@ What it shows and returns: [`settings_from_guess` in the function catalogue](../
 
 **What it is**
 
-A copy of the dataset, downcast: each column stored in a smaller dtype that holds exactly the same values, where one exists. A 64-bit integer column whose values all fit in 32 bits takes half the memory, and a string column whose values repeat is stored as a category: each distinct string once, and a small number per row that points at it. It answers "how much memory does this data need, without changing a value?"
+The dataset, downcast: each column stored in a smaller dtype that holds exactly the same values, where one exists. A 64-bit integer column whose values all fit in 32 bits takes half the memory, and a string column whose values repeat is stored as a category: each distinct string once, and a small number per row that points at it. It answers "how much memory does this data need, without changing a value?"
 
 **What to look for**
 
