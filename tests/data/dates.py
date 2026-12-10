@@ -276,3 +276,108 @@ def churns_first_three_by_month():
 def no_rates_table():
     """The empty target rate over time table: n, n_positive and target_rate, no periods."""
     return rates_table([], [], [])
+
+
+# --- calendar_counts ---------------------------------------------------------
+
+DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+MONTHS = [
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December",
+]  # fmt: skip
+
+# Five visits to a shop.
+# - "visited" has times of day and is missing in row 2. Its four dates are a
+#   Monday, a Wednesday and a Sunday (at midnight) in 2022, and a Tuesday,
+#   New Year's Eve, in 2024: nothing falls in 2023.
+# - "joined" holds dates alone, all in 2023: a Wednesday twice (1 February),
+#   a Saturday (4 February), a Saturday (15 July) and a Monday (17 July).
+# - "renewed" is a date column with no dates at all.
+# - "store" is text.
+VISITS = {
+    "visited": [
+        datetime(2022, 1, 3, 9, 30),  # Monday
+        datetime(2022, 1, 5, 23, 59),  # Wednesday
+        None,
+        datetime(2022, 3, 6, 0, 0),  # Sunday
+        datetime(2024, 12, 31, 18, 0),  # Tuesday
+    ],
+    "joined": [
+        date(2023, 2, 1),  # Wednesday
+        date(2023, 2, 1),
+        date(2023, 2, 4),  # Saturday
+        date(2023, 7, 15),  # Saturday
+        date(2023, 7, 17),  # Monday
+    ],
+    "renewed": [None] * 5,
+    "store": ["north", "south", "north", "east", "west"],
+}
+
+
+def visits(library):
+    """VISITS for library ("pandas" or "polars").
+
+    pandas has no date dtype, so joined and renewed are pandas datetimes at
+    midnight; polars gets visited as a Datetime column, and joined and
+    renewed as Date columns.
+    """
+    if library == "pandas":
+        dtypes = {"visited": "datetime64[ns]", "joined": "datetime64[ns]", "renewed": "datetime64[ns]"}
+        return pd.DataFrame(VISITS).astype(dtypes)
+    return pl.DataFrame(VISITS, schema_overrides={"renewed": pl.Date})
+
+
+def calendar_table(rows: list[tuple]) -> pd.DataFrame:
+    """Build an expected calendar_counts table from its (column, part, level, n, pct) rows, with a plain index."""
+    table = pd.DataFrame(rows, columns=["column", "part", "level", "n", "pct"])
+    return table.astype({"column": "object", "part": "object", "level": "object", "n": "int64", "pct": "float64"})
+
+
+def part_rows(column: str, part: str, levels: list[str], n: list[int], pct: list[float]) -> list[tuple]:
+    """The (column, part, level, n, pct) rows of one part of one column, one per level."""
+    return [(column, part, level, rows, percent) for level, rows, percent in zip(levels, n, pct)]
+
+
+def visited_calendar_rows() -> list[tuple]:
+    """The calendar_counts rows of VISITS' visited: four dates, row 2 (missing) left out.
+
+    - day of week: Monday, Tuesday, Wednesday and Sunday 1 each (25%), the rest 0
+    - month: January 2 (rows 0 and 1, 50%), March 1, December 1, the rest 0
+    - year: 2022 3 (75%), 2023 0, 2024 1 (25%)
+    """
+    return [
+        *part_rows("visited", "day of week", DAYS, [1, 1, 1, 0, 0, 0, 1], [25.0, 25.0, 25.0, 0.0, 0.0, 0.0, 25.0]),
+        *part_rows(
+            "visited",
+            "month",
+            MONTHS,
+            [2, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+            [50.0, 0.0, 25.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 25.0],
+        ),
+        *part_rows("visited", "year", ["2022", "2023", "2024"], [3, 0, 1], [75.0, 0.0, 25.0]),
+    ]
+
+
+def joined_calendar_rows() -> list[tuple]:
+    """The calendar_counts rows of VISITS' joined: five dates, none missing.
+
+    - day of week: Monday 1 (20%), Wednesday 2 (40%), Saturday 2 (40%), the rest 0
+    - month: February 3 (60%), July 2 (40%), the rest 0
+    - year: 2023 5 (100%)
+    """
+    return [
+        *part_rows("joined", "day of week", DAYS, [1, 0, 2, 0, 0, 2, 0], [20.0, 0.0, 40.0, 0.0, 0.0, 40.0, 0.0]),
+        *part_rows(
+            "joined",
+            "month",
+            MONTHS,
+            [0, 3, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0],
+            [0.0, 60.0, 0.0, 0.0, 0.0, 0.0, 40.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        ),
+        *part_rows("joined", "year", ["2023"], [5], [100.0]),
+    ]
+
+
+def visits_calendar():
+    """calendar_counts of VISITS: visited's rows, then joined's; renewed, with no dates, has none."""
+    return calendar_table(visited_calendar_rows() + joined_calendar_rows())

@@ -1,4 +1,4 @@
-"""Parity tests for plot_counts_over_time and plot_target_rate_over_time.
+"""Parity tests for plot_counts_over_time, plot_target_rate_over_time and calendar_counts.
 
 The same data fed to both packages gives the same table, and
 prints the same lines. The polars version counts all rows, so the demo data
@@ -11,7 +11,7 @@ import pytest
 from at_ds_toolkit.eda import pandas_eda, polars_eda
 
 from data import frame
-from data.dates import SIGNUP_TIMES, churns, no_signups, signups
+from data.dates import SIGNUP_TIMES, churns, no_signups, signups, visits
 
 
 @pytest.mark.usefixtures("shown_figures")
@@ -119,3 +119,42 @@ def test_plot_target_rate_over_time_parity_on_no_rows():
     table = polars_eda.plot_target_rate_over_time(frame(churns, "polars").head(0), "churned", "signed_up")
 
     pd.testing.assert_frame_equal(table, expected)
+
+
+@pytest.mark.parametrize(
+    ("data", "options"),
+    [
+        # times of day, a missing date, a year with no rows, a column with no dates, a text column
+        pytest.param(visits, {}, id="visits"),
+        pytest.param(visits, {"columns": ["joined", "visited"]}, id="visits, columns"),
+        pytest.param(signups, {}, id="signups"),  # two date columns
+        pytest.param(SIGNUP_TIMES, {}, id="signup_times"),  # times of day
+        pytest.param(no_signups, {}, id="no_signups"),  # no dates at all
+    ],
+)
+def test_calendar_counts_parity(data, options, capsys):
+    expected = pandas_eda.calendar_counts(frame(data, "pandas"), **options)
+    expected_lines = capsys.readouterr().out
+
+    table = polars_eda.calendar_counts(frame(data, "polars"), **options)
+
+    pd.testing.assert_frame_equal(table, expected)
+    assert capsys.readouterr().out == expected_lines
+
+
+# The demo notebooks' data, all rows.
+@pytest.mark.parametrize(
+    "options",
+    [
+        pytest.param({}, id="every date column"),
+        pytest.param({"columns": ["last_updated", "signup_date"]}, id="columns"),
+    ],
+)
+def test_calendar_counts_parity_on_the_demo_data(options, churn_pd, churn_pl, capsys):
+    expected = pandas_eda.calendar_counts(churn_pd, **options)
+    expected_lines = capsys.readouterr().out
+
+    table = polars_eda.calendar_counts(churn_pl, **options)
+
+    pd.testing.assert_frame_equal(table, expected)
+    assert capsys.readouterr().out == expected_lines

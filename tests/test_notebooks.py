@@ -10,7 +10,9 @@ Each notebook's settings cell leaves ``text_columns``, ``key_columns`` and
 cell fills them with ``settings_from_guess``, which takes ``kinds``, the table
 of the guess. The Dates section draws ``plot_counts_over_time``, and
 ``plot_target_rate_over_time`` when there is a target, once per date column,
-in a loop over ``date_columns`` that draws nothing when there are none. The polars notebooks set ``max_rows`` once and pass it to every
+in a loop over ``date_columns`` that draws nothing when there are none, then
+``calendar_counts`` once, on ``date_columns``, in a cell skipped when there are
+none. The polars notebooks set ``max_rows`` once and pass it to every
 function that samples. ``screen_pii`` and ``guess_column_kinds`` run on
 ``data_df``, the whole screened dataset. Then one cell makes ``text_df``, the
 text columns, makes ``data_df`` the dataset without them, and downcasts it,
@@ -396,6 +398,23 @@ def test_dates_section_draws_both_date_plots_once_per_date_column(notebook_name)
     # A loop over an empty list draws nothing, so the cells skip themselves when there are no date columns.
     assert [counts] in cells
     assert [rates] in cells
+
+
+@pytest.mark.parametrize("notebook_name", [name for name, _ in NOTEBOOKS])
+def test_dates_section_counts_the_date_columns_by_calendar_part_once_after_the_date_plots(notebook_name):
+    notebook_path = NOTEBOOKS_DIR / notebook_name
+    cells = [[ast.unparse(statement) for statement in tree.body] for tree in code_cell_trees(notebook_path)]
+    calendar = "if date_columns:\n    _ = eda.calendar_counts(data_df, columns=date_columns)"
+    plots = [
+        index
+        for index, tree in enumerate(code_cell_trees(notebook_path))
+        if "plot_counts_over_time" in ast.unparse(tree) or "plot_target_rate_over_time" in ast.unparse(tree)
+    ]
+    calls = [call for call in eda_calls(notebook_path) if call.func.attr == "calendar_counts"]
+
+    assert [calendar] in cells
+    assert len(calls) == 1
+    assert cells.index([calendar]) > max(plots)
 
 
 @pytest.mark.parametrize("notebook_name", [name for name, _ in NOTEBOOKS])

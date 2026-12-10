@@ -1,4 +1,4 @@
-"""Tests for plot_counts_over_time in polars_eda."""
+"""Tests for the dates functions in polars_eda: the two date plots and calendar_counts."""
 
 import matplotlib.pyplot as plt
 import pandas as pd
@@ -10,11 +10,13 @@ from at_ds_toolkit.eda import polars_eda
 from data.dates import (
     SIGNUP_TEXT,
     SIGNUP_TIMES,
+    calendar_table,
     churn_words,
     churns,
     churns_by_day_first_four,
     churns_first_three_by_month,
     counts_by_period,
+    joined_calendar_rows,
     no_rates_table,
     no_rows_table,
     no_signups,
@@ -22,6 +24,9 @@ from data.dates import (
     signups,
     signups_by_day_first_four,
     signups_by_month_and_plan,
+    visited_calendar_rows,
+    visits,
+    visits_calendar,
 )
 
 
@@ -247,3 +252,54 @@ def test_plot_target_rate_over_time_with_no_target_where_there_is_a_date_draws_n
     ]
     assert shown_figures == []
     pd.testing.assert_frame_equal(table, no_rates_table())
+
+
+def test_calendar_counts_counts_every_date_column_by_day_of_week_month_and_year():
+    # visited is a Datetime column with times of day; joined and renewed are Date columns.
+    table = polars_eda.calendar_counts(visits("polars"))
+
+    pd.testing.assert_frame_equal(table, visits_calendar())
+
+
+def test_calendar_counts_prints_the_rows_left_out_and_each_column_with_no_dates(capsys):
+    polars_eda.calendar_counts(visits("polars"))
+
+    assert capsys.readouterr().out.splitlines()[:3] == [
+        "1 of 5 rows have a missing visited and are left out.",
+        "5 of 5 rows have a missing renewed and are left out.",
+        "renewed has no dates, so it has no rows in the table.",
+    ]
+
+
+def test_calendar_counts_takes_the_named_columns_in_the_order_given():
+    table = polars_eda.calendar_counts(visits("polars"), columns=["joined", "visited"])
+
+    pd.testing.assert_frame_equal(table, calendar_table(joined_calendar_rows() + visited_calendar_rows()))
+
+
+@pytest.mark.parametrize("column", ["store", "closed"])
+def test_calendar_counts_names_a_column_that_is_not_a_date_column_or_not_in_the_frame(column):
+    with pytest.raises(ValueError, match=f"'{column}'"):
+        polars_eda.calendar_counts(visits("polars"), columns=["visited", column])
+
+
+@pytest.mark.parametrize("columns", [None, []], ids=["no date columns", "none named"])
+def test_calendar_counts_with_no_date_columns_returns_an_empty_table(columns):
+    table = polars_eda.calendar_counts(visits("polars").select("store"), columns=columns)
+
+    pd.testing.assert_frame_equal(table, calendar_table([]))
+
+
+def test_calendar_counts_displays_the_table_whole_whatever_the_display_limits(every_column_printed, capsys):
+    with pd.option_context("display.max_rows", 10, "display.min_rows", 4):
+        polars_eda.calendar_counts(visits("polars"), columns=["joined"])
+
+    assert capsys.readouterr().out.strip() == calendar_table(joined_calendar_rows()).to_string().strip()
+
+
+def test_calendar_counts_gives_each_part_of_each_column_a_pct_that_adds_up_to_100(churn_pl):
+    table = polars_eda.calendar_counts(churn_pl)
+
+    totals = table.groupby(["column", "part"])["pct"].sum()
+    assert len(totals) == 9  # dob, signup_date and last_updated, three parts each
+    assert totals.to_numpy() == pytest.approx([100.0] * 9)
