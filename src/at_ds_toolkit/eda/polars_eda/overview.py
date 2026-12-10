@@ -23,9 +23,10 @@ def overview(df: pl.DataFrame) -> None:
 
     Shows the number of rows and columns, a table with each column's dtype
     and non-missing count (every column, whatever the number of columns and
-    rows), the estimated memory use, and the number of duplicate rows. As in pandas, null and NaN both count as missing.
-    A duplicate row matches an earlier row in every column, so three
-    identical rows count as two duplicates.
+    rows), the estimated memory use, and the number of duplicate rows. As
+    in pandas, null and NaN both count as missing. A duplicate row matches
+    an earlier row in every column, so three identical rows count as two
+    duplicates.
 
     Returns nothing.
     """

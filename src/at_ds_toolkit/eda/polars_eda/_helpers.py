@@ -464,10 +464,10 @@ def _show_whole(table: pd.DataFrame) -> None:
 
     The polars summaries are pandas tables, so this is the pandas module's
     helper, unchanged. Every function that displays a table displays it
-    through this helper,
-    most often in display form (``_show_whole(_display_form(table))``).
-    pandas' limits on rows and columns are lifted for this one table only,
-    and are as they were afterwards. Returns nothing.
+    through this helper, most often in display form
+    (``_show_whole(_display_form(table))``). pandas' limits on rows and
+    columns are lifted for this one table only, and are as they were
+    afterwards. Returns nothing.
     """
     with pd.option_context("display.max_rows", None, "display.max_columns", None):
         display(table)
