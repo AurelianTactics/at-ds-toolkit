@@ -89,7 +89,7 @@ def churn_pd():
 
     ``converters`` keeps plan's "" sentinels as text; pandas would make them missing.
     """
-    return pd.read_csv(CHURN_CSV, converters={"plan": str}, parse_dates=["dob", "signup_date"])
+    return pd.read_csv(CHURN_CSV, converters={"plan": str}, parse_dates=["dob", "signup_date", "last_updated"])
 
 
 @pytest.fixture

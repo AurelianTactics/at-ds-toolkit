@@ -50,6 +50,12 @@ Six columns come last, added for EDA v5 so that its functions have something to 
 | `tenure_years` | `tenure_months` divided by 12, rounded to one decimal. | A near copy of `tenure_months`, for the strong correlation finding and the ordered correlation heatmap. |
 | `channel`, `offer` | `web` or `store`, and `discount` or `bundle`. The target rate is low (about 7%) where a discount meets the web or a bundle meets the store, and high (about 42%) in the other two cells. | Two features that say little alone (each scores a `cramers_v` under 0.05 in `rank_features`) and a lot together, for the by-segment target rate tables and the pair scan of the quick models spec. |
 
+One column comes last of all, added for EDA v6 and drawn from a fourth seeded generator, so it changed no earlier value either:
+
+| Column | What it holds | What it is for |
+| --- | --- | --- |
+| `last_updated` | A date and time: missing for about 60% of customers, equal to `signup_date` for about 10%, and later than it for the rest, never earlier. | A second date column, so the demo notebooks show more than one date column and compare two of them. |
+
 The CSV is committed. To rebuild it, run `uv run python data/make_customer_churn.py`; it is seeded, so it writes the same CSV every time. pandas reads `""` as missing, so the pandas demo reads the CSV with `converters={"plan": str}` to keep `plan`'s sentinels.
 
 ## Layout
