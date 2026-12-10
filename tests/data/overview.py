@@ -456,8 +456,9 @@ def downcast_frame(library):
     return pl.DataFrame(DOWNCAST, schema_overrides={"small": pl.Int8})
 
 
-# A memory use of 2 TB, written "2.0 TB". No test can hold 2 TB, so each
-# frame below only reports that size.
+# A memory use of 2 TB, written "2.0 TB". No test can hold 2 TB, so the
+# pandas frame below only reports that size; the polars test makes every
+# polars frame report it, by replacing DataFrame.estimated_size.
 TWO_TERABYTES = 2 * 1024**4
 
 
@@ -468,25 +469,13 @@ class _TwoTerabyteValue:
         return TWO_TERABYTES
 
 
-class _TwoTerabyteFrame(pl.DataFrame):
-    """A polars DataFrame whose estimated size is 2 TB, whatever it holds."""
+def two_terabytes_pandas():
+    """A pandas frame of one row whose memory use is reported as 2 TB.
 
-    def estimated_size(self, unit="b"):
-        return TWO_TERABYTES
-
-
-def two_terabytes(library):
-    """A frame of one row whose memory use is reported as 2 TB, for library ("pandas" or "polars").
-
-    In pandas, one value of an object column, which pandas' deep memory
-    count adds in at the size Python reports for it. In polars, a frame
-    whose estimated size is 2 TB, since polars counts the bytes it holds;
-    a frame made from it, such as downcast's copy, is a plain polars
-    DataFrame again and reports its own size.
+    Its one value, in an object column, is added into pandas' deep memory
+    count at the size Python reports for it.
     """
-    if library == "pandas":
-        return pd.DataFrame({"blob": [_TwoTerabyteValue()]})
-    return _TwoTerabyteFrame({"blob": [1]})
+    return pd.DataFrame({"blob": [_TwoTerabyteValue()]})
 
 
 # Ten rows of integers with a missing value, made pandas' nullable Int64 in

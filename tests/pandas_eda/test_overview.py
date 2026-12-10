@@ -33,7 +33,7 @@ from data.overview import (
     orders_by_customer,
     orders_by_customer_and_day,
     single_row,
-    two_terabytes,
+    two_terabytes_pandas,
 )
 
 
@@ -428,7 +428,7 @@ def test_downcast_prints_one_line_with_the_columns_changed_and_the_memory(capsys
 
 
 def test_downcast_writes_a_memory_use_of_a_terabyte_or_more_in_tb(capsys):
-    pandas_eda.downcast(two_terabytes("pandas"))
+    pandas_eda.downcast(two_terabytes_pandas())
 
     assert capsys.readouterr().out.endswith(" Memory: 2.0 TB before, 2.0 TB after.\n")
 
