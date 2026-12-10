@@ -55,6 +55,41 @@ def names(library):
     return pl.DataFrame({"name": pl.Series(NAMES, dtype=pl.Categorical)})
 
 
+# --- Sentinels -----------------------------------------------------------------
+# Masked, a text sentinel of the possible sentinel data check stays as
+# written; it is matched with spaces at the ends stripped, and lowercased.
+# The other values count from 1 in order of first appearance among the
+# values that are masked, so no number is used up by a sentinel:
+# "" stays, ann (1), "NA" stays, missing stays missing, "   " (only spaces,
+# "" once stripped) stays, bob (2), ann again (1), " Null " ("null" once
+# stripped and lowercased) stays.
+EMAIL_SENTINELS = {
+    "email": ["", "ann@example.com", "NA", None, "   ", "bob@example.com", "ann@example.com", " Null "],
+}
+MASKED_EMAIL_SENTINELS = ["", "email_1", "NA", None, "   ", "email_2", "email_1", " Null "]
+
+# The possible sentinel findings of the masked column: each sentinel as
+# written, in 1 of 8 rows, ties going to the value that sorts first as text.
+EMAIL_SENTINELS_FOUND = [
+    ("email", "possible sentinel", "value '' in 1 of 8 rows (12.5%)"),
+    ("email", "possible sentinel", "value '   ' in 1 of 8 rows (12.5%)"),
+    ("email", "possible sentinel", "value ' Null ' in 1 of 8 rows (12.5%)"),
+    ("email", "possible sentinel", "value 'NA' in 1 of 8 rows (12.5%)"),
+]
+
+# A category column (polars Categorical) holding a sentinel: Ann (1),
+# "unknown" stays, missing, Bob (2), Ann again (1).
+NAME_SENTINELS = ["Ann", "unknown", None, "Bob", "Ann"]
+MASKED_NAME_SENTINELS = ["name_1", "unknown", None, "name_2", "name_1"]
+
+
+def name_sentinels(library):
+    """NAME_SENTINELS as a category column, "name", for library ("pandas" or "polars")."""
+    if library == "pandas":
+        return pd.DataFrame({"name": pd.Series(NAME_SENTINELS, dtype="category")})
+    return pl.DataFrame({"name": pl.Series(NAME_SENTINELS, dtype=pl.Categorical)})
+
+
 # --- Suggestions ---------------------------------------------------------------
 # Every column not named is checked, and each one that looks like PII is
 # printed on its own line with its reasons, in column order.

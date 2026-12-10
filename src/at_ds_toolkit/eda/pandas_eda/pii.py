@@ -4,7 +4,7 @@ import re
 
 import pandas as pd
 
-from ._helpers import _check_columns_exist
+from ._helpers import DEFAULT_SENTINELS, _check_columns_exist, _is_text_sentinel
 
 # A column name that contains one of these words (case ignored) looks like PII.
 PII_WORDS = [
@@ -39,8 +39,14 @@ def screen_pii(df: pd.DataFrame, columns: list[str], method: str = "mask") -> pd
 
     - ``method="mask"``: each distinct non-missing value of a column becomes
       ``<column>_<k>``, where k counts from 1 in order of first appearance,
-      so a value that repeats keeps its stand-in. Missing values stay
-      missing. The column becomes text whatever its dtype.
+      so a value that repeats keeps its stand-in. A text sentinel of the
+      possible sentinel data check (``""``, ``"NA"``, ``"null"``, ``"none"``,
+      ``"?"``, ``"unknown"``; see DEFAULT_SENTINELS) is left as it is,
+      matched as that check matches it: with spaces at the ends stripped,
+      and lowercased, so a value of only spaces is one too. It identifies
+      no one, gets no stand-in and uses up no k, and ``findings`` still
+      finds it. Missing values stay missing. The column becomes text
+      whatever its dtype.
     - ``method="clear"``: every value of a column becomes missing; the
       column keeps its name.
 
@@ -144,11 +150,16 @@ def _value_kind(value) -> str | None:
 
 
 def _mask(column: pd.Series) -> pd.Series:
-    """Replace each distinct non-missing value with '<column>_<k>', k in order of first appearance.
+    """Replace each distinct value with '<column>_<k>', k in order of first appearance, keeping the text sentinels.
 
+    A text sentinel of DEFAULT_SENTINELS stays as written and uses up no k.
     Returns a text (object) column, with None where the value was missing.
     """
+    sentinel = _is_text_sentinel(column, DEFAULT_SENTINELS)
     # factorize numbers the distinct values 0, 1, 2, ... in order of first appearance, -1 for missing.
-    codes, _ = pd.factorize(column)
+    # The sentinels are made missing first, so that they get no number.
+    codes, _ = pd.factorize(column.mask(sentinel))
     stand_ins = [f"{column.name}_{code + 1}" if code >= 0 else None for code in codes]
-    return pd.Series(stand_ins, index=column.index, dtype="object")
+    masked = pd.Series(stand_ins, index=column.index, dtype="object")
+    # Put each sentinel back as written.
+    return masked.mask(sentinel, column.astype("object"))
