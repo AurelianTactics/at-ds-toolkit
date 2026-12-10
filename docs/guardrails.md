@@ -18,6 +18,8 @@ uv run pytest -n auto
 
 Serial is the default: `uv run pytest tests/pandas_eda/test_overview.py` runs one test file without starting a worker per core, which is faster for one file. The suite passes serially too, with the same number of tests.
 
+Test coverage is not a guardrail. The command that measures it, and its last measurement, are on the [coverage page](coverage.md).
+
 `uv run` runs the ruff pinned in the dev group of [`pyproject.toml`](../pyproject.toml), never another ruff installed on the machine. Its settings are there too: a line length of 120, and the notebooks left out of the linter and the formatter, so that a notebook's cells stay as the owner wrote them.
 
 ## Notebooks are committed without outputs

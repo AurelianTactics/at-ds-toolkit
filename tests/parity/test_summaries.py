@@ -11,7 +11,7 @@ from at_ds_toolkit.eda import pandas_eda, polars_eda
 
 from data import frame
 from data.overview import PEOPLE, empty
-from data.summaries import CROSS, LEVELS, NUMBERS, RARE, TAILS, passengers, shirts, similar
+from data.summaries import CROSS, HUGE, HUGE_OVERFLOW, LEVELS, NUMBERS, RARE, TAILS, passengers, shirts, similar
 from data.target import EMPTY_BUCKET
 
 # --- categorical_summary ---
@@ -183,6 +183,15 @@ def test_level_counts_parity_on_a_value_that_is_a_reserved_label(label):
         # null and NaN, an all-missing float column
         pytest.param(NUMBERS, "price", "unrecorded", {}, id="numbers price by unrecorded"),
         pytest.param(NUMBERS, "city", "visits", {"n_buckets": 3}, id="numbers city by visits, n_buckets"),
+        # bucket edges whose labels overflow to inf: two buckets of one label make one level
+        pytest.param(
+            HUGE,
+            "size",
+            "colour",
+            {"n_buckets": 2},
+            id="huge size by colour, n_buckets",
+            marks=pytest.mark.filterwarnings(HUGE_OVERFLOW),
+        ),
     ],
 )
 def test_cross_table_parity(data, row, column, options):

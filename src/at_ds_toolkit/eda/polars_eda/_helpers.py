@@ -281,9 +281,11 @@ def _numeric_levels(column: pl.Series, n_buckets: int) -> tuple[pl.Series, list[
     With n_buckets or fewer distinct values, each value is a level;
     otherwise the levels are pd.qcut's equal-frequency buckets
     (``duplicates="drop"``), labelled with their interval text, such as
-    ``(22.0, 28.0]``. A bucket may hold no rows when many values tie. Both
-    in value order, then (missing) if any rows have it. -0.0 is shown as
-    0.0, so the two zeros make one level. NaN must already be null.
+    ``(22.0, 28.0]``. A bucket may hold no rows when many values tie, and
+    buckets with the same label (edges near the largest float, whose
+    labels overflow to inf) make one level. Both in value order, then
+    (missing) if any rows have it. -0.0 is shown as 0.0, so the two zeros
+    make one level. NaN must already be null.
     """
     column = _zero_without_sign(column)
     values = column.drop_nulls()
@@ -293,13 +295,15 @@ def _numeric_levels(column: pl.Series, n_buckets: int) -> tuple[pl.Series, list[
         row_levels = column.replace_strict(distinct, order, default=None, return_dtype=pl.String)
     else:
         edges = _bucket_edges(values, n_buckets)
-        order = _bucket_labels(edges)
+        labels = _bucket_labels(edges)
         # As in pd.qcut, a value goes in the first bucket whose upper edge is
         # at or above it; the inner edges are enough, since every value lies
         # between the first edge and the last.
         inner_edges = pl.Series(edges[1:-1], dtype=pl.Float64)
         bucket = inner_edges.search_sorted(column.cast(pl.Float64), side="left")
-        row_levels = pl.Series(order, dtype=pl.String).gather(bucket)
+        row_levels = pl.Series(labels, dtype=pl.String).gather(bucket)
+        # As in pd.qcut, buckets whose labels are the same make one level.
+        order = list(dict.fromkeys(labels))
         row_levels = pl.select(pl.when(column.is_not_null()).then(row_levels)).to_series()
     row_levels = row_levels.fill_null(MISSING)
     if column.null_count() > 0:
