@@ -8,7 +8,7 @@ Part of the [function catalogue](index.md), which states the rules these entries
 top_correlations(df, n=10, method="pearson")
 ```
 
-Shows (in display form: rounded, with no index column added) and returns the `n` most strongly correlated pairs of numeric columns (`column_a`, `column_b`, `correlation`), strongest first by absolute value, each pair once.
+Shows (whole, in display form: rounded, with no index column added) and returns the `n` most strongly correlated pairs of numeric columns (`column_a`, `column_b`, `correlation`), strongest first by absolute value, each pair once.
 
 `method` is `"pearson"` or `"spearman"`, the Pearson correlation of the ranks, ties sharing their average rank; any other raises `ValueError`. Either is computed for each pair from the rows where both values are present, and Spearman ranks within those rows, as pandas does. Constant columns and undefined pairs are left out.
 
@@ -32,7 +32,7 @@ How to read it: [`plot_correlation_heatmap` in the reading guide](../guide/corre
 top_associations(df, n=10, top_n=10, n_buckets=10)
 ```
 
-Shows (in display form, with no index column added) and returns the `n` most strongly associated pairs of categorical and numeric columns (`column_a`, `column_b`, `cramers_v`), strongest first (ties in dataset order), each pair once, with a plain 0..n index.
+Shows (whole, in display form, with no index column added) and returns the `n` most strongly associated pairs of categorical and numeric columns (`column_a`, `column_b`, `cramers_v`), strongest first (ties in dataset order), each pair once, with a plain 0..n index.
 
 The association of a pair is the plain Cramér's V (no bias correction, the one `rank_features` uses) of the cross table of the two columns' levels, formed by the rules of `cross_table` with the same `top_n` and `n_buckets`, `(other)` and `(missing)` included: `cross_table(df, column_a, column_b, percent=None)` shows the counts behind it. Every categorical and numeric column takes part; date columns are left out. A column with a single level scores 0 with every other column. The polars version counts on all rows.
 

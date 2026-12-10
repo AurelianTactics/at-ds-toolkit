@@ -4,7 +4,6 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import seaborn as sns
-from IPython.display import display
 from matplotlib.colors import TwoSlopeNorm
 
 from ._helpers import (
@@ -22,6 +21,7 @@ from ._helpers import (
     _rows_with_known_target,
     _score_feature,
     _show_and_close,
+    _show_whole,
     _target_features,
 )
 
@@ -42,7 +42,7 @@ def plot_numeric_by_target(df: pd.DataFrame, target: str, columns: list[str] | N
     Displays and returns a table with one row per feature and class, in
     feature order then sorted class order: ``feature``, ``class``, and the
     ``mean`` and ``median`` of the feature's non-missing values in that class.
-    The table is displayed rounded to 3 decimals and returned at full
+    The table is displayed whole, rounded to 3 decimals, and returned at full
     precision; its index is a plain 0..n, so no index column is added.
 
     Rows where the target is missing are left out of the plot and the table.
@@ -55,11 +55,11 @@ def plot_numeric_by_target(df: pd.DataFrame, target: str, columns: list[str] | N
     table = _means_and_medians_by_class(with_target, target, columns)
     if not columns:
         print("No numeric features to plot.")
-        display(_display_form(table))
+        _show_whole(_display_form(table))
         return table
     if len(with_target) == 0:
         print("No rows to plot.")
-        display(_display_form(table))
+        _show_whole(_display_form(table))
         return table
 
     # Classes become text so seaborn treats them as categories, in sorted order.
@@ -75,7 +75,7 @@ def plot_numeric_by_target(df: pd.DataFrame, target: str, columns: list[str] | N
         ax.set_xlabel(target)
         ax.set_ylabel("")
         _show_and_close(fig)
-    display(_display_form(table))
+    _show_whole(_display_form(table))
     return table
 
 
@@ -122,7 +122,7 @@ def target_summary(df: pd.DataFrame, target: str) -> pd.DataFrame:
     positive class / 7 rows with a known target)``. With no
     rows with a known target the baseline is missing, and the line says so.
 
-    Displays the table with ``class`` as its first column, rounded to 3
+    Displays the table whole, with ``class`` as its first column, rounded to 3
     decimals; returns it indexed, at full precision.
     """
     _check_target(df, target)
@@ -137,7 +137,7 @@ def target_summary(df: pd.DataFrame, target: str) -> pd.DataFrame:
     table = pd.DataFrame({"n": n}, index=pd.Index(classes, dtype="object", name="class"))
     table = table.astype({"n": "int64"})
     table["pct"] = table["n"] / len(df) * 100
-    display(_display_form(table))
+    _show_whole(_display_form(table))
     print(_baseline_line(int(known[target].sum()), len(known)))
     return table
 
@@ -217,7 +217,7 @@ def target_rate_table(
     - no features left once the target and datetimes are left out: only the
       ``(all rows)`` row.
 
-    Displays the table with its index as columns (``feature`` and
+    Displays the table whole, with its index as columns (``feature`` and
     ``level``), rounded to 3 decimals; returns it indexed, at full
     precision.
     """
@@ -229,7 +229,7 @@ def target_rate_table(
     table = _counts_at_each_level(known[target], feature_levels, every_row)
     table.insert(1, "pct_rows", table["n"] / len(known) * 100)
     table["target_rate"] = table["n_positive"] / table["n"]
-    display(_display_form(table))
+    _show_whole(_display_form(table))
     return table
 
 
@@ -294,14 +294,14 @@ def target_rate_by_segment(
     - no features left once the target, the segment and datetimes are left
       out: only the ``(all rows)`` row, with every column group.
 
-    Displays the table with its index as columns (``feature`` and
+    Displays the table whole, with its index as columns (``feature`` and
     ``level``) and its two-level headers flattened to ``segment |
     statistic`` (such as ``(all) | n`` and ``female | target_rate``),
     rounded to 3 decimals; returns it indexed, with its two-level
     columns, at full precision.
     """
     table = _target_rate_by_segment(df, target, segment, columns, top_n, n_buckets, n_segments)
-    display(_display_form(table))
+    _show_whole(_display_form(table))
     return table
 
 
@@ -481,7 +481,7 @@ def rank_features(
       target with a single class.
 
     Rows are ordered by ``cramers_v``, strongest first; ties keep column
-    order. Displays the table rounded to 3 decimals; returns it at full
+    order. Displays the table whole, rounded to 3 decimals; returns it at full
     precision.
     """
     _check_target(df, target)
@@ -498,7 +498,7 @@ def rank_features(
     table = pd.DataFrame(rows, columns=["feature", "n_levels", "cramers_v", "auc", "iv"])
     table = table.astype({"n_levels": "int64", "cramers_v": "float64", "auc": "float64", "iv": "float64"})
     table = table.sort_values("cramers_v", ascending=False, kind="stable", ignore_index=True)
-    display(_display_form(table))
+    _show_whole(_display_form(table))
     return table
 
 
@@ -542,7 +542,7 @@ def woe_table(
     ``iv_part`` at every level. rank_features shows each feature's
     information value, the sum of its ``iv_part``, as ``iv``.
 
-    Displays the table with its index as columns (``feature`` and
+    Displays the table whole, with its index as columns (``feature`` and
     ``level``), rounded to 3 decimals; returns it indexed, at full
     precision.
     """
@@ -555,7 +555,7 @@ def woe_table(
     n_rows, n_positive_rows = counts.loc[(ALL_ROWS, ALL_ROWS)]
     counts = counts.drop(index=ALL_ROWS, level="feature")
     table = _woe_and_iv_part(counts, n_positive_rows, n_rows - n_positive_rows)
-    display(_display_form(table))
+    _show_whole(_display_form(table))
     return table
 
 

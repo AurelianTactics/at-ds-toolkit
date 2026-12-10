@@ -24,6 +24,11 @@ PEOPLE = {
 }
 
 
+# More columns than the 100 pandas' info() lists one by one: 101 columns,
+# c000 to c100, each with 3 rows and one missing value, so 2 non-missing.
+WIDE = {f"c{i:03d}": [i, None, i] for i in range(101)}
+
+
 def empty(library):
     """The people columns with no rows, for library ("pandas" or "polars")."""
     if library == "pandas":

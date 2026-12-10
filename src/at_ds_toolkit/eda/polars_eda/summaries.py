@@ -3,7 +3,6 @@
 import pandas as pd
 import polars as pl
 import polars.selectors as cs
-from IPython.display import display
 
 from ._helpers import (
     MISSING,
@@ -18,6 +17,7 @@ from ._helpers import (
     _missing_values_as_in_pandas,
     _numeric_columns,
     _pair_counts,
+    _show_whole,
     _similar_levels_of_column,
     _top_counts,
     _zero_without_sign,
@@ -42,7 +42,7 @@ def categorical_summary(df: pl.DataFrame, rare_pct: float = 1) -> pd.DataFrame:
     and ``top_pct`` are missing. With no categorical columns, or no rows,
     the table is empty.
 
-    Displays the table with its index as columns (a ``column`` column),
+    Displays the table whole, with its index as columns (a ``column`` column),
     rounded to 3 decimals; returns it indexed, at full precision.
     """
     columns = _categorical_columns(df) if df.height > 0 else []
@@ -63,7 +63,7 @@ def categorical_summary(df: pl.DataFrame, rare_pct: float = 1) -> pd.DataFrame:
     summary = pd.DataFrame(
         {"n_unique": n_unique, "top": top, "top_pct": top_pct, "n_rare": n_rare}, index=names
     ).astype({"n_unique": "int64", "top": "object", "top_pct": "float64", "n_rare": "int64"})
-    display(_display_form(summary))
+    _show_whole(_display_form(summary))
     return summary
 
 
@@ -101,7 +101,7 @@ def numeric_summary(df: pl.DataFrame, percentiles: list[float] | None = None) ->
     With no numeric columns, or no rows, the table is empty but has the
     usual columns.
 
-    Displays the table with its index as columns (a ``column`` column),
+    Displays the table whole, with its index as columns (a ``column`` column),
     rounded to 3 decimals and with ``count`` as a whole number; returns it
     indexed, at full precision.
     """
@@ -114,7 +114,7 @@ def numeric_summary(df: pl.DataFrame, percentiles: list[float] | None = None) ->
         rows = {name: _numeric_statistics(df[name], percentiles) for name in names}
         summary = pd.DataFrame.from_dict(rows, orient="index", dtype="float64")
         summary = summary.astype({"n_zeros": "int64", "n_unique": "int64", "n_outliers": "int64"})
-    display(_display_form(summary).astype({"count": "int64"}))
+    _show_whole(_display_form(summary).astype({"count": "int64"}))
     return summary
 
 
@@ -214,7 +214,7 @@ def level_counts(df: pl.DataFrame, columns: list[str] | None = None, top_n: int 
     adds up to 100. An all-missing column has one level, ``(missing)``.
     With no rows, or no columns, the table is empty but has those columns.
 
-    Displays the table rounded to 3 decimals (no index column is added);
+    Displays the table whole, rounded to 3 decimals (no index column is added);
     returns it at full precision.
     """
     if columns is None:
@@ -227,7 +227,7 @@ def level_counts(df: pl.DataFrame, columns: list[str] | None = None, top_n: int 
         rows += _levels_of_column(df[name], top_n, df.height)
     table = pd.DataFrame(rows, columns=["column", "level", "n", "pct"])
     table = table.astype({"column": "object", "level": "object", "n": "int64", "pct": "float64"})
-    display(_display_form(table))
+    _show_whole(_display_form(table))
     return table
 
 
@@ -291,7 +291,7 @@ def cross_table(
     rows at all (an empty bucket). With no rows the table is empty, with
     only ``(rows)``.
 
-    Displays the table with the row levels as a plain column (named after
+    Displays the table whole, with the row levels as a plain column (named after
     ``row``), rounded to 3 decimals; returns it indexed, at full precision.
     """
     crossable = _categorical_columns(df) + _numeric_columns(df)
@@ -318,7 +318,7 @@ def cross_table(
         cells = counts
     # A row or column level with no rows gives 0 / 0; its pairs have no rows, so 0.
     table = pd.concat([n.to_frame(), cells.fillna(0)], axis=1)
-    display(_display_form(table))
+    _show_whole(_display_form(table))
     return table
 
 
@@ -344,7 +344,7 @@ def similar_levels(df: pl.DataFrame, columns: list[str] | None = None) -> pd.Dat
     text), and within a group the levels come by ``n``, most first (ties go
     to the level that sorts first as text).
 
-    Displays the table, or prints ``No column has similar levels.`` when it
+    Displays the table whole, or prints ``No column has similar levels.`` when it
     is empty; returns it either way. df itself is not changed.
     """
     categorical = _categorical_columns(df)
@@ -359,5 +359,5 @@ def similar_levels(df: pl.DataFrame, columns: list[str] | None = None) -> pd.Dat
     if table.empty:
         print("No column has similar levels.")
     else:
-        display(table)
+        _show_whole(table)
     return table

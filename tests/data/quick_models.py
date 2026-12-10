@@ -55,6 +55,18 @@ SLIVER = {
 }
 
 
+# Sixty-one copies of SLIVER's "x", x00 to x60: a best single splits table
+# longer than pandas' 60 rows, to check that a table is shown whole. Each
+# copy splits as "x" does with 5% on each side, and the ties come in column
+# order.
+MANY_SLIVERS = {"churned": SLIVER["churned"], **{f"x{i:02d}": SLIVER["x"] for i in range(61)}}
+
+
+def many_slivers_splits():
+    """MANY_SLIVERS split against churned: one row per copy, as SLIVER's "x" (worked above)."""
+    return splits_table([(f"x{i:02d}", 1.5, 1, 1.0, 19, 0.0, 1.0, 0) for i in range(61)])
+
+
 def splits_table(rows):
     """A best single splits table from (feature, threshold, n_below,
     target_rate_below, n_above, target_rate_above, rate_gap, n_missing) rows."""

@@ -23,6 +23,7 @@ from data.overview import (
     SETTINGS_CASES,
     SPACED,
     TABLE_CALLS_ON_THE_DEMO_DATA,
+    WIDE,
     downcast_frame,
     empty,
     kinds_frame,
@@ -73,6 +74,14 @@ def test_overview_counts_all_missing_column_as_zero_non_missing(capsys):
     out = capsys.readouterr().out
     _, non_missing = column_line(out, "notes")
     assert non_missing == 0
+
+
+def test_overview_lists_every_column_with_its_non_missing_count(capsys):
+    # 101 columns, more than the 100 the pandas version's info() lists by default.
+    polars_eda.overview(pl.DataFrame(WIDE))
+
+    out = capsys.readouterr().out
+    assert [column_line(out, column) for column in WIDE] == [("Int64", 2)] * 101
 
 
 def test_overview_returns_nothing():

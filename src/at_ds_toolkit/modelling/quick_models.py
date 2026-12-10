@@ -5,7 +5,6 @@ from itertools import combinations
 
 import numpy as np
 import pandas as pd
-from IPython.display import display
 from lightgbm import LGBMClassifier
 from sklearn.inspection import permutation_importance
 from sklearn.metrics import roc_auc_score
@@ -20,6 +19,7 @@ from ..eda.pandas_eda._helpers import (
     _numeric_columns,
     _numeric_features,
     _rows_with_known_target,
+    _show_whole,
     _target_features,
 )
 
@@ -124,7 +124,7 @@ def best_single_splits(
     share, or values in the rows of one class only, has no cut: every
     value but ``feature`` and ``n_missing`` is missing. Rows are ordered
     by ``rate_gap``, largest first, ties in the dataset's column order,
-    features with no cut last. Displays the table rounded to 3 decimals;
+    features with no cut last. Displays the table whole, rounded to 3 decimals;
     returns it at full precision.
     """
     _check_target(df, target)
@@ -159,7 +159,7 @@ def best_single_splits(
         }
     )
     table = table.sort_values("rate_gap", ascending=False, kind="stable", ignore_index=True)
-    display(_display_form(table))
+    _show_whole(_display_form(table))
     return table
 
 
@@ -278,7 +278,7 @@ def quick_importance(
     Rows are ordered by ``auc_drop``, largest first; ties keep the
     dataset's column order (whatever the order named in ``columns``), with
     ``(random noise)`` last among them. The same data and seed give the
-    same table. Displays the table rounded to 3 decimals; returns it at
+    same table. Displays the table whole, rounded to 3 decimals; returns it at
     full precision.
     """
     _check_test_pct(test_pct)
@@ -319,7 +319,7 @@ def quick_importance(
         }
     )
     table = table.sort_values("auc_drop", ascending=False, kind="stable", ignore_index=True)
-    display(_display_form(table))
+    _show_whole(_display_form(table))
     return table
 
 
@@ -495,7 +495,7 @@ def top_feature_pairs(
     Rows are ordered by ``auc_gain``, largest first, ties in the dataset's
     column order, and only the first ``top_n`` are kept. Fewer than two features give an
     empty table. The same data and ``seed`` give the same table; no tree
-    is kept. Displays the table rounded to 3 decimals; returns it at full
+    is kept. Displays the table whole, rounded to 3 decimals; returns it at full
     precision.
     """
     _check_test_pct(test_pct)
@@ -518,5 +518,5 @@ def top_feature_pairs(
         }
     )
     table = table.sort_values("auc_gain", ascending=False, kind="stable", ignore_index=True).head(top_n)
-    display(_display_form(table))
+    _show_whole(_display_form(table))
     return table

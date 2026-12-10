@@ -10,6 +10,8 @@ For the rules and the steps for adding a function, see the [modelling index](../
 
 **Display form.** As in the EDA packages (see [the EDA function catalogue](../../eda/functions/index.md)): a function below that shows its table "in display form" shows it with every float rounded to 3 decimals, and with no index column added to a plain 0..n index. The table it returns keeps full precision.
 
+**Shown whole.** As in the EDA packages: a function below that shows a table shows it whole, every row and every column, whatever pandas' display limits are set to, and leaves the limits as they were.
+
 **Target.** Every function takes a binary `target` by the rules of the EDA function `target_rate_table`: 0/1 or True/False, with 1/True the positive class; any other target raises `ValueError` naming it. Rows with a missing target are left out. A target with a single class among the rows left raises `ValueError` saying a model needs both classes.
 
 **Features.** Features are columns other than the target; date columns are never features. An unknown column, or a named column that cannot be a feature, raises `ValueError` naming it.

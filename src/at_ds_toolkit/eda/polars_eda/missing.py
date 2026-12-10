@@ -2,9 +2,8 @@
 
 import pandas as pd
 import polars as pl
-from IPython.display import display
 
-from ._helpers import _display_form, _missing_pairs, _n_missing
+from ._helpers import _display_form, _missing_pairs, _n_missing, _show_whole
 
 
 def missing_summary(df: pl.DataFrame, na_values: list | None = None) -> pd.DataFrame:
@@ -22,7 +21,7 @@ def missing_summary(df: pl.DataFrame, na_values: list | None = None) -> pd.DataF
     against string and categorical columns. Sentinels are never applied to
     boolean columns. ``df`` itself is not changed.
 
-    Displays the table with its index as columns (a ``column`` column),
+    Displays the table whole, with its index as columns (a ``column`` column),
     rounded to 3 decimals; returns it indexed, at full precision, as a
     pandas DataFrame shaped like the pandas module's result. When nothing
     is missing, or ``df`` has no rows, the table is empty but has the same
@@ -34,7 +33,7 @@ def missing_summary(df: pl.DataFrame, na_values: list | None = None) -> pd.DataF
     summary = pd.DataFrame({"n_missing": n_missing, "pct_missing": 100 * n_missing / df.height})
     summary = summary[summary["n_missing"] > 0]
     summary = summary.sort_values("n_missing", ascending=False, kind="stable")
-    display(_display_form(summary))
+    _show_whole(_display_form(summary))
     return summary
 
 
@@ -57,7 +56,7 @@ def top_missing_together(df: pl.DataFrame, n: int = 10, na_values: list | None =
     With fewer than two columns left the table is empty but has the usual
     columns.
 
-    Displays the table rounded to 3 decimals; returns it at full precision,
+    Displays the table whole, rounded to 3 decimals; returns it at full precision,
     as a pandas DataFrame. Its index is a plain 0..n, so no index column is
     added.
     """
@@ -66,7 +65,7 @@ def top_missing_together(df: pl.DataFrame, n: int = 10, na_values: list | None =
     pairs = _missing_pairs(df)
     ranked = pairs.sort_values("correlation", key=abs, ascending=False, kind="stable")
     ranked = ranked.head(n).reset_index(drop=True)
-    display(_display_form(ranked))
+    _show_whole(_display_form(ranked))
     return ranked
 
 
