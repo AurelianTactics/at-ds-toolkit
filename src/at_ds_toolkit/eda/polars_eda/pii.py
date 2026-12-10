@@ -4,7 +4,7 @@ import re
 
 import polars as pl
 
-from ._helpers import _check_columns_exist
+from ._helpers import DEFAULT_SENTINELS, _check_columns_exist, _is_text_sentinel
 
 # A column name that contains one of these words (case ignored) looks like PII.
 PII_WORDS = [
@@ -39,9 +39,15 @@ def screen_pii(df: pl.DataFrame, columns: list[str], method: str = "mask") -> pl
 
     - ``method="mask"``: each distinct non-missing value of a column becomes
       ``<column>_<k>``, where k counts from 1 in order of first appearance,
-      so a value that repeats keeps its stand-in. Missing values (null, and
-      NaN as in pandas) stay missing, as null. The column becomes text
-      (String) whatever its dtype.
+      so a value that repeats keeps its stand-in. A text sentinel of the
+      possible sentinel data check (``""``, ``"NA"``, ``"null"``, ``"none"``,
+      ``"?"``, ``"unknown"``; see DEFAULT_SENTINELS) in a String,
+      Categorical or Enum column is left as it is, matched as that check
+      matches it: with spaces at the ends stripped, and lowercased, so a
+      value of only spaces is one too. It identifies no one, gets no
+      stand-in and uses up no k, and ``findings`` still finds it. Missing
+      values (null, and NaN as in pandas) stay missing, as null. The
+      column becomes text (String) whatever its dtype.
     - ``method="clear"``: every value of a column becomes missing; the
       column keeps its name.
 
@@ -128,15 +134,20 @@ def _value_reasons(column: pl.Series) -> list[str]:
 
 
 def _mask(column: pl.Series) -> pl.Series:
-    """Replace each distinct non-missing value with '<column>_<k>', k in order of first appearance.
+    """Replace each distinct value with '<column>_<k>', k in order of first appearance, keeping the text sentinels.
 
+    A text sentinel of DEFAULT_SENTINELS stays as written and uses up no k.
     Returns a String column, with null where the value was missing (null or NaN).
     """
-    values = column.drop_nulls()
+    sentinel = _is_text_sentinel(column, DEFAULT_SENTINELS)
+    # The values to mask: not missing and not a sentinel.
+    values = column.filter(~sentinel).drop_nulls()
     if column.dtype.is_float():
         values = values.drop_nans()
     # The distinct values in order of first appearance, and a stand-in for each.
     first_seen = values.unique(maintain_order=True)
     stand_ins = [f"{column.name}_{k}" for k in range(1, len(first_seen) + 1)]
-    # In pandas terms: column.map(dict(zip(first_seen, stand_ins))); anything else (missing) becomes null.
-    return column.replace_strict(first_seen, stand_ins, default=None, return_dtype=pl.String)
+    # In pandas terms: column.map(dict(zip(first_seen, stand_ins))); anything else (missing, a sentinel) becomes null.
+    masked = column.replace_strict(first_seen, stand_ins, default=None, return_dtype=pl.String)
+    # Put each sentinel back as written: zip_with takes the first where sentinel is True, the second elsewhere.
+    return column.cast(pl.String).zip_with(sentinel, masked)

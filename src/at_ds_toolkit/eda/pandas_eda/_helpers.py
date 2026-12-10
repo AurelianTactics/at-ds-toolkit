@@ -18,6 +18,20 @@ ALL_SEGMENTS = "(all)"
 ROWS = "(rows)"
 # The labels above, which a column's own values may not have as their text.
 RESERVED_LABELS = [ALL_SEGMENTS, ALL_ROWS, OTHER, MISSING, ROWS]
+# The sentinels the possible sentinel data check looks for when the caller
+# names none. Masking a PII column keeps the text ones as they are.
+DEFAULT_SENTINELS = [-999, 9999, "", "NA", "null", "none", "?", "unknown"]
+
+
+def _is_text_sentinel(column: pd.Series, sentinels: list) -> pd.Series:
+    """Whether each value of column is one of the text sentinels in sentinels: a True or False per row.
+
+    Both sides are matched as text with spaces at the ends stripped, and
+    lowercased, so " NA " matches "NA" and a value of only spaces matches
+    "". A missing value never matches.
+    """
+    texts = [value.strip().lower() for value in sentinels if isinstance(value, str)]
+    return column.notna() & column.astype(str).str.strip().str.lower().isin(texts)
 
 
 def _categorical_columns(df: pd.DataFrame) -> list[str]:

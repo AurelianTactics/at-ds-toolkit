@@ -20,6 +20,23 @@ ALL_SEGMENTS = "(all)"
 ROWS = "(rows)"
 # The labels above, which a column's own values may not have as their text.
 RESERVED_LABELS = [ALL_SEGMENTS, ALL_ROWS, OTHER, MISSING, ROWS]
+# The sentinels the possible sentinel data check looks for when the caller
+# names none. Masking a PII column keeps the text ones as they are.
+DEFAULT_SENTINELS = [-999, 9999, "", "NA", "null", "none", "?", "unknown"]
+
+
+def _is_text_sentinel(column: pl.Series, sentinels: list) -> pl.Series:
+    """Whether each value of column is one of the text sentinels in sentinels: a True or False per row.
+
+    Only a String, Categorical or Enum column can hold one; any other
+    column gives False on every row. Both sides are matched with spaces at
+    the ends stripped, and lowercased, so " NA " matches "NA" and a value
+    of only spaces matches "". A missing value never matches.
+    """
+    if column.dtype not in (pl.String, pl.Categorical, pl.Enum):
+        return pl.Series([False] * column.len(), dtype=pl.Boolean)
+    texts = [value.strip().lower() for value in sentinels if isinstance(value, str)]
+    return column.cast(pl.String).str.strip_chars().str.to_lowercase().is_in(texts).fill_null(False)
 
 
 def _n_missing(column: pl.Series) -> int:

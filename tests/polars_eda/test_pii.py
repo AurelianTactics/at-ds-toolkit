@@ -1,11 +1,13 @@
 """Tests for screen_pii in polars_eda."""
 
+import pandas as pd
 import polars as pl
 import pytest
 from polars.testing import assert_frame_equal, assert_series_equal
 
 from at_ds_toolkit.eda import polars_eda
 
+from data.findings import findings_table
 from data.pii import (
     ALL_MISSING,
     BOTH_REASONS,
@@ -13,11 +15,15 @@ from data.pii import (
     CONTACTS,
     CONTACTS_LINES,
     CUSTOMERS,
+    EMAIL_SENTINELS,
+    EMAIL_SENTINELS_FOUND,
     LOOKALIKE_VALUES,
     LOOKALIKE_VALUES_LINES,
     MASKED_ALL_MISSING,
     MASKED_DOB,
     MASKED_EMAIL,
+    MASKED_EMAIL_SENTINELS,
+    MASKED_NAME_SENTINELS,
     MASKED_NAMES,
     MASKED_SCORE,
     MASKED_ZIP,
@@ -27,6 +33,7 @@ from data.pii import (
     PLAIN_WORDS,
     SCORES,
     WORDS_THEN_EMAILS,
+    name_sentinels,
     names,
 )
 
@@ -124,6 +131,33 @@ def test_screen_pii_masks_an_all_missing_column_to_all_missing():
     screened = polars_eda.screen_pii(pl.DataFrame(ALL_MISSING), ["email"])
 
     assert_series_equal(screened["email"], text_column(MASKED_ALL_MISSING), check_names=False)
+
+
+def test_screen_pii_mask_keeps_text_sentinels_as_written_and_numbers_the_other_values():
+    screened = polars_eda.screen_pii(pl.DataFrame(EMAIL_SENTINELS), ["email"])
+
+    assert_series_equal(screened["email"], text_column(MASKED_EMAIL_SENTINELS), check_names=False)
+
+
+def test_screen_pii_mask_keeps_text_sentinels_of_a_categorical_column():
+    screened = polars_eda.screen_pii(name_sentinels("polars"), ["name"])
+
+    assert_series_equal(screened["name"], text_column(MASKED_NAME_SENTINELS), check_names=False)
+
+
+def test_findings_on_masked_data_reports_the_sentinels_it_kept():
+    screened = polars_eda.screen_pii(pl.DataFrame(EMAIL_SENTINELS), ["email"])
+
+    table = polars_eda.findings(screened)
+
+    sentinels = table[table["check"] == "possible sentinel"].reset_index(drop=True)
+    pd.testing.assert_frame_equal(sentinels, findings_table(EMAIL_SENTINELS_FOUND))
+
+
+def test_screen_pii_clear_makes_text_sentinels_missing_too():
+    screened = polars_eda.screen_pii(pl.DataFrame(EMAIL_SENTINELS), ["email"], method="clear")
+
+    assert screened["email"].null_count() == screened.height
 
 
 def test_screen_pii_on_an_empty_frame_keeps_the_columns_and_no_rows():

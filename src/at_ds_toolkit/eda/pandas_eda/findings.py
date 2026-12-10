@@ -7,10 +7,12 @@ import pandas as pd
 from IPython.display import display
 
 from ._helpers import (
+    DEFAULT_SENTINELS,
     _categorical_columns,
     _check_target,
     _column_levels,
     _correlation_pairs,
+    _is_text_sentinel,
     _level_counts,
     _missing_pairs,
     _numeric_columns,
@@ -21,9 +23,6 @@ from ._helpers import (
     _target_features,
     _top_counts,
 )
-
-# The sentinels looked for when the caller names none.
-DEFAULT_SENTINELS = [-999, 9999, "", "NA", "null", "none", "?", "unknown"]
 
 
 def findings(
@@ -306,7 +305,6 @@ def _possible_sentinels(df: pd.DataFrame, sentinels: list) -> list[tuple]:
     as text), in column order.
     """
     numbers = [value for value in sentinels if isinstance(value, (int, float)) and not isinstance(value, bool)]
-    texts = [value.strip().lower() for value in sentinels if isinstance(value, str)]
     numeric = _numeric_columns(df)
     categorical = _categorical_columns(df)
     rows = []
@@ -316,7 +314,7 @@ def _possible_sentinels(df: pd.DataFrame, sentinels: list) -> list[tuple]:
             ends = [end for end in [values.min(), values.max()] if end in numbers]
             found = values[values.isin(ends)]
         elif name in categorical and not pd.api.types.is_bool_dtype(df[name]):
-            found = values[values.astype(str).str.strip().str.lower().isin(texts)]
+            found = values[_is_text_sentinel(values, sentinels)]
         else:
             continue
         for value, n in _top_counts(found, len(found)).items():

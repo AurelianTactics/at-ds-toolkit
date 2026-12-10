@@ -12,6 +12,7 @@ The PII screen, run before anything is shown: it masks the PII columns the owner
 
 - Each `Not screened, may be PII` line. In the demo data, naming `full_name`, `email`, `phone` and `dob` leaves `contact (values look like emails)`: add it and run again.
 - Mask or clear: a masked column still shows which rows share a value, so it can be counted; a cleared column is all missing.
+- The sentinels left in a masked column. Masking leaves a text sentinel such as `""`, `"NA"` or `"unknown"` as it is, since it identifies no one, so `findings` still reports it as a `possible sentinel` and `level_counts` shows it under its own name, beside the stand-ins.
 
 **Traps**
 
