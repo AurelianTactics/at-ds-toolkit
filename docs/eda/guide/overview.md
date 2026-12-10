@@ -152,7 +152,7 @@ The data the quick models are fitted on, `model_df`: the dataset without its key
 
 **Traps**
 
-- Only the keys and date columns of the settings are left out. A key you named replaces the guessed ones, so a guessed key you did not name stays in as a feature.
+- PII apart, only the keys and the date column of the settings and every column whose guessed kind is date are left out. A key you named replaces the guessed ones, so a guessed key you did not name stays in as a feature; a guessed date column is left out whatever you named.
 - The PII columns are left out only by the setting. A column that looks like PII but is not in `pii_columns` is neither masked nor left out: add it to the screen.
 - `drop_pii_from_models` changes the quick models only. The masked columns are still summarised, plotted and checked in every other section.
 - In polars, a larger `max_rows` fits the quick models on more rows and takes longer; the sample is the same on every run, so two runs give the same tables.
