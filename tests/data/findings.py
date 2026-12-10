@@ -470,6 +470,13 @@ def similar_levels_found():
     )
 
 
+# 120 rows: "name" has 60 groups of two levels, "Name 1" and "name 1" to
+# "Name 60" and "name 60", one row each. similar_levels shows 50 of them
+# (100 rows); the finding still counts all 60.
+MANY_SIMILAR_LEVELS = {"name": [f"{case} {i}" for i in range(1, 61) for case in ("Name", "name")]}
+MANY_SIMILAR_LEVELS_DETAIL = "60 groups of similar levels; see similar_levels"
+
+
 # --- duplicate column --------------------------------------------------------
 
 # Twelve rows.

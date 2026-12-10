@@ -55,12 +55,14 @@ How to read it: [`cross_table` in the reading guide](../guide/summaries.md#cross
 ## `similar_levels`
 
 ```python
-similar_levels(df, columns=None)
+similar_levels(df, columns=None, n=100)
 ```
 
-Shows (whole, with no index column added) and returns the levels of every categorical column (or the named `columns`) that are the same thing written differently: levels whose shared form (the text lowercased, each run of characters that are not letters or digits made one space, spaces at the ends removed) is shared with another level of the same column. `Web Search`, `web-search` and `WEB_SEARCH ` share `web search`; `E-mail` and `email` do not.
+Shows (whole, with no index column added) and returns the largest groups of levels of every categorical column (or the named `columns`) that are the same thing written differently: levels whose shared form (the text lowercased, each run of characters that are not letters or digits made one space, spaces at the ends removed) is shared with another level of the same column. A group is one column's levels that share a form. `Web Search`, `web-search` and `WEB_SEARCH ` share `web search`; `E-mail` and `email` do not.
 
-One long table with a plain 0..n index: `column`, `shared_form`, `level` (text) and `n`. In column order, then groups by their total rows (most first; ties go to the shared form that sorts first as text), then levels by `n` (most first; ties go to the level that sorts first as text). Missing values are not a level.
+One long table with a plain 0..n index: `column`, `shared_form`, `level` (text) and `n`. The groups come by their total rows, most first, across all columns (ties go to the earlier column, then to the shared form that sorts first as text); within a group the levels come by `n` (most first; ties go to the level that sorts first as text). Missing values are not a level.
+
+No group is cut: whole groups are kept, in that order, while the table has at most `n` rows, and the largest group is always kept, even when it alone has more. When groups are left out, it first prints one line, such as `44 of 605 groups of similar levels are shown, the largest first.` The `similar levels` data check of [`findings`](findings.md#findings) still counts every group. `n` is named as in `top_correlations`; in the polars package `max_rows` means something else, the most rows to sample.
 
 When nothing is found it prints `No column has similar levels.` and returns the empty table. Only reports: `df` is not changed.
 

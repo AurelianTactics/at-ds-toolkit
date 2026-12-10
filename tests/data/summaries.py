@@ -611,19 +611,54 @@ def similar_table(rows):
 
 
 def similar_found():
-    """The similar_levels table of SIMILAR, worked by hand above."""
+    """The similar_levels table of SIMILAR, worked by hand above.
+
+    The five groups come by their rows across both columns, most first:
+    plan "basic" 7, source "web search" 6, plan "pro" 5, then source's
+    "friend" 2 and "social media" 2. Eleven rows.
+    """
     return similar_table(
         [
+            ("plan", "basic", "Basic", 6),
+            ("plan", "basic", "basic", 1),
             ("source", "web search", "Web Search", 3),
             ("source", "web search", "web-search", 2),
             ("source", "web search", "WEB_SEARCH ", 1),
+            ("plan", "pro", "Pro", 4),
+            ("plan", "pro", "pro.", 1),
             ("source", "friend", " Friend", 1),
             ("source", "friend", "friend", 1),
             ("source", "social media", "Social  Media", 1),
             ("source", "social media", "social media", 1),
-            ("plan", "basic", "Basic", 6),
-            ("plan", "basic", "basic", 1),
-            ("plan", "pro", "Pro", 4),
-            ("plan", "pro", "pro.", 1),
+        ]
+    )
+
+
+# Groups of similar levels tied on rows across two columns, in six rows.
+# - "first": "X" 2 and "x" 1 make "x", 3 rows; "Y" 1 and "y" 1 make "y", 2
+#   rows; "q" matches nothing.
+# - "second": "Z" 2 and "z" 1 make "z", 3 rows; "W" 1 and "w" 1 make "w", 2
+#   rows; one value is missing.
+# "x" and "z" tie at 3 rows, and "y" and "w" at 2: each tie goes to the
+# earlier column, so "first"'s group comes first, though "w" sorts before
+# "y" as text.
+SIMILAR_TIES = {
+    "first": ["X", "x", "Y", "X", "y", "q"],
+    "second": ["z", "Z", "W", "w", "Z", None],
+}
+
+
+def similar_ties_found():
+    """The similar_levels table of SIMILAR_TIES, worked by hand above."""
+    return similar_table(
+        [
+            ("first", "x", "X", 2),
+            ("first", "x", "x", 1),
+            ("second", "z", "Z", 2),
+            ("second", "z", "z", 1),
+            ("first", "y", "Y", 1),
+            ("first", "y", "y", 1),
+            ("second", "w", "W", 1),
+            ("second", "w", "w", 1),
         ]
     )

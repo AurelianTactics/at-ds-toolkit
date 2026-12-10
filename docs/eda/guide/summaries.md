@@ -122,12 +122,15 @@ What it shows and returns: [`cross_table` in the function catalogue](../function
 
 **What it is**
 
-Finds the levels of a categorical column that are the same thing written differently. Each level is reduced to a shared form (lowercased, each run of characters that are not letters or digits made one space, the ends trimmed), and the levels that share a form are listed together. It answers "which levels should be merged before anything is counted?"
+Finds the levels of a categorical column that are the same thing written differently. Each level is reduced to a shared form (lowercased, each run of characters that are not letters or digits made one space, the ends trimmed), and the levels that share a form are listed together as a group. It answers "which levels should be merged before anything is counted?"
+
+The groups with the most rows come first, across all columns, so a level written two ways on thousands of rows is at the top. The table stops at `n` rows (100 by default), keeping whole groups, and a printed line such as `44 of 605 groups of similar levels are shown, the largest first.` says how many were left out. The groups left out are the smallest; raise `n` to see them, or name one column with `columns`.
 
 **What to look for**
 
 - A large level with small variants. In the demo data `referral_source`'s 21 levels come down to 5: `Web Search` (1,366 rows) also appears as `web_search`, `web-search`, `web search`, `WEB SEARCH` and `Web Search `. Until they are merged, every count and target rate splits them.
-- Columns you did not expect. An unscreened `phone` gives 1,200 rows here, such as `(212) 555-0162` and `212-555-0162`: run `screen_pii` first.
+- Columns you did not expect. An unscreened `phone` has 600 groups, such as `(212) 555-0162` and `212-555-0162`: the line says `44 of 605 groups` are shown, after `referral_source`'s 5. Run `screen_pii` first.
+- The printed line. A count of groups far above what a column should hold points at a name-like or ID-like column; `findings` gives each column's count of groups.
 
 **Traps**
 
