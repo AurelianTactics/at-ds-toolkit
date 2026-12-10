@@ -90,7 +90,7 @@ How to read it: [`settings_from_guess` in the reading guide](../guide/overview.m
 downcast(df, max_distinct_pct=50)
 ```
 
-Returns a copy of `df`, downcast: stored in smaller dtypes that hold exactly the same values. Two rules, and nothing else changes:
+Returns `df` downcast: stored in smaller dtypes that hold exactly the same values. The returned frame shares the columns it did not downcast with `df`, and holds new columns only for those downcast, so the memory the cell adds is only the smaller columns. Two rules, and nothing else changes:
 
 | Column | Becomes | When |
 | --- | --- | --- |
