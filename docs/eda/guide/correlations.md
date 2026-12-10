@@ -71,19 +71,24 @@ What it shows and returns: [`plot_correlation_heatmap` in the function catalogue
 
 Ranks the pairs of columns by association: a number from 0 to 1 that says how strongly two columns go together, whatever their kind. Each column is first turned into levels, as `cross_table` does: a categorical column's most frequent values plus `(other)`, a numeric column's values or its equal-frequency buckets, and `(missing)`. The two columns' levels are then counted against each other in a cross table, and the score is Cramér's V of that table, the same score `rank_features` gives a feature against the target. In plain words, it compares each cell's count with the count it would hold if the two columns had nothing to do with each other (its row's share times its column's share of all rows): 0 when every cell holds what it would by chance, so knowing one column's level tells you nothing about the other's; 1 when each level of one column goes with a single level of the other. It answers "which columns go together?", including categorical columns and pairs that go together along a curve, which correlation leaves out.
 
+Each pair also says what is behind its score. `n_levels_a` and `n_levels_b` count each column's levels in the cross table. `level_a` and `level_b` are the pair's strongest pair of levels: of the cells that hold more rows than chance would give, the one that adds most to the chi-square, the sum Cramér's V is made from (a tie goes to the first cell, in the order of `column_a`'s levels, then `column_b`'s). `pct_b_in_a` is the percent of the rows at `level_a` that are at `level_b`, and `pct_b_all` the percent of all rows at `level_b`. So a row reads: when `plan` is `premium`, 92% of rows have `support` = `priority`, against 20% of all rows. The two percents are those of `cross_table(df, column_a, column_b)`: its cell at `level_a`, `level_b`, and `level_b`'s share of all rows.
+
 **What to look for**
 
 - A pair near 1: two columns that say nearly the same thing, or one made from the other. In the demo data `exit_survey_score` goes with `churned` at 1, because the survey was only asked of customers who churned: a feature that holds the target. `tenure_months` with `tenure_years` scores about 0.95.
 - Columns missing in the same rows: `(missing)` is a level, so they score high together. In the demo data `device_os` with `app_version` scores about 0.71.
 - A pair stronger than its correlation, for two numeric columns: a pair that goes together but not along a straight line, such as a U shape, which correlation scores near 0.
-- To see where a pair's score comes from, read `cross_table(df, column_a, column_b)`: the levels whose counts are far from what chance would give.
+- `pct_b_in_a` far from `pct_b_all`: the strongest pair of levels, in words. In the demo data, when `churned` is 1, 36% of customers have an `exit_survey_score` of 1.0, against 8% of all customers; when `device_os` is `(missing)`, so is `app_version`, for 100% of those customers, against 20% of all.
+- `level_a` or `level_b` a `(missing)` or `(other)` level: the score comes from the missing rows, or from the rare values, and not from a value of the column.
+- To see the rest of a pair, read `cross_table(df, column_a, column_b)`: the other levels whose counts are far from what chance would give.
 
 **Traps**
 
 - It has no sign: 1 can mean the two columns rise together, fall against each other, or go together in no order at all. Read the correlation, or the cross table, for the direction.
 - For a numeric column, the score depends on how it is put into buckets. Two copies of one number can score below 1 when their buckets do not line up (`tenure_months` and `tenure_years`); a different `n_buckets` gives a different score.
-- It tends to rise with the number of levels, and with levels of few rows: a column with many levels, such as a key, can score well above 0 with anything by chance. In the demo data `customer_id` scores 0.26 with `contact`, a column of emails, and 0.16 with `full_name`. Compare pairs with similar numbers of levels, and keep `top_n` and `n_buckets` small for columns with many levels.
-- A column with a single level, or with every value missing, scores 0 with every other column.
+- It tends to rise with the number of levels, and with levels of few rows: a column with many levels, such as a key, can score well above 0 with anything by chance. In the demo data `customer_id` scores 0.26 with `contact`, a column of emails, and 0.16 with `full_name`. The new columns show it: 12 and 11 levels, and a `level_b` that holds 0.04% of all rows. Compare pairs with similar numbers of levels, and keep `top_n` and `n_buckets` small for columns with many levels.
+- The strongest pair of levels is one cell. A pair with many levels can have several cells far from chance; the cross table shows them all.
+- A column with a single level, or with every value missing, scores 0 with every other column, and its pairs have no strongest pair of levels.
 - Association is not cause.
 
 **Read more**

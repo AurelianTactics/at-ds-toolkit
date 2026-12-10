@@ -176,3 +176,60 @@ APART = {
     "unrelated": ["p", "q", "p", "q"],
     "c": ["x", "x", "y", "y"],
 }
+
+
+# --- the strongest pair of levels of an association ---------------------------
+# The strongest pair of levels is the cell of the pair's cross table that
+# adds most to the chi-square, (observed - expected)^2 / expected, among the
+# cells with more rows than expected. pct_b_in_a is the percent of the rows
+# at level_a that are at level_b; pct_b_all the percent of all rows at level_b.
+
+# Ten rows. support's levels by frequency: standard (7), then priority (3).
+#              standard  priority  total
+#   basic             6         0      6
+#   premium           1         3      4
+#   total             7         3     10
+# Expected: basic 4.2 and 1.8, premium 2.8 and 1.2. Two cells are above
+# expected: basic, standard adds 1.8^2 / 4.2, about 0.771; premium,
+# priority adds 1.8^2 / 1.2 = 2.7, the most. So the pair reads: when plan
+# is premium, 3 of 4 rows (75%) have support priority, against 3 of 10 (30%).
+STRONGEST = {
+    "plan": ["basic"] * 6 + ["premium"] * 4,
+    "support": ["standard"] * 6 + ["priority"] * 3 + ["standard"],
+}
+
+# Eight rows, every level of 4 rows, so each cell expects 2.
+#        p  q
+#   x    1  3
+#   y    3  1
+# x, q and y, p are both 3 against 2, and both add 1^2 / 2 = 0.5: a tie.
+# The first cell in level order (a's levels first, then b's) is x, q; read
+# by b's levels first it would be y, p. 3 of x's 4 rows (75%) are at q,
+# against 4 of 8 (50%).
+TIED = {
+    "a": ["x", "x", "x", "x", "y", "y", "y", "y"],
+    "b": ["p", "q", "q", "q", "p", "p", "p", "q"],
+}
+
+# Six rows, with top_n=1: Oslo is city's one top level, the rest (other);
+# no is rain's, and yes is (other).
+#            no  (other)  total
+#   Oslo      3        0      3
+#   (other)   1        2      3
+#   total     4        2      6
+# Expected: 2 and 1 in each row. Oslo, no adds 1^2 / 2 = 0.5; (other),
+# (other) adds 1^2 / 1 = 1, the most. 2 of city's (other) 3 rows (66.7%)
+# are at rain's (other), against 2 of 6 (33.3%). chi-square is
+# 0.5 + 1 + 0.5 + 1 = 3, so V = sqrt(3 / 6).
+OTHER_STRONGEST = {
+    "city": ["Oslo", "Oslo", "Oslo", "Rome", "Lima", "Kyiv"],
+    "rain": ["no", "no", "no", "yes", "yes", "no"],
+}
+
+# BUCKETED (above) with top_n=1 and n_buckets=2: the expected counts are
+# Oslo 1.5 and 1.5, (other) 1 and 1, (missing) 0.5 and 0.5. Oslo, low adds
+# 0.5^2 / 1.5, about 0.167; (missing), high adds 0.5^2 / 0.5 = 0.5, the
+# most. The one (missing) row (100%) is in the high bucket, against 3 of 6
+# rows (50%). The buckets are labelled with pd.qcut's interval text.
+BUCKETED_LOW = "(9.999, 35.0]"
+BUCKETED_HIGH = "(35.0, 60.0]"
