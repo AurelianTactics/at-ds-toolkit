@@ -363,7 +363,7 @@ def similar_levels(df: pl.DataFrame, columns: list[str] | None = None, n: int = 
     for name in columns:
         groups += _groups_of_rows(_similar_levels_of_column(df[name]))
     # Largest first. The sort is stable, so a tie keeps the order above: the earlier column, then the form.
-    groups.sort(key=lambda group: sum(row[3] for row in group), reverse=True)
+    groups.sort(key=lambda group: sum(row["n"] for row in group), reverse=True)
     shown = _first_groups_up_to(groups, n)
     rows = [row for group in shown for row in group]
     table = pd.DataFrame(rows, columns=["column", "shared_form", "level", "n"])
@@ -377,15 +377,15 @@ def similar_levels(df: pl.DataFrame, columns: list[str] | None = None, n: int = 
     return table
 
 
-def _groups_of_rows(rows: list[tuple]) -> list[list[tuple]]:
-    """Split one column's (column, shared_form, level, n) rows into its groups, one list per shared form, in order.
+def _groups_of_rows(rows: list[dict]) -> list[list[dict]]:
+    """Split one column's rows of the similar_levels table into its groups, one list per shared form, in order.
 
     The rows of a group are next to each other, as _similar_levels_of_column gives them.
     """
-    return [list(group) for _, group in itertools.groupby(rows, key=lambda row: row[1])]
+    return [list(group) for _, group in itertools.groupby(rows, key=lambda row: row["shared_form"])]
 
 
-def _first_groups_up_to(groups: list[list[tuple]], n: int) -> list[list[tuple]]:
+def _first_groups_up_to(groups: list[list[dict]], n: int) -> list[list[dict]]:
     """The first groups, kept whole, while their rows number at most n; the first group is always kept."""
     kept = groups[:1]
     n_rows = sum(len(group) for group in kept)

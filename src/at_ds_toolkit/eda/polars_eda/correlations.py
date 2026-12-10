@@ -42,6 +42,9 @@ ASSOCIATION_DTYPES = {
     "pct_b_all": "float64",
 }
 
+# The strongest pair of levels of a pair that has none (see _strongest_levels): all four missing.
+NO_STRONGEST_LEVELS = {"level_a": None, "level_b": None, "pct_b_in_a": float("nan"), "pct_b_all": float("nan")}
+
 
 def top_correlations(df: pl.DataFrame, n: int = 10, method: str = "pearson") -> pd.DataFrame:
     """Display and return the most strongly correlated pairs of numeric columns.
@@ -250,12 +253,21 @@ def _association_pairs(df: pl.DataFrame, top_n: int, n_buckets: int) -> pd.DataF
             b_levels, b_order = levels[column_b]
             counts = _pair_counts(a_levels, b_levels, a_order, b_order)
             n_levels_a, n_levels_b = counts.shape
-            rows.append((column_a, column_b, _cramers_v(counts), n_levels_a, n_levels_b, *_strongest_levels(counts)))
+            rows.append(
+                {
+                    "column_a": column_a,
+                    "column_b": column_b,
+                    "cramers_v": _cramers_v(counts),
+                    "n_levels_a": n_levels_a,
+                    "n_levels_b": n_levels_b,
+                    **_strongest_levels(counts),
+                }
+            )
     pairs = pd.DataFrame(rows, columns=ASSOCIATION_COLUMNS)
     return pairs.astype(ASSOCIATION_DTYPES)
 
 
-def _strongest_levels(counts: pd.DataFrame) -> tuple:
+def _strongest_levels(counts: pd.DataFrame) -> dict:
     """The strongest pair of levels of a pair's cross table, and the two percents that describe it.
 
     counts holds the rows at each pair of levels, as ``_pair_counts`` makes
@@ -264,23 +276,24 @@ def _strongest_levels(counts: pd.DataFrame) -> tuple:
     levels is the cell that adds most to the chi-square, (observed -
     expected)^2 / expected, among the cells with more rows than expected;
     ties go to the first cell in level order (the first column's levels
-    first, then the second's). Returns ``(level_a, level_b, pct_b_in_a,
-    pct_b_all)``: the two levels as text, the percent (0 to 100) of the
-    rows at ``level_a`` that are at ``level_b``, and the percent of all
-    rows at ``level_b``. With fewer than two levels with rows on either
-    side (a pair that scores 0), or no cell above expected, the four are
-    missing. The pandas module's helper, unchanged.
+    first, then the second's). Returns four columns of top_associations,
+    keyed by name: ``level_a`` and ``level_b``, the two levels as text;
+    ``pct_b_in_a``, the percent (0 to 100) of the rows at ``level_a`` that
+    are at ``level_b``; and ``pct_b_all``, the percent of all rows at
+    ``level_b``. With fewer than two levels with rows on either side (a
+    pair that scores 0), or no cell above expected, the four are missing.
+    The pandas module's helper, unchanged.
     """
     observed = counts.to_numpy(dtype="float64")
     row_totals = observed.sum(axis=1)
     column_totals = observed.sum(axis=0)
     if (row_totals > 0).sum() < 2 or (column_totals > 0).sum() < 2:
-        return None, None, float("nan"), float("nan")
+        return NO_STRONGEST_LEVELS
     n_rows = observed.sum()
     expected = np.outer(row_totals, column_totals) / n_rows
     above = observed > expected
     if not above.any():
-        return None, None, float("nan"), float("nan")
+        return NO_STRONGEST_LEVELS
     # A cell above expected has an expected count above 0, and adds more than 0.
     adds = np.zeros_like(observed)
     adds[above] = (observed[above] - expected[above]) ** 2 / expected[above]
@@ -289,4 +302,9 @@ def _strongest_levels(counts: pd.DataFrame) -> tuple:
     # Worked out as cross_table works out its percents, so the two agree.
     pct_b_in_a = observed[i, j] / row_totals[i] * 100
     pct_b_all = column_totals[j] / n_rows * 100
-    return str(counts.index[i]), str(counts.columns[j]), float(pct_b_in_a), float(pct_b_all)
+    return {
+        "level_a": str(counts.index[i]),
+        "level_b": str(counts.columns[j]),
+        "pct_b_in_a": float(pct_b_in_a),
+        "pct_b_all": float(pct_b_all),
+    }

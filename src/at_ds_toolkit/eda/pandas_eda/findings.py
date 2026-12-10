@@ -346,7 +346,7 @@ def _similar_levels(df: pd.DataFrame) -> list[tuple]:
     """
     rows = []
     for name in _categorical_columns(df):
-        n_groups = len({form for _, form, _, _ in _similar_levels_of_column(df[name])})
+        n_groups = len({row["shared_form"] for row in _similar_levels_of_column(df[name])})
         if n_groups > 0:
             groups = "group" if n_groups == 1 else "groups"
             rows.append((name, "similar levels", f"{n_groups} {groups} of similar levels; see similar_levels"))

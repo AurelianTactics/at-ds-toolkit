@@ -176,8 +176,8 @@ def _top_counts(column: pl.Series, top_n: int) -> pl.DataFrame:
     return counts.head(top_n)
 
 
-def _similar_levels_of_column(column: pl.Series) -> list[tuple]:
-    """One column's (column, shared_form, level, n) rows of the similar_levels table, in order.
+def _similar_levels_of_column(column: pl.Series) -> list[dict]:
+    """One column's rows of the similar_levels table, in order, each keyed by column, shared_form, level and n.
 
     The rows are named by column.name. See similar_levels for the shared
     form, which levels are kept and their order.
@@ -202,7 +202,10 @@ def _similar_levels_of_column(column: pl.Series) -> list[tuple]:
         .filter(pl.col("n_levels") > 1)
         .sort(["group_n", "shared_form", "n", "level"], descending=[True, False, True, False])
     )
-    return [(column.name, form, level, n) for form, level, n in levels.select("shared_form", "level", "n").iter_rows()]
+    return [
+        {"column": column.name, "shared_form": form, "level": level, "n": n}
+        for form, level, n in levels.select("shared_form", "level", "n").iter_rows()
+    ]
 
 
 def _missing_pairs(df: pl.DataFrame) -> pd.DataFrame:

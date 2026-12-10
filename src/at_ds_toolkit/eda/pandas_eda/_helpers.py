@@ -142,8 +142,8 @@ def _top_counts(column: pd.Series, top_n: int) -> pd.Series:
     return counts.head(top_n)
 
 
-def _similar_levels_of_column(column: pd.Series) -> list[tuple]:
-    """One column's (column, shared_form, level, n) rows of the similar_levels table, in order.
+def _similar_levels_of_column(column: pd.Series) -> list[dict]:
+    """One column's rows of the similar_levels table, in order, each keyed by column, shared_form, level and n.
 
     The rows are named by column.name. See similar_levels for the shared
     form, which levels are kept and their order.
@@ -159,7 +159,8 @@ def _similar_levels_of_column(column: pd.Series) -> list[tuple]:
         ["group_n", "shared_form", "n", "level"], ascending=[False, True, False, True]
     )
     return [
-        (column.name, form, level, n) for form, level, n in zip(levels["shared_form"], levels["level"], levels["n"])
+        {"column": column.name, "shared_form": form, "level": level, "n": n}
+        for form, level, n in zip(levels["shared_form"], levels["level"], levels["n"])
     ]
 
 
