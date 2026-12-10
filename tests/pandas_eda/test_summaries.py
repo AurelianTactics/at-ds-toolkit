@@ -13,6 +13,7 @@ from data.summaries import (
     NUMBERS,
     PASSENGERS_RARE_AT_25,
     RARE,
+    SIMILAR_TIES,
     TAILS,
     TAILS_OUTLIERS,
     TAILS_SKEW,
@@ -35,6 +36,7 @@ from data.summaries import (
     similar,
     similar_found,
     similar_table,
+    similar_ties_found,
     wide_cross_display,
 )
 from data.target import EMPTY_BUCKET
@@ -536,6 +538,34 @@ def test_similar_levels_orders_groups_by_total_rows_then_levels_by_n_with_ties_b
         ("social media", "Social  Media", 1),
         ("social media", "social media", 1),
     ]
+
+
+def test_similar_levels_breaks_a_tie_on_rows_by_the_earlier_column():
+    table = pandas_eda.similar_levels(pd.DataFrame(SIMILAR_TIES))
+
+    pd.testing.assert_frame_equal(table, similar_ties_found())
+
+
+def test_similar_levels_keeps_the_largest_whole_groups_up_to_n_rows_and_says_how_many(capsys):
+    table = pandas_eda.similar_levels(similar("pandas"), n=6)
+
+    # basic (2 rows) and web search (3 rows) fit in 6; pro (2 more) would not.
+    pd.testing.assert_frame_equal(table, similar_found().head(5))
+    assert capsys.readouterr().out.startswith("2 of 5 groups of similar levels are shown, the largest first.\n")
+
+
+def test_similar_levels_keeps_the_largest_group_even_when_it_has_more_than_n_rows(capsys):
+    table = pandas_eda.similar_levels(similar("pandas"), n=1)
+
+    pd.testing.assert_frame_equal(table, similar_found().head(2))
+    assert capsys.readouterr().out.startswith("1 of 5 groups of similar levels are shown, the largest first.\n")
+
+
+def test_similar_levels_with_nothing_left_out_prints_no_line(every_column_printed, capsys):
+    table = pandas_eda.similar_levels(similar("pandas"), n=11)
+
+    pd.testing.assert_frame_equal(table, similar_found())
+    assert capsys.readouterr().out.strip() == similar_found().to_string().strip()
 
 
 def test_similar_levels_works_on_category_and_boolean_columns_and_ignores_missing_values():

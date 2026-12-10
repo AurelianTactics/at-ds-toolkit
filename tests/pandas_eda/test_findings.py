@@ -13,6 +13,8 @@ from data.findings import (
     FEW_DISTINCT,
     FLOAT_VALUES,
     LEAKAGE,
+    MANY_SIMILAR_LEVELS,
+    MANY_SIMILAR_LEVELS_DETAIL,
     MISSING_TOGETHER,
     MOSTLY_MISSING,
     NEAR_CONSTANT,
@@ -262,6 +264,12 @@ def test_findings_names_a_categorical_column_with_similar_levels_and_counts_its_
     table = pandas_eda.findings(pd.DataFrame(SIMILAR_LEVELS))
 
     pd.testing.assert_frame_equal(table, similar_levels_found())
+
+
+def test_findings_counts_every_group_of_similar_levels_even_those_similar_levels_leaves_out():
+    table = pandas_eda.findings(pd.DataFrame(MANY_SIMILAR_LEVELS))
+
+    assert table.loc[table["check"] == "similar levels", "detail"].tolist() == [MANY_SIMILAR_LEVELS_DETAIL]
 
 
 # --- duplicate column --------------------------------------------------------

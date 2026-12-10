@@ -82,6 +82,7 @@ ARGUMENT_WORTH_CHANGING = {
         "plot_target_rate_over_time": "period",
         "rank_features": "top_n",
         "screen_pii": "method",
+        "similar_levels": "n",
         "target_rate_by_segment": "n_segments",
         "target_rate_table": "top_n",
         "top_associations": "n",

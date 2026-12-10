@@ -14,11 +14,17 @@ from data.correlations import (
     ASSOCIATED,
     BUCKETED,
     BUCKETED_COUNTS,
+    BUCKETED_HIGH,
+    BUCKETED_LOW,
     CURVED,
     GAPS,
+    NAN,
+    OTHER_STRONGEST,
     RANK_GAPS,
     RANKED,
     SIDE_BY_SIDE,
+    STRONGEST,
+    TIED,
     TIES,
     gaps_display,
     shown_heatmap,
@@ -304,23 +310,56 @@ def test_plot_correlation_heatmap_with_one_numeric_column_prints_a_message(capsy
 
 
 def association_table(rows):
-    """The expected top_associations table: one (column_a, column_b, cramers_v) per row."""
-    table = pd.DataFrame(rows, columns=["column_a", "column_b", "cramers_v"])
-    return table.astype({"cramers_v": "float64"})
+    """The expected top_associations table, one row per pair.
+
+    Each row is (column_a, column_b, cramers_v, n_levels_a, n_levels_b,
+    level_a, level_b, pct_b_in_a, pct_b_all).
+    """
+    table = pd.DataFrame(rows, columns=ASSOCIATION_COLUMNS)
+    return table.astype(
+        {
+            "cramers_v": "float64",
+            "n_levels_a": "int64",
+            "n_levels_b": "int64",
+            "level_a": "object",
+            "level_b": "object",
+            "pct_b_in_a": "float64",
+            "pct_b_all": "float64",
+        }
+    )
+
+
+ASSOCIATION_COLUMNS = [
+    "column_a",
+    "column_b",
+    "cramers_v",
+    "n_levels_a",
+    "n_levels_b",
+    "level_a",
+    "level_b",
+    "pct_b_in_a",
+    "pct_b_all",
+]
+
+# level_a, level_b, pct_b_in_a and pct_b_all of a pair with no strongest pair of levels.
+NOTHING_BEHIND = (None, None, NAN, NAN)
 
 
 def test_top_associations_ranks_every_pair_strongest_first_ties_in_dataset_order():
     summary = polars_eda.top_associations(pl.DataFrame(ASSOCIATED))
 
+    # See data/correlations.py. a, copy has two tied cells, x, x and y, y: x, x comes first.
+    # a, num: x, 2 is 1 row against an expected 0.5 and adds the most: 1 of x's 2 rows, against 1 of 4.
+    # constant has one level, so its pairs score 0 and have nothing behind them.
     third = (1 / 3) ** 0.5
     expected = association_table(
         [
-            ("a", "copy", 1.0),
-            ("a", "num", third),
-            ("copy", "num", third),
-            ("a", "constant", 0.0),
-            ("copy", "constant", 0.0),
-            ("num", "constant", 0.0),
+            ("a", "copy", 1.0, 2, 2, "x", "x", 100.0, 50.0),
+            ("a", "num", third, 2, 2, "x", "2", 50.0, 25.0),
+            ("copy", "num", third, 2, 2, "x", "2", 50.0, 25.0),
+            ("a", "constant", 0.0, 2, 1, *NOTHING_BEHIND),
+            ("copy", "constant", 0.0, 2, 1, *NOTHING_BEHIND),
+            ("num", "constant", 0.0, 2, 1, *NOTHING_BEHIND),
         ]
     )
     pd.testing.assert_frame_equal(summary, expected)
@@ -335,25 +374,33 @@ def test_top_associations_is_cramers_v_of_the_pairs_cross_table():
 
     # The cross table's counts (see data/correlations.py), (other) and (missing) included ...
     assert list(counts.index) == ["Oslo", "(other)", "(missing)"]
+    assert list(counts.columns) == ["(rows)", BUCKETED_LOW, BUCKETED_HIGH]
     assert counts.drop(columns="(rows)").to_numpy().tolist() == BUCKETED_COUNTS
-    # ... give chi-square 4/3 over 6 rows: V = sqrt((4/3) / 6) = sqrt(2) / 3.
-    pd.testing.assert_frame_equal(summary, association_table([("city", "age", 2**0.5 / 3)]))
+    # ... give chi-square 4/3 over 6 rows: V = sqrt((4/3) / 6) = sqrt(2) / 3. The strongest pair of
+    # levels is (missing) and a bucket: the one (missing) row is in the high bucket, against 3 of 6 rows.
+    expected = association_table([("city", "age", 2**0.5 / 3, 3, 2, "(missing)", BUCKETED_HIGH, 100.0, 50.0)])
+    pd.testing.assert_frame_equal(summary, expected)
 
 
 def test_top_associations_counts_nan_as_missing():
     # num's NaN is a (missing) level, as in pandas: against a, x has 1.0 and
     # (missing), y has 1.0 twice, which scores sqrt(1/3) as in ASSOCIATED.
+    # x, (missing) is 1 row against an expected 0.5 and adds the most.
     df = pl.DataFrame({"a": ["x", "x", "y", "y"], "num": [1.0, float("nan"), 1.0, 1.0]})
 
     summary = polars_eda.top_associations(df)
 
-    pd.testing.assert_frame_equal(summary, association_table([("a", "num", (1 / 3) ** 0.5)]))
+    expected = association_table([("a", "num", (1 / 3) ** 0.5, 2, 2, "x", "(missing)", 50.0, 25.0)])
+    pd.testing.assert_frame_equal(summary, expected)
 
 
 def test_top_associations_n_smaller_than_the_number_of_pairs_keeps_the_strongest():
     summary = polars_eda.top_associations(pl.DataFrame(ASSOCIATED), n=2)
 
-    expected = association_table([("a", "copy", 1.0), ("a", "num", (1 / 3) ** 0.5)])
+    third = (1 / 3) ** 0.5
+    expected = association_table(
+        [("a", "copy", 1.0, 2, 2, "x", "x", 100.0, 50.0), ("a", "num", third, 2, 2, "x", "2", 50.0, 25.0)]
+    )
     pd.testing.assert_frame_equal(summary, expected)
 
 
@@ -362,7 +409,8 @@ def test_top_associations_an_all_missing_column_scores_0():
 
     summary = polars_eda.top_associations(df)
 
-    pd.testing.assert_frame_equal(summary, association_table([("a", "gone", 0.0)]))
+    # gone's one level is (missing).
+    pd.testing.assert_frame_equal(summary, association_table([("a", "gone", 0.0, 2, 1, *NOTHING_BEHIND)]))
 
 
 @pytest.mark.parametrize(
@@ -379,16 +427,94 @@ def test_top_associations_with_fewer_than_two_usable_columns_is_empty(columns):
     pd.testing.assert_frame_equal(summary, association_table([]))
 
 
-def test_top_associations_with_no_rows_scores_every_pair_0():
+def test_top_associations_with_no_rows_scores_every_pair_0_with_nothing_behind():
     summary = polars_eda.top_associations(pl.DataFrame(ASSOCIATED).head(0))
 
     assert summary["cramers_v"].tolist() == [0.0] * 6
+    assert summary[["n_levels_a", "n_levels_b"]].to_numpy().tolist() == [[0, 0]] * 6
+    assert summary[["level_a", "level_b", "pct_b_in_a", "pct_b_all"]].isna().all().all()
 
 
-def test_top_associations_displays_the_table_rounded_to_3_decimals(capsys):
-    polars_eda.top_associations(pl.DataFrame(ASSOCIATED), n=2)
+def test_top_associations_names_the_clearly_strongest_pair_of_levels():
+    summary = polars_eda.top_associations(pl.DataFrame(STRONGEST))
 
-    expected = pd.DataFrame({"column_a": ["a", "a"], "column_b": ["copy", "num"], "cramers_v": [1.0, 0.577]})
+    # When plan is premium, 75% of rows have support priority, against 30% of all rows.
+    expected = association_table([("plan", "support", (9 / 14) ** 0.5, 2, 2, "premium", "priority", 75.0, 30.0)])
+    pd.testing.assert_frame_equal(summary, expected)
+
+
+def test_top_associations_breaks_a_tie_by_the_first_cell_in_level_order():
+    summary = polars_eda.top_associations(pl.DataFrame(TIED))
+
+    # x, q and y, p tie; x, q comes first, reading a's levels first.
+    pd.testing.assert_frame_equal(summary, association_table([("a", "b", 0.5, 2, 2, "x", "q", 75.0, 50.0)]))
+
+
+def test_top_associations_can_name_other_as_the_strongest_level():
+    summary = polars_eda.top_associations(pl.DataFrame(OTHER_STRONGEST), top_n=1)
+
+    expected = association_table([("city", "rain", 0.5**0.5, 2, 2, "(other)", "(other)", 200 / 3, 100 / 3)])
+    pd.testing.assert_frame_equal(summary, expected)
+
+
+def cross_table_percents(df, column_a, column_b, level_a, level_b, top_n, n_buckets):
+    """What cross_table gives for a pair, as percents: of level_a's rows at level_b, and of all rows at level_b."""
+    by_row = polars_eda.cross_table(df, column_a, column_b, percent="row", top_n=top_n, n_buckets=n_buckets)
+    b_counts = polars_eda.cross_table(df, column_b, column_a, percent=None, top_n=top_n, n_buckets=n_buckets)
+    return by_row.loc[level_a, level_b], b_counts.loc[level_b, "(rows)"] / df.height * 100
+
+
+@pytest.mark.parametrize(
+    ("data", "top_n", "n_buckets"),
+    [
+        pytest.param(STRONGEST, 10, 10, id="strongest"),
+        pytest.param(TIED, 10, 10, id="tied"),
+        pytest.param(OTHER_STRONGEST, 1, 10, id="other strongest"),
+        pytest.param(BUCKETED, 1, 2, id="bucketed"),
+        pytest.param(ASSOCIATED, 10, 10, id="associated"),
+        pytest.param(PEOPLE, 10, 10, id="people"),
+        pytest.param(NUMBERS, 1, 2, id="numbers"),
+    ],
+)
+def test_top_associations_percents_are_those_of_cross_table(data, top_n, n_buckets):
+    df = pl.DataFrame(data)
+
+    summary = polars_eda.top_associations(df, n=1000, top_n=top_n, n_buckets=n_buckets)
+
+    behind = summary.dropna(subset=["level_a"])
+    assert len(behind) > 0
+    for row in behind.itertuples(index=False):
+        percents = cross_table_percents(df, row.column_a, row.column_b, row.level_a, row.level_b, top_n, n_buckets)
+        assert (row.pct_b_in_a, row.pct_b_all) == percents
+
+
+def test_top_associations_levels_and_percents_are_those_of_cross_table_on_the_demo_data(churn_pl):
+    summary = polars_eda.top_associations(churn_pl)
+
+    assert summary["level_a"].notna().all()
+    for row in summary.itertuples(index=False):
+        counts = polars_eda.cross_table(churn_pl, row.column_a, row.column_b)
+        assert counts.shape == (row.n_levels_a, row.n_levels_b + 1)
+        percents = cross_table_percents(churn_pl, row.column_a, row.column_b, row.level_a, row.level_b, 10, 10)
+        assert (row.pct_b_in_a, row.pct_b_all) == percents
+
+
+def test_top_associations_displays_the_table_rounded_to_3_decimals(capsys, every_column_printed):
+    polars_eda.top_associations(pl.DataFrame(STRONGEST))
+
+    expected = pd.DataFrame(
+        {
+            "column_a": ["plan"],
+            "column_b": ["support"],
+            "cramers_v": [0.802],
+            "n_levels_a": [2],
+            "n_levels_b": [2],
+            "level_a": ["premium"],
+            "level_b": ["priority"],
+            "pct_b_in_a": [75.0],
+            "pct_b_all": [30.0],
+        }
+    )
     assert capsys.readouterr().out.strip() == expected.to_string().strip()
 
 

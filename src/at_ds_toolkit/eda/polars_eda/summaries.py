@@ -1,5 +1,7 @@
 """Categorical and numeric summaries, and level counts, of a polars DataFrame, returned as pandas DataFrames."""
 
+import itertools
+
 import pandas as pd
 import polars as pl
 import polars.selectors as cs
@@ -322,8 +324,8 @@ def cross_table(
     return table
 
 
-def similar_levels(df: pl.DataFrame, columns: list[str] | None = None) -> pd.DataFrame:
-    """Display and return the levels of categorical columns that are the same thing written differently.
+def similar_levels(df: pl.DataFrame, columns: list[str] | None = None, n: int = 100) -> pd.DataFrame:
+    """Display and return the largest groups of levels of categorical columns that are the same thing written differently.
 
     The table is a pandas DataFrame. Every categorical column (string, category, boolean), in column order,
     or only the named ``columns``, in the order given. A named column that
@@ -333,16 +335,22 @@ def similar_levels(df: pl.DataFrame, columns: list[str] | None = None) -> pd.Dat
     characters that are not letters or digits made one space, and spaces at
     the ends removed: "Web Search", "web-search" and "WEB_SEARCH " all have
     the shared form "web search", but "E-mail" ("e mail") and "email" do
-    not. Only levels whose shared form is shared with another level of the
-    same column are listed. Missing values are not a level here.
+    not. A group is the levels of one column that share a form; only
+    groups of two or more levels are listed. Missing values are not a level
+    here.
 
     The table is long, one row per level, with a plain 0..n index:
     ``column``, ``shared_form``, ``level`` (the value as text, as pandas
     writes it, so a boolean reads "True") and ``n`` (the rows at the level).
-    Within a column, the groups of levels that share a form come by their
-    total rows, most first (ties go to the shared form that sorts first as
-    text), and within a group the levels come by ``n``, most first (ties go
+    The groups come by their total rows, most first, across all columns;
+    ties go to the earlier column, then to the shared form that sorts first
+    as text. Within a group the levels come by ``n``, most first (ties go
     to the level that sorts first as text).
+
+    Whole groups are kept, in that order, while the table has at most ``n``
+    rows; the largest group is always kept, even when it alone has more.
+    When groups are left out, prints one line first, such as ``5 of 40
+    groups of similar levels are shown, the largest first.``
 
     Displays the table whole, or prints ``No column has similar levels.`` when it
     is empty; returns it either way. df itself is not changed.
@@ -351,13 +359,39 @@ def similar_levels(df: pl.DataFrame, columns: list[str] | None = None) -> pd.Dat
     if columns is None:
         columns = categorical
     _check_columns(df, columns, categorical, "categorical")
-    rows = []
+    groups = []
     for name in columns:
-        rows += _similar_levels_of_column(df[name])
+        groups += _groups_of_rows(_similar_levels_of_column(df[name]))
+    # Largest first. The sort is stable, so a tie keeps the order above: the earlier column, then the form.
+    groups.sort(key=lambda group: sum(row[3] for row in group), reverse=True)
+    shown = _first_groups_up_to(groups, n)
+    rows = [row for group in shown for row in group]
     table = pd.DataFrame(rows, columns=["column", "shared_form", "level", "n"])
     table = table.astype({"column": "object", "shared_form": "object", "level": "object", "n": "int64"})
     if table.empty:
         print("No column has similar levels.")
     else:
+        if len(shown) < len(groups):
+            print(f"{len(shown):,} of {len(groups):,} groups of similar levels are shown, the largest first.")
         _show_whole(table)
     return table
+
+
+def _groups_of_rows(rows: list[tuple]) -> list[list[tuple]]:
+    """Split one column's (column, shared_form, level, n) rows into its groups, one list per shared form, in order.
+
+    The rows of a group are next to each other, as _similar_levels_of_column gives them.
+    """
+    return [list(group) for _, group in itertools.groupby(rows, key=lambda row: row[1])]
+
+
+def _first_groups_up_to(groups: list[list[tuple]], n: int) -> list[list[tuple]]:
+    """The first groups, kept whole, while their rows number at most n; the first group is always kept."""
+    kept = groups[:1]
+    n_rows = sum(len(group) for group in kept)
+    for group in groups[1:]:
+        n_rows += len(group)
+        if n_rows > n:
+            break
+        kept.append(group)
+    return kept

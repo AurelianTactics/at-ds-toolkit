@@ -45,7 +45,7 @@ A link to the function's catalogue entry closes the four parts. Anything after i
 
 - [`top_correlations`](correlations.md#top_correlations): what Pearson and Spearman correlation measure, when to read which, and the pairs both miss.
 - [`plot_correlation_heatmap`](correlations.md#plot_correlation_heatmap): reading every pair of numeric columns at once, with columns that go together side by side.
-- [`top_associations`](correlations.md#top_associations): what Cramér's V on levels measures, for columns of any kind, and why it has no sign and rises with the number of levels.
+- [`top_associations`](correlations.md#top_associations): what Cramér's V on levels measures, for columns of any kind, why it has no sign and rises with the number of levels, and how to read a pair's strongest pair of levels.
 - [`plot_association_heatmap`](correlations.md#plot_association_heatmap): reading every pair of categorical and numeric columns at once, with columns that go together side by side.
 
 ## [`distributions`](distributions.md)
