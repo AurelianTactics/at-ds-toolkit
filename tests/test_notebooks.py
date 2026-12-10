@@ -14,7 +14,9 @@ in a loop over ``date_columns`` that draws nothing when there are none. The pola
 function that samples. ``screen_pii`` and ``guess_column_kinds`` run on
 ``data_df``, the whole screened dataset. Then one cell makes ``text_df``, the
 text columns, makes ``data_df`` the dataset without them, and downcasts it,
-only when the ``downcast`` setting is True, so each column is held once. The
+only when the ``downcast`` setting is True, so each column is held once.
+After that cell, and before the findings, ``date_summary`` summarises the
+date columns, in a cell that skips itself when there are none. The
 text functions run on ``text_df``, and the text section starts with a
 ``level_counts`` cell on ``text_df``; every other EDA function runs on
 ``data_df``. The last section, Quick models, runs on ``model_df``, which one
@@ -396,6 +398,20 @@ def test_dates_section_draws_both_date_plots_once_per_date_column(notebook_name)
     # A loop over an empty list draws nothing, so the cells skip themselves when there are no date columns.
     assert [counts] in cells
     assert [rates] in cells
+
+
+@pytest.mark.parametrize("notebook_name", [name for name, _ in NOTEBOOKS])
+def test_overview_summarises_the_date_columns_after_the_frames_cell_and_before_the_findings(notebook_name):
+    cells = [
+        [ast.unparse(statement) for statement in tree.body] for tree in code_cell_trees(NOTEBOOKS_DIR / notebook_name)
+    ]
+    frames = next(index for index, cell in enumerate(cells) if any(line.startswith("text_df = ") for line in cell))
+    findings = next(index for index, cell in enumerate(cells) if any("eda.findings(" in line for line in cell))
+    summary = ["if date_columns:\n    _ = eda.date_summary(data_df, columns=date_columns)"]
+
+    # The cell skips itself when there are no date columns.
+    assert summary in cells
+    assert frames < cells.index(summary) < findings
 
 
 @pytest.mark.parametrize("notebook_name", [name for name, _ in NOTEBOOKS])

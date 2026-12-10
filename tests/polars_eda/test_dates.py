@@ -8,13 +8,16 @@ import pytest
 from at_ds_toolkit.eda import polars_eda
 
 from data.dates import (
+    NO_DATES,
     SIGNUP_TEXT,
     SIGNUP_TIMES,
+    TICKS,
     churn_words,
     churns,
     churns_by_day_first_four,
     churns_first_three_by_month,
     counts_by_period,
+    no_date_summary,
     no_rates_table,
     no_rows_table,
     no_signups,
@@ -22,6 +25,9 @@ from data.dates import (
     signups,
     signups_by_day_first_four,
     signups_by_month_and_plan,
+    ticks_date_summary,
+    visits,
+    visits_date_summary,
 )
 
 
@@ -247,3 +253,58 @@ def test_plot_target_rate_over_time_with_no_target_where_there_is_a_date_draws_n
     ]
     assert shown_figures == []
     pd.testing.assert_frame_equal(table, no_rates_table())
+
+
+# --- date_summary ------------------------------------------------------------
+
+
+def test_date_summary_summarises_every_date_column(capsys):
+    # Date and Datetime columns, dates with and without times of day, missing dates, and a column with no dates.
+    summary = polars_eda.date_summary(visits("polars"))
+
+    pd.testing.assert_frame_equal(summary, visits_date_summary())
+
+
+def test_date_summary_summarises_only_the_named_columns_in_the_order_named(capsys):
+    summary = polars_eda.date_summary(visits("polars"), columns=["cancelled", "joined"])
+
+    pd.testing.assert_frame_equal(summary, visits_date_summary().loc[["cancelled", "joined"]])
+
+
+@pytest.mark.parametrize("column", ["plan", "left"])
+def test_date_summary_names_a_column_that_is_not_a_date_column_or_not_in_the_frame(column):
+    with pytest.raises(ValueError, match=f"'{column}'"):
+        polars_eda.date_summary(visits("polars"), columns=["joined", column])
+
+
+def test_date_summary_tells_to_parse_a_column_of_text_first():
+    with pytest.raises(ValueError, match="'signed_up' is not a date column; parse it into dates first"):
+        polars_eda.date_summary(pl.DataFrame(SIGNUP_TEXT), columns=["signed_up"])
+
+
+def test_date_summary_rounds_the_mean_and_percentiles_down_to_the_second(capsys):
+    summary = polars_eda.date_summary(pl.DataFrame(TICKS))
+
+    pd.testing.assert_frame_equal(summary, ticks_date_summary())
+
+
+def test_date_summary_of_a_frame_with_no_date_columns_is_empty_with_its_usual_columns(capsys):
+    summary = polars_eda.date_summary(pl.DataFrame(NO_DATES))
+
+    pd.testing.assert_frame_equal(summary, no_date_summary())
+
+
+def test_date_summary_with_no_rows_gives_a_count_of_0_and_pct_missing_missing(capsys):
+    summary = polars_eda.date_summary(visits("polars").head(0), columns=["joined"])
+
+    assert summary.loc["joined", "count"] == 0
+    assert pd.isna(summary.loc["joined", "pct_missing"])
+    assert summary.loc["joined", ["min", "mean", "max"]].isna().all()
+
+
+def test_date_summary_displays_the_whole_table_with_a_column_column(every_column_printed, capsys):
+    polars_eda.date_summary(visits("polars"))
+
+    # visited's span_days, 3.9375, is shown as 3.938.
+    shown = visits_date_summary().rename_axis("column").reset_index().round(3)
+    assert capsys.readouterr().out.strip() == shown.to_string().strip()

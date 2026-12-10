@@ -516,6 +516,7 @@ def nullable_integers(library):
 TABLE_CALLS_ON_THE_DEMO_DATA = [
     ("duplicate_keys", (["customer_id"],), {}),
     ("guess_column_kinds", (), {}),
+    ("date_summary", (), {}),
     ("findings", (), {}),
     ("missing_summary", (), {}),
     ("missing_summary", (), {"na_values": [-999, ""]}),

@@ -84,7 +84,8 @@ tests/test_notebooks.py                 every public EDA and modelling function 
                                           notebooks; the settings cell's settings and their defaults; the
                                           settings filled by one call of settings_from_guess; one cell
                                           making text_df and data_df, downcast only when the setting says;
-                                          model_df made by one call that passes the PII setting; each call
+                                          the overview's date_summary cell, after that one, skipped when
+                                          there are no date columns; model_df made by one call that passes the PII setting; each call
                                           runs on its frame, text_df for the text functions and data_df for
                                           the rest; the text section's level_counts cell; the display
                                           limits of the first code cell; the argument each call writes
