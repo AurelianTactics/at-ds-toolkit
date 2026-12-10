@@ -90,6 +90,11 @@ def date_summary(df: pd.DataFrame, columns: list[str] | None = None) -> pd.DataF
     the mean and each percentile are rounded down to the second. ``min``
     and ``max`` are the dates as they are.
 
+    A column with a time zone is read in that time zone: its dates and
+    times as they are written there, given in the table with no time zone.
+    ``n_days`` and ``has_times`` count its own calendar days and midnights,
+    as calendar_counts does.
+
     A column with no dates has a ``count`` of 0, an ``n_days`` of 0,
     ``has_times`` False, and every other statistic missing (``pct_missing``
     is 100). With no rows, ``pct_missing`` is missing too. With no date
@@ -128,6 +133,8 @@ def _date_statistics(column: pd.Series) -> list:
     A statistic that does not exist, such as the mean of no dates, is None.
     """
     dates = column.dropna()
+    if dates.dt.tz is not None:
+        dates = dates.dt.tz_localize(None)  # the dates and times as written in its time zone
     pct_missing = 100 * (len(column) - len(dates)) / len(column) if len(column) > 0 else None
     if len(dates) == 0:
         return [0, pct_missing, None, None, None, None, None, None, None, 0, False]
@@ -398,7 +405,8 @@ def days_between(df: pd.DataFrame, first: str, second: str) -> pd.DataFrame:
     Its columns are ``level``, ``n`` (the rows at the level) and ``pct``
     (``n`` as a percent, 0 to 100, of the rows with a first date), so
     ``pct`` adds up to 100. With no row that has a first date, every ``n``
-    is 0 and every ``pct`` is missing.
+    is 0 and every ``pct`` is missing. Two columns with time zones, the
+    same or different, are compared as instants.
 
     Displays the table whole, rounded to 3 decimals; returns it at full precision.
     """

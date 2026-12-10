@@ -439,6 +439,35 @@ TICKS = {"logged": [datetime(2024, 1, 1, 0, 0, 0), datetime(2024, 1, 1, 0, 0, 1)
 # A frame with no date columns.
 NO_DATES = {"plan": ["basic", "pro"]}
 
+# Four orders, with two date columns that each have a time zone (see zoned_orders).
+# - "paid", in UTC, has times of day and is missing in row 2: a Monday at
+#   22:00, a Tuesday at 02:00, and a Thursday at 02:00.
+# - "opened", in New York, is at midnight there: a Monday twice, then a
+#   Friday and a Tuesday. Midnight in New York is 05:00 in UTC in January,
+#   so read in UTC it would have times of day, and each order would be paid
+#   less than a day after it was opened (rows 0 and 1), or before (row 3).
+ZONED_ORDERS = {
+    "paid": [datetime(2024, 1, 1, 22, 0), datetime(2024, 1, 2, 2, 0), None, datetime(2024, 1, 4, 2, 0)],
+    "opened": [date(2024, 1, 1), date(2024, 1, 1), date(2024, 1, 5), date(2024, 1, 9)],
+}
+
+
+def zoned_orders(library):
+    """ZONED_ORDERS for library ("pandas" or "polars"), paid in UTC and opened in New York.
+
+    pandas gets two datetime64 columns with a time zone; polars two Datetime
+    columns with a time zone, opened at midnight.
+    """
+    if library == "pandas":
+        orders = pd.DataFrame(ZONED_ORDERS).astype({"opened": "datetime64[ns]"})
+        orders["paid"] = orders["paid"].dt.tz_localize("UTC")
+        orders["opened"] = orders["opened"].dt.tz_localize("America/New_York")
+        return orders
+    return pl.DataFrame(ZONED_ORDERS, schema_overrides={"opened": pl.Datetime("us")}).with_columns(
+        pl.col("paid").dt.replace_time_zone("UTC"), pl.col("opened").dt.replace_time_zone("America/New_York")
+    )
+
+
 DATE_SUMMARY_DTYPES = {
     "count": "int64",
     "pct_missing": "float64",
@@ -512,6 +541,33 @@ def ticks_date_summary():
     return date_summary_table(
         {"logged": [3, 0.0, midnight, midnight, second, second, second, midnight, 1 / 86400, 1, True]}
     )
+
+
+def zoned_orders_date_summary():
+    """The date summary of ZONED_ORDERS, each column read as its dates and times in its own time zone.
+
+    - paid: Jan 1 22:00, Jan 2 02:00 and Jan 4 02:00 (0, 4 and 52 hours on),
+      1 of 4 missing. 25% is halfway from the first to the second, Jan 2
+      00:00; 50% Jan 2 02:00; 75% halfway from the second to the third, Jan
+      3 02:00. The mean is 56 / 3 hours on = 18 h 40 min, Jan 2 16:40. 52 h
+      = 2 1/6 days from first to last, 3 distinct days, with times of day.
+    - opened: Jan 1, 1, 5 and 9, all at midnight in New York. 25% Jan 1; 50%
+      Jan 3; 75% Jan 5 + 0.25 x 4 days = Jan 6. The mean is (0 + 0 + 4 + 8)
+      / 4 = 3 days on, Jan 4. 8 days, 3 distinct days, no times of day.
+    """
+    t = pd.Timestamp
+    return date_summary_table(
+        {
+            "paid": [
+                3, 25.0, t("2024-01-01 22:00"), t("2024-01-02 00:00"), t("2024-01-02 02:00"),
+                t("2024-01-03 02:00"), t("2024-01-04 02:00"), t("2024-01-02 16:40"), 52 / 24, 3, True,
+            ],
+            "opened": [
+                4, 0.0, t("2024-01-01"), t("2024-01-01"), t("2024-01-03"), t("2024-01-06"), t("2024-01-09"),
+                t("2024-01-04"), 8.0, 3, False,
+            ],
+        }
+    )  # fmt: skip
 
 
 def no_date_summary():

@@ -38,6 +38,8 @@ from data.dates import (
     visited_calendar_rows,
     visits,
     visits_date_summary,
+    zoned_orders,
+    zoned_orders_date_summary,
 )
 
 
@@ -379,6 +381,12 @@ def test_date_summary_rounds_the_mean_and_percentiles_down_to_the_second(capsys)
     summary = polars_eda.date_summary(pl.DataFrame(TICKS))
 
     pd.testing.assert_frame_equal(summary, ticks_date_summary())
+
+
+def test_date_summary_reads_a_column_with_a_time_zone_in_that_time_zone(capsys):
+    summary = polars_eda.date_summary(zoned_orders("polars"))
+
+    pd.testing.assert_frame_equal(summary, zoned_orders_date_summary())
 
 
 def test_date_summary_of_a_frame_with_no_date_columns_is_empty_with_its_usual_columns(capsys):

@@ -14,6 +14,8 @@ Its columns, in order: `count` (the non-missing values), `pct_missing` (0 to 100
 
 The mean and the percentiles are worked out to the second, so that pandas (which holds dates to the nanosecond) and polars (to the microsecond, or the day) agree: each date is cut to its second, and the mean and each percentile are rounded down to the second. `min` and `max` are the dates as they are.
 
+A column with a time zone is read in that time zone: its dates and times as they are written there, given in the table with no time zone. `n_days` and `has_times` count its own calendar days and midnights, as `calendar_counts` does.
+
 A column with no dates has a `count` of 0, an `n_days` of 0, `has_times` False and every other statistic missing. With no date columns the table is empty but has its usual columns.
 
 The polars version uses all rows and returns a pandas DataFrame.
@@ -98,6 +100,8 @@ One table with a plain 0..n index: `level`, `n` and `pct` (percent of the rows w
 | `(missing)` | missing |
 
 With no row that has a `first` date, every `n` is 0 and every `pct` is missing.
+
+Two columns with time zones, the same or different, are compared as instants: the time between them, whatever their zones.
 
 An unknown column, a column that is not a date column, or the same column given as both raises `ValueError`.
 

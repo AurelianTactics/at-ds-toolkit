@@ -92,6 +92,11 @@ def date_summary(df: pl.DataFrame, columns: list[str] | None = None) -> pd.DataF
     the mean and each percentile are rounded down to the second. ``min``
     and ``max`` are the dates as they are (a ``Date`` at midnight).
 
+    A column with a time zone is read in that time zone: its dates and
+    times as they are written there, given in the table with no time zone.
+    ``n_days`` and ``has_times`` count its own calendar days and midnights,
+    as calendar_counts does.
+
     A column with no dates has a ``count`` of 0, an ``n_days`` of 0,
     ``has_times`` False, and every other statistic missing (``pct_missing``
     is 100). With no rows, ``pct_missing`` is missing too. With no date
@@ -130,7 +135,10 @@ def _date_statistics(column: pl.Series) -> list:
     and rounded down to the second (see date_summary). A statistic that does
     not exist, such as the mean of no dates, is None.
     """
-    dates = column.drop_nulls().cast(pl.Datetime("us"))
+    dates = column.drop_nulls()
+    if isinstance(dates.dtype, pl.Datetime) and dates.dtype.time_zone is not None:
+        dates = dates.dt.replace_time_zone(None)  # the dates and times as written in its time zone
+    dates = dates.cast(pl.Datetime("us"))
     pct_missing = 100 * (column.len() - dates.len()) / column.len() if column.len() > 0 else None
     if dates.len() == 0:
         return [0, pct_missing, None, None, None, None, None, None, None, 0, False]
@@ -405,7 +413,8 @@ def days_between(df: pl.DataFrame, first: str, second: str) -> pd.DataFrame:
     Its columns are ``level``, ``n`` (the rows at the level) and ``pct``
     (``n`` as a percent, 0 to 100, of the rows with a first date), so
     ``pct`` adds up to 100. With no row that has a first date, every ``n``
-    is 0 and every ``pct`` is missing.
+    is 0 and every ``pct`` is missing. Two columns with time zones, the
+    same or different, are compared as instants, as in pandas.
 
     Displays the table whole, rounded to 3 decimals; returns it at full precision.
     """
@@ -418,7 +427,7 @@ def days_between(df: pl.DataFrame, first: str, second: str) -> pd.DataFrame:
     n_missing = df.height - known.height
     if n_missing > 0:
         print(f"{n_missing:,} of {df.height:,} rows have a missing {first} and are left out.")
-    gap = pl.col(second) - pl.col(first)
+    gap = _in_utc(df, second) - _in_utc(df, first)
     # Whole days: total_days rounds toward 0, which is down for the positive gaps it is used on.
     days = gap.dt.total_days()
     zero = pl.duration(days=0)
@@ -447,6 +456,19 @@ def days_between(df: pl.DataFrame, first: str, second: str) -> pd.DataFrame:
     table["pct"] = 100 * table["n"] / known.height
     _show_whole(_display_form(table))
     return table
+
+
+def _in_utc(df: pl.DataFrame, column: str) -> pl.Expr:
+    """The date column as an expression, moved to UTC when it has a time zone.
+
+    Two Datetime columns in different time zones cannot be subtracted in
+    polars; moved to UTC, they can, and the difference is the time between
+    them, as pandas gives it.
+    """
+    dtype = df.schema[column]
+    if isinstance(dtype, pl.Datetime) and dtype.time_zone is not None:
+        return pl.col(column).dt.convert_time_zone("UTC")
+    return pl.col(column)
 
 
 def _draw_target_rate_over_time(table: pd.DataFrame, baseline: float, title: str, period: str) -> None:

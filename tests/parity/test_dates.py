@@ -22,6 +22,7 @@ from data.dates import (
     signups,
     updates,
     visits,
+    zoned_orders,
 )
 
 
@@ -139,6 +140,7 @@ def test_plot_target_rate_over_time_parity_on_no_rows():
         pytest.param(updates, "created", "updated", id="updates"),
         pytest.param(updates, "updated", "created", id="updates, swapped"),  # a missing first date and a later one
         pytest.param(UPDATE_TIMES, "created", "updated", id="update_times"),  # times of day
+        pytest.param(zoned_orders, "opened", "paid", id="zoned_orders"),  # two different time zones
     ],
 )
 def test_days_between_parity(data, first, second, capsys):
@@ -194,6 +196,7 @@ def test_days_between_parity_on_the_demo_data(first, second, churn_pd, churn_pl,
         pytest.param(signups, {}, id="signups"),  # two Date columns, a missing date
         pytest.param(no_signups, {}, id="no_signups"),  # no dates at all
         pytest.param(NO_DATES, {}, id="no date columns"),
+        pytest.param(zoned_orders, {}, id="zoned_orders"),  # time zones: UTC, and New York at midnight
     ],
 )
 def test_date_summary_parity(data, options, capsys):
@@ -245,6 +248,7 @@ def test_date_summary_parity_on_the_demo_data(options, churn_pd, churn_pl, capsy
         pytest.param(signups, {}, id="signups"),  # two date columns
         pytest.param(SIGNUP_TIMES, {}, id="signup_times"),  # times of day
         pytest.param(no_signups, {}, id="no_signups"),  # no dates at all
+        pytest.param(zoned_orders, {}, id="zoned_orders"),  # time zones: days and months in each column's own
     ],
 )
 def test_calendar_counts_parity(data, options, capsys):
