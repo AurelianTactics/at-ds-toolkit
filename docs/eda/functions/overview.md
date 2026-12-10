@@ -101,7 +101,7 @@ Floats, booleans, dates, smaller integers and every other column are left alone.
 
 Prints one line and shows no table, e.g. `Downcast 15 of 24 columns: 4 integer to 32-bit, 11 string to category. Memory: 4.4 MB before, 1.7 MB after.` The memory counts every string, as `overview` does.
 
-The notebooks downcast `no_text_df` as they make it, when the `downcast` setting is True (the default): the text columns are dropped first, so they stay strings for the text section. Every other function gives the same table on the downcast data as on the original.
+The notebooks downcast `data_df` in the cell that takes its text columns out into `text_df`, when the `downcast` setting is True (the default): the text columns are taken out first, so they stay strings for the text section. Every other function gives the same table on the downcast data as on the original.
 
 The polars version follows the same rules (Int64 to Int32, String to Categorical) and returns a polars DataFrame, to be passed to the other polars functions. An integer column with missing values holds nulls in polars, so it is downcast when its values fit. The memory is polars' estimate, as in `overview`, so the two packages print different sizes.
 
@@ -125,7 +125,7 @@ A column to leave out that `df` does not hold is passed over, with no error. The
 
 By default the masked PII columns are kept, as the rest of the notebook shows them. A masked column has as many levels as the values it hides, often hundreds or thousands: each distinct value gets its own stand-in. The quick models reduce it to its most frequent levels, `(other)` and `(missing)`, so it says little but which rows are missing, while it costs time and can put a noise pair in the table of `top_feature_pairs`. The notebooks pass the `drop_pii_from_models` setting as `drop_pii`: False (the default) keeps the PII columns, True leaves them out of the quick models. They stay masked, and shown, everywhere else.
 
-The notebooks call it once, at the top of the Quick models section, on `no_text_df`, which has no text columns already.
+The notebooks call it once, at the top of the Quick models section, on `data_df`, which has no text columns already.
 
 The polars version takes one more argument, `max_rows=100_000`, and returns a pandas DataFrame, for the modelling package, which is pandas only. When `df` has more than `max_rows` rows it returns a seeded random sample of `max_rows` rows, the same sample on every run, and prints `(sample of N of M rows)`; with no more it keeps every row, in order, and prints nothing. Its string and category columns become pandas `object` columns of strings; an integer column with missing values becomes `float64`, and a boolean one `object`, with NaN or None for the missing values.
 

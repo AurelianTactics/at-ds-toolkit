@@ -90,7 +90,7 @@ The script also shows a notebook as text and adds a cell to notebooks; its docst
 ```bash
 uv run python scripts/nb.py show notebooks/eda/pandas_demo.ipynb --section "Overview"
 uv run python scripts/nb.py add-cell notebooks/eda/pandas_demo.ipynb notebooks/eda/pandas_blank.ipynb \
-    --after cross-table-code --id new-function-code --kind code --source "eda.new_function(no_text_df)"
+    --after cross-table-code --id new-function-code --kind code --source "eda.new_function(data_df)"
 ```
 
 `show` prints each cell's position, id, kind and source, and a code cell's text outputs, with an image as `[image]`; `--section` limits it to the section under that heading. It reads any notebook file, such as a copy taken from another branch. `add-cell` inserts one cell after the named cell id in each notebook named, and the new cell is the only change git sees. The cells added since the notebooks were first written have the same id in all four, so one command adds a cell to several of them; where the ids differ, run it once per notebook.

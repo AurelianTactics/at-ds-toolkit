@@ -434,7 +434,7 @@ def nullable_integers(library):
 
 
 # Every public function that returns a table, called as the demo notebooks
-# call it on no_text_df, the demo data without its text column. Downcasting
+# call it on data_df, the demo data without its text column. Downcasting
 # must give the same table. Each call is (function name, arguments, keyword
 # arguments), the data coming first.
 TABLE_CALLS_ON_THE_DEMO_DATA = [
