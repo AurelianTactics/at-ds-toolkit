@@ -4,6 +4,7 @@ import inspect
 import re
 import warnings
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -382,7 +383,7 @@ def test_downcast_holds_exactly_the_same_values():
     pd.testing.assert_frame_equal(result.astype(df.dtypes.to_dict()), df)
 
 
-def test_downcast_returns_a_copy_and_leaves_df_unchanged():
+def test_downcast_returns_a_new_frame_and_leaves_df_unchanged():
     df = downcast_frame("pandas")
     before = df.copy()
 
@@ -390,6 +391,16 @@ def test_downcast_returns_a_copy_and_leaves_df_unchanged():
 
     pd.testing.assert_frame_equal(df, before)
     assert result is not df
+
+
+def test_downcast_shares_the_columns_it_did_not_downcast_with_df():
+    df = downcast_frame("pandas")
+
+    result = pandas_eda.downcast(df)
+
+    # "fits" and "plan" are downcast; each column left alone keeps df's data, uncopied.
+    for name in ["too_big", "with_gap", "city", "colour", "price", "paid", "joined", "small", "blank"]:
+        assert np.shares_memory(result[name].to_numpy(), df[name].to_numpy()), name
 
 
 def test_downcast_prints_one_line_with_the_columns_changed_and_the_memory(capsys):

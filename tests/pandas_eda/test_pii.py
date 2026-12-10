@@ -1,5 +1,6 @@
 """Tests for screen_pii in pandas_eda."""
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -92,7 +93,18 @@ def test_screen_pii_does_not_modify_the_input():
     pd.testing.assert_frame_equal(df, before)
 
 
-def test_screen_pii_with_no_columns_returns_an_unchanged_copy():
+@pytest.mark.parametrize("method", ["mask", "clear"])
+def test_screen_pii_shares_the_columns_it_did_not_screen_with_df(method):
+    df = pd.DataFrame(CUSTOMERS)
+
+    screened = pandas_eda.screen_pii(df, ["email"], method=method)
+
+    # "plan" is text like "email", "zip" integers, "dob" datetimes: none is copied.
+    for name in ["zip", "dob", "plan"]:
+        assert np.shares_memory(screened[name].to_numpy(), df[name].to_numpy()), name
+
+
+def test_screen_pii_with_no_columns_returns_an_unchanged_frame():
     df = pd.DataFrame(CUSTOMERS)
 
     screened = pandas_eda.screen_pii(df, [])
