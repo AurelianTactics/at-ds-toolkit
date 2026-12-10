@@ -32,7 +32,8 @@ also lists every command the hook runs, ``clear --check`` among them. The
 workflow and the hook are read as text, never run.
 
 No page names a command the notebook script no longer has, such as
-``run --check``.
+``run --check``. No page, and no module of the package, names a frame or a
+setting the notebooks no longer have, ``no_text_df`` or ``date_column``.
 """
 
 import ast
@@ -118,6 +119,17 @@ PAGES_THAT_NAME_COMMANDS = [
     *sorted(DOCS_DIR.parent.glob("*.md")),
     *sorted(DOCS_DIR.rglob("*.md")),
     DOCS_DIR.parent / "scripts" / "nb.py",
+]
+
+# Names that are gone from the notebooks, and the pages and modules that might
+# still name them: every Markdown page of the repo root and of the docs, and
+# every module of the package, whose docstrings describe the notebooks.
+# no_text_df became data_df, and the date_column setting date_columns.
+GONE_NAMES = ["no_text_df", "`date_column`"]
+PAGES_THAT_NAME_FRAMES = [
+    *sorted(DOCS_DIR.parent.glob("*.md")),
+    *sorted(DOCS_DIR.rglob("*.md")),
+    *sorted((DOCS_DIR.parent / "src").rglob("*.py")),
 ]
 
 
@@ -404,6 +416,17 @@ def test_no_page_names_a_notebook_script_command_that_is_gone(page):
     gone = [command for command in GONE_COMMANDS if command in page.read_text(encoding="utf-8")]
 
     assert gone == [], f"{page.name}: names commands the notebook script no longer has"
+
+
+@pytest.mark.parametrize(
+    "page",
+    PAGES_THAT_NAME_FRAMES,
+    ids=[page.relative_to(DOCS_DIR.parent).as_posix() for page in PAGES_THAT_NAME_FRAMES],
+)
+def test_no_page_or_docstring_names_a_notebook_name_that_is_gone(page):
+    gone = [name for name in GONE_NAMES if name in page.read_text(encoding="utf-8")]
+
+    assert gone == [], f"{page.name}: names {gone}, gone from the notebooks"
 
 
 def test_guardrails_page_lists_the_commands_the_pre_commit_hook_runs():
