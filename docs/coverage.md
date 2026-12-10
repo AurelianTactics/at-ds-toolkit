@@ -16,4 +16,4 @@ The command writes its data to `.coverage` in the repo root, which git ignores. 
 
 ## The last measurement
 
-2026-12-10, on the finished EDA v6 work (the package as at commit bbb1061): 100% (2,749 statements, 0 not run; 818 branches, 0 partly taken; 2,288 tests).
+2026-12-10, on the finished EDA v6 work with its review fixes (the package as at commit c89f28f): 100% (2,749 statements, 0 not run; 812 branches, 0 partly taken; 2,293 tests).
