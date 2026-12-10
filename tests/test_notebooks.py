@@ -380,7 +380,8 @@ def test_first_code_cell_sets_the_display_limits(notebook_name):
     statements = [ast.unparse(statement) for statement in first.body]
     limits = ["pd.set_option('display.max_rows', 300)", "pd.set_option('display.max_columns', 600)"]
     if notebook_name in POLARS_NOTEBOOKS:
-        limits += ["pl.Config.set_tbl_rows(300)", "pl.Config.set_tbl_cols(600)"]
+        # The cell's last line is assigned to _, so the cell displays nothing, not polars' Config object.
+        limits += ["pl.Config.set_tbl_rows(300)", "_ = pl.Config.set_tbl_cols(600)"]
 
     assert [statement for statement in statements if not statement.startswith(("import ", "from "))] == limits
 
