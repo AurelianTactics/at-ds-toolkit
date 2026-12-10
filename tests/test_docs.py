@@ -83,10 +83,11 @@ PRE_COMMIT_HOOK = DOCS_DIR.parent / ".githooks" / "pre-commit"
 CI_WORKFLOW = DOCS_DIR.parent / ".github" / "workflows" / "ci.yml"
 
 # The pages whose links are checked: the documentation index, the guardrails
-# page and every page of each area.
+# page, the coverage page and every page of each area.
 LINKED_PAGES = [
     DOCS_DIR / "index.md",
     GUARDRAILS_PAGE,
+    DOCS_DIR / "coverage.md",
     *[page for area in AREAS for page in sorted((DOCS_DIR / area).rglob("*.md"))],
 ]
 
