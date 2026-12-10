@@ -67,6 +67,8 @@ NOTEBOOKS = [
 
 POLARS_NOTEBOOKS = ["polars_demo.ipynb", "polars_blank.ipynb"]
 
+BLANK_NOTEBOOKS = ["pandas_blank.ipynb", "polars_blank.ipynb"]
+
 # The functions that run on the table of guess_column_kinds, not on a dataset.
 ON_THE_KINDS = {"settings_from_guess"}
 
@@ -110,10 +112,13 @@ ARGUMENT_WORTH_CHANGING = {
 }
 
 
-def code_cell_sources(notebook_path: Path) -> list[str]:
-    """The source of each of the notebook's code cells, comments and magics included, in order."""
+def cell_sources(notebook_path: Path, cell_type: str) -> list[str]:
+    """The source of each of the notebook's cells of cell_type, "code" or "markdown", in order.
+
+    A code cell's source has its comments and magics; a markdown cell's is its note.
+    """
     notebook = json.loads(notebook_path.read_text(encoding="utf-8"))
-    return ["".join(cell["source"]) for cell in notebook["cells"] if cell["cell_type"] == "code"]
+    return ["".join(cell["source"]) for cell in notebook["cells"] if cell["cell_type"] == cell_type]
 
 
 def code_cell_trees(notebook_path: Path) -> list[ast.Module]:
@@ -123,10 +128,15 @@ def code_cell_trees(notebook_path: Path) -> list[ast.Module]:
     dropped before each cell is parsed as Python.
     """
     trees = []
-    for source in code_cell_sources(notebook_path):
+    for source in cell_sources(notebook_path, "code"):
         lines = [line for line in source.splitlines() if not line.lstrip().startswith("%")]
         trees.append(ast.parse("\n".join(lines)))
     return trees
+
+
+def code_cell_statements(notebook_path: Path) -> list[list[str]]:
+    """The statements of each of the notebook's code cells, each written out as Python, in order."""
+    return [[ast.unparse(statement) for statement in tree.body] for tree in code_cell_trees(notebook_path)]
 
 
 def code_cell_nodes(notebook_path: Path) -> list[ast.AST]:
@@ -182,7 +192,7 @@ def settings(notebook_path: Path) -> dict[str, ast.expr]:
 
 def settings_source(notebook_path: Path) -> list[str]:
     """The lines of the settings cell, comments included."""
-    for source in code_cell_sources(notebook_path):
+    for source in cell_sources(notebook_path, "code"):
         if any(line.startswith("target = ") for line in source.splitlines()):
             return source.splitlines()
     raise AssertionError(f"{notebook_path.name} has no settings cell.")
@@ -337,7 +347,9 @@ def test_text_section_starts_with_level_counts_on_text_df_alone_in_its_cell_with
         if any(isinstance(node, ast.Attribute) and node.attr in text_functions for node in ast.walk(tree))
     )
     cell = first_text_cell - 1
-    comments = [line for line in code_cell_sources(notebook_path)[cell].splitlines() if line.lstrip().startswith("#")]
+    comments = [
+        line for line in cell_sources(notebook_path, "code")[cell].splitlines() if line.lstrip().startswith("#")
+    ]
 
     # The cell just before the first text function's is the text section's first.
     assert [ast.unparse(statement) for statement in trees[cell].body] == [
@@ -398,12 +410,10 @@ def test_settings_are_filled_from_the_guess_by_one_call(notebook_name):
 
 @pytest.mark.parametrize("notebook_name", [name for name, _ in NOTEBOOKS])
 def test_dates_section_draws_both_date_plots_once_per_date_column(notebook_name):
-    cells = [
-        [ast.unparse(statement) for statement in tree.body] for tree in code_cell_trees(NOTEBOOKS_DIR / notebook_name)
-    ]
+    cells = code_cell_statements(NOTEBOOKS_DIR / notebook_name)
     counts = "for date_column in date_columns:\n    _ = eda.plot_counts_over_time(data_df, date_column, period='month')"
     rates = "for date_column in date_columns:\n    _ = eda.plot_target_rate_over_time(data_df, target, date_column, period='month')"
-    if notebook_name in ["pandas_blank.ipynb", "polars_blank.ipynb"]:
+    if notebook_name in BLANK_NOTEBOOKS:
         # A blank notebook may have no target; the demo's target is set.
         rates = "if target is not None:\n" + "\n".join("    " + line for line in rates.splitlines())
 
@@ -415,9 +425,7 @@ def test_dates_section_draws_both_date_plots_once_per_date_column(notebook_name)
 @pytest.mark.parametrize("notebook_name", [name for name, _ in NOTEBOOKS])
 def test_settings_cell_sets_date_pairs_empty_in_the_blank_notebooks_and_to_the_demo_pair_in_the_demos(notebook_name):
     values = settings(NOTEBOOKS_DIR / notebook_name)
-    expected = (
-        [] if notebook_name in ["pandas_blank.ipynb", "polars_blank.ipynb"] else [("signup_date", "last_updated")]
-    )
+    expected = [] if notebook_name in BLANK_NOTEBOOKS else [("signup_date", "last_updated")]
 
     assert "date_pairs" in values, "the settings cell does not set date_pairs"
     assert ast.literal_eval(values["date_pairs"]) == expected
@@ -425,9 +433,7 @@ def test_settings_cell_sets_date_pairs_empty_in_the_blank_notebooks_and_to_the_d
 
 @pytest.mark.parametrize("notebook_name", [name for name, _ in NOTEBOOKS])
 def test_dates_section_ends_with_days_between_once_per_date_pair(notebook_name):
-    cells = [
-        [ast.unparse(statement) for statement in tree.body] for tree in code_cell_trees(NOTEBOOKS_DIR / notebook_name)
-    ]
+    cells = code_cell_statements(NOTEBOOKS_DIR / notebook_name)
     days = "for first, second in date_pairs:\n    _ = eda.days_between(data_df, first, second)"
     calendar = "if date_columns:\n    _ = eda.calendar_counts(data_df, columns=date_columns)"
     [rates] = [index for index, cell in enumerate(cells) if "plot_target_rate_over_time" in "".join(cell)]
@@ -440,9 +446,7 @@ def test_dates_section_ends_with_days_between_once_per_date_pair(notebook_name):
 
 @pytest.mark.parametrize("notebook_name", [name for name, _ in NOTEBOOKS])
 def test_overview_summarises_the_date_columns_after_the_frames_cell_and_before_the_findings(notebook_name):
-    cells = [
-        [ast.unparse(statement) for statement in tree.body] for tree in code_cell_trees(NOTEBOOKS_DIR / notebook_name)
-    ]
+    cells = code_cell_statements(NOTEBOOKS_DIR / notebook_name)
     frames = next(index for index, cell in enumerate(cells) if any(line.startswith("text_df = ") for line in cell))
     findings = next(index for index, cell in enumerate(cells) if any("eda.findings(" in line for line in cell))
     summary = ["if date_columns:\n    _ = eda.date_summary(data_df, columns=date_columns)"]
@@ -455,7 +459,7 @@ def test_overview_summarises_the_date_columns_after_the_frames_cell_and_before_t
 @pytest.mark.parametrize("notebook_name", [name for name, _ in NOTEBOOKS])
 def test_dates_section_counts_the_date_columns_by_calendar_part_once_after_the_date_plots(notebook_name):
     notebook_path = NOTEBOOKS_DIR / notebook_name
-    cells = [[ast.unparse(statement) for statement in tree.body] for tree in code_cell_trees(notebook_path)]
+    cells = code_cell_statements(notebook_path)
     calendar = "if date_columns:\n    _ = eda.calendar_counts(data_df, columns=date_columns)"
     plots = [
         index
@@ -532,8 +536,6 @@ def test_demo_notebook_runs_quick_importance_with_and_without_the_leaked_column(
     assert "features = [name for name in model_df.columns if name not in [target, 'exit_survey_score']]" in assignments
 
 
-BLANK_NOTEBOOKS = ["pandas_blank.ipynb", "polars_blank.ipynb"]
-
 # The sections of every notebook, in order, by their headings: the notebook script finds a section by its heading.
 SECTION_HEADINGS = [
     "## Load the data",
@@ -554,15 +556,9 @@ SECTION_HEADINGS = [
 LIBRARY_WORDS = [("(pandas)", "(polars)"), ("pandas_eda", "polars_eda"), ("pd.", "pl.")]
 
 
-def notes(notebook_path: Path) -> list[str]:
-    """The source of each of the notebook's markdown cells, in order."""
-    notebook = json.loads(notebook_path.read_text(encoding="utf-8"))
-    return ["".join(cell["source"]) for cell in notebook["cells"] if cell["cell_type"] == "markdown"]
-
-
 @pytest.mark.parametrize("notebook_name", BLANK_NOTEBOOKS)
 def test_blank_notebook_keeps_its_section_headings(notebook_name):
-    lines = [line for note in notes(NOTEBOOKS_DIR / notebook_name) for line in note.splitlines()]
+    lines = [line for note in cell_sources(NOTEBOOKS_DIR / notebook_name, "markdown") for line in note.splitlines()]
     headings = [line for line in lines if line.startswith("## ")]
 
     assert headings == SECTION_HEADINGS
@@ -570,12 +566,12 @@ def test_blank_notebook_keeps_its_section_headings(notebook_name):
 
 @pytest.mark.parametrize("notebook_name", BLANK_NOTEBOOKS)
 def test_first_note_of_a_blank_notebook_says_every_function_has_a_docstring(notebook_name):
-    assert "help(eda." in notes(NOTEBOOKS_DIR / notebook_name)[0]
+    assert "help(eda." in cell_sources(NOTEBOOKS_DIR / notebook_name, "markdown")[0]
 
 
 @pytest.mark.parametrize("notebook_name", BLANK_NOTEBOOKS)
 def test_no_note_of_a_blank_notebook_names_a_docs_page_a_path_or_a_link(notebook_name):
-    for note in notes(NOTEBOOKS_DIR / notebook_name):
+    for note in cell_sources(NOTEBOOKS_DIR / notebook_name, "markdown"):
         for named in ["docs/", ".md", "](", "http"]:
             assert named not in note, f"{notebook_name}: a note names {named!r}: {note[:60]}"
 
@@ -583,14 +579,14 @@ def test_no_note_of_a_blank_notebook_names_a_docs_page_a_path_or_a_link(notebook
 @pytest.mark.parametrize("notebook_name", BLANK_NOTEBOOKS)
 def test_no_note_of_a_blank_notebook_says_which_cells_skip_themselves(notebook_name):
     # The `if target is not None:` line of a cell says when it skips itself.
-    for note in notes(NOTEBOOKS_DIR / notebook_name):
+    for note in cell_sources(NOTEBOOKS_DIR / notebook_name, "markdown"):
         assert "skip" not in note.lower(), f"{notebook_name}: a note says what is skipped: {note[:60]}"
 
 
 def test_each_note_of_the_pandas_blank_notebook_is_in_the_polars_one_but_for_the_library():
     # The polars notes may add lines of their own, such as on max_rows.
-    pandas_notes = notes(NOTEBOOKS_DIR / "pandas_blank.ipynb")
-    polars_notes = notes(NOTEBOOKS_DIR / "polars_blank.ipynb")
+    pandas_notes = cell_sources(NOTEBOOKS_DIR / "pandas_blank.ipynb", "markdown")
+    polars_notes = cell_sources(NOTEBOOKS_DIR / "polars_blank.ipynb", "markdown")
 
     assert len(pandas_notes) == len(polars_notes)
     for pandas_note, polars_note in zip(pandas_notes, polars_notes):
