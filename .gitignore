@@ -7,6 +7,10 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 
+# Coverage data, written by the coverage command (docs/coverage.md)
+.coverage
+.coverage.*
+
 # Notebook checkpoints
 .ipynb_checkpoints/
 

@@ -236,9 +236,11 @@ def _numeric_levels(column: pd.Series, n_buckets: int) -> tuple[pd.Series, list[
     With n_buckets or fewer distinct values, each value is a level;
     otherwise the levels are pd.qcut's equal-frequency buckets
     (``duplicates="drop"``), labelled with their interval text, such as
-    ``(22.0, 28.0]``. A bucket may hold no rows when many values tie. Both
-    in value order, then (missing) if any rows have it. -0.0 is shown as
-    0.0, so the two zeros make one level.
+    ``(22.0, 28.0]``. A bucket may hold no rows when many values tie, and
+    buckets with the same label (edges near the largest float, whose
+    labels overflow to inf) make one level. Both in value order, then
+    (missing) if any rows have it. -0.0 is shown as 0.0, so the two zeros
+    make one level.
     """
     column = _zero_without_sign(column)
     values = column.dropna()

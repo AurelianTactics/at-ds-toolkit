@@ -32,6 +32,7 @@ from data.overview import (
     orders_by_customer,
     orders_by_customer_and_day,
     single_row,
+    two_terabytes,
 )
 
 
@@ -446,6 +447,13 @@ def test_downcast_prints_one_line_with_the_columns_changed_and_the_memory(capsys
         r" Memory: \d+\.\d (bytes|KB) before, \d+\.\d (bytes|KB) after\.\n",
         out,
     )
+
+
+def test_downcast_writes_a_memory_use_of_a_terabyte_or_more_in_tb(capsys):
+    polars_eda.downcast(two_terabytes("polars"))
+
+    # Only the frame given reports 2 TB; the copy returned counts what it holds.
+    assert " Memory: 2.0 TB before, " in capsys.readouterr().out
 
 
 def test_downcast_on_empty_dataframe_changes_only_the_integer_column(capsys):

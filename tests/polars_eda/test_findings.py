@@ -9,6 +9,7 @@ from at_ds_toolkit.eda import polars_eda
 from data.findings import (
     ALL_MISSING_COLUMN,
     CONSTANT,
+    CONSTANT_DATES,
     DUPLICATE_COLUMNS,
     FAR_LEVELS,
     FEW_DISTINCT,
@@ -191,6 +192,13 @@ def test_findings_near_constant_pct_moves_the_threshold():
 
 def test_findings_writes_a_date_at_midnight_as_its_day():
     table = polars_eda.findings(constant_dates("polars"))
+
+    pd.testing.assert_frame_equal(table, constant_dates_found())
+
+
+def test_findings_writes_a_datetime_at_midnight_as_its_day():
+    # Every column a polars Datetime, as pandas holds them: the same findings.
+    table = polars_eda.findings(pl.DataFrame(CONSTANT_DATES))
 
     pd.testing.assert_frame_equal(table, constant_dates_found())
 

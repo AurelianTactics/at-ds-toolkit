@@ -124,6 +124,12 @@ LOOKALIKE_VALUES_LINES = [
     "Not screened, may be PII: tax_id (values look like SSNs)",
 ]
 
+# A pandas object column of numbers and text mixed, which polars cannot
+# hold: only its text values are checked. "5550001111" is a phone number,
+# 1 of the 4 values; the two integers have a phone number's digits, but are
+# not text, so they never count, and the column is not flagged.
+MIXED_VALUES = {"reach": [5551234567, "call me", 5559876543, "5550001111"]}
+
 # Suggested for both reasons: its name contains "email", and so do its values.
 BOTH_REASONS = {"work_email": ["ann@example.com", "bob@example.org"], "plan": ["basic", "pro"]}
 BOTH_REASONS_LINES = ["Not screened, may be PII: work_email (name contains 'email', values look like emails)"]

@@ -19,6 +19,7 @@ from data.pii import (
     MASKED_EMAIL,
     MASKED_SCORE,
     MASKED_ZIP,
+    MIXED_VALUES,
     NOTHING_LINES,
     NOTHING_TO_SUGGEST,
     PII_NAMES,
@@ -177,6 +178,12 @@ def test_screen_pii_suggests_text_columns_by_their_values_only_when_more_than_ha
     pandas_eda.screen_pii(pd.DataFrame(LOOKALIKE_VALUES), [])
 
     assert printed_lines(capsys) == LOOKALIKE_VALUES_LINES
+
+
+def test_screen_pii_checks_only_the_text_values_of_a_mixed_column(capsys):
+    pandas_eda.screen_pii(pd.DataFrame(MIXED_VALUES), [])
+
+    assert printed_lines(capsys) == NOTHING_LINES
 
 
 def test_screen_pii_says_so_when_no_other_column_looks_like_pii(capsys):
