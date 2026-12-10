@@ -2,6 +2,24 @@
 
 Part of the [function catalogue](index.md), which states the rules these entries share.
 
+## `date_summary`
+
+```python
+date_summary(df, columns=None)
+```
+
+Shows (whole, in display form, starting with a `column` column) and returns one row per date column, indexed by column name: every date column by dtype (a date or datetime dtype) when `columns` is None, or else the columns named. A named column that is not in the data, or is not a date column (a column of text raises `ValueError` saying to parse it first), raises `ValueError` naming it.
+
+Its columns, in order: `count` (the non-missing values), `pct_missing` (0 to 100), `min`, `25%`, `50%`, `75%`, `max` and `mean` (as `describe` gives them for dates, percentiles by linear interpolation), `span_days` (the days from `min` to `max`, with a fraction of a day when the dates have times of day), `n_days` (the distinct calendar days) and `has_times` (True when any value has a time of day other than midnight).
+
+The mean and the percentiles are worked out to the second, so that pandas (which holds dates to the nanosecond) and polars (to the microsecond, or the day) agree: each date is cut to its second, and the mean and each percentile are rounded down to the second. `min` and `max` are the dates as they are.
+
+A column with no dates has a `count` of 0, an `n_days` of 0, `has_times` False and every other statistic missing. With no date columns the table is empty but has its usual columns.
+
+The polars version uses all rows and returns a pandas DataFrame.
+
+How to read it: [`date_summary` in the reading guide](../guide/dates.md#date_summary).
+
 ## `plot_counts_over_time`
 
 ```python

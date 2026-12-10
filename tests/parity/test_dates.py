@@ -1,4 +1,4 @@
-"""Parity tests for plot_counts_over_time, plot_target_rate_over_time and days_between.
+"""Parity tests for plot_counts_over_time, plot_target_rate_over_time, date_summary and days_between.
 
 The same data fed to both packages gives the same table, and
 prints the same lines. The polars version counts all rows, so the demo data
@@ -11,7 +11,7 @@ import pytest
 from at_ds_toolkit.eda import pandas_eda, polars_eda
 
 from data import frame
-from data.dates import SIGNUP_TIMES, UPDATE_TIMES, churns, no_signups, signups, updates
+from data.dates import NO_DATES, SIGNUP_TIMES, TICKS, UPDATE_TIMES, churns, no_signups, signups, updates, visits
 
 
 @pytest.mark.usefixtures("shown_figures")
@@ -165,4 +165,58 @@ def test_days_between_parity_on_the_demo_data(first, second, churn_pd, churn_pl,
     table = polars_eda.days_between(churn_pl, first, second)
 
     pd.testing.assert_frame_equal(table, expected)
+    assert capsys.readouterr().out == expected_lines
+
+
+# --- date_summary ------------------------------------------------------------
+
+
+@pytest.mark.usefixtures("every_column_printed")
+@pytest.mark.parametrize(
+    ("data", "options"),
+    [
+        # dates with and without times of day, missing dates, a column with no dates
+        pytest.param(visits, {}, id="visits"),
+        pytest.param(visits, {"columns": ["closed", "visited"]}, id="visits, columns"),
+        pytest.param(TICKS, {}, id="ticks"),  # the mean and the 25% rounded down to the second
+        pytest.param(SIGNUP_TIMES, {}, id="signup_times"),
+        pytest.param(signups, {}, id="signups"),  # two Date columns, a missing date
+        pytest.param(no_signups, {}, id="no_signups"),  # no dates at all
+        pytest.param(NO_DATES, {}, id="no date columns"),
+    ],
+)
+def test_date_summary_parity(data, options, capsys):
+    expected = pandas_eda.date_summary(frame(data, "pandas"), **options)
+    expected_lines = capsys.readouterr().out
+
+    summary = polars_eda.date_summary(frame(data, "polars"), **options)
+
+    pd.testing.assert_frame_equal(summary, expected)
+    assert capsys.readouterr().out == expected_lines
+
+
+def test_date_summary_parity_on_no_rows(capsys):
+    expected = pandas_eda.date_summary(frame(visits, "pandas").head(0))
+
+    summary = polars_eda.date_summary(frame(visits, "polars").head(0))
+
+    pd.testing.assert_frame_equal(summary, expected)
+
+
+# The demo notebooks' data, all rows: dob a date, signup_date and last_updated with times of day.
+@pytest.mark.usefixtures("every_column_printed")
+@pytest.mark.parametrize(
+    "options",
+    [
+        pytest.param({}, id="every date column"),
+        pytest.param({"columns": ["last_updated", "signup_date"]}, id="columns"),
+    ],
+)
+def test_date_summary_parity_on_the_demo_data(options, churn_pd, churn_pl, capsys):
+    expected = pandas_eda.date_summary(churn_pd, **options)
+    expected_lines = capsys.readouterr().out
+
+    summary = polars_eda.date_summary(churn_pl, **options)
+
+    pd.testing.assert_frame_equal(summary, expected)
     assert capsys.readouterr().out == expected_lines

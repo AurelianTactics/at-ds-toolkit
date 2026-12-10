@@ -55,6 +55,7 @@ A link to the function's catalogue entry closes the four parts. Anything after i
 
 ## [`dates`](dates.md)
 
+- [`date_summary`](dates.md#date_summary): confirming each date column's range, missing dates and times of day, and spotting sentinel dates.
 - [`plot_counts_over_time`](dates.md#plot_counts_over_time): reading gaps, spikes and trends, and how the period changes them.
 - [`plot_target_rate_over_time`](dates.md#plot_target_rate_over_time): reading a trend, a step or a late drop in the target rate, and when to validate by time.
 - [`days_between`](dates.md#days_between): reading how often and how long after they are made rows are updated, and what a second date before the first means.

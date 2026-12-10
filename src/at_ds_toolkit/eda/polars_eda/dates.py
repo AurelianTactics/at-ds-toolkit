@@ -1,4 +1,6 @@
-"""Row counts and target rates over time, from a date column of a polars DataFrame, and the days between two."""
+"""The date columns of a polars DataFrame: their summary, counts and target rates over time, and days between two."""
+
+import math
 
 import matplotlib.pyplot as plt
 import pandas as pd
@@ -39,6 +41,113 @@ DAYS_BETWEEN_LEVELS = [
     "over 365 days",
     MISSING,
 ]
+
+# The columns of the date summary, in order, with their pandas dtypes.
+DATE_SUMMARY_DTYPES = {
+    "count": "int64",
+    "pct_missing": "float64",
+    "min": "datetime64[ns]",
+    "25%": "datetime64[ns]",
+    "50%": "datetime64[ns]",
+    "75%": "datetime64[ns]",
+    "max": "datetime64[ns]",
+    "mean": "datetime64[ns]",
+    "span_days": "float64",
+    "n_days": "int64",
+    "has_times": "bool",
+}
+
+
+def date_summary(df: pl.DataFrame, columns: list[str] | None = None) -> pd.DataFrame:
+    """Display and return the date summary of a dataset, one row per date column, as a pandas DataFrame.
+
+    Confirms the dates before anything else is read. ``columns=None`` takes
+    every date column (polars ``Date`` or ``Datetime``); otherwise the
+    columns named, each of which must be a date column: a column that is
+    not in df, or a column of text that looks like dates, raises a
+    ValueError naming it, as in plot_counts_over_time. Every row is used,
+    never a sample.
+
+    The table is indexed by column name, with these columns:
+
+    - ``count``: the non-missing values
+    - ``pct_missing``: the missing values as a percent of all rows (0 to 100)
+    - ``min``, ``25%``, ``50%``, ``75%``, ``max`` and ``mean``: as pandas
+      ``describe`` gives them for dates, percentiles by linear
+      interpolation, as pandas datetimes
+    - ``span_days``: the days from ``min`` to ``max``, with a fraction of a
+      day when the dates have times of day
+    - ``n_days``: the distinct calendar days
+    - ``has_times``: True when any value has a time of day other than midnight
+
+    The mean and the percentiles are worked out to the second, so that the
+    pandas and polars versions agree: each date is cut to its second, and
+    the mean and each percentile are rounded down to the second. ``min``
+    and ``max`` are the dates as they are (a ``Date`` at midnight).
+
+    A column with no dates has a ``count`` of 0, an ``n_days`` of 0,
+    ``has_times`` False, and every other statistic missing (``pct_missing``
+    is 100). With no rows, ``pct_missing`` is missing too. With no date
+    columns the table is empty but has its usual columns.
+
+    Displays the table whole, with its index as columns (a ``column``
+    column) and floats rounded to 3 decimals; returns it indexed, at full
+    precision.
+    """
+    names = _date_columns_to_use(df, columns)
+    rows = [_date_statistics(df[name]) for name in names]
+    summary = pd.DataFrame(rows, index=pd.Index(names, dtype="object"), columns=[*DATE_SUMMARY_DTYPES])
+    summary = summary.astype(DATE_SUMMARY_DTYPES)
+    _show_whole(_display_form(summary))
+    return summary
+
+
+def _date_columns_to_use(df: pl.DataFrame, columns: list[str] | None) -> list[str]:
+    """Name the date columns to use: every Date or Datetime column of df when columns is None, else columns.
+
+    Each named column is checked by _check_date_column, so a column that is
+    not in df, or not a date column, raises a ValueError naming it.
+    """
+    if columns is None:
+        return [name for name, dtype in df.schema.items() if dtype == pl.Date or dtype == pl.Datetime]
+    for name in columns:
+        _check_date_column(df, name)
+    return list(columns)
+
+
+def _date_statistics(column: pl.Series) -> list:
+    """One date column's row of the date summary: its values in the order of DATE_SUMMARY_DTYPES.
+
+    A Date column is taken as datetimes at midnight. The mean and the
+    percentiles are worked out on the dates cut to whole seconds since 1970,
+    and rounded down to the second (see date_summary). A statistic that does
+    not exist, such as the mean of no dates, is None.
+    """
+    dates = column.drop_nulls().cast(pl.Datetime("us"))
+    pct_missing = 100 * (column.len() - dates.len()) / column.len() if column.len() > 0 else None
+    if dates.len() == 0:
+        return [0, pct_missing, None, None, None, None, None, None, None, 0, False]
+    seconds = dates.dt.truncate("1s").dt.epoch("s")
+    percentiles = [_second(math.floor(seconds.quantile(p, interpolation="linear"))) for p in [0.25, 0.5, 0.75]]
+    mean = _second(seconds.sum() // seconds.len())
+    first, last = pd.Timestamp(dates.min()), pd.Timestamp(dates.max())
+    days = dates.dt.truncate("1d")
+    return [
+        dates.len(),
+        pct_missing,
+        first,
+        *percentiles,
+        last,
+        mean,
+        (last - first) / pd.Timedelta(days=1),
+        days.n_unique(),
+        bool((dates != days).any()),
+    ]
+
+
+def _second(seconds: int) -> pd.Timestamp:
+    """The date and time a whole number of seconds after midnight on 1 January 1970, as a pandas datetime."""
+    return pd.Timestamp(seconds, unit="s")
 
 
 def plot_counts_over_time(

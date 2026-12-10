@@ -394,3 +394,126 @@ def update_times_days_between():
 def no_dates_days_between():
     """The days_between table with no row to compare: every level, n 0, pct missing."""
     return days_between_table([0] * 9, [float("nan")] * 9)
+
+
+# --- date_summary ------------------------------------------------------------
+
+# Four rows with four date columns and one that is not a date column.
+# - "joined": dates with no times of day, none missing; Jan 3 twice.
+# - "visited": dates with times of day, none missing.
+# - "cancelled": dates with no times of day, missing in rows 1 and 3.
+# - "closed": a date column with no dates at all.
+# - "plan": not a date column, so it is left out.
+VISITS = {
+    "joined": [date(2024, 1, 1), date(2024, 1, 3), date(2024, 1, 3), date(2024, 1, 10)],
+    "visited": [
+        datetime(2024, 2, 1, 8, 0),
+        datetime(2024, 2, 1, 20, 0),
+        datetime(2024, 2, 3, 12, 0),
+        datetime(2024, 2, 5, 6, 30),
+    ],
+    "cancelled": [date(2024, 3, 1), None, date(2024, 3, 4), None],
+    "closed": [None, None, None, None],
+    "plan": ["basic", "pro", "basic", "gold"],
+}
+
+
+def visits(library):
+    """VISITS for library ("pandas" or "polars").
+
+    pandas gets every date column as pandas datetimes, the dates with no
+    times of day at midnight; polars gets joined, cancelled and closed as
+    Date columns and visited as a Datetime column.
+    """
+    if library == "pandas":
+        dates = {name: "datetime64[ns]" for name in ["joined", "visited", "cancelled", "closed"]}
+        return pd.DataFrame(VISITS).astype(dates)
+    return pl.DataFrame(VISITS, schema_overrides={"closed": pl.Date})
+
+
+# Three times a second apart or less: midnight, then one second past twice.
+# The mean is two thirds of a second past midnight, and the 25% half a
+# second past it; both are rounded down to the second, to midnight.
+TICKS = {"logged": [datetime(2024, 1, 1, 0, 0, 0), datetime(2024, 1, 1, 0, 0, 1), datetime(2024, 1, 1, 0, 0, 1)]}
+
+# A frame with no date columns.
+NO_DATES = {"plan": ["basic", "pro"]}
+
+DATE_SUMMARY_DTYPES = {
+    "count": "int64",
+    "pct_missing": "float64",
+    "min": "datetime64[ns]",
+    "25%": "datetime64[ns]",
+    "50%": "datetime64[ns]",
+    "75%": "datetime64[ns]",
+    "max": "datetime64[ns]",
+    "mean": "datetime64[ns]",
+    "span_days": "float64",
+    "n_days": "int64",
+    "has_times": "bool",
+}
+
+
+def date_summary_table(rows: dict[str, list]) -> pd.DataFrame:
+    """Build an expected date_summary table, indexed by column name, from each column's values in table order."""
+    table = pd.DataFrame(
+        list(rows.values()), index=pd.Index(list(rows), dtype="object"), columns=[*DATE_SUMMARY_DTYPES]
+    )
+    return table.astype(DATE_SUMMARY_DTYPES)
+
+
+def visits_date_summary():
+    """The date summary of VISITS, worked out by hand.
+
+    Percentiles by linear interpolation: with four dates, 25% is three
+    quarters of the way from the first to the second, 50% halfway from the
+    second to the third, and 75% a quarter of the way from the third to the
+    fourth.
+
+    - joined: Jan 1, 3, 3 and 10. 25% is Jan 1 + 0.75 x 2 days = Jan 2 12:00;
+      50% Jan 3; 75% Jan 3 + 0.25 x 7 days = Jan 4 18:00. The mean is Jan 1
+      + (0 + 2 + 2 + 9) / 4 = 3.25 days = Jan 4 06:00. 9 days from first to
+      last, 3 distinct days, no times of day.
+    - visited: Feb 1 at 8, 20, 60 and 102.5 hours. 25% is 8 + 0.75 x 12 =
+      17 h (Feb 1 17:00); 50% 20 + 0.5 x 40 = 40 h (Feb 2 16:00); 75% 60 +
+      0.25 x 42.5 = 70.625 h (Feb 3 22:37:30). The mean is 190.5 / 4 =
+      47.625 h (Feb 2 23:37:30). 94.5 h = 3.9375 days from first to last,
+      3 distinct days (Feb 1, 3 and 5), with times of day.
+    - cancelled: Mar 1 and Mar 4, 2 of 4 missing. 25% is Mar 1 + 0.25 x 3
+      days = Mar 1 18:00; 50% and the mean Mar 2 12:00; 75% Mar 3 06:00.
+      3 days, 2 distinct days.
+    - closed: no dates, so a count of 0, 100% missing, and every statistic
+      missing, but n_days, 0, and has_times, False.
+    """
+    t = pd.Timestamp
+    return date_summary_table(
+        {
+            "joined": [
+                4, 0.0, t("2024-01-01"), t("2024-01-02 12:00"), t("2024-01-03"), t("2024-01-04 18:00"),
+                t("2024-01-10"), t("2024-01-04 06:00"), 9.0, 3, False,
+            ],
+            "visited": [
+                4, 0.0, t("2024-02-01 08:00"), t("2024-02-01 17:00"), t("2024-02-02 16:00"),
+                t("2024-02-03 22:37:30"), t("2024-02-05 06:30"), t("2024-02-02 23:37:30"), 3.9375, 3, True,
+            ],
+            "cancelled": [
+                2, 50.0, t("2024-03-01"), t("2024-03-01 18:00"), t("2024-03-02 12:00"), t("2024-03-03 06:00"),
+                t("2024-03-04"), t("2024-03-02 12:00"), 3.0, 2, False,
+            ],
+            "closed": [0, 100.0, None, None, None, None, None, None, None, 0, False],
+        }
+    )  # fmt: skip
+
+
+def ticks_date_summary():
+    """The date summary of TICKS: the mean (2/3 s) and the 25% (1/2 s) rounded down to midnight, 50% and 75% at 1 s."""
+    t = pd.Timestamp
+    midnight, second = t("2024-01-01 00:00:00"), t("2024-01-01 00:00:01")
+    return date_summary_table(
+        {"logged": [3, 0.0, midnight, midnight, second, second, second, midnight, 1 / 86400, 1, True]}
+    )
+
+
+def no_date_summary():
+    """The empty date summary: its usual columns, no rows."""
+    return date_summary_table({})

@@ -2,6 +2,36 @@
 
 Part of the [reading guide](index.md), which explains the four parts of an entry.
 
+## `date_summary`
+
+**What it is**
+
+One row per date column: how many dates it has and how many are missing, its earliest and latest date, its quartiles and mean as `describe` gives them, the days from first to last, the distinct days, and whether it holds times of day. It answers "are these the dates I expect, before I read anything else?"
+
+**What to look for**
+
+- A `min` or `max` outside the range the data should cover: a date far in the past such as 1900-01-01, or far in the future such as 9999-12-31, often stands for missing [sentinel]. A date after the data was pulled is an error.
+- A `pct_missing` you did not expect. Some dates are missing by design, such as the date of an update that never happened: the demo's `last_updated` is missing for 59.8% of customers, those never updated.
+- An `n_days` far below `span_days`: the dates bunch on a few days, such as a load date written on every row, or the first of each month.
+- A `mean` or `50%` far from the middle of `min` and `max`: most dates sit at one end, such as a table that grew fast lately.
+- `has_times`: False means the column holds days only, so two of its values are equal when they fall on the same day. True means they must match to the second.
+- In the demo data, `signup_date` has no missing dates and runs from 1 January 2019 to 29 December 2024, on 1,955 distinct days, with times of day.
+
+**Traps**
+
+- One bad date moves `min`, `max` and `span_days` all at once, and the mean with them; the quartiles barely move. Compare the quartiles with the ends.
+- The mean and the percentiles are to the second, rounded down; `describe` itself would give them to the nanosecond.
+- A date column read as text is not a date column, so it is not in the table: parse it first, such as with `pd.to_datetime`.
+- `has_times` True can come from a single value; the column may be days only but for a few rows.
+
+**Read more**
+
+- [pandas: `DataFrame.describe`](https://pandas.pydata.org/docs/reference/api/pandas.DataFrame.describe.html), the statistics this table follows.
+- [Wikipedia: Quartile](https://en.wikipedia.org/wiki/Quartile)
+- [Wikipedia: Sentinel value](https://en.wikipedia.org/wiki/Sentinel_value)
+
+What it shows and returns: [`date_summary` in the function catalogue](../functions/dates.md#date_summary).
+
 ## `plot_counts_over_time`
 
 **What it is**
