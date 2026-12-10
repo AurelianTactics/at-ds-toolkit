@@ -35,6 +35,11 @@ the masked PII columns unless the owner says. The first code cell sets the
 display limits, and each call writes out the one argument most worth
 changing, with its default value.
 
+The blank notebooks' notes keep the section headings the notebook script finds
+sections by; the first note shows where the docstrings are; no note names a docs
+page, a path or a link, or says which cells skip themselves; and each pandas
+note is in the polars notebook, but for the library's name.
+
 No notebook under the notebooks folder, the git-ignored HTML folder apart,
 holds an output or an execution count: notebooks are committed without them.
 The HTML folder, ``notebooks/eda/html/``, is git-ignored, as git itself says.
@@ -524,6 +529,74 @@ def test_demo_notebook_runs_quick_importance_with_and_without_the_leaked_column(
         "modelling.quick_importance(model_df, target, columns=features, method='rf')",
     ]
     assert "features = [name for name in model_df.columns if name not in [target, 'exit_survey_score']]" in assignments
+
+
+BLANK_NOTEBOOKS = ["pandas_blank.ipynb", "polars_blank.ipynb"]
+
+# The sections of every notebook, in order, by their headings: the notebook script finds a section by its heading.
+SECTION_HEADINGS = [
+    "## Load the data",
+    "## PII",
+    "## Overview",
+    "## Findings",
+    "## Missing",
+    "## Summaries",
+    "## Correlations",
+    "## Distributions",
+    "## Dates",
+    "## Target",
+    "## Text",
+    "## Quick models",
+]
+
+# What a pandas blank notebook's note says differently in the polars one, as (pandas, polars).
+LIBRARY_WORDS = [("(pandas)", "(polars)"), ("pandas_eda", "polars_eda"), ("pd.", "pl.")]
+
+
+def notes(notebook_path: Path) -> list[str]:
+    """The source of each of the notebook's markdown cells, in order."""
+    notebook = json.loads(notebook_path.read_text(encoding="utf-8"))
+    return ["".join(cell["source"]) for cell in notebook["cells"] if cell["cell_type"] == "markdown"]
+
+
+@pytest.mark.parametrize("notebook_name", BLANK_NOTEBOOKS)
+def test_blank_notebook_keeps_its_section_headings(notebook_name):
+    lines = [line for note in notes(NOTEBOOKS_DIR / notebook_name) for line in note.splitlines()]
+    headings = [line for line in lines if line.startswith("## ")]
+
+    assert headings == SECTION_HEADINGS
+
+
+@pytest.mark.parametrize("notebook_name", BLANK_NOTEBOOKS)
+def test_first_note_of_a_blank_notebook_says_every_function_has_a_docstring(notebook_name):
+    assert "help(eda." in notes(NOTEBOOKS_DIR / notebook_name)[0]
+
+
+@pytest.mark.parametrize("notebook_name", BLANK_NOTEBOOKS)
+def test_no_note_of_a_blank_notebook_names_a_docs_page_a_path_or_a_link(notebook_name):
+    for note in notes(NOTEBOOKS_DIR / notebook_name):
+        for named in ["docs/", ".md", "](", "http"]:
+            assert named not in note, f"{notebook_name}: a note names {named!r}: {note[:60]}"
+
+
+@pytest.mark.parametrize("notebook_name", BLANK_NOTEBOOKS)
+def test_no_note_of_a_blank_notebook_says_which_cells_skip_themselves(notebook_name):
+    # The `if target is not None:` line of a cell says when it skips itself.
+    for note in notes(NOTEBOOKS_DIR / notebook_name):
+        assert "skip" not in note.lower(), f"{notebook_name}: a note says what is skipped: {note[:60]}"
+
+
+def test_each_note_of_the_pandas_blank_notebook_is_in_the_polars_one_but_for_the_library():
+    # The polars notes may add lines of their own, such as on max_rows.
+    pandas_notes = notes(NOTEBOOKS_DIR / "pandas_blank.ipynb")
+    polars_notes = notes(NOTEBOOKS_DIR / "polars_blank.ipynb")
+
+    assert len(pandas_notes) == len(polars_notes)
+    for pandas_note, polars_note in zip(pandas_notes, polars_notes):
+        for line in pandas_note.splitlines():
+            for pandas_word, polars_word in LIBRARY_WORDS:
+                line = line.replace(pandas_word, polars_word)
+            assert line in polars_note.splitlines(), f"polars_blank.ipynb has no line {line!r}"
 
 
 # Every notebook under the notebooks folder but those in the git-ignored folders:
