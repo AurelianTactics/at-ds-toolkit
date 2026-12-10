@@ -1,6 +1,7 @@
 """Correlations between the numeric columns, and associations between all columns, of a pandas DataFrame."""
 
 import matplotlib.pyplot as plt
+import numpy as np
 import pandas as pd
 import seaborn as sns
 from scipy.cluster.hierarchy import leaves_list, linkage
@@ -16,6 +17,28 @@ from ._helpers import (
     _show_and_close,
     _show_whole,
 )
+
+# The columns of top_associations, and their dtypes, so an empty table has them too.
+ASSOCIATION_COLUMNS = [
+    "column_a",
+    "column_b",
+    "cramers_v",
+    "n_levels_a",
+    "n_levels_b",
+    "level_a",
+    "level_b",
+    "pct_b_in_a",
+    "pct_b_all",
+]
+ASSOCIATION_DTYPES = {
+    "cramers_v": "float64",
+    "n_levels_a": "int64",
+    "n_levels_b": "int64",
+    "level_a": "object",
+    "level_b": "object",
+    "pct_b_in_a": "float64",
+    "pct_b_all": "float64",
+}
 
 
 def top_correlations(df: pd.DataFrame, n: int = 10, method: str = "pearson") -> pd.DataFrame:
@@ -118,11 +141,23 @@ def _lower_triangle(pairs: pd.DataFrame, names: list[str]) -> pd.DataFrame:
 
 
 def top_associations(df: pd.DataFrame, n: int = 10, top_n: int = 10, n_buckets: int = 10) -> pd.DataFrame:
-    """Display and return the most strongly associated pairs of categorical and numeric columns.
+    """Display and return the most strongly associated pairs of categorical and numeric columns, and what is behind each.
 
-    Up to ``n`` rows with ``column_a``, ``column_b`` and ``cramers_v``,
-    strongest first (ties keep dataset order). Each pair appears once, with
-    ``column_a`` the column that comes first in ``df``.
+    Up to ``n`` rows, strongest first (ties keep dataset order). Each pair
+    appears once, with ``column_a`` the column that comes first in ``df``.
+    The columns:
+
+    - ``column_a``, ``column_b`` and ``cramers_v``, the pair's association;
+    - ``n_levels_a`` and ``n_levels_b``: the number of levels of each
+      column, as the pair's cross table forms them;
+    - ``level_a`` and ``level_b``: the pair's strongest pair of levels, as
+      text;
+    - ``pct_b_in_a``: the percent (0 to 100) of the rows at ``level_a``
+      that are at ``level_b``;
+    - ``pct_b_all``: the percent of all rows at ``level_b``.
+
+    So a row reads: when ``plan`` is ``premium``, 92% of rows have
+    ``support`` = ``priority``, against 20% of all rows.
 
     The association of a pair is the plain Cramér's V (no bias correction,
     as in ``rank_features``) of the cross table of the two columns' levels,
@@ -131,10 +166,19 @@ def top_associations(df: pd.DataFrame, n: int = 10, top_n: int = 10, n_buckets: 
     categorical column's ``top_n`` most frequent values, then ``(other)``;
     a numeric column's values, or its ``n_buckets`` equal-frequency
     buckets; then ``(missing)``. So ``cross_table(df, column_a, column_b,
-    percent=None)`` shows the counts behind each value. Every categorical
-    and numeric column takes part; date columns are left out. A column with
-    a single level scores 0 with every other column. With fewer than two
-    such columns the table is empty but has the usual columns.
+    percent=None)`` shows the counts behind each value, and ``percent="row"``
+    shows ``pct_b_in_a`` in its cell. Every categorical and numeric column
+    takes part; date columns are left out. A column with a single level
+    scores 0 with every other column. With fewer than two such columns the
+    table is empty but has the usual columns.
+
+    The strongest pair of levels is the cell of the cross table that adds
+    most to the chi-square, (observed - expected)^2 / expected, among the
+    cells with more rows than expected; ties go to the first cell in level
+    order (``column_a``'s levels first, then ``column_b``'s). A ``(missing)``
+    or ``(other)`` level can be one of them. A pair that scores 0, for want
+    of two levels with rows on each side, has ``level_a``, ``level_b`` and
+    the two percents missing.
 
     Displays the table whole, rounded to 3 decimals; returns it at full precision.
     Its index is a plain 0..n, so no index column is added.
@@ -164,7 +208,7 @@ def plot_association_heatmap(df: pd.DataFrame, top_n: int = 10, n_buckets: int =
 
     Shows the figure, then closes it. Returns nothing.
     """
-    pairs = _association_pairs(df, top_n, n_buckets)
+    pairs = _association_pairs(df, top_n, n_buckets)[["column_a", "column_b", "cramers_v"]]
     if pairs.empty:
         print("Fewer than two categorical or numeric columns: no association to plot.")
         return
@@ -182,10 +226,11 @@ def plot_association_heatmap(df: pd.DataFrame, top_n: int = 10, n_buckets: int =
 
 
 def _association_pairs(df: pd.DataFrame, top_n: int, n_buckets: int) -> pd.DataFrame:
-    """The Cramér's V of each pair of categorical and numeric columns, in dataset order.
+    """The Cramér's V of each pair of categorical and numeric columns, and what is behind it, in dataset order.
 
     One row per pair (``column_a`` before ``column_b`` in ``df``), from the
-    counts of the pair's levels as ``cross_table`` makes them.
+    counts of the pair's levels as ``cross_table`` makes them: the columns
+    of ``top_associations``.
     """
     names = _categorical_and_numeric_columns(df)
     levels = {name: _column_levels(df, name, top_n, n_buckets) for name in names}
@@ -195,6 +240,44 @@ def _association_pairs(df: pd.DataFrame, top_n: int, n_buckets: int) -> pd.DataF
             a_levels, a_order = levels[column_a]
             b_levels, b_order = levels[column_b]
             counts = _pair_counts(a_levels, b_levels, a_order, b_order)
-            rows.append((column_a, column_b, _cramers_v(counts)))
-    pairs = pd.DataFrame(rows, columns=["column_a", "column_b", "cramers_v"])
-    return pairs.astype({"cramers_v": "float64"})
+            n_levels_a, n_levels_b = counts.shape
+            rows.append((column_a, column_b, _cramers_v(counts), n_levels_a, n_levels_b, *_strongest_levels(counts)))
+    pairs = pd.DataFrame(rows, columns=ASSOCIATION_COLUMNS)
+    return pairs.astype(ASSOCIATION_DTYPES)
+
+
+def _strongest_levels(counts: pd.DataFrame) -> tuple:
+    """The strongest pair of levels of a pair's cross table, and the two percents that describe it.
+
+    counts holds the rows at each pair of levels, as ``_pair_counts`` makes
+    them: one row per level of the first column, one column per level of
+    the second, labelled with the levels as text. The strongest pair of
+    levels is the cell that adds most to the chi-square, (observed -
+    expected)^2 / expected, among the cells with more rows than expected;
+    ties go to the first cell in level order (the first column's levels
+    first, then the second's). Returns ``(level_a, level_b, pct_b_in_a,
+    pct_b_all)``: the two levels as text, the percent (0 to 100) of the
+    rows at ``level_a`` that are at ``level_b``, and the percent of all
+    rows at ``level_b``. With fewer than two levels with rows on either
+    side (a pair that scores 0), or no cell above expected, the four are
+    missing.
+    """
+    observed = counts.to_numpy(dtype="float64")
+    row_totals = observed.sum(axis=1)
+    column_totals = observed.sum(axis=0)
+    if (row_totals > 0).sum() < 2 or (column_totals > 0).sum() < 2:
+        return None, None, float("nan"), float("nan")
+    n_rows = observed.sum()
+    expected = np.outer(row_totals, column_totals) / n_rows
+    above = observed > expected
+    if not above.any():
+        return None, None, float("nan"), float("nan")
+    # A cell above expected has an expected count above 0, and adds more than 0.
+    adds = np.zeros_like(observed)
+    adds[above] = (observed[above] - expected[above]) ** 2 / expected[above]
+    # argmax takes the first of tied cells, reading the rows (the first column's levels) first.
+    i, j = np.unravel_index(adds.argmax(), adds.shape)
+    # Worked out as cross_table works out its percents, so the two agree.
+    pct_b_in_a = observed[i, j] / row_totals[i] * 100
+    pct_b_all = column_totals[j] / n_rows * 100
+    return str(counts.index[i]), str(counts.columns[j]), float(pct_b_in_a), float(pct_b_all)

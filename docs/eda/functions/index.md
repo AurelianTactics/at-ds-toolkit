@@ -50,7 +50,7 @@ Each topic module has one page, with one entry per function: its signature, then
 
 - [`top_correlations`](correlations.md#top_correlations): the most strongly correlated pairs of numeric columns.
 - [`plot_correlation_heatmap`](correlations.md#plot_correlation_heatmap): the correlations of the numeric columns as a heatmap.
-- [`top_associations`](correlations.md#top_associations): the most strongly associated pairs of categorical and numeric columns, by Cramér's V on their levels.
+- [`top_associations`](correlations.md#top_associations): the most strongly associated pairs of categorical and numeric columns, by Cramér's V on their levels, each with its numbers of levels and its strongest pair of levels.
 - [`plot_association_heatmap`](correlations.md#plot_association_heatmap): the associations of the categorical and numeric columns as a heatmap.
 
 ## [`distributions`](distributions.md)
