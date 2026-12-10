@@ -16,6 +16,7 @@ from data.summaries import (
     TAILS,
     TAILS_OUTLIERS,
     TAILS_SKEW,
+    WIDE_CROSS,
     age_by_colour_counts,
     colour_by_size_all_pct,
     colour_by_size_column_pct,
@@ -34,6 +35,7 @@ from data.summaries import (
     similar,
     similar_found,
     similar_table,
+    wide_cross_display,
 )
 from data.target import EMPTY_BUCKET
 
@@ -487,6 +489,18 @@ def test_cross_table_displays_the_row_levels_as_a_column_rounded_to_3_decimals(e
     out = capsys.readouterr().out
     assert out.strip() == colour_by_size_column_pct_display().to_string().strip()
     assert table.loc["red", "M"] == pytest.approx(100 / 3)  # returned indexed, at full precision
+
+
+def test_cross_table_shows_every_row_and_column_whatever_the_display_limits(capsys):
+    # 70 rows and 26 columns, under limits that would show 10 rows and 5
+    # columns; the limits are the same after the call.
+    limits = ("display.max_rows", 10, "display.min_rows", 4, "display.max_columns", 5)
+    with pd.option_context(*limits, "display.expand_frame_repr", False):
+        pandas_eda.cross_table(pd.DataFrame(WIDE_CROSS), "row", "column", top_n=100)
+
+        out = capsys.readouterr().out
+        assert out.strip() == wide_cross_display().to_string().strip()
+        assert [pd.get_option(name) for name in limits[::2]] == [10, 4, 5]
 
 
 # --- similar_levels ----------------------------------------------------------

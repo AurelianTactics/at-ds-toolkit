@@ -33,6 +33,10 @@ FIELD = r'(?:"(?:[^"]|"")*"|[^,"]*)'
 FIRST_19_FIELDS = re.compile(rf"{FIELD}(?:,{FIELD}){{18}}")
 # The SHA-256 of the committed CSV's text before EDA v5, when it had those 19 columns only.
 FIRST_19_COLUMNS_SHA256 = "11d6c5714e09f489e4d921a7b2e523e615aca253e257bddde089ca79a695f6c5"
+# The first 25 fields of a line: the columns the CSV had before EDA v6 added last_updated.
+FIRST_25_FIELDS = re.compile(rf"{FIELD}(?:,{FIELD}){{24}}")
+# The SHA-256 of the committed CSV's text before EDA v6, when it had those 25 columns only.
+FIRST_25_COLUMNS_SHA256 = "c2ba9ca14fcdf3f9cc57d55b97928dba107d9bff8051fc4d3b9644bde60b8189"
 
 
 def make_csv(path):
@@ -56,6 +60,14 @@ def test_the_first_19_columns_are_as_they_were_before_eda_v5():
     first_19 = "\n".join(FIRST_19_FIELDS.match(line).group(0) for line in lines)
 
     assert hashlib.sha256(first_19.encode("utf-8")).hexdigest() == FIRST_19_COLUMNS_SHA256
+
+
+def test_the_first_25_columns_are_as_they_were_before_eda_v6():
+    # Each line cut to its first 25 fields, as written, quotes and all, so "" stays apart from missing.
+    lines = CHURN_CSV.read_text(encoding="utf-8").splitlines()
+    first_25 = "\n".join(FIRST_25_FIELDS.match(line).group(0) for line in lines)
+
+    assert hashlib.sha256(first_25.encode("utf-8")).hexdigest() == FIRST_25_COLUMNS_SHA256
 
 
 def test_demo_data_has_exactly_5000_rows(churn_pd, churn_pl):
@@ -83,7 +95,7 @@ def test_demo_data_has_every_listed_column(churn_pd):
 
 
 def test_the_columns_added_later_come_last_in_the_order_they_were_added(churn_pd, churn_pl):
-    # Three from the second generator, then those EDA v5 added from the third.
+    # Three from the second generator, then those EDA v5 added from the third, then EDA v6's from the fourth.
     added = [
         "customer_id",
         "referral_source",
@@ -94,6 +106,7 @@ def test_the_columns_added_later_come_last_in_the_order_they_were_added(churn_pd
         "tenure_years",
         "channel",
         "offer",
+        "last_updated",
     ]
 
     assert list(churn_pd.columns[-len(added) :]) == added
@@ -135,8 +148,24 @@ def test_some_columns_are_constant_or_near_constant(churn_pd):
 def test_dates_are_read_as_dates(churn_pd, churn_pl):
     assert pd.api.types.is_datetime64_any_dtype(churn_pd["dob"])
     assert pd.api.types.is_datetime64_any_dtype(churn_pd["signup_date"])
+    assert pd.api.types.is_datetime64_any_dtype(churn_pd["last_updated"])
     assert churn_pl.schema["dob"] == pl.Date
     assert isinstance(churn_pl.schema["signup_date"], pl.Datetime)
+    assert isinstance(churn_pl.schema["last_updated"], pl.Datetime)
+
+
+def test_last_updated_is_mostly_missing_and_else_equal_to_or_later_than_signup_date(churn_pd, churn_pl):
+    updated = churn_pd["last_updated"]
+    signup = churn_pd["signup_date"]
+    has_date = updated.notna()
+
+    assert updated.isna().mean() > 0.5
+    assert (updated[has_date] == signup[has_date]).sum() > 0
+    assert (updated[has_date] > signup[has_date]).sum() > 0
+    assert (updated[has_date] < signup[has_date]).sum() == 0
+    # polars reads the same values.
+    from_pandas = [None if pd.isna(value) else value.to_pydatetime() for value in updated]
+    assert from_pandas == churn_pl["last_updated"].to_list()
 
 
 def test_autopay_is_boolean_and_churned_is_0_or_1(churn_pd, churn_pl):

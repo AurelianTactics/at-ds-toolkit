@@ -22,6 +22,7 @@ from data.overview import (
     SETTINGS_CASES,
     SPACED,
     TABLE_CALLS_ON_THE_DEMO_DATA,
+    WIDE,
     downcast_frame,
     empty,
     kinds_frame,
@@ -66,6 +67,18 @@ def test_overview_counts_all_missing_column_as_zero_non_missing(capsys):
 
     out = capsys.readouterr().out
     assert non_missing_count(out, "notes") == 0
+
+
+def test_overview_lists_every_column_with_its_non_missing_count_whatever_the_info_limits(capsys):
+    # 101 columns, more than the 100 info() lists by default; 3 rows, more
+    # than a row limit of 1, under which info() leaves the counts out. The
+    # limit is the same after the call.
+    with pd.option_context("display.max_info_rows", 1):
+        pandas_eda.overview(pd.DataFrame(WIDE))
+
+        out = capsys.readouterr().out
+        assert [non_missing_count(out, column) for column in WIDE] == [2] * 101
+        assert pd.get_option("display.max_info_rows") == 1
 
 
 def test_overview_returns_nothing():

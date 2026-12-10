@@ -10,11 +10,10 @@ or clears whole values only; it does not look inside them.
 
 import numpy as np
 import pandas as pd
-from IPython.display import display
 from sklearn.decomposition import NMF
 from sklearn.feature_extraction.text import CountVectorizer, TfidfVectorizer
 
-from ._helpers import _check_columns_exist, _display_form
+from ._helpers import _check_columns_exist, _display_form, _show_whole
 
 
 def text_length_summary(df: pd.DataFrame, columns: list[str]) -> pd.DataFrame:
@@ -43,7 +42,7 @@ def text_length_summary(df: pd.DataFrame, columns: list[str]) -> pd.DataFrame:
     A text column with no values (all missing, or no rows) has ``n`` 0 and
     missing statistics.
 
-    Displays the table with its index as columns (a ``column`` column),
+    Displays the table whole, with its index as columns (a ``column`` column),
     rounded to 3 decimals; returns it indexed, at full precision.
     """
     _check_text_columns(df, columns)
@@ -80,7 +79,7 @@ def text_length_summary(df: pd.DataFrame, columns: list[str]) -> pd.DataFrame:
     ]
     summary = pd.DataFrame.from_dict(rows, orient="index", columns=["n", "n_unique"] + statistics)
     summary = summary.astype({"n": "int64", "n_unique": "int64", **{name: "float64" for name in statistics}})
-    display(_display_form(summary))
+    _show_whole(_display_form(summary))
     return summary
 
 
@@ -115,7 +114,7 @@ def top_ngrams(
     most first; ties go to the n-gram that sorts first as text. A text
     column with no words left (all missing, or only stop words) adds no rows.
 
-    Displays the table rounded to 3 decimals; returns it at full precision.
+    Displays the table whole, rounded to 3 decimals; returns it at full precision.
     """
     _check_text_columns(df, columns)
     columns = list(dict.fromkeys(columns))
@@ -136,7 +135,7 @@ def top_ngrams(
         )
         tables.append(table.sort_values(["n", "ngram"], ascending=[False, True]).head(top_n))
     table = _long_table(tables, {"column": "object", "ngram": "object", "n": "int64", "pct_rows": "float64"})
-    display(_display_form(table))
+    _show_whole(_display_form(table))
     return table
 
 
@@ -178,7 +177,7 @@ def top_tfidf(
     text. A text column with no words left (all missing, or only stop words)
     adds no rows.
 
-    Displays the table rounded to 3 decimals; returns it at full precision.
+    Displays the table whole, rounded to 3 decimals; returns it at full precision.
     """
     _check_text_columns(df, columns)
     columns = list(dict.fromkeys(columns))
@@ -198,7 +197,7 @@ def top_tfidf(
         )
         tables.append(table.sort_values(["tfidf_mean", "ngram"], ascending=[False, True]).head(top_n))
     table = _long_table(tables, {"column": "object", "ngram": "object", "tfidf_mean": "float64"})
-    display(_display_form(table))
+    _show_whole(_display_form(table))
     return table
 
 
@@ -252,7 +251,7 @@ def nmf_topics(
     ``n_rows`` may add up to fewer than the non-missing rows. Only the
     topics are returned, not each row's topic.
 
-    Displays the table rounded to 3 decimals; returns it at full precision.
+    Displays the table whole, rounded to 3 decimals; returns it at full precision.
     """
     _check_text_columns(df, columns)
     columns = list(dict.fromkeys(columns))
@@ -261,7 +260,7 @@ def nmf_topics(
         values = _text_values(df[name])
         tables.append(_column_topics(name, values, n_topics, top_n, n, stop_words))
     table = _long_table(tables, _TOPIC_DTYPES)
-    display(_display_form(table))
+    _show_whole(_display_form(table))
     return table
 
 

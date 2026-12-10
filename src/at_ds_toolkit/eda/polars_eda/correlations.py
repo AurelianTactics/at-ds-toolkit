@@ -4,7 +4,6 @@ import matplotlib.pyplot as plt
 import pandas as pd
 import polars as pl
 import seaborn as sns
-from IPython.display import display
 from scipy.cluster.hierarchy import leaves_list, linkage
 from scipy.spatial.distance import squareform
 
@@ -17,6 +16,7 @@ from ._helpers import (
     _missing_values_as_in_pandas,
     _pair_counts,
     _show_and_close,
+    _show_whole,
 )
 
 
@@ -40,14 +40,14 @@ def top_correlations(df: pl.DataFrame, n: int = 10, method: str = "pearson") -> 
     whose correlation is undefined, are left out. With fewer than two usable
     numeric columns the table is empty but has the usual columns.
 
-    Displays the table rounded to 3 decimals; returns it at full precision,
+    Displays the table whole, rounded to 3 decimals; returns it at full precision,
     as a pandas DataFrame. Its index is a plain 0..n, so no index column is
     added.
     """
     pairs = _correlation_pairs(df, method)
     ranked = pairs.sort_values("correlation", key=abs, ascending=False, kind="stable")
     ranked = ranked.head(n).reset_index(drop=True)
-    display(_display_form(ranked))
+    _show_whole(_display_form(ranked))
     return ranked
 
 
@@ -142,14 +142,14 @@ def top_associations(df: pl.DataFrame, n: int = 10, top_n: int = 10, n_buckets: 
     a single level scores 0 with every other column. With fewer than two
     such columns the table is empty but has the usual columns.
 
-    Displays the table rounded to 3 decimals; returns it at full precision,
+    Displays the table whole, rounded to 3 decimals; returns it at full precision,
     as a pandas DataFrame. Its index is a plain 0..n, so no index column is
     added.
     """
     pairs = _association_pairs(df, top_n, n_buckets)
     ranked = pairs.sort_values("cramers_v", ascending=False, kind="stable")
     ranked = ranked.head(n).reset_index(drop=True)
-    display(_display_form(ranked))
+    _show_whole(_display_form(ranked))
     return ranked
 
 

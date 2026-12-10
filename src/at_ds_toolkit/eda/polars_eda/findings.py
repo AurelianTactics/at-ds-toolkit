@@ -6,7 +6,6 @@ import numpy as np
 import pandas as pd
 import polars as pl
 import polars.selectors as cs
-from IPython.display import display
 
 from ._helpers import (
     DEFAULT_SENTINELS,
@@ -22,6 +21,7 @@ from ._helpers import (
     _reserved_label_rows,
     _rows_with_known_target,
     _score_feature,
+    _show_whole,
     _similar_levels_of_column,
     _target_features,
     _top_counts,
@@ -147,7 +147,7 @@ def findings(
     else:
         # Show each detail whole: pandas would cut text longer than 50 characters.
         with pd.option_context("display.max_colwidth", None):
-            display(table)
+            _show_whole(table)
     return table
 
 

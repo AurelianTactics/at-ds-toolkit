@@ -6,6 +6,7 @@ from collections import Counter
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+from IPython.display import display
 from sklearn.metrics import roc_auc_score
 
 # Names of the levels that are not one of a column's own values.
@@ -317,6 +318,18 @@ def _display_form(table: pd.DataFrame) -> pd.DataFrame:
             shown = shown.rename_axis("column")
         shown = shown.reset_index()
     return shown.round(3)
+
+
+def _show_whole(table: pd.DataFrame) -> None:
+    """Display table whole: every row and every column, whatever pandas' display limits.
+
+    Every function that displays a table displays it through this helper,
+    most often in display form (``_show_whole(_display_form(table))``).
+    pandas' limits on rows and columns are lifted for this one table only,
+    and are as they were afterwards. Returns nothing.
+    """
+    with pd.option_context("display.max_rows", None, "display.max_columns", None):
+        display(table)
 
 
 def _is_plain_index(index: pd.Index) -> bool:

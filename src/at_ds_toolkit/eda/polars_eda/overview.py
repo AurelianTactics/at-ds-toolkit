@@ -3,7 +3,6 @@
 import pandas as pd
 import polars as pl
 import polars.selectors as cs
-from IPython.display import display
 
 from ._helpers import (
     _check_columns_exist,
@@ -11,6 +10,7 @@ from ._helpers import (
     _missing_values_as_in_pandas,
     _n_missing,
     _sample_and_print_note,
+    _show_whole,
 )
 
 # The smallest and largest values a 32-bit integer holds.
@@ -22,8 +22,8 @@ def overview(df: pl.DataFrame) -> None:
     """Print the overview of a dataset.
 
     Shows the number of rows and columns, a table with each column's dtype
-    and non-missing count, the estimated memory use, and the number of
-    duplicate rows. As in pandas, null and NaN both count as missing.
+    and non-missing count (every column, whatever the number of columns and
+    rows), the estimated memory use, and the number of duplicate rows. As in pandas, null and NaN both count as missing.
     A duplicate row matches an earlier row in every column, so three
     identical rows count as two duplicates.
 
@@ -65,7 +65,7 @@ def duplicate_keys(df: pl.DataFrame, columns: list[str], top_n: int = 10) -> pd.
     pandas, an integer key column with missing values is shown as floats,
     and a date key column as nanosecond datetimes (``datetime64[ns]``).
 
-    Displays the table (no index column is added) and returns it.
+    Displays the table whole (no index column is added) and returns it.
     """
     _check_columns_exist(df, columns)
     columns = list(dict.fromkeys(columns))
@@ -87,7 +87,7 @@ def duplicate_keys(df: pl.DataFrame, columns: list[str], top_n: int = 10) -> pd.
     )
     if n_left_out > 0:
         print(f"Rows left out for a missing key value: {n_left_out}")
-    display(_display_form(table))
+    _show_whole(_display_form(table))
     return table
 
 
@@ -112,14 +112,14 @@ def guess_column_kinds(df: pl.DataFrame, min_words: int = 8, min_distinct_pct: f
     The table is indexed by column name, in column order: ``kind`` and
     ``reason``, a short fixed phrase with the number behind the guess.
 
-    Displays the table (in display form, starting with a ``column`` column)
+    Displays the table whole (in display form, starting with a ``column`` column)
     and returns it.
     """
     # Store values as pandas would, so both packages guess the same kinds.
     as_in_pandas = _missing_values_as_in_pandas(df)
     rows = [_guess_kind(as_in_pandas[name], df.height, min_words, min_distinct_pct) for name in df.columns]
     table = pd.DataFrame(rows, index=pd.Index(df.columns, dtype=object), columns=["kind", "reason"])
-    display(_display_form(table))
+    _show_whole(_display_form(table))
     return table
 
 

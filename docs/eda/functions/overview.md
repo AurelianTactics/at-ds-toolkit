@@ -10,6 +10,8 @@ overview(df)
 
 Prints the dataset's size, each column's dtype and non-missing count, memory use, and the number of duplicate rows. Returns nothing.
 
+Every column is listed with its dtype and non-missing count, whatever the number of columns and rows. The pandas version prints pandas' own `info()` output, made to list every column and every count: left to pandas' limits (`display.max_info_columns` and `display.max_info_rows`), it would drop the per-column lines above 100 columns and the counts above 1,690,785 rows.
+
 How to read it: [`overview` in the reading guide](../guide/overview.md#overview).
 
 ## `duplicate_keys`
@@ -18,7 +20,7 @@ How to read it: [`overview` in the reading guide](../guide/overview.md#overview)
 duplicate_keys(df, columns, top_n=10)
 ```
 
-Shows (in display form: with no index column added) and returns the duplicate keys of the key made of `columns` (one column or several taken together): one row per key value that more than one row has, with a plain 0..n index: the key columns, then `n_rows`.
+Shows (whole, in display form: with no index column added) and returns the duplicate keys of the key made of `columns` (one column or several taken together): one row per key value that more than one row has, with a plain 0..n index: the key columns, then `n_rows`.
 
 Most rows first; ties go to the key that sorts first as text, column by column; at most `top_n` rows. Rows with a missing value in any key column are left out.
 
@@ -36,7 +38,7 @@ How to read it: [`duplicate_keys` in the reading guide](../guide/overview.md#dup
 guess_column_kinds(df, min_words=8, min_distinct_pct=95)
 ```
 
-Shows (in display form, starting with a `column` column) and returns one guessed kind per column, indexed by column name, in column order: `kind` and `reason`. The notebooks use the guess for the text columns, the key and the date column unless the owner names them ([ADR 0003](../../adr/0003-column-kinds-are-guessed-in-one-place.md)).
+Shows (whole, in display form, starting with a `column` column) and returns one guessed kind per column, indexed by column name, in column order: `kind` and `reason`. The notebooks use the guess for the text columns, the key and the date column unless the owner names them ([ADR 0003](../../adr/0003-column-kinds-are-guessed-in-one-place.md)).
 
 Each column gets exactly one kind; the first rule that matches wins:
 

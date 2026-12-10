@@ -498,6 +498,27 @@ def age_by_colour_counts():
     )
 
 
+# A cross table longer than pandas' 60 rows and wider than its 20 columns,
+# to check that a table is shown whole: 70 row levels (r00 to r69) crossed
+# with 25 column levels (c00 to c24), one row per pair. Every level has the
+# same rows, so the levels come in text order, and each cell holds 1 of its
+# row level's 25 rows: 4.0% of the row.
+WIDE_ROW_LEVELS = [f"r{i:02d}" for i in range(70)]
+WIDE_COLUMN_LEVELS = [f"c{j:02d}" for j in range(25)]
+WIDE_CROSS = {
+    "row": [row for row in WIDE_ROW_LEVELS for _ in WIDE_COLUMN_LEVELS],
+    "column": [column for _ in WIDE_ROW_LEVELS for column in WIDE_COLUMN_LEVELS],
+}
+
+
+def wide_cross_display():
+    """The display form of WIDE_CROSS's cross table with top_n=100, row down and column across (worked above)."""
+    table = pd.DataFrame({"row": WIDE_ROW_LEVELS, "(rows)": 25})
+    for level in WIDE_COLUMN_LEVELS:
+        table[level] = 4.0
+    return table
+
+
 # --- similar_levels ----------------------------------------------------------
 
 # Fourteen rows for similar_levels. A level's shared form is its text

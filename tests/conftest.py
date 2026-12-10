@@ -67,16 +67,16 @@ def shown_figures(monkeypatch):
 
 @pytest.fixture
 def every_column_printed():
-    """Print displayed tables whole and unwrapped, whatever the console's width.
+    """Print displayed tables unwrapped, whatever the console's width.
 
-    Outside IPython, display prints a table as pandas writes it, which hides
-    middle columns behind "..." when the table is wide, and wraps it to fit
-    the console when pandas thinks there is one (a pytest-xdist worker looks
-    like one to pandas, and falls back to 80 characters). With this fixture
-    the printed table matches the table's to_string(), serially, in a worker
+    Outside IPython, display prints a table as pandas writes it. The toolkit
+    shows every row and column, but pandas wraps a wide table to fit the
+    console when it thinks there is one (a pytest-xdist worker looks like
+    one to pandas, and falls back to 80 characters). With this fixture the
+    printed table matches the table's to_string(), serially, in a worker
     and with the output piped.
     """
-    with pd.option_context("display.max_columns", None, "display.expand_frame_repr", False):
+    with pd.option_context("display.expand_frame_repr", False):
         yield
 
 
@@ -89,7 +89,7 @@ def churn_pd():
 
     ``converters`` keeps plan's "" sentinels as text; pandas would make them missing.
     """
-    return pd.read_csv(CHURN_CSV, converters={"plan": str}, parse_dates=["dob", "signup_date"])
+    return pd.read_csv(CHURN_CSV, converters={"plan": str}, parse_dates=["dob", "signup_date", "last_updated"])
 
 
 @pytest.fixture
