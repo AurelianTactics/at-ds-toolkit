@@ -1,7 +1,8 @@
 """Categorical and numeric summaries, and level counts, of a pandas DataFrame."""
 
+import itertools
+
 import pandas as pd
-from IPython.display import display
 
 from ._helpers import (
     MISSING,
@@ -15,6 +16,7 @@ from ._helpers import (
     _display_form,
     _numeric_columns,
     _pair_counts,
+    _show_whole,
     _similar_levels_of_column,
     _top_counts,
     _zero_without_sign,
@@ -39,7 +41,7 @@ def categorical_summary(df: pd.DataFrame, rare_pct: float = 1) -> pd.DataFrame:
     and ``top_pct`` are missing. With no categorical columns, or no rows,
     the table is empty.
 
-    Displays the table with its index as columns (a ``column`` column),
+    Displays the table whole, with its index as columns (a ``column`` column),
     rounded to 3 decimals; returns it indexed, at full precision.
     """
     columns = _categorical_columns(df) if len(df) > 0 else []
@@ -59,7 +61,7 @@ def categorical_summary(df: pd.DataFrame, rare_pct: float = 1) -> pd.DataFrame:
     summary = pd.DataFrame(
         {"n_unique": n_unique, "top": top, "top_pct": top_pct, "n_rare": n_rare}, index=names
     ).astype({"n_unique": "int64", "top": "object", "top_pct": "float64", "n_rare": "int64"})
-    display(_display_form(summary))
+    _show_whole(_display_form(summary))
     return summary
 
 
@@ -94,7 +96,7 @@ def numeric_summary(df: pd.DataFrame, percentiles: list[float] | None = None) ->
     With no numeric columns, or no rows, the table is empty but has the
     usual columns.
 
-    Displays the table with its index as columns (a ``column`` column),
+    Displays the table whole, with its index as columns (a ``column`` column),
     rounded to 3 decimals and with ``count`` as a whole number; returns it
     indexed, at full precision.
     """
@@ -109,7 +111,7 @@ def numeric_summary(df: pd.DataFrame, percentiles: list[float] | None = None) ->
         summary["n_unique"] = numeric.nunique()
         summary["skew"] = numeric.skew()
         summary["n_outliers"] = _count_outliers(numeric)
-    display(_display_form(summary).astype({"count": "int64"}))
+    _show_whole(_display_form(summary).astype({"count": "int64"}))
     return summary
 
 
@@ -168,7 +170,7 @@ def level_counts(df: pd.DataFrame, columns: list[str] | None = None, top_n: int 
     adds up to 100. An all-missing column has one level, ``(missing)``.
     With no rows, or no columns, the table is empty but has those columns.
 
-    Displays the table rounded to 3 decimals (no index column is added);
+    Displays the table whole, rounded to 3 decimals (no index column is added);
     returns it at full precision.
     """
     if columns is None:
@@ -179,7 +181,7 @@ def level_counts(df: pd.DataFrame, columns: list[str] | None = None, top_n: int 
         rows += _levels_of_column(df[name], top_n, len(df))
     table = pd.DataFrame(rows, columns=["column", "level", "n", "pct"])
     table = table.astype({"column": "object", "level": "object", "n": "int64", "pct": "float64"})
-    display(_display_form(table))
+    _show_whole(_display_form(table))
     return table
 
 
@@ -240,7 +242,7 @@ def cross_table(
     rows at all (an empty bucket). With no rows the table is empty, with
     only ``(rows)``.
 
-    Displays the table with the row levels as a plain column (named after
+    Displays the table whole, with the row levels as a plain column (named after
     ``row``), rounded to 3 decimals; returns it indexed, at full precision.
     """
     crossable = _categorical_columns(df) + _numeric_columns(df)
@@ -265,12 +267,12 @@ def cross_table(
         cells = counts
     # A row or column level with no rows gives 0 / 0; its pairs have no rows, so 0.
     table = pd.concat([n.to_frame(), cells.fillna(0)], axis=1)
-    display(_display_form(table))
+    _show_whole(_display_form(table))
     return table
 
 
-def similar_levels(df: pd.DataFrame, columns: list[str] | None = None) -> pd.DataFrame:
-    """Display and return the levels of categorical columns that are the same thing written differently.
+def similar_levels(df: pd.DataFrame, columns: list[str] | None = None, n: int = 100) -> pd.DataFrame:
+    """Display and return the largest groups of levels of categorical columns that are the same thing written differently.
 
     Every categorical column (string, category, boolean), in column order,
     or only the named ``columns``, in the order given. A named column that
@@ -280,31 +282,62 @@ def similar_levels(df: pd.DataFrame, columns: list[str] | None = None) -> pd.Dat
     characters that are not letters or digits made one space, and spaces at
     the ends removed: "Web Search", "web-search" and "WEB_SEARCH " all have
     the shared form "web search", but "E-mail" ("e mail") and "email" do
-    not. Only levels whose shared form is shared with another level of the
-    same column are listed. Missing values are not a level here.
+    not. A group is the levels of one column that share a form; only
+    groups of two or more levels are listed. Missing values are not a level
+    here.
 
     The table is long, one row per level, with a plain 0..n index:
     ``column``, ``shared_form``, ``level`` (the value as text) and ``n``
-    (the rows at the level). Within a column, the groups of levels that
-    share a form come by their total rows, most first (ties go to the
-    shared form that sorts first as text), and within a group the levels
-    come by ``n``, most first (ties go to the level that sorts first as
-    text).
+    (the rows at the level). The groups come by their total rows, most
+    first, across all columns; ties go to the earlier column, then to the
+    shared form that sorts first as text. Within a group the levels come by
+    ``n``, most first (ties go to the level that sorts first as text).
 
-    Displays the table, or prints ``No column has similar levels.`` when it
+    Whole groups are kept, in that order, while the table has at most ``n``
+    rows; the largest group is always kept, even when it alone has more.
+    When groups are left out, prints one line first, such as ``5 of 40
+    groups of similar levels are shown, the largest first.``
+
+    Displays the table whole, or prints ``No column has similar levels.`` when it
     is empty; returns it either way. df itself is not changed.
     """
     categorical = _categorical_columns(df)
     if columns is None:
         columns = categorical
     _check_columns(df, columns, categorical, "categorical")
-    rows = []
+    groups = []
     for name in columns:
-        rows += _similar_levels_of_column(df[name])
+        groups += _groups_of_rows(_similar_levels_of_column(df[name]))
+    # Largest first. The sort is stable, so a tie keeps the order above: the earlier column, then the form.
+    groups.sort(key=lambda group: sum(row["n"] for row in group), reverse=True)
+    shown = _first_groups_up_to(groups, n)
+    rows = [row for group in shown for row in group]
     table = pd.DataFrame(rows, columns=["column", "shared_form", "level", "n"])
     table = table.astype({"column": "object", "shared_form": "object", "level": "object", "n": "int64"})
     if table.empty:
         print("No column has similar levels.")
     else:
-        display(table)
+        if len(shown) < len(groups):
+            print(f"{len(shown):,} of {len(groups):,} groups of similar levels are shown, the largest first.")
+        _show_whole(table)
     return table
+
+
+def _groups_of_rows(rows: list[dict]) -> list[list[dict]]:
+    """Split one column's rows of the similar_levels table into its groups, one list per shared form, in order.
+
+    The rows of a group are next to each other, as _similar_levels_of_column gives them.
+    """
+    return [list(group) for _, group in itertools.groupby(rows, key=lambda row: row["shared_form"])]
+
+
+def _first_groups_up_to(groups: list[list[dict]], n: int) -> list[list[dict]]:
+    """The first groups, kept whole, while their rows number at most n; the first group is always kept."""
+    kept = groups[:1]
+    n_rows = sum(len(group) for group in kept)
+    for group in groups[1:]:
+        n_rows += len(group)
+        if n_rows > n:
+            break
+        kept.append(group)
+    return kept

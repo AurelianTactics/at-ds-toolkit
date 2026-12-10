@@ -11,7 +11,19 @@ from at_ds_toolkit.eda import pandas_eda, polars_eda
 
 from data import frame
 from data.overview import PEOPLE, empty
-from data.summaries import CROSS, LEVELS, NUMBERS, RARE, TAILS, passengers, shirts, similar
+from data.summaries import (
+    CROSS,
+    HUGE,
+    HUGE_OVERFLOW,
+    LEVELS,
+    NUMBERS,
+    RARE,
+    SIMILAR_TIES,
+    TAILS,
+    passengers,
+    shirts,
+    similar,
+)
 from data.target import EMPTY_BUCKET
 
 # --- categorical_summary ---
@@ -183,6 +195,15 @@ def test_level_counts_parity_on_a_value_that_is_a_reserved_label(label):
         # null and NaN, an all-missing float column
         pytest.param(NUMBERS, "price", "unrecorded", {}, id="numbers price by unrecorded"),
         pytest.param(NUMBERS, "city", "visits", {"n_buckets": 3}, id="numbers city by visits, n_buckets"),
+        # bucket edges whose labels overflow to inf: two buckets of one label make one level
+        pytest.param(
+            HUGE,
+            "size",
+            "colour",
+            {"n_buckets": 2},
+            id="huge size by colour, n_buckets",
+            marks=pytest.mark.filterwarnings(HUGE_OVERFLOW),
+        ),
     ],
 )
 def test_cross_table_parity(data, row, column, options):
@@ -243,15 +264,21 @@ def test_cross_table_parity_with_no_rows():
         # a category column, a boolean column, an all-missing column
         pytest.param(similar, {}, id="similar"),
         pytest.param(similar, {"columns": ["member", "notes"]}, id="similar, columns"),  # nothing found
+        pytest.param(similar, {"n": 6}, id="similar, groups left out"),
+        pytest.param(similar, {"n": 1}, id="similar, first group larger than n"),
+        pytest.param(SIMILAR_TIES, {}, id="ties across two columns"),
+        pytest.param(SIMILAR_TIES, {"columns": ["second", "first"]}, id="ties, columns in another order"),
         pytest.param(passengers, {}, id="passengers"),
     ],
 )
-def test_similar_levels_parity(data, options):
+def test_similar_levels_parity(data, options, capsys):
     expected = pandas_eda.similar_levels(frame(data, "pandas"), **options)
+    expected_lines = capsys.readouterr().out
 
     table = polars_eda.similar_levels(frame(data, "polars"), **options)
 
     pd.testing.assert_frame_equal(table, expected)
+    assert capsys.readouterr().out == expected_lines
 
 
 # The demo notebooks' data: referral_source's levels are written several ways.
@@ -260,14 +287,17 @@ def test_similar_levels_parity(data, options):
     [
         pytest.param({}, id="no options"),
         pytest.param({"columns": ["referral_source"]}, id="columns"),
+        pytest.param({"n": 10}, id="groups left out"),
     ],
 )
-def test_similar_levels_parity_on_the_demo_data(options, churn_pd, churn_pl):
+def test_similar_levels_parity_on_the_demo_data(options, churn_pd, churn_pl, capsys):
     expected = pandas_eda.similar_levels(churn_pd, **options)
+    expected_lines = capsys.readouterr().out
 
     table = polars_eda.similar_levels(churn_pl, **options)
 
     pd.testing.assert_frame_equal(table, expected)
+    assert capsys.readouterr().out == expected_lines
 
 
 def test_similar_levels_parity_with_no_rows():

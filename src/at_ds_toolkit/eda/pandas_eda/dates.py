@@ -1,19 +1,32 @@
-"""Row counts and target rates over time, from a date column of a pandas DataFrame."""
+"""The date columns of a pandas DataFrame: summary, counts and target rates over time, calendar counts, days between."""
+
+import math
 
 import matplotlib.pyplot as plt
+import numpy as np
 import pandas as pd
 
 from ._helpers import (
+    MISSING,
     _categorical_columns,
     _check_columns,
     _check_columns_exist,
     _check_target,
     _column_levels,
     _cut_label,
+    _display_form,
     _numeric_columns,
     _rows_with_known_target,
     _show_and_close,
+    _show_whole,
 )
+
+# The levels of calendar_counts' day of week and month parts, in order.
+DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+MONTHS = [
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December",
+]  # fmt: skip
 
 # The pandas code of each period. "W" is pandas' week ending on Sunday, so
 # each week starts on a Monday.
@@ -21,6 +34,116 @@ PERIOD_CODES = {"day": "D", "week": "W", "month": "M", "quarter": "Q", "year": "
 
 # About how many days each period lasts, to size the bars of the row counts.
 PERIOD_DAYS = {"day": 1, "week": 7, "month": 30, "quarter": 91, "year": 365}
+
+# The columns of the date summary, in order, with their dtypes.
+DATE_SUMMARY_DTYPES = {
+    "count": "int64",
+    "pct_missing": "float64",
+    "min": "datetime64[ns]",
+    "25%": "datetime64[ns]",
+    "50%": "datetime64[ns]",
+    "75%": "datetime64[ns]",
+    "max": "datetime64[ns]",
+    "mean": "datetime64[ns]",
+    "span_days": "float64",
+    "n_days": "int64",
+    "has_times": "bool",
+}
+
+
+def date_summary(df: pd.DataFrame, columns: list[str] | None = None) -> pd.DataFrame:
+    """Display and return the date summary of a dataset: one row per date column.
+
+    Confirms the dates before anything else is read. ``columns=None`` takes
+    every date column (a pandas datetime64 dtype, with or without times of
+    day); otherwise the columns named, each of which must be a date column:
+    a column that is not in df, or a column of text that looks like dates,
+    raises a ValueError naming it, as in plot_counts_over_time.
+
+    The table is indexed by column name, with these columns:
+
+    - ``count``: the non-missing values
+    - ``pct_missing``: the missing values as a percent of all rows (0 to 100)
+    - ``min``, ``25%``, ``50%``, ``75%``, ``max`` and ``mean``: as
+      ``describe`` gives them for dates, percentiles by linear interpolation
+    - ``span_days``: the days from ``min`` to ``max``, with a fraction of a
+      day when the dates have times of day
+    - ``n_days``: the distinct calendar days
+    - ``has_times``: True when any value has a time of day other than midnight
+
+    The mean and the percentiles are worked out to the second, so that the
+    pandas and polars versions agree: each date is cut to its second, and
+    the mean and each percentile are rounded down to the second. ``min``
+    and ``max`` are the dates as they are.
+
+    A column with a time zone is read in that time zone: its dates and
+    times as they are written there, given in the table with no time zone.
+    ``n_days`` and ``has_times`` count its own calendar days and midnights,
+    as calendar_counts does.
+
+    A column with no dates has a ``count`` of 0, an ``n_days`` of 0,
+    ``has_times`` False, and every other statistic missing (``pct_missing``
+    is 100). With no rows, ``pct_missing`` is missing too. With no date
+    columns the table is empty but has its usual columns.
+
+    Displays the table whole, with its index as columns (a ``column``
+    column) and floats rounded to 3 decimals; returns it indexed, at full
+    precision.
+    """
+    names = _date_columns_to_use(df, columns)
+    rows = [_date_statistics(df[name]) for name in names]
+    summary = pd.DataFrame(rows, index=pd.Index(names, dtype="object"), columns=[*DATE_SUMMARY_DTYPES])
+    summary = summary.astype(DATE_SUMMARY_DTYPES)
+    _show_whole(_display_form(summary))
+    return summary
+
+
+def _date_columns_to_use(df: pd.DataFrame, columns: list[str] | None) -> list[str]:
+    """Name the date columns to use: every datetime64 column of df when columns is None, else columns.
+
+    Each named column is checked by _check_date_column, so a column that is
+    not in df, or not a date column, raises a ValueError naming it.
+    """
+    if columns is None:
+        return [name for name in df.columns if _is_date_column(df, name)]
+    for name in columns:
+        _check_date_column(df, name)
+    return list(columns)
+
+
+def _date_statistics(column: pd.Series) -> dict:
+    """One date column's row of the date summary: each statistic, keyed by its column of the summary.
+
+    The mean and the percentiles are worked out on the dates cut to whole
+    seconds since 1970, and rounded down to the second (see date_summary).
+    A statistic that does not exist, such as the mean of no dates, is None.
+    """
+    dates = column.dropna()
+    if dates.dt.tz is not None:
+        dates = dates.dt.tz_localize(None)  # the dates and times as written in its time zone
+    pct_missing = 100 * (len(column) - len(dates)) / len(column) if len(column) > 0 else None
+    if len(dates) == 0:
+        return {
+            "count": 0, "pct_missing": pct_missing,
+            "min": None, "25%": None, "50%": None, "75%": None, "max": None, "mean": None,
+            "span_days": None, "n_days": 0, "has_times": False,
+        }  # fmt: skip
+    seconds = dates.dt.floor("s").dt.as_unit("s").astype("int64")
+    days = dates.dt.normalize()
+    return {
+        "count": len(dates),
+        "pct_missing": pct_missing,
+        "min": dates.min(),
+        # pd.Timestamp(n, unit="s") is the date and time n seconds after midnight on 1 January 1970.
+        "25%": pd.Timestamp(math.floor(seconds.quantile(0.25)), unit="s"),
+        "50%": pd.Timestamp(math.floor(seconds.quantile(0.5)), unit="s"),
+        "75%": pd.Timestamp(math.floor(seconds.quantile(0.75)), unit="s"),
+        "max": dates.max(),
+        "mean": pd.Timestamp(int(seconds.sum()) // len(seconds), unit="s"),
+        "span_days": (dates.max() - dates.min()) / pd.Timedelta(days=1),
+        "n_days": days.nunique(),
+        "has_times": bool((dates != days).any()),
+    }
 
 
 def plot_counts_over_time(
@@ -69,9 +192,7 @@ def plot_counts_over_time(
         _check_columns(df, [segment], _categorical_columns(df) + _numeric_columns(df), "categorical or numeric")
 
     dated = df[df[column].notna()]
-    n_missing = len(df) - len(dated)
-    if n_missing > 0:
-        print(f"{n_missing:,} of {len(df):,} rows have a missing {column} and are left out.")
+    _print_rows_left_out(len(df) - len(dated), len(df), column)
     if segment is None:
         groups, order = pd.Series(0, index=dated.index), ["n"]
     else:
@@ -141,9 +262,7 @@ def plot_target_rate_over_time(df: pd.DataFrame, target: str, column: str, perio
     _check_period(period)
 
     for name in [column, target]:
-        n_missing = df[name].isna().sum()
-        if n_missing > 0:
-            print(f"{n_missing:,} of {len(df):,} rows have a missing {name} and are left out.")
+        _print_rows_left_out(df[name].isna().sum(), len(df), name)
     known = _rows_with_known_target(df, target)
     plotted = known[known[column].notna()]
     if len(plotted) == 0:
@@ -156,6 +275,151 @@ def plot_target_rate_over_time(df: pd.DataFrame, target: str, column: str, perio
     table["target_rate"] = table["n_positive"] / table["n"]
     baseline = known[target].mean()
     _draw_target_rate_over_time(table, baseline, f"{target} rate by {period} of {column}", period)
+    return table
+
+
+def calendar_counts(df: pd.DataFrame, columns: list[str] | None = None) -> pd.DataFrame:
+    """Display and return the rows of each date column by day of the week, by month of the year and by year.
+
+    Shows weekday patterns, seasons and how the data is spread over the
+    years. Every date column (a pandas datetime64 dtype, with or without
+    times of day), in column order, or only the named ``columns``, in the
+    order given. A named column that is not in df, or is not a date column,
+    raises a ValueError naming it; a column of text that looks like dates is
+    never guessed at.
+
+    The table is long, with a plain 0..n index: ``column``, ``part``,
+    ``level``, ``n`` (the rows at the level) and ``pct`` (``n`` as a
+    percent, 0 to 100, of the column's rows that have a date). Each
+    column's parts come in this order, every level listed, with an ``n`` of
+    0 where it has no rows:
+
+    - ``day of week``: ``Monday`` to ``Sunday``
+    - ``month``: ``January`` to ``December``
+    - ``year``: every year from the first date's to the last date's, as text
+      (``"2024"``)
+
+    So each part of each column has a ``pct`` that adds up to 100.
+
+    Rows with a missing date are left out; for each column that has any, a
+    line such as ``1 of 5 rows have a missing visited and are left out.``
+    is printed. A column with no dates at all has no rows in the table,
+    and a line such as ``renewed has no dates, so it has no rows in the
+    table.`` is printed. With no date columns, the table is empty but has
+    those columns.
+
+    Displays the table whole, rounded to 3 decimals (no index column is
+    added); returns it at full precision.
+    """
+    rows = []
+    for name in _date_columns_to_use(df, columns):
+        rows += _calendar_rows(df[name])
+    table = pd.DataFrame(rows, columns=["column", "part", "level", "n", "pct"])
+    table = table.astype({"column": "object", "part": "object", "level": "object", "n": "int64", "pct": "float64"})
+    _show_whole(_display_form(table))
+    return table
+
+
+def _calendar_rows(column: pd.Series) -> list[tuple]:
+    """One date column's (column, part, level, n, pct) rows of the calendar_counts table, in part and level order.
+
+    The rows are named by column.name. Prints how many rows have a missing
+    date, when there are any, and says so when the column has no dates at
+    all, which gives no rows. See calendar_counts for the parts and levels.
+    """
+    name = column.name
+    dates = column.dropna()
+    _print_rows_left_out(len(column) - len(dates), len(column), name)
+    if len(dates) == 0:
+        print(f"{name} has no dates, so it has no rows in the table.")
+        return []
+    years = list(range(int(dates.dt.year.min()), int(dates.dt.year.max()) + 1))
+    return [
+        # pandas numbers the days of the week from Monday, 0, to Sunday, 6.
+        *_part_rows(name, "day of week", dates.dt.dayofweek, list(range(7)), DAYS),
+        *_part_rows(name, "month", dates.dt.month, list(range(1, 13)), MONTHS),
+        *_part_rows(name, "year", dates.dt.year, years, [str(year) for year in years]),
+    ]
+
+
+def _part_rows(name: str, part: str, values: pd.Series, codes: list[int], levels: list[str]) -> list[tuple]:
+    """The (column, part, level, n, pct) rows of one calendar part of one date column.
+
+    values holds the part of each date, as a number (such as 1 for
+    January); codes lists the numbers of every level, in order, and levels
+    their names. A level with no rows gets an n of 0. pct is a percent of
+    all the values.
+    """
+    counts = values.value_counts().to_dict()
+    n_dates = len(values)
+    return [
+        (name, part, level, counts.get(code, 0), counts.get(code, 0) / n_dates * 100)
+        for code, level in zip(codes, levels)
+    ]
+
+
+def days_between(df: pd.DataFrame, first: str, second: str) -> pd.DataFrame:
+    """Display and return how far a second date column is from a first, in fixed buckets of whole days.
+
+    Shows how often a row's second date (such as an updated-on date) is
+    missing, the same as its first (such as an inserted-on date), or later,
+    and by how much. ``first`` and ``second`` must be date columns (a pandas
+    datetime64 dtype, with or without times of day), as in
+    plot_counts_over_time; and they must differ. A column that is not in
+    df, is not a date column, or is given twice raises a ValueError.
+
+    Rows with a missing first date are left out; when there are any, a line
+    such as ``2 of 14 rows have a missing created and are left out.`` is
+    printed.
+
+    The table has a plain 0..n index and one row per level, every level
+    always listed, in this order, with an ``n`` of 0 where it has no rows:
+
+    - ``second before first``
+    - ``same``: the two values are exactly equal, times of day included
+    - by whole days elapsed, the difference rounded down: ``under 1 day``,
+      ``1 to 7 days``, ``8 to 30 days``, ``31 to 90 days``,
+      ``91 to 365 days``, ``over 365 days``
+    - ``(missing)``: the rows whose second date is missing
+
+    Its columns are ``level``, ``n`` (the rows at the level) and ``pct``
+    (``n`` as a percent, 0 to 100, of the rows with a first date), so
+    ``pct`` adds up to 100. With no row that has a first date, every ``n``
+    is 0 and every ``pct`` is missing. Two columns with time zones, the
+    same or different, are compared as instants.
+
+    Displays the table whole, rounded to 3 decimals; returns it at full precision.
+    """
+    _check_date_column(df, first)
+    _check_date_column(df, second)
+    if first == second:
+        raise ValueError(f"Column {first!r} is given as both the first and the second date column.")
+
+    known = df[df[first].notna()]
+    _print_rows_left_out(len(df) - len(known), len(df), first)
+    gap = known[second] - known[first]
+    days = gap.dt.days  # whole days, rounded down
+    zero = pd.Timedelta(0)
+    # The levels of the table but the last, in order, each with its condition; each bucket of whole
+    # days elapsed is named by its first and last day. A row gets the level of the first condition it
+    # meets. A row whose second date is missing meets none, as a comparison with a missing value is
+    # False, so it gets the last level, (missing).
+    conditions = {
+        "second before first": gap < zero,
+        "same": gap == zero,
+        "under 1 day": days < 1,
+        "1 to 7 days": days <= 7,
+        "8 to 30 days": days <= 30,
+        "31 to 90 days": days <= 90,
+        "91 to 365 days": days <= 365,
+        "over 365 days": days > 365,
+    }
+    levels = np.select(list(conditions.values()), list(conditions), default=MISSING)
+    order = [*conditions, MISSING]
+    n = pd.Series(levels).value_counts().reindex(order, fill_value=0)
+    table = pd.DataFrame({"level": order, "n": n.to_numpy()}).astype({"level": "object", "n": "int64"})
+    table["pct"] = 100 * table["n"] / len(known)
+    _show_whole(_display_form(table))
     return table
 
 
@@ -193,10 +457,21 @@ def _check_date_column(df: pd.DataFrame, column: str) -> None:
     it first.
     """
     _check_columns_exist(df, [column])
-    if not pd.api.types.is_datetime64_any_dtype(df[column]):
+    if not _is_date_column(df, column):
         raise ValueError(
             f"Column {column!r} is not a date column; parse it into dates first, such as with pd.to_datetime."
         )
+
+
+def _is_date_column(df: pd.DataFrame, column: str) -> bool:
+    """Whether the column of df holds dates: a datetime64 dtype, with or without times of day or a time zone."""
+    return pd.api.types.is_datetime64_any_dtype(df[column])
+
+
+def _print_rows_left_out(n_missing: int, n_rows: int, name: str) -> None:
+    """Print that n_missing of n_rows rows have a missing name and are left out, when n_missing is above 0."""
+    if n_missing > 0:
+        print(f"{n_missing:,} of {n_rows:,} rows have a missing {name} and are left out.")
 
 
 def _counts_per_period(dates: pd.Series, period_code: str, groups: pd.Series, order: list) -> pd.DataFrame:

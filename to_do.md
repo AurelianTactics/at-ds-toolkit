@@ -1,6 +1,4 @@
 # to_do.md
-* is the documentation already out of place? are the notebooks badly referencing docs? they should not reference docs just that there is documentation that can be looked up
-* confirm code coverage
 
 ## Backlog
 * similar_levels usage and goal is too opaque to me. Need to have a grill on that to understand what it is and if it accomplishes anything
@@ -81,11 +79,9 @@
   * lines above that the three specs now cover: possible NA coded as a value (the possible sentinel data check), numeric that is really categorical (the few distinct values data check), target rate over time, a small decision tree to find interactions (the pair scan), quick LightGBM fits
   * hooks/deterministic reviews/code etc
 * this function requires you to input the NA values from a list for some reason rather than more intelligently:
-  * _ = eda.missing_summary(no_text_df, na_values=[-999, ""])
+  * _ = eda.missing_summary(data_df, na_values=[-999, ""])
 * for n_rare in categorical_summary maybe n_rare %, n_outlier % etc
 * cross tables: confirm there is a target version for this
-* for the datetime plots maybe loop over all date time
-  * have a Day of the week thing as well so can see. or at least a table on day of the week
 * demo explanations should focus on teaching and key techniques, then maybe what the nonsense data says rather than focusing on nonsense findings. Like no explanation of Cramer's V or WOE or IV but plenty of fake analysis
 * better FI parts: explain AUC_drop, get the model feature importance, SHAP
 * from the blank notebooks grilling (2026-12-10), left out of that spec:

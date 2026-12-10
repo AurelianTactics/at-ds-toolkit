@@ -498,6 +498,38 @@ def age_by_colour_counts():
     )
 
 
+# A cross table longer than pandas' 60 rows and wider than its 20 columns,
+# to check that a table is shown whole: 70 row levels (r00 to r69) crossed
+# with 25 column levels (c00 to c24), one row per pair. Every level has the
+# same rows, so the levels come in text order, and each cell holds 1 of its
+# row level's 25 rows: 4.0% of the row.
+WIDE_ROW_LEVELS = [f"r{i:02d}" for i in range(70)]
+WIDE_COLUMN_LEVELS = [f"c{j:02d}" for j in range(25)]
+WIDE_CROSS = {
+    "row": [row for row in WIDE_ROW_LEVELS for _ in WIDE_COLUMN_LEVELS],
+    "column": [column for _ in WIDE_ROW_LEVELS for column in WIDE_COLUMN_LEVELS],
+}
+
+
+def wide_cross_display():
+    """The display form of WIDE_CROSS's cross table with top_n=100, row down and column across (worked above)."""
+    table = pd.DataFrame({"row": WIDE_ROW_LEVELS, "(rows)": 25})
+    for level in WIDE_COLUMN_LEVELS:
+        table[level] = 4.0
+    return table
+
+
+# Four sizes so near the largest float that rounding a bucket edge for its
+# label overflows to inf, at every number of digits, with numpy's overflow
+# warning. In 2 buckets both labels are "(inf, inf]", and as pd.qcut does,
+# the two buckets make one level of all 4 rows: red 2, blue 2.
+HUGE = {
+    "size": [2e305, 4e305, 6e305, 8e305],
+    "colour": ["red", "blue", "red", "blue"],
+}
+HUGE_OVERFLOW = "ignore:overflow encountered in multiply:RuntimeWarning"
+
+
 # --- similar_levels ----------------------------------------------------------
 
 # Fourteen rows for similar_levels. A level's shared form is its text
@@ -579,19 +611,54 @@ def similar_table(rows):
 
 
 def similar_found():
-    """The similar_levels table of SIMILAR, worked by hand above."""
+    """The similar_levels table of SIMILAR, worked by hand above.
+
+    The five groups come by their rows across both columns, most first:
+    plan "basic" 7, source "web search" 6, plan "pro" 5, then source's
+    "friend" 2 and "social media" 2. Eleven rows.
+    """
     return similar_table(
         [
+            ("plan", "basic", "Basic", 6),
+            ("plan", "basic", "basic", 1),
             ("source", "web search", "Web Search", 3),
             ("source", "web search", "web-search", 2),
             ("source", "web search", "WEB_SEARCH ", 1),
+            ("plan", "pro", "Pro", 4),
+            ("plan", "pro", "pro.", 1),
             ("source", "friend", " Friend", 1),
             ("source", "friend", "friend", 1),
             ("source", "social media", "Social  Media", 1),
             ("source", "social media", "social media", 1),
-            ("plan", "basic", "Basic", 6),
-            ("plan", "basic", "basic", 1),
-            ("plan", "pro", "Pro", 4),
-            ("plan", "pro", "pro.", 1),
+        ]
+    )
+
+
+# Groups of similar levels tied on rows across two columns, in six rows.
+# - "first": "X" 2 and "x" 1 make "x", 3 rows; "Y" 1 and "y" 1 make "y", 2
+#   rows; "q" matches nothing.
+# - "second": "Z" 2 and "z" 1 make "z", 3 rows; "W" 1 and "w" 1 make "w", 2
+#   rows; one value is missing.
+# "x" and "z" tie at 3 rows, and "y" and "w" at 2: each tie goes to the
+# earlier column, so "first"'s group comes first, though "w" sorts before
+# "y" as text.
+SIMILAR_TIES = {
+    "first": ["X", "x", "Y", "X", "y", "q"],
+    "second": ["z", "Z", "W", "w", "Z", None],
+}
+
+
+def similar_ties_found():
+    """The similar_levels table of SIMILAR_TIES, worked by hand above."""
+    return similar_table(
+        [
+            ("first", "x", "X", 2),
+            ("first", "x", "x", 1),
+            ("second", "z", "Z", 2),
+            ("second", "z", "z", 1),
+            ("first", "y", "Y", 1),
+            ("first", "y", "y", 1),
+            ("second", "w", "W", 1),
+            ("second", "w", "w", 1),
         ]
     )

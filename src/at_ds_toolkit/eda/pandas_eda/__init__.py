@@ -5,7 +5,7 @@ same arguments (see ADR 0001).
 """
 
 from .correlations import plot_association_heatmap, plot_correlation_heatmap, top_associations, top_correlations
-from .dates import plot_counts_over_time, plot_target_rate_over_time
+from .dates import calendar_counts, date_summary, days_between, plot_counts_over_time, plot_target_rate_over_time
 from .distributions import plot_categorical_distributions, plot_numeric_distributions
 from .findings import findings
 from .missing import missing_summary, top_missing_together
@@ -24,8 +24,11 @@ from .target import (
 from .text import nmf_topics, text_length_summary, top_ngrams, top_tfidf
 
 __all__ = [
+    "calendar_counts",
     "categorical_summary",
     "cross_table",
+    "date_summary",
+    "days_between",
     "downcast",
     "duplicate_keys",
     "findings",

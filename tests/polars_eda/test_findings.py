@@ -9,10 +9,13 @@ from at_ds_toolkit.eda import polars_eda
 from data.findings import (
     ALL_MISSING_COLUMN,
     CONSTANT,
+    CONSTANT_DATES,
     DUPLICATE_COLUMNS,
     FAR_LEVELS,
     FEW_DISTINCT,
     LEAKAGE,
+    MANY_SIMILAR_LEVELS,
+    MANY_SIMILAR_LEVELS_DETAIL,
     MISSING_TOGETHER,
     MOSTLY_MISSING,
     NEAR_CONSTANT,
@@ -195,6 +198,13 @@ def test_findings_writes_a_date_at_midnight_as_its_day():
     pd.testing.assert_frame_equal(table, constant_dates_found())
 
 
+def test_findings_writes_a_datetime_at_midnight_as_its_day():
+    # Every column a polars Datetime, as pandas holds them: the same findings.
+    table = polars_eda.findings(pl.DataFrame(CONSTANT_DATES))
+
+    pd.testing.assert_frame_equal(table, constant_dates_found())
+
+
 # --- mostly missing ----------------------------------------------------------
 
 
@@ -249,6 +259,12 @@ def test_findings_names_a_categorical_column_with_similar_levels_and_counts_its_
     table = polars_eda.findings(pl.DataFrame(SIMILAR_LEVELS))
 
     pd.testing.assert_frame_equal(table, similar_levels_found())
+
+
+def test_findings_counts_every_group_of_similar_levels_even_those_similar_levels_leaves_out():
+    table = polars_eda.findings(pl.DataFrame(MANY_SIMILAR_LEVELS))
+
+    assert table.loc[table["check"] == "similar levels", "detail"].tolist() == [MANY_SIMILAR_LEVELS_DETAIL]
 
 
 # --- duplicate column --------------------------------------------------------

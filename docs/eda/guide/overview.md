@@ -57,11 +57,11 @@ What it shows and returns: [`duplicate_keys` in the function catalogue](../funct
 
 **What it is**
 
-A guess of each column's kind: numeric, categorical, date, text or key, with the reason for it. It is the one place where kinds are guessed ([ADR 0003](../../adr/0003-column-kinds-are-guessed-in-one-place.md)): the notebooks use it for the text columns, the key and the date column unless you name them, and every other function still treats a column by its dtype. It answers "what does each column look like it is, and why?"
+A guess of each column's kind: numeric, categorical, date, text or key, with the reason for it. It is the one place where kinds are guessed ([ADR 0003](../../adr/0003-column-kinds-are-guessed-in-one-place.md)): the notebooks use it for the text columns, the key and the date columns unless you name them, and every other function still treats a column by its dtype. It answers "what does each column look like it is, and why?"
 
 **What to look for**
 
-- Every `text`, `key` and `date` row, since the notebook acts on them: text columns get the text section and are left out of the others, each key is checked by `duplicate_keys`, and the first date column gets the dates section. In the demo data that is `support_note` (its notes average 10.8 words), `customer_id` (99.7% of rows hold a distinct value; the rest are its duplicate keys) and `signup_date`.
+- Every `text`, `key` and `date` row, since the notebook acts on them: text columns get the text section and are left out of the others, each key is checked by `duplicate_keys`, and each date column gets the date plots of the dates section. In the demo data that is `support_note` (its notes average 10.8 words), `customer_id` (99.7% of rows hold a distinct value; the rest are its duplicate keys), and `signup_date` and `last_updated`.
 - A column you know to be a key that is not guessed as one: fewer than 95% of its rows hold a distinct value, so it has many duplicate keys or missing values. Name it in `key_columns` and read `duplicate_keys`.
 - A numeric column that is really a set of codes, such as a 0/1 flag or a region number: it is guessed numeric by its dtype. The guess cannot change the data; turn it into strings yourself if you want it treated as categorical.
 - A `reason` close to its threshold: a nudge to the data would change the kind.
@@ -86,12 +86,12 @@ What it shows and returns: [`guess_column_kinds` in the function catalogue](../f
 
 **What it is**
 
-The step from the guess to the settings the notebook runs on: the text columns, the keys and the date column. Each setting you left as None is filled from the kinds of `guess_column_kinds`; each one you named is used as you named it. It makes no guess of its own ([ADR 0003](../../adr/0003-column-kinds-are-guessed-in-one-place.md)). It answers "what will the rest of the notebook use, and did I choose it or was it guessed?"
+The step from the guess to the settings the notebook runs on: the text columns, the keys and the date columns. Each setting you left as None is filled from the kinds of `guess_column_kinds`; each one you named is used as you named it. It makes no guess of its own ([ADR 0003](../../adr/0003-column-kinds-are-guessed-in-one-place.md)). It answers "what will the rest of the notebook use, and did I choose it or was it guessed?"
 
 **What to look for**
 
-- `(guessed)` or `(named)` on each line: a guessed setting is worth a look in the table of `guess_column_kinds` above it. In the demo data all three are guessed: `support_note`, `customer_id` and `signup_date`.
-- An `Other date columns` line: the dates section runs on the first date column only. To use another, name it in `date_column`.
+- `(guessed)` or `(named)` on each line: a guessed setting is worth a look in the table of `guess_column_kinds` above it. In the demo data all three are guessed: `support_note`, `customer_id`, and `signup_date` and `last_updated`.
+- The `Date columns` line: the dates section draws its date plots once for each. To leave one out, name the others in `date_columns`; `date_columns = []` turns the date plots off.
 - A guessed key list with several columns: each is checked by `duplicate_keys` on its own. If they make one key together, name them in `key_columns`.
 - `Text columns: []` when you know there is free-form writing: its values are too short for the guess. Name the column in `text_columns`, or it is treated as categorical.
 
@@ -112,7 +112,7 @@ What it shows and returns: [`settings_from_guess` in the function catalogue](../
 
 **What it is**
 
-A copy of the dataset, downcast: each column stored in a smaller dtype that holds exactly the same values, where one exists. A 64-bit integer column whose values all fit in 32 bits takes half the memory, and a string column whose values repeat is stored as a category: each distinct string once, and a small number per row that points at it. It answers "how much memory does this data need, without changing a value?"
+The dataset, downcast: each column stored in a smaller dtype that holds exactly the same values, where one exists. A 64-bit integer column whose values all fit in 32 bits takes half the memory, and a string column whose values repeat is stored as a category: each distinct string once, and a small number per row that points at it. It answers "how much memory does this data need, without changing a value?"
 
 **What to look for**
 
@@ -152,7 +152,7 @@ The data the quick models are fitted on, `model_df`: the dataset without its key
 
 **Traps**
 
-- Only the keys and date columns of the settings are left out. A key you named replaces the guessed ones, so a guessed key you did not name stays in as a feature.
+- PII apart, only the keys and the date columns of the settings and every column whose guessed kind is date are left out. A key you named replaces the guessed ones, so a guessed key you did not name stays in as a feature; a guessed date column is left out whatever you named.
 - The PII columns are left out only by the setting. A column that looks like PII but is not in `pii_columns` is neither masked nor left out: add it to the screen.
 - `drop_pii_from_models` changes the quick models only. The masked columns are still summarised, plotted and checked in every other section.
 - In polars, a larger `max_rows` fits the quick models on more rows and takes longer; the sample is the same on every run, so two runs give the same tables.

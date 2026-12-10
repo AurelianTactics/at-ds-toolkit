@@ -4,6 +4,7 @@ import inspect
 import re
 import warnings
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -21,6 +22,7 @@ from data.overview import (
     SETTINGS_CASES,
     SPACED,
     TABLE_CALLS_ON_THE_DEMO_DATA,
+    WIDE,
     downcast_frame,
     empty,
     kinds_frame,
@@ -31,6 +33,7 @@ from data.overview import (
     orders_by_customer,
     orders_by_customer_and_day,
     single_row,
+    two_terabytes_pandas,
 )
 
 
@@ -65,6 +68,18 @@ def test_overview_counts_all_missing_column_as_zero_non_missing(capsys):
 
     out = capsys.readouterr().out
     assert non_missing_count(out, "notes") == 0
+
+
+def test_overview_lists_every_column_with_its_non_missing_count_whatever_the_info_limits(capsys):
+    # 101 columns, more than the 100 info() lists by default; 3 rows, more
+    # than a row limit of 1, under which info() leaves the counts out. The
+    # limit is the same after the call.
+    with pd.option_context("display.max_info_rows", 1):
+        pandas_eda.overview(pd.DataFrame(WIDE))
+
+        out = capsys.readouterr().out
+        assert [non_missing_count(out, column) for column in WIDE] == [2] * 101
+        assert pd.get_option("display.max_info_rows") == 1
 
 
 def test_overview_returns_nothing():
@@ -288,7 +303,7 @@ def test_quick_models_data_returns_a_new_dataframe_and_leaves_df_unchanged():
     before = df.copy()
 
     result = pandas_eda.quick_models_data(
-        df, kinds_table(MODELS_DATA_KINDS), [["customer"]], "joined", ["email"], drop_pii=True
+        df, kinds_table(MODELS_DATA_KINDS), [["customer"]], ["joined"], ["email"], drop_pii=True
     )
 
     assert result is not df
@@ -298,7 +313,7 @@ def test_quick_models_data_returns_a_new_dataframe_and_leaves_df_unchanged():
 @pytest.mark.parametrize("n_rows", [0, 1])
 def test_quick_models_data_on_no_rows_and_on_one_row_keeps_every_row(n_rows, capsys):
     result = pandas_eda.quick_models_data(
-        models_data("pandas").head(n_rows), kinds_table(MODELS_DATA_KINDS), [["customer"]], "joined", ["email"]
+        models_data("pandas").head(n_rows), kinds_table(MODELS_DATA_KINDS), [["customer"]], ["joined"], ["email"]
     )
 
     kept = ["order", "line", "renewed", "email", "price", "shop", "churned"]
@@ -381,7 +396,7 @@ def test_downcast_holds_exactly_the_same_values():
     pd.testing.assert_frame_equal(result.astype(df.dtypes.to_dict()), df)
 
 
-def test_downcast_returns_a_copy_and_leaves_df_unchanged():
+def test_downcast_returns_a_new_frame_and_leaves_df_unchanged():
     df = downcast_frame("pandas")
     before = df.copy()
 
@@ -389,6 +404,16 @@ def test_downcast_returns_a_copy_and_leaves_df_unchanged():
 
     pd.testing.assert_frame_equal(df, before)
     assert result is not df
+
+
+def test_downcast_shares_the_columns_it_did_not_downcast_with_df():
+    df = downcast_frame("pandas")
+
+    result = pandas_eda.downcast(df)
+
+    # "fits" and "plan" are downcast; each column left alone keeps df's data, uncopied.
+    for name in ["too_big", "with_gap", "city", "colour", "price", "paid", "joined", "small", "blank"]:
+        assert np.shares_memory(result[name].to_numpy(), df[name].to_numpy()), name
 
 
 def test_downcast_prints_one_line_with_the_columns_changed_and_the_memory(capsys):
@@ -400,6 +425,12 @@ def test_downcast_prints_one_line_with_the_columns_changed_and_the_memory(capsys
         r" Memory: \d+\.\d (bytes|KB) before, \d+\.\d (bytes|KB) after\.\n",
         out,
     )
+
+
+def test_downcast_writes_a_memory_use_of_a_terabyte_or_more_in_tb(capsys):
+    pandas_eda.downcast(two_terabytes_pandas())
+
+    assert capsys.readouterr().out.endswith(" Memory: 2.0 TB before, 2.0 TB after.\n")
 
 
 def test_downcast_on_empty_dataframe_changes_nothing(capsys):

@@ -6,7 +6,17 @@ import pytest
 
 from at_ds_toolkit import modelling
 
-from data.quick_models import SLIVER, SPLITS, planted, planted_flag, planted_pair, splits_table, splits_worked_by_hand
+from data.quick_models import (
+    MANY_SLIVERS,
+    SLIVER,
+    SPLITS,
+    many_slivers_splits,
+    planted,
+    planted_flag,
+    planted_pair,
+    splits_table,
+    splits_worked_by_hand,
+)
 
 # --- best_single_splits ------------------------------------------------------
 
@@ -38,6 +48,18 @@ def test_best_single_splits_shows_row_counts_as_whole_numbers_or_missing(every_c
     lines = capsys.readouterr().out.splitlines()
     assert lines[1].split()[:6] == ["0", "calls", "2.5", "4", "0.0", "4"]
     assert lines[2].split()[:6] == ["1", "flat", "NaN", "<NA>", "NaN", "<NA>"]
+
+
+def test_best_single_splits_shows_every_row_whatever_the_display_limits(capsys):
+    # 61 rows, under limits that would show 10 rows and 5 columns; the
+    # limits are the same after the call.
+    limits = ("display.max_rows", 10, "display.min_rows", 4, "display.max_columns", 5)
+    with pd.option_context(*limits, "display.expand_frame_repr", False):
+        modelling.best_single_splits(pd.DataFrame(MANY_SLIVERS), "churned")
+
+        out = capsys.readouterr().out
+        assert out.strip() == many_slivers_splits().to_string().strip()
+        assert [pd.get_option(name) for name in limits[::2]] == [10, 4, 5]
 
 
 def test_best_single_splits_gives_each_side_at_least_min_rows_pct_of_the_rows():

@@ -6,13 +6,14 @@ import numpy as np
 import pandas as pd
 import polars as pl
 import polars.selectors as cs
-from IPython.display import display
 
 from ._helpers import (
+    DEFAULT_SENTINELS,
     _categorical_columns,
     _check_target,
     _column_levels,
     _correlation_pairs,
+    _is_text_sentinel,
     _level_counts,
     _missing_pairs,
     _missing_values_as_in_pandas,
@@ -20,13 +21,11 @@ from ._helpers import (
     _reserved_label_rows,
     _rows_with_known_target,
     _score_feature,
+    _show_whole,
     _similar_levels_of_column,
     _target_features,
     _top_counts,
 )
-
-# The sentinels looked for when the caller names none.
-DEFAULT_SENTINELS = [-999, 9999, "", "NA", "null", "none", "?", "unknown"]
 
 
 def findings(
@@ -148,7 +147,7 @@ def findings(
     else:
         # Show each detail whole: pandas would cut text longer than 50 characters.
         with pd.option_context("display.max_colwidth", None):
-            display(table)
+            _show_whole(table)
     return table
 
 
@@ -316,7 +315,6 @@ def _possible_sentinels(df: pl.DataFrame, sentinels: list) -> list[tuple]:
     column order. df's NaNs must already be null.
     """
     numbers = [value for value in sentinels if isinstance(value, (int, float)) and not isinstance(value, bool)]
-    texts = [value.strip().lower() for value in sentinels if isinstance(value, str)]
     rows = []
     for name, dtype in df.schema.items():
         values = df[name].drop_nulls()
@@ -324,7 +322,7 @@ def _possible_sentinels(df: pl.DataFrame, sentinels: list) -> list[tuple]:
             ends = [end for end in [values.min(), values.max()] if end is not None and end in numbers]
             found = values.filter(values.is_in(ends))
         elif dtype == pl.String or dtype == pl.Categorical or dtype == pl.Enum:
-            found = values.filter(values.cast(pl.String).str.strip_chars().str.to_lowercase().is_in(texts))
+            found = values.filter(_is_text_sentinel(values, sentinels))
         else:
             continue
         for value, n in _top_counts(found, found.len()).iter_rows():
@@ -357,7 +355,7 @@ def _similar_levels(df: pl.DataFrame) -> list[tuple]:
     """
     rows = []
     for name in _categorical_columns(df):
-        n_groups = len({form for _, form, _, _ in _similar_levels_of_column(df[name])})
+        n_groups = len({row["shared_form"] for row in _similar_levels_of_column(df[name])})
         if n_groups > 0:
             groups = "group" if n_groups == 1 else "groups"
             rows.append((name, "similar levels", f"{n_groups} {groups} of similar levels; see similar_levels"))

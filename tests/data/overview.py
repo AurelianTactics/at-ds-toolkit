@@ -24,6 +24,11 @@ PEOPLE = {
 }
 
 
+# More columns than the 100 pandas' info() lists one by one: 101 columns,
+# c000 to c100, each with 3 rows and one missing value, so 2 non-missing.
+WIDE = {f"c{i:03d}": [i, None, i] for i in range(101)}
+
+
 def empty(library):
     """The people columns with no rows, for library ("pandas" or "polars")."""
     if library == "pandas":
@@ -166,97 +171,130 @@ def kinds_table(kinds: dict[str, str]) -> pd.DataFrame:
 ONE_OF_EACH = {"customer": "key", "note": "text", "joined": "date", "price": "numeric", "shop": "categorical"}
 
 # Each case: (id, kinds, settings, expected text columns, keys and date
-# column, expected printed lines), worked out by hand.
+# columns, expected printed lines), worked out by hand.
 SETTINGS_CASES = [
     (
         "every setting guessed",
         ONE_OF_EACH,
         {},
-        (["note"], [["customer"]], "joined"),
+        (["note"], [["customer"]], ["joined"]),
         [
             "Text columns: ['note'] (guessed)",
             "Key columns: ['customer'] (guessed, each a key on its own)",
-            "Date column: joined (guessed)",
+            "Date columns: ['joined'] (guessed)",
         ],
     ),
     (
         "every setting named",
         ONE_OF_EACH,
-        {"text_columns": ["shop"], "key_columns": ["price"], "date_column": "joined"},
-        (["shop"], [["price"]], "joined"),
+        {"text_columns": ["shop"], "key_columns": ["price"], "date_columns": ["joined"]},
+        (["shop"], [["price"]], ["joined"]),
         [
             "Text columns: ['shop'] (named)",
             "Key columns: ['price'] (named, one key)",
-            "Date column: joined (named)",
+            "Date columns: ['joined'] (named)",
         ],
     ),
     (
         "empty lists of text columns and key columns",
         ONE_OF_EACH,
         {"text_columns": [], "key_columns": []},
-        ([], [], "joined"),
+        ([], [], ["joined"]),
         [
             "Text columns: [] (named)",
             "Key columns: [] (named, one key)",
-            "Date column: joined (guessed)",
+            "Date columns: ['joined'] (guessed)",
         ],
     ),
     (
         "a named key of two columns",
         ONE_OF_EACH,
         {"key_columns": ["customer", "joined"]},
-        (["note"], [["customer", "joined"]], "joined"),
+        (["note"], [["customer", "joined"]], ["joined"]),
         [
             "Text columns: ['note'] (guessed)",
             "Key columns: ['customer', 'joined'] (named, one key)",
-            "Date column: joined (guessed)",
+            "Date columns: ['joined'] (guessed)",
         ],
     ),
     (
         "two guessed keys",
         {"customer": "key", "order": "key", "note": "text", "joined": "date"},
         {},
-        (["note"], [["customer"], ["order"]], "joined"),
+        (["note"], [["customer"], ["order"]], ["joined"]),
         [
             "Text columns: ['note'] (guessed)",
             "Key columns: ['customer', 'order'] (guessed, each a key on its own)",
-            "Date column: joined (guessed)",
+            "Date columns: ['joined'] (guessed)",
         ],
     ),
     (
         "two guessed date columns",
         {"customer": "key", "shipped": "date", "note": "text", "joined": "date"},
         {},
-        # The first in column order is used; the other is printed.
-        (["note"], [["customer"]], "shipped"),
+        # Every date column, in column order, on one line.
+        (["note"], [["customer"]], ["shipped", "joined"]),
         [
             "Text columns: ['note'] (guessed)",
             "Key columns: ['customer'] (guessed, each a key on its own)",
-            "Date column: shipped (guessed)",
-            "Other date columns: ['joined']",
+            "Date columns: ['shipped', 'joined'] (guessed)",
+        ],
+    ),
+    (
+        "one of two guessed date columns named",
+        {"customer": "key", "shipped": "date", "note": "text", "joined": "date"},
+        {"date_columns": ["joined"]},
+        (["note"], [["customer"]], ["joined"]),
+        [
+            "Text columns: ['note'] (guessed)",
+            "Key columns: ['customer'] (guessed, each a key on its own)",
+            "Date columns: ['joined'] (named)",
+        ],
+    ),
+    (
+        "named date columns kept in the order given",
+        {"customer": "key", "shipped": "date", "note": "text", "joined": "date"},
+        {"date_columns": ["joined", "shipped"]},
+        (["note"], [["customer"]], ["joined", "shipped"]),
+        [
+            "Text columns: ['note'] (guessed)",
+            "Key columns: ['customer'] (guessed, each a key on its own)",
+            "Date columns: ['joined', 'shipped'] (named)",
+        ],
+    ),
+    (
+        "an empty list of date columns",
+        # The guessed date column is overruled: no date columns.
+        ONE_OF_EACH,
+        {"date_columns": []},
+        (["note"], [["customer"]], []),
+        [
+            "Text columns: ['note'] (guessed)",
+            "Key columns: ['customer'] (guessed, each a key on its own)",
+            "Date columns: [] (named)",
         ],
     ),
     (
         "no guessed date column",
         {"customer": "key", "note": "text", "price": "numeric"},
         {},
-        (["note"], [["customer"]], None),
+        (["note"], [["customer"]], []),
         [
             "Text columns: ['note'] (guessed)",
             "Key columns: ['customer'] (guessed, each a key on its own)",
-            "Date column: None (guessed)",
+            "Date columns: [] (guessed)",
         ],
     ),
     (
         "a named date column that is not a guessed one",
         ONE_OF_EACH,
         # "renewed" is not in the kinds table: no column is checked against the data.
-        {"date_column": "renewed"},
-        (["note"], [["customer"]], "renewed"),
+        {"date_columns": ["renewed"]},
+        (["note"], [["customer"]], ["renewed"]),
         [
             "Text columns: ['note'] (guessed)",
             "Key columns: ['customer'] (guessed, each a key on its own)",
-            "Date column: renewed (named)",
+            "Date columns: ['renewed'] (named)",
         ],
     ),
     (
@@ -264,11 +302,11 @@ SETTINGS_CASES = [
         # A dataset with no columns: nothing is guessed, so there is no setting to fill.
         {},
         {},
-        ([], [], None),
+        ([], [], []),
         [
             "Text columns: [] (guessed)",
             "Key columns: [] (guessed, each a key on its own)",
-            "Date column: None (guessed)",
+            "Date columns: [] (guessed)",
         ],
     ),
 ]
@@ -280,7 +318,7 @@ SETTINGS_CASES = [
 # line), two date columns, a masked PII column (email), and the features
 # the quick models run on. "joined" and "shipped" become date columns in
 # models_data below. "renewed" holds dates written as text, so it is not guessed
-# a date column; it is named as the date column in one case.
+# a date column; it is named as a date column in two cases.
 MODELS_DATA = {
     "customer": [1, 2, 3, 4, 5, 6],
     "order": [10, 10, 11, 11, 12, 12],
@@ -331,39 +369,44 @@ MODELS_DATA_KINDS = {
 MODELS_DATA_CASES = [
     (
         "the keys left out",
-        {"keys": [["customer"], ["order", "line"]], "date_column": "joined", "pii_columns": []},
+        {"keys": [["customer"], ["order", "line"]], "date_columns": ["joined"], "pii_columns": []},
         ["renewed", "email", "price", "shop", "churned"],
     ),
     (
         "every guessed date column left out",
-        {"keys": [], "date_column": "joined", "pii_columns": []},
+        {"keys": [], "date_columns": ["joined"], "pii_columns": []},
         ["customer", "order", "line", "renewed", "email", "price", "shop", "churned"],
     ),
     (
-        "no date column in the settings",
-        {"keys": [], "date_column": None, "pii_columns": []},
+        "no date columns in the settings",
+        {"keys": [], "date_columns": [], "pii_columns": []},
         ["customer", "order", "line", "renewed", "email", "price", "shop", "churned"],
     ),
     (
         "a named date column that is not a guessed one left out",
-        {"keys": [], "date_column": "renewed", "pii_columns": []},
+        {"keys": [], "date_columns": ["renewed"], "pii_columns": []},
         ["customer", "order", "line", "email", "price", "shop", "churned"],
     ),
     (
+        "every named date column left out",
+        {"keys": [], "date_columns": ["shipped", "renewed", "price"], "pii_columns": []},
+        ["customer", "order", "line", "email", "shop", "churned"],
+    ),
+    (
         "the PII columns kept by default",
-        {"keys": [["customer"]], "date_column": "joined", "pii_columns": ["email"]},
+        {"keys": [["customer"]], "date_columns": ["joined"], "pii_columns": ["email"]},
         ["order", "line", "renewed", "email", "price", "shop", "churned"],
     ),
     (
         "the PII columns left out with drop_pii",
-        {"keys": [["customer"]], "date_column": "joined", "pii_columns": ["email"], "drop_pii": True},
+        {"keys": [["customer"]], "date_columns": ["joined"], "pii_columns": ["email"], "drop_pii": True},
         ["order", "line", "renewed", "price", "shop", "churned"],
     ),
     (
         "columns to leave out that the dataset does not hold passed over",
         # "gone", "also_gone" and "phone" are in neither the dataset nor
         # the kinds; "sent" is a date column in the kinds only.
-        {"keys": [["gone"]], "date_column": "also_gone", "pii_columns": ["email", "phone"], "drop_pii": True},
+        {"keys": [["gone"]], "date_columns": ["also_gone"], "pii_columns": ["email", "phone"], "drop_pii": True},
         ["customer", "order", "line", "renewed", "price", "shop", "churned"],
     ),
 ]
@@ -413,6 +456,28 @@ def downcast_frame(library):
     return pl.DataFrame(DOWNCAST, schema_overrides={"small": pl.Int8})
 
 
+# A memory use of 2 TB, written "2.0 TB". No test can hold 2 TB, so the
+# pandas frame below only reports that size; the polars test makes every
+# polars frame report it, by replacing DataFrame.estimated_size.
+TWO_TERABYTES = 2 * 1024**4
+
+
+class _TwoTerabyteValue:
+    """A value whose size, as Python reports it, is 2 TB."""
+
+    def __sizeof__(self):
+        return TWO_TERABYTES
+
+
+def two_terabytes_pandas():
+    """A pandas frame of one row whose memory use is reported as 2 TB.
+
+    Its one value, in an object column, is added into pandas' deep memory
+    count at the size Python reports for it.
+    """
+    return pd.DataFrame({"blob": [_TwoTerabyteValue()]})
+
+
 # Ten rows of integers with a missing value, made pandas' nullable Int64 in
 # nullable_integers below (polars holds them as Int64 with a null).
 # - "fits": 1 to 9 and a missing value: becomes 32-bit, the missing value kept.
@@ -434,12 +499,13 @@ def nullable_integers(library):
 
 
 # Every public function that returns a table, called as the demo notebooks
-# call it on no_text_df, the demo data without its text column. Downcasting
+# call it on data_df, the demo data without its text column. Downcasting
 # must give the same table. Each call is (function name, arguments, keyword
 # arguments), the data coming first.
 TABLE_CALLS_ON_THE_DEMO_DATA = [
     ("duplicate_keys", (["customer_id"],), {}),
     ("guess_column_kinds", (), {}),
+    ("date_summary", (), {}),
     ("findings", (), {}),
     ("missing_summary", (), {}),
     ("missing_summary", (), {"na_values": [-999, ""]}),
@@ -457,6 +523,8 @@ TABLE_CALLS_ON_THE_DEMO_DATA = [
     ("plot_counts_over_time", ("signup_date",), {}),
     ("plot_counts_over_time", ("signup_date",), {"period": "quarter", "segment": "plan"}),
     ("plot_target_rate_over_time", ("churned", "signup_date"), {}),
+    ("calendar_counts", (), {"columns": ["signup_date", "last_updated"]}),
+    ("days_between", ("signup_date", "last_updated"), {}),
     ("target_summary", ("churned",), {}),
     ("plot_numeric_by_target", ("churned",), {}),
     ("rank_features", ("churned",), {}),

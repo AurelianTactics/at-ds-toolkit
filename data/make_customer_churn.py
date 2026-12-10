@@ -52,6 +52,14 @@ generator for the same reason:
   in the other two cells. Each says little about churn alone and a lot
   together.
 
+The column added for EDA v6 comes last of all, drawn from a fourth seeded
+generator for the same reason:
+
+- ``last_updated``: a date and time, a second date column to compare with
+  ``signup_date``. It is missing for about 60% of customers (never
+  updated), equal to ``signup_date`` for about 10%, and later for the rest,
+  by anything from minutes to a few years, most often weeks or months.
+
 Missing values are written as empty fields.
 """
 
@@ -65,6 +73,7 @@ import numpy as np
 SEED = 2026
 ID_REFERRAL_NOTE_SEED = 2027
 EDA_V5_SEED = 2028
+EDA_V6_SEED = 2029
 N_UNIQUE_ROWS = 4990
 N_DUPLICATE_ROWS = 10
 
@@ -175,6 +184,9 @@ COMPLAINTS = [
     "wants to cancel the subscription",
 ]
 EXIT_SURVEY_SHARES = [0.35, 0.30, 0.20, 0.10, 0.05]  # of the scores 1 to 5
+
+LAST_UPDATED_SHARES = [0.6, 0.1, 0.3]  # missing, equal to signup_date, later
+MEAN_DAYS_TO_UPDATE = 120  # for the later ones
 
 DEVICE_OSES = ["iOS", "Android"]
 # Written with two dots, so neither pandas nor polars reads them as numbers.
@@ -417,6 +429,34 @@ def with_eda_v5_columns(rng: np.random.Generator, rows: list[dict]) -> list[dict
     ]
 
 
+def last_updated_times(rng: np.random.Generator, signup_dates: list[str]) -> list[str | None]:
+    """Make one last-updated date and time per customer, as YYYY-MM-DD HH:MM:SS.
+
+    Each is missing, equal to the customer's signup date, or later than it
+    by a number of seconds drawn from an exponential distribution with a
+    mean of MEAN_DAYS_TO_UPDATE days, at least one second; the three in the
+    shares of LAST_UPDATED_SHARES.
+    """
+    groups = rng.choice(["missing", "same", "later"], len(signup_dates), p=LAST_UPDATED_SHARES)
+    seconds = rng.exponential(MEAN_DAYS_TO_UPDATE * 24 * 3600, len(signup_dates))
+    times = []
+    for signup, group, second in zip(signup_dates, groups, seconds):
+        if group == "missing":
+            times.append(None)
+        elif group == "same":
+            times.append(signup)
+        else:
+            later = datetime.fromisoformat(signup) + timedelta(seconds=max(1, int(second)))
+            times.append(later.isoformat(sep=" "))
+    return times
+
+
+def with_eda_v6_column(rng: np.random.Generator, rows: list[dict]) -> list[dict]:
+    """Return rows with last_updated, the column added for EDA v6, last, drawn from rng."""
+    times = last_updated_times(rng, [row["signup_date"] for row in rows])
+    return [{**row, "last_updated": time} for row, time in zip(rows, times)]
+
+
 def with_duplicates(rng: np.random.Generator, rows: list[dict], n_duplicates: int) -> list[dict]:
     """Return rows with n_duplicates copies of random rows put back in at random places."""
     copies = rng.choice(len(rows), n_duplicates, replace=False)
@@ -445,9 +485,12 @@ def main() -> None:
     id_referral_note_rng = np.random.default_rng(ID_REFERRAL_NOTE_SEED)
     # The columns added for EDA v5 come from a third generator, for the same reason.
     eda_v5_rng = np.random.default_rng(EDA_V5_SEED)
+    # The column added for EDA v6 comes from a fourth generator, for the same reason.
+    eda_v6_rng = np.random.default_rng(EDA_V6_SEED)
     rows = customer_rows(rng, N_UNIQUE_ROWS)
     rows = with_id_referral_and_note(id_referral_note_rng, rows)
     rows = with_eda_v5_columns(eda_v5_rng, rows)
+    rows = with_eda_v6_column(eda_v6_rng, rows)
     rows = with_duplicates(rng, rows, N_DUPLICATE_ROWS)
     write_csv(rows, path)
 

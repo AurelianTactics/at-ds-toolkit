@@ -10,7 +10,19 @@ import pytest
 from at_ds_toolkit.eda import pandas_eda, polars_eda
 
 from data import frame
-from data.correlations import APART, ASSOCIATED, BUCKETED, CURVED, GAPS, RANK_GAPS, RANKED, TIES
+from data.correlations import (
+    APART,
+    ASSOCIATED,
+    BUCKETED,
+    CURVED,
+    GAPS,
+    OTHER_STRONGEST,
+    RANK_GAPS,
+    RANKED,
+    STRONGEST,
+    TIED,
+    TIES,
+)
 from data.overview import PEOPLE, empty
 from data.summaries import NUMBERS, passengers
 
@@ -54,6 +66,9 @@ def test_top_correlations_parity_on_the_demo_data(method, churn_pd, churn_pl):
         pytest.param(ASSOCIATED, id="associated"),
         pytest.param(BUCKETED, id="bucketed"),
         pytest.param(APART, id="apart"),
+        pytest.param(STRONGEST, id="strongest"),
+        pytest.param(TIED, id="tied"),
+        pytest.param(OTHER_STRONGEST, id="other strongest"),
         pytest.param(GAPS, id="gaps"),
         pytest.param(PEOPLE, id="people"),
         pytest.param(NUMBERS, id="numbers"),

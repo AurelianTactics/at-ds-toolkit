@@ -6,6 +6,7 @@ from collections import Counter
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+from IPython.display import display
 from sklearn.metrics import roc_auc_score
 
 # Names of the levels that are not one of a column's own values.
@@ -18,6 +19,20 @@ ALL_SEGMENTS = "(all)"
 ROWS = "(rows)"
 # The labels above, which a column's own values may not have as their text.
 RESERVED_LABELS = [ALL_SEGMENTS, ALL_ROWS, OTHER, MISSING, ROWS]
+# The sentinels the possible sentinel data check looks for when the caller
+# names none. Masking a PII column keeps the text ones as they are.
+DEFAULT_SENTINELS = [-999, 9999, "", "NA", "null", "none", "?", "unknown"]
+
+
+def _is_text_sentinel(column: pd.Series, sentinels: list) -> pd.Series:
+    """Whether each value of column is one of the text sentinels in sentinels: a True or False per row.
+
+    Both sides are matched as text with spaces at the ends stripped, and
+    lowercased, so " NA " matches "NA" and a value of only spaces matches
+    "". A missing value never matches.
+    """
+    texts = [value.strip().lower() for value in sentinels if isinstance(value, str)]
+    return column.notna() & column.astype(str).str.strip().str.lower().isin(texts)
 
 
 def _categorical_columns(df: pd.DataFrame) -> list[str]:
@@ -127,8 +142,8 @@ def _top_counts(column: pd.Series, top_n: int) -> pd.Series:
     return counts.head(top_n)
 
 
-def _similar_levels_of_column(column: pd.Series) -> list[tuple]:
-    """One column's (column, shared_form, level, n) rows of the similar_levels table, in order.
+def _similar_levels_of_column(column: pd.Series) -> list[dict]:
+    """One column's rows of the similar_levels table, in order, each keyed by column, shared_form, level and n.
 
     The rows are named by column.name. See similar_levels for the shared
     form, which levels are kept and their order.
@@ -144,7 +159,8 @@ def _similar_levels_of_column(column: pd.Series) -> list[tuple]:
         ["group_n", "shared_form", "n", "level"], ascending=[False, True, False, True]
     )
     return [
-        (column.name, form, level, n) for form, level, n in zip(levels["shared_form"], levels["level"], levels["n"])
+        {"column": column.name, "shared_form": form, "level": level, "n": n}
+        for form, level, n in zip(levels["shared_form"], levels["level"], levels["n"])
     ]
 
 
@@ -236,9 +252,11 @@ def _numeric_levels(column: pd.Series, n_buckets: int) -> tuple[pd.Series, list[
     With n_buckets or fewer distinct values, each value is a level;
     otherwise the levels are pd.qcut's equal-frequency buckets
     (``duplicates="drop"``), labelled with their interval text, such as
-    ``(22.0, 28.0]``. A bucket may hold no rows when many values tie. Both
-    in value order, then (missing) if any rows have it. -0.0 is shown as
-    0.0, so the two zeros make one level.
+    ``(22.0, 28.0]``. A bucket may hold no rows when many values tie, and
+    buckets with the same label (edges near the largest float, whose
+    labels overflow to inf) make one level. Both in value order, then
+    (missing) if any rows have it. -0.0 is shown as 0.0, so the two zeros
+    make one level.
     """
     column = _zero_without_sign(column)
     values = column.dropna()
@@ -303,6 +321,18 @@ def _display_form(table: pd.DataFrame) -> pd.DataFrame:
             shown = shown.rename_axis("column")
         shown = shown.reset_index()
     return shown.round(3)
+
+
+def _show_whole(table: pd.DataFrame) -> None:
+    """Display table whole: every row and every column, whatever pandas' display limits.
+
+    Every function that displays a table displays it through this helper,
+    most often in display form (``_show_whole(_display_form(table))``).
+    pandas' limits on rows and columns are lifted for this one table only,
+    and are as they were afterwards. Returns nothing.
+    """
+    with pd.option_context("display.max_rows", None, "display.max_columns", None):
+        display(table)
 
 
 def _is_plain_index(index: pd.Index) -> bool:

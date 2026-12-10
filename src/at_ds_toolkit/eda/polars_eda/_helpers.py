@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 import polars as pl
 import polars.selectors as cs
+from IPython.display import display
 from sklearn.metrics import roc_auc_score
 
 # Names of the levels that are not one of a column's own values.
@@ -20,6 +21,23 @@ ALL_SEGMENTS = "(all)"
 ROWS = "(rows)"
 # The labels above, which a column's own values may not have as their text.
 RESERVED_LABELS = [ALL_SEGMENTS, ALL_ROWS, OTHER, MISSING, ROWS]
+# The sentinels the possible sentinel data check looks for when the caller
+# names none. Masking a PII column keeps the text ones as they are.
+DEFAULT_SENTINELS = [-999, 9999, "", "NA", "null", "none", "?", "unknown"]
+
+
+def _is_text_sentinel(column: pl.Series, sentinels: list) -> pl.Series:
+    """Whether each value of column is one of the text sentinels in sentinels: a True or False per row.
+
+    Only a String, Categorical or Enum column can hold one; any other
+    column gives False on every row. Both sides are matched with spaces at
+    the ends stripped, and lowercased, so " NA " matches "NA" and a value
+    of only spaces matches "". A missing value never matches.
+    """
+    if column.dtype not in (pl.String, pl.Categorical, pl.Enum):
+        return pl.Series([False] * column.len(), dtype=pl.Boolean)
+    texts = [value.strip().lower() for value in sentinels if isinstance(value, str)]
+    return column.cast(pl.String).str.strip_chars().str.to_lowercase().is_in(texts).fill_null(False)
 
 
 def _n_missing(column: pl.Series) -> int:
@@ -158,8 +176,8 @@ def _top_counts(column: pl.Series, top_n: int) -> pl.DataFrame:
     return counts.head(top_n)
 
 
-def _similar_levels_of_column(column: pl.Series) -> list[tuple]:
-    """One column's (column, shared_form, level, n) rows of the similar_levels table, in order.
+def _similar_levels_of_column(column: pl.Series) -> list[dict]:
+    """One column's rows of the similar_levels table, in order, each keyed by column, shared_form, level and n.
 
     The rows are named by column.name. See similar_levels for the shared
     form, which levels are kept and their order.
@@ -184,7 +202,10 @@ def _similar_levels_of_column(column: pl.Series) -> list[tuple]:
         .filter(pl.col("n_levels") > 1)
         .sort(["group_n", "shared_form", "n", "level"], descending=[True, False, True, False])
     )
-    return [(column.name, form, level, n) for form, level, n in levels.select("shared_form", "level", "n").iter_rows()]
+    return [
+        {"column": column.name, "shared_form": form, "level": level, "n": n}
+        for form, level, n in levels.select("shared_form", "level", "n").iter_rows()
+    ]
 
 
 def _missing_pairs(df: pl.DataFrame) -> pd.DataFrame:
@@ -280,9 +301,11 @@ def _numeric_levels(column: pl.Series, n_buckets: int) -> tuple[pl.Series, list[
     With n_buckets or fewer distinct values, each value is a level;
     otherwise the levels are pd.qcut's equal-frequency buckets
     (``duplicates="drop"``), labelled with their interval text, such as
-    ``(22.0, 28.0]``. A bucket may hold no rows when many values tie. Both
-    in value order, then (missing) if any rows have it. -0.0 is shown as
-    0.0, so the two zeros make one level. NaN must already be null.
+    ``(22.0, 28.0]``. A bucket may hold no rows when many values tie, and
+    buckets with the same label (edges near the largest float, whose
+    labels overflow to inf) make one level. Both in value order, then
+    (missing) if any rows have it. -0.0 is shown as 0.0, so the two zeros
+    make one level. NaN must already be null.
     """
     column = _zero_without_sign(column)
     values = column.drop_nulls()
@@ -292,13 +315,15 @@ def _numeric_levels(column: pl.Series, n_buckets: int) -> tuple[pl.Series, list[
         row_levels = column.replace_strict(distinct, order, default=None, return_dtype=pl.String)
     else:
         edges = _bucket_edges(values, n_buckets)
-        order = _bucket_labels(edges)
+        labels = _bucket_labels(edges)
         # As in pd.qcut, a value goes in the first bucket whose upper edge is
         # at or above it; the inner edges are enough, since every value lies
         # between the first edge and the last.
         inner_edges = pl.Series(edges[1:-1], dtype=pl.Float64)
         bucket = inner_edges.search_sorted(column.cast(pl.Float64), side="left")
-        row_levels = pl.Series(order, dtype=pl.String).gather(bucket)
+        row_levels = pl.Series(labels, dtype=pl.String).gather(bucket)
+        # As in pd.qcut, buckets whose labels are the same make one level.
+        order = list(dict.fromkeys(labels))
         row_levels = pl.select(pl.when(column.is_not_null()).then(row_levels)).to_series()
     row_levels = row_levels.fill_null(MISSING)
     if column.null_count() > 0:
@@ -432,6 +457,20 @@ def _display_form(table: pd.DataFrame) -> pd.DataFrame:
             shown = shown.rename_axis("column")
         shown = shown.reset_index()
     return shown.round(3)
+
+
+def _show_whole(table: pd.DataFrame) -> None:
+    """Display a pandas table whole: every row and every column, whatever pandas' display limits.
+
+    The polars summaries are pandas tables, so this is the pandas module's
+    helper, unchanged. Every function that displays a table displays it
+    through this helper, most often in display form
+    (``_show_whole(_display_form(table))``). pandas' limits on rows and
+    columns are lifted for this one table only, and are as they were
+    afterwards. Returns nothing.
+    """
+    with pd.option_context("display.max_rows", None, "display.max_columns", None):
+        display(table)
 
 
 def _is_plain_index(index: pd.Index) -> bool:

@@ -20,27 +20,46 @@ parts, each starting at a line that begins with its bold label, then a link
 to the function's catalogue entry; anything after that link is the owner's
 notes and is not checked.
 
+Each catalogue entry's signature, the call of the function in the entry's
+first ``python`` code block, gives the function's arguments as the code
+does: the same names, in the same order, with the same defaults. The EDA
+signatures are compared with both packages; a polars function's
+``max_rows``, which the catalogue explains in prose, is left out.
+
 The guardrails page lists the guardrail commands, the CI workflow runs all of
 them, and the pre-commit hook runs all of them but the test suite. The page
 also lists every command the hook runs, ``clear --check`` among them. The
 workflow and the hook are read as text, never run.
 
 No page names a command the notebook script no longer has, such as
-``run --check``.
+``run --check``. No page, and no module of the package, names a frame or a
+setting the notebooks no longer have, ``no_text_df`` or ``date_column``.
 """
 
+import ast
+import inspect
 import re
 from pathlib import Path
 
 import pytest
 
 from at_ds_toolkit import modelling
-from at_ds_toolkit.eda import pandas_eda
+from at_ds_toolkit.eda import pandas_eda, polars_eda
 
 DOCS_DIR = Path(__file__).parent.parent / "docs"
 
 # Each area's docs directory (under docs) and the package its docs cover.
 AREAS = {"eda": pandas_eda, "modelling": modelling}
+
+# Each area's packages whose signatures its catalogue gives: both EDA packages.
+SIGNATURE_PACKAGES = {"eda": [pandas_eda, polars_eda], "modelling": [modelling]}
+
+# The argument some polars functions alone take; the catalogue explains it in
+# prose, not in the signature.
+POLARS_ONLY_ARGUMENT = "max_rows"
+
+# Stands for "no default" in a signature's (argument, default) pairs.
+NO_DEFAULT = "(no default)"
 
 # Every public function, as (area, function name), area by area.
 PUBLIC_FUNCTIONS = [(area, name) for area, package in AREAS.items() for name in package.__all__]
@@ -83,10 +102,11 @@ PRE_COMMIT_HOOK = DOCS_DIR.parent / ".githooks" / "pre-commit"
 CI_WORKFLOW = DOCS_DIR.parent / ".github" / "workflows" / "ci.yml"
 
 # The pages whose links are checked: the documentation index, the guardrails
-# page and every page of each area.
+# page, the coverage page and every page of each area.
 LINKED_PAGES = [
     DOCS_DIR / "index.md",
     GUARDRAILS_PAGE,
+    DOCS_DIR / "coverage.md",
     *[page for area in AREAS for page in sorted((DOCS_DIR / area).rglob("*.md"))],
 ]
 
@@ -99,6 +119,17 @@ PAGES_THAT_NAME_COMMANDS = [
     *sorted(DOCS_DIR.parent.glob("*.md")),
     *sorted(DOCS_DIR.rglob("*.md")),
     DOCS_DIR.parent / "scripts" / "nb.py",
+]
+
+# Names that are gone from the notebooks, and the pages and modules that might
+# still name them: every Markdown page of the repo root and of the docs, and
+# every module of the package, whose docstrings describe the notebooks.
+# no_text_df became data_df, and the date_column setting date_columns.
+GONE_NAMES = ["no_text_df", "`date_column`"]
+PAGES_THAT_NAME_FRAMES = [
+    *sorted(DOCS_DIR.parent.glob("*.md")),
+    *sorted(DOCS_DIR.rglob("*.md")),
+    *sorted((DOCS_DIR.parent / "src").rglob("*.py")),
 ]
 
 
@@ -157,6 +188,61 @@ def guide_entry_lines(area: str, function_name: str) -> list[str]:
             break
         lines.append(line)
     return lines
+
+
+def catalogue_code(area: str, function_name: str) -> str:
+    """The code of the first ``python`` code block of the function's catalogue entry; empty when there is none."""
+    page = DOCS_DIR / area / "functions" / f"{topic_module(area, function_name)}.md"
+    entry = None  # The name of the entry being read; None outside an entry.
+    code = None  # The lines of the code block being read; None outside a code block.
+    in_signature = False  # Whether the code block being read is the entry's signature.
+    for line in page.read_text(encoding="utf-8").splitlines():
+        if line.startswith("```") and code is None:
+            code = []
+            in_signature = line == "```python" and entry == function_name
+        elif line.startswith("```") and in_signature:
+            return "\n".join(code)
+        elif line.startswith("```"):
+            code = None
+        elif code is not None:
+            code.append(line)
+        elif line.startswith("## "):
+            match = ENTRY_HEADING.match(line)
+            entry = match.group(1) if match else None
+    return ""
+
+
+def catalogue_signature(area: str, function_name: str) -> list[tuple[str, object]] | None:
+    """The (argument, default) pairs of the function's catalogue signature, in order; None when it has none.
+
+    The signature is the call of the function in the entry's first ``python``
+    code block, which may assign the result, as in ``model_df =
+    quick_models_data(...)``, and may run over several lines. An argument
+    written with no default has ``NO_DEFAULT``.
+    """
+    calls = [
+        node
+        for node in ast.walk(ast.parse(catalogue_code(area, function_name)))
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == function_name
+    ]
+    if not calls:
+        return None
+    positional = [(argument.id, NO_DEFAULT) for argument in calls[0].args]
+    with_default = [(keyword.arg, ast.literal_eval(keyword.value)) for keyword in calls[0].keywords]
+    return positional + with_default
+
+
+def code_signature(package, function_name: str) -> list[tuple[str, object]]:
+    """The (argument, default) pairs of the package's function, in order, without the polars-only ``max_rows``.
+
+    An argument with no default has ``NO_DEFAULT``.
+    """
+    parameters = inspect.signature(getattr(package, function_name)).parameters.values()
+    return [
+        (parameter.name, NO_DEFAULT if parameter.default is inspect.Parameter.empty else parameter.default)
+        for parameter in parameters
+        if not (package is polars_eda and parameter.name == POLARS_ONLY_ARGUMENT)
+    ]
 
 
 def part_labels(entry_lines: list[str]) -> list[str]:
@@ -276,6 +362,18 @@ def test_index_links_each_function_to_its_entry_on_its_topic_page(area, page_set
 
 
 @pytest.mark.parametrize(("area", "function_name"), PUBLIC_FUNCTIONS, ids=PUBLIC_FUNCTION_IDS)
+def test_catalogue_signature_matches_the_code(area, function_name):
+    in_catalogue = catalogue_signature(area, function_name)
+
+    assert in_catalogue is not None, f"{function_name}: the catalogue entry has no signature"
+    for package in SIGNATURE_PACKAGES[area]:
+        in_code = code_signature(package, function_name)
+        assert in_catalogue == in_code, (
+            f"{function_name}: the catalogue's signature {in_catalogue} differs from {package.__name__}'s {in_code}"
+        )
+
+
+@pytest.mark.parametrize(("area", "function_name"), PUBLIC_FUNCTIONS, ids=PUBLIC_FUNCTION_IDS)
 def test_guide_entry_has_the_four_parts_in_order(area, function_name):
     labels = part_labels(guide_entry_lines(area, function_name))
 
@@ -318,6 +416,17 @@ def test_no_page_names_a_notebook_script_command_that_is_gone(page):
     gone = [command for command in GONE_COMMANDS if command in page.read_text(encoding="utf-8")]
 
     assert gone == [], f"{page.name}: names commands the notebook script no longer has"
+
+
+@pytest.mark.parametrize(
+    "page",
+    PAGES_THAT_NAME_FRAMES,
+    ids=[page.relative_to(DOCS_DIR.parent).as_posix() for page in PAGES_THAT_NAME_FRAMES],
+)
+def test_no_page_or_docstring_names_a_notebook_name_that_is_gone(page):
+    gone = [name for name in GONE_NAMES if name in page.read_text(encoding="utf-8")]
+
+    assert gone == [], f"{page.name}: names {gone}, gone from the notebooks"
 
 
 def test_guardrails_page_lists_the_commands_the_pre_commit_hook_runs():

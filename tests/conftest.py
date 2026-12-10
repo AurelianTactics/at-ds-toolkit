@@ -67,16 +67,16 @@ def shown_figures(monkeypatch):
 
 @pytest.fixture
 def every_column_printed():
-    """Print displayed tables whole and unwrapped, whatever the console's width.
+    """Print displayed tables unwrapped, whatever the console's width.
 
-    Outside IPython, display prints a table as pandas writes it, which hides
-    middle columns behind "..." when the table is wide, and wraps it to fit
-    the console when pandas thinks there is one (a pytest-xdist worker looks
-    like one to pandas, and falls back to 80 characters). With this fixture
-    the printed table matches the table's to_string(), serially, in a worker
+    Outside IPython, display prints a table as pandas writes it. The toolkit
+    shows every row and column, but pandas wraps a wide table to fit the
+    console when it thinks there is one (a pytest-xdist worker looks like
+    one to pandas, and falls back to 80 characters). With this fixture the
+    printed table matches the table's to_string(), serially, in a worker
     and with the output piped.
     """
-    with pd.option_context("display.max_columns", None, "display.expand_frame_repr", False):
+    with pd.option_context("display.expand_frame_repr", False):
         yield
 
 
@@ -89,7 +89,7 @@ def churn_pd():
 
     ``converters`` keeps plan's "" sentinels as text; pandas would make them missing.
     """
-    return pd.read_csv(CHURN_CSV, converters={"plan": str}, parse_dates=["dob", "signup_date"])
+    return pd.read_csv(CHURN_CSV, converters={"plan": str}, parse_dates=["dob", "signup_date", "last_updated"])
 
 
 @pytest.fixture
@@ -105,7 +105,7 @@ CHURN_TEXT_COLUMNS = ["support_note"]
 
 @pytest.fixture
 def churn_no_text_pd(churn_pd):
-    """The demo data as the demo notebooks make no_text_df: PII masked, the text column dropped."""
+    """The demo data as the demo notebooks make data_df, before downcasting: PII masked, the text column dropped."""
     return pandas_eda.screen_pii(churn_pd, CHURN_PII_COLUMNS).drop(columns=CHURN_TEXT_COLUMNS)
 
 
@@ -113,18 +113,18 @@ def churn_no_text_pd(churn_pd):
 def churn_model_pd(churn_pd, churn_no_text_pd):
     """The demo data as the demo notebooks make model_df for the quick models.
 
-    That is no_text_df (PII masked, the text column dropped), downcast, then
+    That is data_df (PII masked, the text column dropped), downcast, then
     passed to quick_models_data with the kinds guessed on the screened data
-    and the keys and date column that settings_from_guess fills from them,
+    and the keys and date columns that settings_from_guess fills from them,
     keeping the masked PII columns, as the demo notebooks do.
     """
     kinds = pandas_eda.guess_column_kinds(pandas_eda.screen_pii(churn_pd, CHURN_PII_COLUMNS))
-    _, keys, date_column = pandas_eda.settings_from_guess(kinds)
-    no_text_df = pandas_eda.downcast(churn_no_text_pd)
-    return pandas_eda.quick_models_data(no_text_df, kinds, keys, date_column, CHURN_PII_COLUMNS)
+    _, keys, date_columns = pandas_eda.settings_from_guess(kinds)
+    data_df = pandas_eda.downcast(churn_no_text_pd)
+    return pandas_eda.quick_models_data(data_df, kinds, keys, date_columns, CHURN_PII_COLUMNS)
 
 
 @pytest.fixture
 def churn_no_text_pl(churn_pl):
-    """The demo data as the demo notebooks make no_text_df: PII masked, the text column dropped."""
+    """The demo data as the demo notebooks make data_df, before downcasting: PII masked, the text column dropped."""
     return polars_eda.screen_pii(churn_pl, CHURN_PII_COLUMNS).drop(CHURN_TEXT_COLUMNS)

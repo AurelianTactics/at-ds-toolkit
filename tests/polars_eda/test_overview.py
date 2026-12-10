@@ -23,6 +23,8 @@ from data.overview import (
     SETTINGS_CASES,
     SPACED,
     TABLE_CALLS_ON_THE_DEMO_DATA,
+    TWO_TERABYTES,
+    WIDE,
     downcast_frame,
     empty,
     kinds_frame,
@@ -73,6 +75,14 @@ def test_overview_counts_all_missing_column_as_zero_non_missing(capsys):
     out = capsys.readouterr().out
     _, non_missing = column_line(out, "notes")
     assert non_missing == 0
+
+
+def test_overview_lists_every_column_with_its_non_missing_count(capsys):
+    # 101 columns, more than the 100 the pandas version's info() lists by default.
+    polars_eda.overview(pl.DataFrame(WIDE))
+
+    out = capsys.readouterr().out
+    assert [column_line(out, column) for column in WIDE] == [("Int64", 2)] * 101
 
 
 def test_overview_returns_nothing():
@@ -303,7 +313,7 @@ def test_quick_models_data_leaves_df_unchanged():
     before = df.clone()
 
     polars_eda.quick_models_data(
-        df, kinds_table(MODELS_DATA_KINDS), [["customer"]], "joined", ["email"], drop_pii=True, max_rows=4
+        df, kinds_table(MODELS_DATA_KINDS), [["customer"]], ["joined"], ["email"], drop_pii=True, max_rows=4
     )
 
     assert df.equals(before)
@@ -311,7 +321,7 @@ def test_quick_models_data_leaves_df_unchanged():
 
 def test_quick_models_data_with_max_rows_under_the_rows_returns_a_pandas_sample_and_says_so(capsys):
     result = polars_eda.quick_models_data(
-        models_data("polars"), kinds_table(MODELS_DATA_KINDS), [["customer"]], "joined", ["email"], max_rows=4
+        models_data("polars"), kinds_table(MODELS_DATA_KINDS), [["customer"]], ["joined"], ["email"], max_rows=4
     )
 
     assert isinstance(result, pd.DataFrame)
@@ -325,7 +335,7 @@ def test_quick_models_data_with_max_rows_under_the_rows_returns_a_pandas_sample_
 
 
 def test_quick_models_data_takes_the_same_sample_on_every_run():
-    arguments = (models_data("polars"), kinds_table(MODELS_DATA_KINDS), [["customer"]], "joined", ["email"])
+    arguments = (models_data("polars"), kinds_table(MODELS_DATA_KINDS), [["customer"]], ["joined"], ["email"])
 
     first = polars_eda.quick_models_data(*arguments, max_rows=3)
     second = polars_eda.quick_models_data(*arguments, max_rows=3)
@@ -341,7 +351,7 @@ def test_quick_models_data_on_no_rows_and_on_one_row_keeps_every_row(n_rows, max
         models_data("polars").head(n_rows),
         kinds_table(MODELS_DATA_KINDS),
         [["customer"]],
-        "joined",
+        ["joined"],
         ["email"],
         max_rows=max_rows,
     )
@@ -446,6 +456,15 @@ def test_downcast_prints_one_line_with_the_columns_changed_and_the_memory(capsys
         r" Memory: \d+\.\d (bytes|KB) before, \d+\.\d (bytes|KB) after\.\n",
         out,
     )
+
+
+def test_downcast_writes_a_memory_use_of_a_terabyte_or_more_in_tb(monkeypatch, capsys):
+    # No test can hold 2 TB, so every polars frame reports that size.
+    monkeypatch.setattr(pl.DataFrame, "estimated_size", lambda self, unit="b": TWO_TERABYTES)
+
+    polars_eda.downcast(downcast_frame("polars"))
+
+    assert capsys.readouterr().out.endswith(" Memory: 2.0 TB before, 2.0 TB after.\n")
 
 
 def test_downcast_on_empty_dataframe_changes_only_the_integer_column(capsys):
