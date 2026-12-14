@@ -38,7 +38,7 @@ Use the vocabulary in [`GLOSSARY.md`](../../GLOSSARY.md). Keep each function sho
 
 Everything that belongs to one model being built is a project: a folder with the pull's SQL file, one Python file of treatment and feature functions, `functions.py`, a settings file each for the pull and the features stage, and a directory of experiment settings files. A setting names a function by its name in `functions.py`. A real project lives in a folder of its own, outside this repo.
 
-The demo project, `projects/customer_churn/`, runs on the customer-churn demo data, `data/customer_churn.csv` (see [the EDA index](../eda/index.md#demo-data)). Its pull treats the demo data with four treatment functions, its features stage adds two features, and its one experiment settings file, `experiments/base.yaml`, fits LightGBM on eleven features with the `categories` treatment step. A test reads the demo csv in place of the pull's SQL result, runs the pull's treatment, the features stage and the experiment, and checks the record's files. To run it in a notebook, from the repo root:
+The demo project, `projects/customer_churn/`, runs on the customer-churn demo data, `data/customer_churn.csv` (see [the EDA index](../eda/index.md#demo-data)). Its pull treats the demo data with four treatment functions, among them two that drop the rows of the 16 duplicate keys of `customer_id`, which would [stop an experiment](experiment.md#checks-before-fitting). Its features stage adds two features, and its one experiment settings file, `experiments/base.yaml`, fits LightGBM on eleven features with the `categories` treatment step. A test reads the demo csv in place of the pull's SQL result, runs the pull's treatment, the features stage and the experiment, and checks the record's files. To run it in a notebook, from the repo root:
 
 ```python
 import pandas as pd
@@ -59,6 +59,7 @@ src/at_ds_toolkit/pipeline/             training pipeline package, pandas only
     __init__.py                         imports the public functions, lists them in __all__
     settings.py                         reads a settings file into a dict; checks the settings of each stage
     row_sets.py                         assigns each row to the training, validation or test rows by a hash
+    checks.py                           the checks before fitting, of the table and of the row sets
     treatment.py                        the treatment steps: a learn and an apply function for each
     algorithms.py                       fits and predicts with the algorithm named, picked by name
     lightgbm_model.py                   the LightGBM algorithm: fit and predict
