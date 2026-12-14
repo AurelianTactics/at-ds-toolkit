@@ -1,0 +1,54 @@
+"""The record: the folder an experiment writes everything about itself into."""
+
+import json
+import pickle
+from pathlib import Path
+
+import pandas as pd
+import yaml
+
+# The files of a record folder.
+SETTINGS_FILE = "settings.yaml"
+METRICS_FILE = "metrics.csv"
+MODEL_FILE = "model.pkl"
+TREATMENT_FILE = "treatment.json"
+LOG_FILE = "log.txt"
+
+
+def start_record(folder: str | Path, settings: dict) -> Path:
+    """Make the record folder, write the resolved settings into it as ``settings.yaml``, and return its path.
+
+    The folder may exist already, but only empty: a folder that already
+    holds files raises a ValueError, so one record never mixes with another.
+    """
+    folder = Path(folder)
+    if folder.is_dir() and any(folder.iterdir()):
+        raise ValueError(f"Record folder {folder} already holds files.")
+    folder.mkdir(parents=True, exist_ok=True)
+    text = yaml.safe_dump(settings, sort_keys=False, allow_unicode=True)
+    (folder / SETTINGS_FILE).write_text(text, encoding="utf-8")
+    return folder
+
+
+def log_line(folder: Path, line: str) -> None:
+    """Print one line of the experiment's log and add it to the record's ``log.txt``."""
+    print(line)
+    with open(folder / LOG_FILE, "a", encoding="utf-8") as file:
+        file.write(line + "\n")
+
+
+def write_treatment(folder: Path, learned_steps: list[dict]) -> None:
+    """Write the learned values of the treatment steps, in order, as the record's readable ``treatment.json``."""
+    text = json.dumps(learned_steps, indent=2, ensure_ascii=False)
+    (folder / TREATMENT_FILE).write_text(text + "\n", encoding="utf-8")
+
+
+def write_model(folder: Path, model) -> None:
+    """Write the fitted model as the record's one model file, ``model.pkl``, with Python's pickle."""
+    with open(folder / MODEL_FILE, "wb") as file:
+        pickle.dump(model, file)
+
+
+def write_metrics(folder: Path, metrics: pd.DataFrame) -> None:
+    """Write the long metrics table as the record's ``metrics.csv``, without the index."""
+    metrics.to_csv(folder / METRICS_FILE, index=False)
