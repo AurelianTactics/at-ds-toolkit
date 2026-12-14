@@ -1,0 +1,6 @@
+# An ablation of base.yaml: the same experiment without income. Every setting not given here is the base's.
+# Base files and overrides are described on docs/pipeline/settings.md.
+
+base: base.yaml
+hypothesis: Income adds nothing once tenure, plan and the other features are known.
+drop_features: [income]

@@ -3,11 +3,11 @@
 An experiment is one fit and evaluation of a model, described by one experiment settings file and made to try one hypothesis. The experiment stage reads its settings and a table, and writes the experiment's record to a folder.
 
 ```python
-settings = pipeline.read_settings("projects/customer_churn/experiments/base.yaml")
+settings = pipeline.resolve_experiment_settings("projects/customer_churn/experiments/base.yaml")
 metrics = pipeline.run_experiment(settings, data_df, "records/base")
 ```
 
-`run_experiment(settings, df, record_folder, tuner=random_search)` takes the resolved settings (a plain dict), the table as a pandas DataFrame and the folder to write the record into, and returns the metrics table. `tuner` is the function that tunes an experiment with a `tune` section (see [Tuning](#tuning)). It imports no Snowflake: it is the seam the tests run, with no connection. Every setting it reads is on [the settings page](settings.md).
+`resolve_experiment_settings(path)` reads an experiment settings file and, when it names a base file, lays its settings over the base's, so an ablation holds only its hypothesis and what differs (see [Base files and overrides](settings.md#base-files-and-overrides)). `run_experiment(settings, df, record_folder, git_commit=None, tuner=random_search)` takes the resolved settings (a plain dict), the table as a pandas DataFrame and the folder to write the record into, and returns the metrics table. `git_commit` is the commit of the code the experiment runs, written into the record's [run facts](#the-run-facts); it is passed in because a job has no git repository to read it from. `tuner` is the function that tunes an experiment with a `tune` section (see [Tuning](#tuning)). It imports no Snowflake: it is the seam the tests run, with no connection. Every setting it reads is on [the settings page](settings.md).
 
 ## What it does, in order
 
@@ -88,7 +88,7 @@ An experiment with no `tune` section just fits, with the `hyperparameters` as gi
 - **The plain random search** draws each trial apart from the others, from `numpy.random.default_rng(seed)`: a range of two integers gives an integer, low and high included, and any other range a number drawn evenly between the two. The same settings and seed give the same trials. It has no Bayesian search: `search: bayes` stops it with one line, as only Snowflake's tuner has one.
 - **The WoE model and the IV model have nothing to tune:** a `tune` section with either stops the experiment with one line before any file is written.
 
-The record holds the table of trials as `trials.csv`, and the log the number of trials, the best score and the best hyperparameters. The demo project's `tuned.yaml` is its base experiment with 20 trials of `num_leaves` and `learning_rate`.
+The record holds the table of trials as `trials.csv`, and the log the number of trials, the best score and the best hyperparameters. The demo project's `tuned.yaml` is an ablation of its base file that adds a `tune` section: 20 trials of `num_leaves` and `learning_rate`.
 
 ## Metrics
 
@@ -110,12 +110,31 @@ The record is one folder holding everything the experiment writes about itself:
 
 | File | What it holds |
 | --- | --- |
-| `settings.yaml` | the resolved settings |
+| `settings.yaml` | the resolved settings, the `hypothesis` among them, with no `base` left in them, so the record stays exact after the base file is edited |
 | `metrics.csv` | the metrics table |
 | `model.pkl` | the fitted model, as one file written with Python's pickle |
 | `treatment.json` | the learned values of every treatment step, in order: a list of `{"step": name, "learned": values}` |
 | `trials.csv` | with a `tune` section only: the table of trials, a row per trial with its number (`trial`), the value of each tuned hyperparameter, and its `score` on the validation rows |
 | `log.txt` | the log: each row set's row count and target rate, the treatment steps, the tuning (the number of trials, the best score and the best hyperparameters), the fit (with the monotonic directions enforced, the number of trees early stopping kept, and any setting not used), and the main metric on the validation rows |
+| `run_facts.yaml` | the run facts: what is needed to repeat the experiment and to know what it ran on (see [The run facts](#the-run-facts)) |
+
+### The run facts
+
+`run_facts.yaml` is written when the experiment ends, and holds, in this order:
+
+| Fact | What it holds |
+| --- | --- |
+| `seed` | the experiment's seed, the `seed` setting |
+| `split_seed` | the split seed, the `split.seed` setting |
+| `git_commit` | the git commit passed to `run_experiment`, or `(none passed)` when none was |
+| `python` | the version of Python, such as `3.12.6` |
+| `packages` | the installed version of each runtime package `pyproject.toml` pins, by its name there; a test holds the list to the pins |
+| `table` | the name of the table read, the `table` setting |
+| `table_rows` | the row count of the table read: every row of the DataFrame handed in |
+| `features` | the features the model was fitted on: the columns the treatment steps handed to the algorithm, in order |
+| `row_sets` | for the training, validation and test rows, in that order, their row count (`rows`) and target rate (`target_rate`) |
+| `started`, `ended` | the start and end times of the experiment, in UTC to the second, such as `2026-12-14T21:55:52+00:00` |
+| `run_time_seconds` | the seconds from the start time to the end time, to a tenth of a second |
 
 To score new rows, apply the learned values with the treatment step's apply function and predict with the model:
 

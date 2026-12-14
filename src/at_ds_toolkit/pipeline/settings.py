@@ -1,4 +1,4 @@
-"""Settings files: read a yaml file into a plain dict, and check an experiment's settings against the known settings."""
+"""Settings files: read a yaml file into a plain dict, resolve an experiment's base file, and check its settings."""
 
 from pathlib import Path
 
@@ -20,6 +20,7 @@ EXPERIMENT_SETTINGS = {
     "main_metric": True,
     "early_stopping_rounds": False,
     "monotonic": False,
+    "hypothesis": False,
     "tune": False,
 }
 
@@ -49,6 +50,10 @@ SEARCHES = ["random", "bayes"]
 # The algorithms with no hyperparameters, so nothing to tune: an experiment of one of them takes no tune section.
 NOTHING_TO_TUNE = ["woe", "iv"]
 
+# The settings of an experiment settings file that change its base file's features. Resolving the base uses them up,
+# so they are never among the resolved settings.
+FEATURE_CHANGES = ["drop_features", "add_features"]
+
 # LightGBM's names for its seed, which the hyperparameters may not give: the seed setting gives it.
 SEED_HYPERPARAMETERS = ["random_state", "seed", "random_seed"]
 
@@ -64,6 +69,89 @@ def read_settings(path: str | Path) -> dict:
     if not isinstance(settings, dict):
         raise TypeError(f"Settings file {path} must hold a mapping of settings.")
     return settings
+
+
+def resolve_experiment_settings(path: str | Path) -> dict:
+    """Read the experiment settings file at ``path``, resolve its base file, and return the resolved settings, unchecked.
+
+    A file with no ``base`` is a whole experiment, returned as it reads. A
+    file that names a ``base``, by a path relative to itself, has its
+    settings laid over the base file's:
+
+    - a mapping in both is merged key by key, at any depth;
+    - a list, or any other value, replaces the base's;
+    - ``drop_features`` removes features from the base's ``features``, then
+      ``add_features`` adds features at its end, in the order given;
+    - the base's ``hypothesis`` is never taken: it belongs to the base.
+
+    The resolved settings hold no ``base``, ``drop_features`` or
+    ``add_features``; check them with ``check_experiment_settings``. A
+    base file that names a base of its own, dropping a feature the base
+    does not list, adding one it already lists, giving ``features`` with
+    either, or either in a file with no base raises a ValueError that
+    names it; a ``base`` that is not text, or a change to the features
+    that is not a list of column names, a TypeError.
+    """
+    settings = read_settings(path)
+    changes = [name for name in FEATURE_CHANGES if name in settings]
+    for name in changes:
+        _check_column_names(settings[name], name)
+        if "base" not in settings:
+            raise ValueError(f"Setting {name!r} changes the base file's features, so it needs a base.")
+        if "features" in settings:
+            raise ValueError(f"Setting {name!r} changes the base file's features, so 'features' must not be given too.")
+    if "base" not in settings:
+        return settings
+    base = _read_base(Path(path), settings.pop("base"))
+    base.pop("hypothesis", None)
+    resolved = _merged(base, settings)
+    if changes:
+        drop, add = resolved.pop("drop_features", []), resolved.pop("add_features", [])
+        resolved["features"] = _changed_features(base.get("features", []), drop, add)
+    return resolved
+
+
+def _read_base(path: Path, base) -> dict:
+    """The settings of the base file named ``base`` by the settings file at ``path``, which names it relative to itself.
+
+    A base that is not text raises a TypeError, and a base file that names a
+    base of its own a ValueError.
+    """
+    if not isinstance(base, str):
+        raise TypeError(f"Setting 'base' must be the path of a settings file, not {base!r}.")
+    base_path = path.parent / base
+    settings = read_settings(base_path)
+    if "base" in settings:
+        raise ValueError(
+            f"Base file {base_path} names a base of its own, {settings['base']!r}: a base file must be a whole experiment."
+        )
+    return settings
+
+
+def _merged(base: dict, overrides: dict) -> dict:
+    """The base's settings with the overrides laid over them: a mapping in both is merged key by key, at any depth."""
+    result = dict(base)
+    for name, value in overrides.items():
+        if isinstance(value, dict) and isinstance(base.get(name), dict):
+            result[name] = _merged(base[name], value)
+        else:
+            result[name] = value
+    return result
+
+
+def _changed_features(features: list[str], drop: list[str], add: list[str]) -> list[str]:
+    """The base's features without those in ``drop``, then with those in ``add`` at the end, in the order given.
+
+    Dropping a feature the base does not list, or adding one it already
+    lists, raises a ValueError that names the feature.
+    """
+    for name in drop:
+        if name not in features:
+            raise ValueError(f"Feature {name!r} in 'drop_features' is not in the base file's features.")
+    for name in add:
+        if name in features:
+            raise ValueError(f"Feature {name!r} in 'add_features' is already in the base file's features.")
+    return [name for name in features if name not in drop] + add
 
 
 def check_experiment_settings(settings: dict) -> None:
@@ -94,6 +182,8 @@ def check_experiment_settings(settings: dict) -> None:
         _check_early_stopping_rounds(settings["early_stopping_rounds"])
     if "monotonic" in settings:
         _check_monotonic(settings["monotonic"], settings["features"])
+    if "hypothesis" in settings:
+        _check_text(settings["hypothesis"], "hypothesis")
     if "tune" in settings:
         _check_tune(settings["tune"], settings["algorithm"])
 
@@ -126,10 +216,21 @@ def _check_one_of(value, allowed: list[str], name: str) -> None:
 
 def _check_features(features) -> None:
     """Raise a TypeError unless features is a list of column names, and a ValueError when it is empty."""
-    if not isinstance(features, list) or not all(isinstance(name, str) for name in features):
-        raise TypeError(f"Setting 'features' must be a list of column names, not {features!r}.")
+    _check_column_names(features, "features")
     if not features:
         raise ValueError("Setting 'features' must list one or more column names, not none.")
+
+
+def _check_text(value, name: str) -> None:
+    """Raise a TypeError naming the setting unless its value is text."""
+    if not isinstance(value, str):
+        raise TypeError(f"Setting {name!r} must be text, not {value!r}.")
+
+
+def _check_column_names(value, name: str) -> None:
+    """Raise a TypeError naming the setting unless its value is a list of column names."""
+    if not isinstance(value, list) or not all(isinstance(column, str) for column in value):
+        raise TypeError(f"Setting {name!r} must be a list of column names, not {value!r}.")
 
 
 def _check_treatment(steps) -> None:

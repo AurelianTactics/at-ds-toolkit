@@ -9,7 +9,7 @@ package's rules for targets and levels, so every area agrees.
 from .evaluation import metrics_table
 from .experiment import run_experiment
 from .row_sets import assign_row_sets
-from .settings import check_experiment_settings, read_settings
+from .settings import check_experiment_settings, read_settings, resolve_experiment_settings
 from .treatment import apply_categories, learn_categories
 from .tuning import random_search
 
@@ -21,5 +21,6 @@ __all__ = [
     "metrics_table",
     "random_search",
     "read_settings",
+    "resolve_experiment_settings",
     "run_experiment",
 ]

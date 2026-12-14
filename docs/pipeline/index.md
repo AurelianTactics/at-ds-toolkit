@@ -26,7 +26,7 @@ The pipeline has four stages, each run by itself from its own settings file. So 
 - **pandas only** ([ADR 0001](../adr/0001-mirrored-pandas-and-polars-packages.md)): there is no polars version.
 - **No module imports Snowflake but the Snowflake module** ([ADR 0005](../adr/0005-every-snowflake-call-sits-in-one-module.md)). The stage functions take resolved settings and DataFrames and write a record to a local folder, so they run and are tested with no connection. A test fails if any other module of the package imports Snowflake.
 - **The same rules as the pandas EDA package.** The pipeline reuses the pandas EDA package's private helpers (`src/at_ds_toolkit/eda/pandas_eda/_helpers.py`) for the target rules, the column kinds and the levels, as the modelling package does, so a target and a level mean the same in every area. It calls the helpers, not the public EDA functions, which display their tables.
-- **Plain functions.** A settings file is read into a plain dict and checked by one plain function; each treatment step is one learn function and one apply function; each algorithm is a small module with a fit function and a predict function, picked by name with a plain `if`/`elif`.
+- **Plain functions.** A settings file is read into a plain dict, its base file resolved by one plain function and the result checked by another; each treatment step is one learn function and one apply function; each algorithm is a small module with a fit function and a predict function, picked by name with a plain `if`/`elif`.
 - **Anything learned from data is learned from the training rows only** ([ADR 0006](../adr/0006-fitted-treatment-is-plain-functions-inside-an-experiment.md)).
 - **Pins move together only when Snowflake upgrades its runtime** ([ADR 0002](../adr/0002-pin-to-snowflake-container-runtime.md)). PyYAML, which reads the settings files, and snowflake-ml-python, which the proving job uses, are each pinned to the version runtime 3.1 ships.
 
@@ -36,7 +36,7 @@ Use the vocabulary in [`GLOSSARY.md`](../../GLOSSARY.md). Keep each function sho
 
 Everything that belongs to one model being built is a project: a folder with its settings files (and, once the pull and features stages are built, its SQL and its Python functions). A real project lives in a folder of its own, outside this repo.
 
-The demo project, `projects/customer_churn/`, runs on the customer-churn demo data, `data/customer_churn.csv` (see [the EDA index](../eda/index.md#demo-data)). Its base experiment, `experiments/base.yaml`, is LightGBM gradient boosting on nine features, with the `categories` treatment step. Three more experiments change it: `experiments/early_stopping.yaml` stops adding trees by the validation rows, `experiments/random_forest.yaml` fits a LightGBM random forest, and `experiments/tuned.yaml` tunes `num_leaves` and `learning_rate` with 20 trials. Tests read them, run them on the demo csv and check the record's files. The demo data's key, `customer_id`, has 16 duplicate keys, which [stop an experiment](experiment.md#checks-before-fitting), so their rows are left out first. To run it in a notebook:
+The demo project, `projects/customer_churn/`, runs on the customer-churn demo data, `data/customer_churn.csv` (see [the EDA index](../eda/index.md#demo-data)). Its experiment settings files are in `experiments/`. The base file, `base.yaml`, is LightGBM gradient boosting on nine features, with the `categories` treatment step. Two ablations of it hold only their hypothesis and what differs from the base (see [Base files and overrides](settings.md#base-files-and-overrides)): `drop_income.yaml` drops a feature, and `fewer_leaves.yaml` changes one hyperparameter. A third ablation, `tuned.yaml`, tunes `num_leaves` and `learning_rate` with 20 trials. Two more experiments, whole settings files, change it: `early_stopping.yaml` stops adding trees by the validation rows, and `random_forest.yaml` fits a LightGBM random forest. Tests read them, run them on the demo csv and check the records' files. The demo data's key, `customer_id`, has 16 duplicate keys, which [stop an experiment](experiment.md#checks-before-fitting), so their rows are left out first. To run one in a notebook:
 
 ```python
 import pandas as pd
@@ -44,8 +44,8 @@ from at_ds_toolkit import pipeline
 
 data_df = pd.read_csv("data/customer_churn.csv", converters={"plan": str}, parse_dates=["dob", "signup_date", "last_updated"])
 data_df = data_df.drop_duplicates("customer_id", keep=False)
-settings = pipeline.read_settings("projects/customer_churn/experiments/base.yaml")
-metrics = pipeline.run_experiment(settings, data_df, "records/base")
+settings = pipeline.resolve_experiment_settings("projects/customer_churn/experiments/drop_income.yaml")
+metrics = pipeline.run_experiment(settings, data_df, "records/drop_income")
 ```
 
 ## Layout
@@ -53,7 +53,7 @@ metrics = pipeline.run_experiment(settings, data_df, "records/base")
 ```
 src/at_ds_toolkit/pipeline/             training pipeline package, pandas only
     __init__.py                         imports the public functions, lists them in __all__
-    settings.py                         reads a settings file into a dict; checks an experiment's settings
+    settings.py                         reads a settings file into a dict; resolves an experiment's base; checks its settings
     row_sets.py                         assigns each row to the training, validation or test rows by a hash
     checks.py                           the checks before fitting, of the table and of the row sets
     treatment.py                        the treatment steps: a learn and an apply function for each
@@ -65,12 +65,15 @@ src/at_ds_toolkit/pipeline/             training pipeline package, pandas only
     experiment.py                       the experiment stage function, run_experiment
 
 projects/customer_churn/                the demo project, on the customer-churn demo data
-    experiments/base.yaml               its base experiment settings file
-    experiments/early_stopping.yaml     the base experiment with early stopping
-    experiments/random_forest.yaml      the base experiment as a random forest
-    experiments/tuned.yaml              the base experiment, tuned
+    experiments/base.yaml               its base file, a whole experiment
+    experiments/drop_income.yaml        an ablation of the base: without income
+    experiments/fewer_leaves.yaml       an ablation of the base: smaller trees
+    experiments/tuned.yaml              an ablation of the base: tuned
+    experiments/early_stopping.yaml     the base experiment with early stopping, a whole settings file
+    experiments/random_forest.yaml      the base experiment as a random forest, a whole settings file
 
 tests/pipeline/test_<module>.py         tests, one file per module
+tests/pipeline/test_resolve_settings.py resolving a base file: each merge rule gives the resolved settings expected
 tests/pipeline/test_demo_project.py     runs the demo project's experiments on the demo csv
 tests/pipeline/test_lightgbm_model.py   early stopping, monotonic directions and random forest, through the experiment stage
 tests/pipeline/test_experiment_tuning.py  tuning, through the experiment stage
