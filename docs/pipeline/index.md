@@ -67,7 +67,8 @@ src/at_ds_toolkit/pipeline/             training pipeline package, pandas only
     woe_model.py                        the WoE model: fit and predict
     iv_model.py                         the IV model: fit and predict
     tuning.py                           the plain random search, the tuner outside Snowflake
-    evaluation.py                       the long metrics table
+    evaluation.py                       the long metrics table, and the lift, calibration and importance tables
+    plots.py                            the six plots of the record, drawn with no display
     record.py                           writes the files of the record folder
     project.py                          looks up a project's functions by name in its functions.py, and applies them
     pull.py                             the pull stage function, run_pull
@@ -94,6 +95,8 @@ tests/pipeline/test_resolve_settings.py resolving a base file: each merge rule g
 tests/pipeline/test_demo_project.py     runs the demo project's pull, features and experiments on the demo csv, the experiments one at a time and as one batch
 tests/pipeline/test_lightgbm_model.py   early stopping, monotonic directions and random forest, through the experiment stage
 tests/pipeline/test_experiment_tuning.py  tuning, through the experiment stage
+tests/pipeline/test_evaluation_tables.py  the lift, calibration and importance tables
+tests/pipeline/test_experiment_evaluation.py  the evaluation tables and plots in the record, through the experiment stage
 tests/pipeline/test_public_functions.py __all__ lists every public function; only the Snowflake module imports Snowflake
 tests/data/pipeline_<module>.py         hand-built test data with hand-worked expectations
 tests/test_docs.py                      the settings page has an entry for every setting each check accepts

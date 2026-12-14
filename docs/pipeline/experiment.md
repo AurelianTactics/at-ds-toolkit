@@ -18,6 +18,7 @@ metrics = pipeline.run_experiment(settings, data_df, "records/base")
 5. **Tunes the hyperparameters**, when the settings have a `tune` section: runs the trials on the training and validation rows (see [Tuning](#tuning)).
 6. **Fits the algorithm** on the training rows (see [Algorithms](#algorithms)), with the best trial's hyperparameters when it was tuned.
 7. **Scores every row** and works out the metrics table for each row set and each level of each segment (see [Metrics](#metrics)).
+8. **Writes the evaluation tables and plots**: the lift and calibration tables by decile for each row set, the importance table on the test rows, and six plots (see [Evaluation tables and plots](#evaluation-tables-and-plots)).
 
 Each step adds a line to the log, which is printed as it is written.
 
@@ -157,6 +158,33 @@ Each column the `segments` setting names repeats every metric for each of its le
 
 A level with fewer rows than `min_segment_rows` (30 unless the settings say), or rows that do not hold both classes, gets every metric missing and raises nothing; its row counts are still shown. All the rows of a row set have no minimum, but rows of a single class get missing metrics there too. The same data and the same settings give the same metrics.
 
+## Evaluation tables and plots
+
+Beside the metrics table, every experiment writes the same tables and plots, for every algorithm, with no setting to pick among them.
+
+**Deciles.** The lift and calibration tables put each row set's rows in deciles of the prediction: decile 1 holds its highest tenth of predictions and decile 10 its lowest. The row at place p from the highest, of n rows, is in decile `(p - 1) * 10 // n + 1`, so the deciles differ in size by at most one row. Rows with the same prediction are placed in their order in the table, so they can fall in two deciles; a model with few distinct predictions, such as the WoE model on few features, has deciles that split its ties. A row set of fewer than 10 rows leaves some deciles with none, and a decile with no rows has no row in the tables.
+
+| Table | Function | What it shows |
+| --- | --- | --- |
+| `lift_by_decile.csv` | `lift_table(row_sets, target, predictions)` | For each row set and decile: its rows (`n`), its positive-class rows (`n_positive`), its target rate, and its `lift`, the target rate over the row set's baseline. A lift of 2 in decile 1 means the highest tenth of predictions holds twice the row set's share of the positive class; a model that ranks well has lifts that fall from decile 1 to decile 10. |
+| `calibration_by_decile.csv` | `calibration_table(row_sets, target, predictions)` | For each row set and decile: its rows (`n`), its `mean_prediction` beside its `target_rate`. Where the two are near, the model's chances are the target rates seen; a target rate above the mean prediction means the chances are too low there. |
+| `importance.csv` | `importance_table(score_rows, features, target, seed)` | For each feature, how far the AUC on the test rows falls when its values are shuffled (`auc_drop`), and the spread of that fall (`auc_drop_std`), the largest fall first. |
+
+**Importance** is as the glossary defines it: the fall in a model's score, the AUC on the test rows, when one feature's values are shuffled. Each feature in turn is shuffled among the test rows 5 times, the other features left as they were, and each fall is the AUC of the test rows as they are less the AUC with the feature shuffled; `auc_drop` is the mean of the 5 falls and `auc_drop_std` their standard deviation. The shuffles are drawn from `numpy.random.default_rng(seed)` with the experiment's seed, so the same data, settings and seed give the same importance table; a test holds this. A feature is shuffled as the table holds it, before the treatment steps, and the shuffled rows are treated and scored as every row is, so a feature counts once however many columns its treatment makes, and importance means the same for every algorithm, the WoE model and the IV model included. A fall near 0 is a feature the model makes no use of on the test rows, and a fall below 0 means shuffling happened to help. Correlated features share their importance: shuffling one leaves the other to carry what they both tell, so each can look less important than the pair is.
+
+The six plots, as `.png`:
+
+| Plot | What it shows |
+| --- | --- |
+| `roc.png` | The ROC curve of each row set, the true positive rate against the false positive rate as the cut-off falls, with each row set's AUC in the legend and a dashed line for a model no better than chance. |
+| `precision_recall.png` | The precision-recall curve of each row set, with each row set's baseline, the precision of a model no better than chance, as a dotted line of the curve's colour and in the legend. |
+| `calibration_by_decile.png` | Each row set's deciles from the calibration table, the target rate against the mean prediction, with a dashed line where the two are equal: perfect calibration. |
+| `class_predictions.png` | A panel per row set, each with a histogram of the predictions of each class: the share of the class's rows in each of 20 equal ranges from 0 to 1. The less the two overlap, the better the model separates the classes. |
+| `lift_by_decile.png` | Each row set's lift by decile from the lift table, with a dashed line at a lift of 1. |
+| `importance.png` | A bar per feature of its mean fall in AUC on the test rows, the largest at the top, each with a line one standard deviation either side. |
+
+The ROC and precision-recall plots leave out a row set that does not hold both classes, and the predictions plot a class with no rows in a row set; the checks before fitting make sure an experiment's row sets hold both. The plots are drawn on matplotlib figures made directly, never through pyplot, so no figure is opened or displayed, and a notebook, a test and a job with no screen write them the same way; a test holds that running an experiment leaves no figure open.
+
 ## The record
 
 The record is one folder holding everything the experiment writes about itself:
@@ -165,6 +193,8 @@ The record is one folder holding everything the experiment writes about itself:
 | --- | --- |
 | `settings.yaml` | the resolved settings, the `hypothesis` among them, with no `base` left in them, so the record stays exact after the base file is edited |
 | `metrics.csv` | the metrics table; a level whose text pandas reads as missing, such as an empty text, reads back as it was written with `pd.read_csv(path, keep_default_na=False, na_values={"value": [""]})` |
+| `lift_by_decile.csv`, `calibration_by_decile.csv`, `importance.csv` | the lift and calibration tables by decile of each row set, and the importance table on the test rows (see [Evaluation tables and plots](#evaluation-tables-and-plots)) |
+| `roc.png`, `precision_recall.png`, `calibration_by_decile.png`, `class_predictions.png`, `lift_by_decile.png`, `importance.png` | the six plots (see [Evaluation tables and plots](#evaluation-tables-and-plots)) |
 | `model.pkl` | the fitted LightGBM model, as one file written with Python's pickle |
 | `model.json` | in place of `model.pkl`, the WoE model or the IV model as its readable tables: `baseline`, its `log_odds`, and for each feature its `weight` (1 in the WoE model, its share of the total IV in the IV model), its `iv` and its `woe` table |
 | `treatment.json` | the learned values of every treatment step, in order: a list of `{"step": name, "learned": values}` |
