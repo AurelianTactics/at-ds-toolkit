@@ -1,4 +1,4 @@
-"""The demo project's experiments run on the customer-churn demo data and write their records."""
+"""The demo project runs on the customer-churn demo data: its pull's treatment, its features stage and its experiments."""
 
 import pickle
 import platform
@@ -14,6 +14,8 @@ from at_ds_toolkit import pipeline
 
 REPO = Path(__file__).parent.parent.parent
 DEMO_PROJECT = REPO / "projects" / "customer_churn"
+PULL_SETTINGS = DEMO_PROJECT / "pull.yaml"
+FEATURES_SETTINGS = DEMO_PROJECT / "features.yaml"
 BASE_SETTINGS = DEMO_PROJECT / "experiments" / "base.yaml"
 DEMO_CSV = REPO / "data" / "customer_churn.csv"
 
@@ -21,18 +23,30 @@ DEMO_CSV = REPO / "data" / "customer_churn.csv"
 GIT_COMMIT = "0123456789abcdef0123456789abcdef01234567"
 
 
+# The columns the demo project's feature functions add.
+DEMO_FEATURES = ["channel_and_offer", "days_to_last_update"]
+
+
 @pytest.fixture(scope="module")
-def demo_run(tmp_path_factory) -> tuple[Path, datetime, datetime]:
-    """The demo project's base experiment, run once on the demo csv with GIT_COMMIT.
+def demo_table() -> pd.DataFrame:
+    """The table the demo project's experiments read: the demo csv after the pull's treatment and the features stage.
+
+    The demo csv stands in for the rows the pull's SQL returns.
+    """
+    df = pd.read_csv(DEMO_CSV, converters={"plan": str}, parse_dates=["dob", "signup_date", "last_updated"])
+    pulled = pipeline.run_pull(pipeline.read_settings(PULL_SETTINGS), df, DEMO_PROJECT)
+    return pipeline.run_features(pipeline.read_settings(FEATURES_SETTINGS), pulled, DEMO_PROJECT)
+
+
+@pytest.fixture(scope="module")
+def demo_run(tmp_path_factory, demo_table) -> tuple[Path, datetime, datetime]:
+    """The demo project's base experiment, run once on demo_table with GIT_COMMIT.
 
     Returns its record folder, and the times just before and just after it ran.
     """
-    df = pd.read_csv(DEMO_CSV, converters={"plan": str}, parse_dates=["dob", "signup_date", "last_updated"])
-    # The demo data's key has 16 duplicate keys, which stop an experiment before fitting, so their rows are left out.
-    df = df.drop_duplicates("customer_id", keep=False)
     record = tmp_path_factory.mktemp("demo") / "base"
     before = datetime.now(UTC)
-    pipeline.run_experiment(pipeline.read_settings(BASE_SETTINGS), df, record, git_commit=GIT_COMMIT)
+    pipeline.run_experiment(pipeline.read_settings(BASE_SETTINGS), demo_table, record, git_commit=GIT_COMMIT)
     return record, before, datetime.now(UTC)
 
 
@@ -47,23 +61,62 @@ def run_facts(record: Path) -> dict:
     return yaml.safe_load((record / "run_facts.yaml").read_text(encoding="utf-8"))
 
 
-def test_the_demo_experiment_settings_file_passes_the_check():
+def test_the_demo_settings_files_pass_their_checks():
+    pipeline.check_pull_settings(pipeline.read_settings(PULL_SETTINGS))
+    pipeline.check_features_settings(pipeline.read_settings(FEATURES_SETTINGS))
     pipeline.check_experiment_settings(pipeline.read_settings(BASE_SETTINGS))
 
 
-def test_the_demo_experiment_runs_on_the_demo_csv_and_writes_its_record(tmp_path, churn_pd):
+def test_the_demo_project_has_its_sql_file():
+    sql = DEMO_PROJECT / pipeline.read_settings(PULL_SETTINGS)["sql"]
+
+    assert "select" in sql.read_text(encoding="utf-8").lower()
+
+
+def test_each_demo_stage_reads_the_table_the_stage_before_it_writes():
+    pull = pipeline.read_settings(PULL_SETTINGS)
+    features = pipeline.read_settings(FEATURES_SETTINGS)
+    experiment = pipeline.read_settings(BASE_SETTINGS)
+
+    assert features["read_table"] == pull["write_table"]
+    assert experiment["table"] == features["write_table"]
+
+
+def test_the_demo_pull_drops_the_duplicate_rows_and_reused_ids_and_treats_the_sentinels(churn_pd):
+    pulled = pipeline.run_pull(pipeline.read_settings(PULL_SETTINGS), churn_pd, DEMO_PROJECT)
+
+    # 5,000 rows, less 10 duplicate rows and the 12 rows of the 6 ids reused on different customers.
+    assert len(pulled) == 4_978
+    assert pulled["customer_id"].is_unique
+    assert not pulled["income"].eq(-999).any()
+    assert not pulled["plan"].eq("").any()
+    assert sorted(pulled["referral_source"].dropna().unique()) == [
+        "friend",
+        "online ad",
+        "partner store",
+        "podcast",
+        "web search",
+    ]
+
+
+def test_each_demo_feature_of_a_row_depends_on_that_row_only_so_nothing_is_fitted(churn_pd):
+    settings = pipeline.read_settings(FEATURES_SETTINGS)
+
+    on_all_rows = pipeline.run_features(settings, churn_pd, DEMO_PROJECT)
+    on_some_rows = pipeline.run_features(settings, churn_pd.iloc[::7], DEMO_PROJECT)
+
+    pd.testing.assert_frame_equal(on_some_rows[DEMO_FEATURES], on_all_rows[DEMO_FEATURES].iloc[::7])
+
+
+def test_the_demo_project_runs_from_the_demo_csv_through_its_pull_features_and_experiment(demo_table, demo_record):
     settings = pipeline.read_settings(BASE_SETTINGS)
-    # The demo data's key has 16 duplicate keys, which stop an experiment before fitting, so their rows are left out.
-    df = churn_pd.drop_duplicates("customer_id", keep=False)
+    metrics = pd.read_csv(demo_record / "metrics.csv")
 
-    metrics = pipeline.run_experiment(settings, df, tmp_path / "base")
-
-    record = tmp_path / "base"
+    assert set(DEMO_FEATURES) <= set(settings["features"])
     files = ["log.txt", "metrics.csv", "model.pkl", "run_facts.yaml", "settings.yaml", "treatment.json"]
-    assert sorted(path.name for path in record.iterdir()) == files
-    assert pipeline.read_settings(record / "settings.yaml") == settings
-    pd.testing.assert_frame_equal(pd.read_csv(record / "metrics.csv"), metrics)
-    assert metrics["n"].iloc[::2].sum() == len(df)
+    assert sorted(path.name for path in demo_record.iterdir()) == files
+    assert pipeline.read_settings(demo_record / "settings.yaml") == settings
+    assert metrics["n"].iloc[::2].sum() == len(demo_table) == 4_978
     assert metrics["value"].notna().all()
     # The demo data's churn follows its features, so the model ranks the test rows well above chance.
     test_auc = metrics.loc[(metrics["row_set"] == "test") & (metrics["metric"] == "auc"), "value"].item()
@@ -112,12 +165,10 @@ def test_the_fewer_leaves_ablation_changes_num_leaves_and_keeps_the_other_hyperp
     assert settings == {**base, "hyperparameters": hyperparameters, "hypothesis": hypothesis}
 
 
-def test_a_demo_ablation_writes_its_resolved_settings_and_hypothesis_into_its_record(tmp_path, churn_pd):
+def test_a_demo_ablation_writes_its_resolved_settings_and_hypothesis_into_its_record(tmp_path, demo_table):
     settings = pipeline.resolve_experiment_settings(EXPERIMENTS / "drop_income.yaml")
-    # The demo data's duplicate keys stop an experiment before fitting, so their rows are left out.
-    df = churn_pd.drop_duplicates("customer_id", keep=False)
 
-    pipeline.run_experiment(settings, df, tmp_path / "drop_income")
+    pipeline.run_experiment(settings, demo_table, tmp_path / "drop_income")
 
     recorded = pipeline.read_settings(tmp_path / "drop_income" / "settings.yaml")
     assert recorded == settings
@@ -157,16 +208,16 @@ def test_the_demo_run_facts_hold_the_version_of_every_pinned_runtime_package(dem
 def test_the_demo_run_facts_hold_the_name_of_the_table_read_and_its_row_count(demo_record):
     facts = run_facts(demo_record)
 
-    assert facts["table"] == "CUSTOMER_CHURN"
-    # The demo csv's 5,000 rows, less the 32 rows of its 16 duplicate keys.
-    assert facts["table_rows"] == 4_968
+    assert facts["table"] == "CUSTOMER_CHURN_FEATURES_V1"
+    # The demo csv's 5,000 rows, less the pull's 10 duplicate rows and the 12 rows of 6 ids reused on different customers.
+    assert facts["table_rows"] == 4_978
 
 
 def test_the_demo_run_facts_hold_the_features_the_model_was_fitted_on(demo_record):
     with open(demo_record / "model.pkl", "rb") as file:
         model = pickle.load(file)
     features = ["plan", "autopay", "tenure_months", "income", "referral_source"]
-    features += ["device_os", "app_version", "channel", "offer"]
+    features += ["device_os", "app_version", "channel", "offer", *DEMO_FEATURES]
 
     assert run_facts(demo_record)["features"] == features
     assert model.feature_name_ == features
@@ -179,7 +230,7 @@ def test_the_demo_run_facts_hold_the_row_count_and_the_target_rate_of_each_row_s
     row_sets = run_facts(demo_record)["row_sets"]
 
     assert list(row_sets) == ["training", "validation", "test"]
-    assert sum(facts["rows"] for facts in row_sets.values()) == 4_968
+    assert sum(facts["rows"] for facts in row_sets.values()) == 4_978
     for row_set, facts in row_sets.items():
         assert facts["rows"] == counts.loc[row_set, "n"]
         assert facts["target_rate"] == pytest.approx(counts.loc[row_set, "n_positive"] / counts.loc[row_set, "n"])
@@ -226,12 +277,10 @@ def test_the_random_forest_ablation_changes_the_boosting_type_and_the_sampling_a
     assert settings == {**base, "hyperparameters": {**base["hyperparameters"], **forest}, "hypothesis": hypothesis}
 
 
-def test_the_demo_early_stopping_experiment_keeps_fewer_trees_than_its_most(tmp_path, churn_pd):
+def test_the_demo_early_stopping_experiment_keeps_fewer_trees_than_its_most(tmp_path, demo_table):
     settings = pipeline.resolve_experiment_settings(EXPERIMENTS / "early_stopping.yaml")
 
-    df = churn_pd.drop_duplicates("customer_id", keep=False)
-
-    metrics = pipeline.run_experiment(settings, df, tmp_path / "early_stopping")
+    metrics = pipeline.run_experiment(settings, demo_table, tmp_path / "early_stopping")
 
     with open(tmp_path / "early_stopping" / "model.pkl", "rb") as file:
         kept = pickle.load(file).booster_.num_trees()
@@ -241,12 +290,10 @@ def test_the_demo_early_stopping_experiment_keeps_fewer_trees_than_its_most(tmp_
     assert auc_on_the_test_rows(metrics) > 0.7
 
 
-def test_the_demo_random_forest_experiment_fits_every_tree_of_a_random_forest(tmp_path, churn_pd):
+def test_the_demo_random_forest_experiment_fits_every_tree_of_a_random_forest(tmp_path, demo_table):
     settings = pipeline.resolve_experiment_settings(EXPERIMENTS / "random_forest.yaml")
 
-    df = churn_pd.drop_duplicates("customer_id", keep=False)
-
-    metrics = pipeline.run_experiment(settings, df, tmp_path / "random_forest")
+    metrics = pipeline.run_experiment(settings, demo_table, tmp_path / "random_forest")
 
     with open(tmp_path / "random_forest" / "model.pkl", "rb") as file:
         model = pickle.load(file)
@@ -269,11 +316,10 @@ def test_the_demo_woe_and_iv_experiment_settings_files_pass_the_check(name):
 
 
 @pytest.mark.parametrize("name", ["woe", "iv"])
-def test_the_demo_woe_and_iv_experiments_run_on_the_demo_csv_and_save_their_model_as_tables(tmp_path, churn_pd, name):
+def test_the_demo_woe_and_iv_experiments_run_on_the_demo_csv_and_save_their_model_as_tables(tmp_path, demo_table, name):
     settings = pipeline.read_settings(DEMO_PROJECT / "experiments" / f"{name}.yaml")
-    df = churn_pd.drop_duplicates("customer_id", keep=False)
 
-    metrics = pipeline.run_experiment(settings, df, tmp_path / name)
+    metrics = pipeline.run_experiment(settings, demo_table, tmp_path / name)
 
     files = ["log.txt", "metrics.csv", "model.json", "run_facts.yaml", "settings.yaml", "treatment.json"]
     assert sorted(path.name for path in (tmp_path / name).iterdir()) == files
@@ -301,12 +347,10 @@ def test_the_tuned_ablation_is_the_base_with_a_tune_section():
     assert settings == {**base, "hypothesis": hypothesis, "tune": tune}
 
 
-def test_the_demo_tuned_experiment_runs_its_trials_and_fits_its_model_with_the_best(tmp_path, churn_pd):
+def test_the_demo_tuned_experiment_runs_its_trials_and_fits_its_model_with_the_best(tmp_path, demo_table):
     settings = pipeline.resolve_experiment_settings(EXPERIMENTS / "tuned.yaml")
 
-    df = churn_pd.drop_duplicates("customer_id", keep=False)
-
-    metrics = pipeline.run_experiment(settings, df, tmp_path / "tuned")
+    metrics = pipeline.run_experiment(settings, demo_table, tmp_path / "tuned")
 
     trials = pd.read_csv(tmp_path / "tuned" / "trials.csv")
     assert trials.columns.tolist() == ["trial", "num_leaves", "learning_rate", "score"]
@@ -319,11 +363,8 @@ def test_the_demo_tuned_experiment_runs_its_trials_and_fits_its_model_with_the_b
 # --- the demo project's experiments as one batch -----------------------------
 
 
-def test_the_demo_project_s_experiments_run_as_one_batch_the_base_file_among_them(tmp_path, churn_pd):
-    # The demo data's duplicate keys stop an experiment before fitting, so their rows are left out.
-    df = churn_pd.drop_duplicates("customer_id", keep=False)
-
-    table = pipeline.run_batch(EXPERIMENTS, df, tmp_path / "records")
+def test_the_demo_project_s_experiments_run_as_one_batch_the_base_file_among_them(tmp_path, demo_table):
+    table = pipeline.run_batch(EXPERIMENTS, demo_table, tmp_path / "records")
 
     names = ["base", "drop_income", "early_stopping", "fewer_leaves", "iv", "random_forest", "tuned", "woe"]
     assert table["settings_file"].tolist() == [f"{name}.yaml" for name in names]

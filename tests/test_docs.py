@@ -36,7 +36,8 @@ an experiment's settings accepts, or that resolving a base file uses up
 (``base``, ``drop_features``, ``add_features``), and none for another: under
 its experiment settings heading, an entry starts at a third-level heading
 that is the setting's name in backticks, a split setting with its section,
-such as ``### `split.seed```.
+such as ``### `split.seed```. The same holds for the pull settings and
+the features settings, each under its own heading.
 
 No page names a command the notebook script no longer has, such as
 ``run --check``. No page, and no module of the package, names a frame or a
@@ -124,6 +125,12 @@ LINKED_PAGES = [
 # one entry per setting, each starting at a heading such as ### `split.seed`.
 PIPELINE_SETTINGS_PAGE = DOCS_DIR / "pipeline" / "settings.md"
 EXPERIMENT_SETTINGS_HEADING = "## Experiment settings"
+
+# The pull and features settings, each under its own heading of the settings page, with the settings its check accepts.
+STAGE_SETTINGS = {
+    "## Pull settings": pipeline_settings.PULL_SETTINGS,
+    "## Features settings": pipeline_settings.FEATURES_SETTINGS,
+}
 SETTING_HEADING = re.compile(r"^### `([\w.]+)`$")
 
 
@@ -500,4 +507,13 @@ def test_pipeline_settings_page_has_one_entry_per_setting_and_none_for_a_setting
     assert sorted(entries) == sorted(set(entries)), "the settings page has a setting twice"
     assert [name for name in entries if name not in accepted_experiment_settings()] == [], (
         "the settings page has entries for settings the check refuses"
+    )
+
+
+@pytest.mark.parametrize("heading", STAGE_SETTINGS)
+def test_pipeline_settings_page_has_one_entry_for_each_setting_the_check_of_a_stage_accepts(heading):
+    entries = settings_page_entries(heading)
+
+    assert sorted(entries) == sorted(STAGE_SETTINGS[heading]), (
+        f"the entries under {heading} differ from the settings its check accepts"
     )

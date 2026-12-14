@@ -210,4 +210,58 @@ drop_features: [income]
 - **A list replaces the base's list whole.** `treatment: []` leaves no treatment step, and `features: [plan, tenure_months]` fits on those two features only, so the result is never a mix the owner did not write. Any other value, such as `seed: 8`, replaces the base's value.
 - **`drop_features` and `add_features` change the base's features** without repeating the whole list: the dropped features are removed, then the added ones put at the end.
 
-The resolved settings, with no `base`, `drop_features` or `add_features` left in them, are what the check sees and what the record holds, so the record stays exact after the base file is edited. The demo project's `experiments/` folder holds its base file and two ablations of it.
+The resolved settings, with no `base`, `drop_features` or `add_features` left in them, are what the check sees and what the record holds, so the record stays exact after the base file is edited. The demo project's `experiments/` folder holds its base file and five ablations of it.
+
+## Pull settings
+
+`check_pull_settings(settings)` checks a pull's settings; [the pull stage](pull.md) runs it first. Every setting below must be given. A setting of the wrong type raises a TypeError; an unknown or a missing setting a ValueError. The demo project's `projects/customer_churn/pull.yaml` gives them all.
+
+```yaml
+sql: pull.sql
+treatment_functions: [drop_duplicate_rows, drop_reused_customer_ids, mark_sentinels_missing]
+write_table: CUSTOMER_CHURN
+overwrite: false
+```
+
+### `sql`
+
+The name of the pull's SQL file, in the project folder.
+
+### `treatment_functions`
+
+The treatment functions, by name, in the order they are applied: a list, which may be empty. Each is a function of the project's `functions.py` that takes a DataFrame and returns a DataFrame. A name that is not a function of that file stops the pull with one line that names it.
+
+### `write_table`
+
+The name of the table the pull writes its treated rows to.
+
+### `overwrite`
+
+`true` or `false`. With `false`, the pull stops when `write_table` already exists, so data other experiments ran on is never silently replaced ([ADR 0005](../adr/0005-every-snowflake-call-sits-in-one-module.md)); with `true`, it replaces the table. The rule holds where the table is written, which comes with the Snowflake module.
+
+## Features settings
+
+`check_features_settings(settings)` checks the features stage's settings; [the features stage](features.md) runs it first. Every setting below must be given, and the faults raise as the pull's do. The demo project's `projects/customer_churn/features.yaml` gives them all.
+
+```yaml
+read_table: CUSTOMER_CHURN
+feature_functions: [add_channel_and_offer, add_days_to_last_update]
+write_table: CUSTOMER_CHURN_FEATURES_V1
+overwrite: false
+```
+
+### `read_table`
+
+The name of the table the features stage reads, such as the table a pull wrote.
+
+### `feature_functions`
+
+The feature functions, by name, in the order they are applied: a list, which may be empty. Each is a function of the project's `functions.py` that takes a DataFrame and returns a DataFrame, and fits nothing. A name that is not a function of that file stops the stage with one line that names it.
+
+### `write_table`
+
+The name of the table the features stage writes, which an experiment's `table` then names. A new set of features gets a new name, such as `CUSTOMER_CHURN_FEATURES_V2`, so the experiments that ran on the old one can still be repeated.
+
+### `overwrite`
+
+`true` or `false`, as for the pull: with `false`, the stage stops when `write_table` already exists.

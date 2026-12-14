@@ -1,0 +1,46 @@
+# The pull stage
+
+The pull stage takes a project's data from where it lives into one table, with its basic treatment done: it runs the project's SQL, applies the treatment functions its settings file lists, in order, and writes the result as a table under the name the settings give. It is the first stage of a project and of a refresh.
+
+```python
+settings = pipeline.read_settings("projects/customer_churn/pull.yaml")
+pulled_df = pipeline.run_pull(settings, data_df, "projects/customer_churn")
+```
+
+`run_pull(settings, df, project_folder)` takes the pull's settings (a plain dict), the rows the pull's SQL returned as a pandas DataFrame, and the project folder, and returns the treated rows. It imports no Snowflake. Running the SQL and writing the table belong to the Snowflake module and the job that runs the stage, which are not built yet; until they are, hand `run_pull` the rows yourself, as the tests hand it the demo csv. Every setting it reads is on [the settings page](settings.md#pull-settings).
+
+## What it does, in order
+
+1. **Checks the settings** with `check_pull_settings`. An unknown setting or a missing setting stops the pull with one line that names it, before any function is applied: a ValueError, or a TypeError for a value of the wrong type, such as `overwrite: "no"`.
+2. **Looks up each treatment function by name** in the project's one Python file, `functions.py` in the project folder. Every name is looked up before the first function is applied, so a name that is not a function of the file stops the pull with one line that names it, and nothing is applied.
+3. **Applies the functions in the order the settings list them**, each to what the one before it returned, and prints a line for each with the rows and columns it was given and returned. A function that returns something other than a DataFrame stops the pull with one line that names it.
+
+When the pull writes its table, it stops if a table of that name already exists, unless the settings say `overwrite: true`, so data that other experiments ran on is never silently replaced ([ADR 0005](../adr/0005-every-snowflake-call-sits-in-one-module.md)).
+
+## Treatment functions
+
+A treatment function is a plain function of the project's `functions.py` that takes a DataFrame and returns a DataFrame. It is treatment that needs nothing learned: dropping duplicate rows, making a sentinel missing, writing one level one way. Treatment that learns its values from data, such as filling a missing value with a median, is a treatment step of the experiment instead, learned from the training rows only ([ADR 0006](../adr/0006-fitted-treatment-is-plain-functions-inside-an-experiment.md)).
+
+Because each is a plain function, it can be read, tested and called in a notebook on a sample:
+
+```python
+import importlib.util
+
+spec = importlib.util.spec_from_file_location("functions", "projects/customer_churn/functions.py")
+functions = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(functions)
+functions.tidy_referral_source(data_df.head(20))
+```
+
+Return a new DataFrame (`df.assign(...)`, `df[...]`, `df.drop_duplicates()`) rather than changing the one given, so the rows handed to the stage are left as they were.
+
+## The demo project
+
+The demo project's pull, `projects/customer_churn/pull.yaml`, names `pull.sql` and four treatment functions:
+
+- `drop_duplicate_rows`: drops the demo data's 10 repeated rows.
+- `drop_reused_customer_ids`: drops the 12 rows of the 6 ids reused on different customers, so the key names one customer.
+- `mark_sentinels_missing`: makes an `income` of -999 and a `plan` of `""` missing.
+- `tidy_referral_source`: writes each referral source one way, so its 21 spellings become 5 levels.
+
+On the demo csv it leaves 4,978 of the 5,000 rows, and writes `CUSTOMER_CHURN`, the table [the features stage](features.md) reads.

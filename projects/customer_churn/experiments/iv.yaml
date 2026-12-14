@@ -2,7 +2,7 @@
 # IV, so the features that separate the classes better count for more. It treats the features as independent, so
 # its chances are too extreme where features are correlated. Every setting is described on docs/pipeline/settings.md.
 
-table: CUSTOMER_CHURN
+table: CUSTOMER_CHURN_FEATURES_V1   # written by the features stage (features.yaml)
 target: churned
 key: customer_id
 # The features of base.yaml.
@@ -16,6 +16,8 @@ features:
   - app_version
   - channel
   - offer
+  - channel_and_offer
+  - days_to_last_update
 
 seed: 7
 split:
