@@ -205,17 +205,19 @@ def _column_levels(df: pd.DataFrame, name: str, top_n: int, n_buckets: int) -> t
     """Each row's level of column name, and the column's levels in the order to show them.
 
     These are the level rules that every table of levels follows (such as
-    target_rate_table). A numeric column's levels come from
-    _numeric_levels, with at most n_buckets buckets; any other column's from
-    _categorical_levels, with its top_n most frequent values. A numeric
-    level is text; a categorical top level is the value itself, which the
-    tables write as text. Returns a Series with df's index that holds each
-    row's level as its place in the list of levels (0 for the first), and
-    the list of levels. Places, not the levels themselves, tell the rows
-    apart, since two levels can be equal in Python (1 and True) or share
-    their text (1 and "1"). The levels are learned from df's rows by
-    _learn_levels and each row is given its level by _assign_levels, which
-    can also give other rows their level of the same learned levels.
+    target_rate_table). A numeric column's levels follow the rules of
+    _numeric_levels, with at most n_buckets buckets; any other column's the
+    rules of _categorical_levels, with its top_n most frequent values. A
+    numeric level is text; a categorical top level is the value itself,
+    which the tables write as text. Returns a Series with df's index that
+    holds each row's level as its place in the list of levels (0 for the
+    first), and the list of levels. Places, not the levels themselves, tell
+    the rows apart, since two levels can be equal in Python (1 and True) or
+    share their text (1 and "1").
+
+    The levels are learned from df's rows by _learn_levels, and each row is
+    given its level by _assign_levels. To learn the levels from some rows
+    and give other rows their level, call the two apart.
     """
     return _assign_levels(df[name], _learn_levels(df, name, top_n, n_buckets))
 
@@ -282,7 +284,9 @@ def _assign_categorical_levels(column: pd.Series, levels: dict) -> tuple[pd.Seri
     The levels are the learned top levels, then (other) for every other
     value and (missing), each only if any of these rows have it, so a value
     the top levels were not learned from is (other). A row matches a top
-    level of the same type only, as _categorical_levels says.
+    level of the same type only, as _categorical_levels says. A value whose
+    text is one of RESERVED_LABELS is not checked here, since no top level
+    can be one: it is (other).
     """
     top = levels["top"]
     place_of = {(type(value), value): place for place, value in enumerate(top)}
