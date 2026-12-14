@@ -23,3 +23,22 @@ TWO_PLANS_TRAINING = {"plan": ["basic", "pro", "basic"]}
 TWO_PLANS_OTHER = {"plan": ["team", None]}
 TWO_PLANS_OTHER_PLACES = [2, 3]
 TWO_PLANS_OTHER_ORDER = ["basic", "pro", "(other)", "(missing)"]
+
+# --- a numeric column cut into buckets ---------------------------------------
+
+# Ten training rows of tenure, 1 to 10, with no missing value, and
+# n_buckets=2: 10 distinct values are more than 2, so the levels are
+# pd.qcut's 2 equal-frequency buckets. Their edges are the quantiles 0, 0.5
+# and 1 of 1..10: 1.0, 5.5 and 10.0. The first bucket includes its lowest
+# edge, so its label shows that edge less 0.001 (pandas' precision of 3).
+TENURE_TRAINING = {"tenure": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]}
+TENURE_LEVELS = {"kind": "buckets", "edges": [1.0, 5.5, 10.0]}
+
+# Five other rows: -3 is below the first edge, so it gets the first bucket
+# (place 0); 5.5 is the first bucket's top edge (place 0); 6 is in the
+# second bucket (place 1); 42 is above the last edge, so it gets the last
+# bucket (place 1); NaN is (missing) (place 2), which the training rows did
+# not have.
+TENURE_OTHER = {"tenure": [-3.0, 5.5, 6.0, 42.0, NAN]}
+TENURE_OTHER_PLACES = [0, 0, 1, 1, 2]
+TENURE_OTHER_ORDER = ["(0.999, 5.5]", "(5.5, 10.0]", "(missing)"]

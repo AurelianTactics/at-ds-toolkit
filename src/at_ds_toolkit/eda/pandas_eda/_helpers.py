@@ -213,11 +213,11 @@ def _column_levels(df: pd.DataFrame, name: str, top_n: int, n_buckets: int) -> t
     row's level as its place in the list of levels (0 for the first), and
     the list of levels. Places, not the levels themselves, tell the rows
     apart, since two levels can be equal in Python (1 and True) or share
-    their text (1 and "1").
+    their text (1 and "1"). The levels are learned from df's rows by
+    _learn_levels and each row is given its level by _assign_levels, which
+    can also give other rows their level of the same learned levels.
     """
-    if name in _numeric_columns(df):
-        return _numeric_levels(df[name], n_buckets)
-    return _categorical_levels(df[name], top_n)
+    return _assign_levels(df[name], _learn_levels(df, name, top_n, n_buckets))
 
 
 def _categorical_levels(column: pd.Series, top_n: int) -> tuple[pd.Series, list]:
@@ -240,10 +240,14 @@ def _learn_levels(df: pd.DataFrame, name: str, top_n: int, n_buckets: int) -> di
     """Learn column name's levels from df's rows, by the level rules, and return them as a plain dict.
 
     The dict is made of plain Python values only, so it can be written as
-    JSON, and _assign_levels gives any rows their level from it. A
-    categorical column's are ``{"kind": "categorical", "top": [...]}``, as
+    JSON, and _assign_levels gives any rows their level from it. A numeric
+    column's are its distinct values, when it has n_buckets or fewer, or
+    the edges of at most n_buckets buckets, as _learn_numeric_levels learns
+    them; any other column's are its top_n most frequent values, as
     _learn_categorical_levels learns them.
     """
+    if name in _numeric_columns(df):
+        return _learn_numeric_levels(df[name], n_buckets)
     return _learn_categorical_levels(df[name], top_n)
 
 
@@ -255,7 +259,9 @@ def _assign_levels(column: pd.Series, levels: dict) -> tuple[pd.Series, list]:
     place in the list of levels (0 for the first), and that list, as
     _column_levels returns them.
     """
-    return _assign_categorical_levels(column, levels)
+    if levels["kind"] == "categorical":
+        return _assign_categorical_levels(column, levels)
+    return _assign_numeric_levels(column, levels)
 
 
 def _learn_categorical_levels(column: pd.Series, top_n: int) -> dict:
@@ -302,14 +308,52 @@ def _numeric_levels(column: pd.Series, n_buckets: int) -> tuple[pd.Series, list[
     (missing) if any rows have it. -0.0 is shown as 0.0, so the two zeros
     make one level.
     """
-    column = _zero_without_sign(column)
-    values = column.dropna()
+    return _assign_numeric_levels(column, _learn_numeric_levels(column, n_buckets))
+
+
+def _learn_numeric_levels(column: pd.Series, n_buckets: int) -> dict:
+    """Learn a numeric column's levels: its distinct values, or the edges of its buckets.
+
+    With n_buckets or fewer distinct values, returns ``{"kind": "values",
+    "values": [...], "labels": [...]}``: the distinct values in value order,
+    as plain Python numbers, and each one's text as the column's dtype
+    writes it. Otherwise returns ``{"kind": "buckets", "edges": [...]}``:
+    the edges of pd.qcut's equal-frequency buckets (``duplicates="drop"``),
+    lowest first, as plain Python floats. -0.0 is taken as 0.0.
+    """
+    values = _zero_without_sign(column).dropna()
     if values.nunique() <= n_buckets:
+        # numpy numbers: a float32's text (0.3) differs from its Python float's (0.30000001192092896).
         distinct = sorted(values.unique())
-        order = [str(value) for value in distinct]
-        places = column.map({value: place for place, value in enumerate(distinct)})
+        return {
+            "kind": "values",
+            "values": [value.item() for value in distinct],
+            "labels": [str(value) for value in distinct],
+        }
+    _, edges = pd.qcut(values, q=n_buckets, duplicates="drop", retbins=True)
+    return {"kind": "buckets", "edges": edges.tolist()}
+
+
+def _assign_numeric_levels(column: pd.Series, levels: dict) -> tuple[pd.Series, list[str]]:
+    """Each row's level of a numeric column, from its learned levels, as its place, and the levels in order.
+
+    With learned values, each value is a level, labelled with its learned
+    text. With learned bucket edges, the levels are the buckets that
+    pd.cut makes from those edges, as pd.qcut makes them from the rows the
+    edges were learned from, labelled with their interval text, such as
+    ``(22.0, 28.0]``; a number below the first edge gets the first bucket,
+    and one above the last edge the last bucket. Both in value order, then
+    (missing) if any of these rows have it.
+    """
+    column = _zero_without_sign(column)
+    if levels["kind"] == "values":
+        order = list(levels["labels"])
+        places = column.map({value: place for place, value in enumerate(levels["values"])})
     else:
-        buckets = pd.qcut(column, q=n_buckets, duplicates="drop")
+        edges = levels["edges"]
+        # Taking a number outside the edges as the nearest edge puts it in the end bucket on that side.
+        within = column.astype("float64").clip(edges[0], edges[-1])
+        buckets = pd.cut(within, bins=edges, include_lowest=True)
         order = [str(bucket) for bucket in buckets.cat.categories]
         places = pd.Series(buckets.cat.codes, index=column.index)
     if column.isna().any():
