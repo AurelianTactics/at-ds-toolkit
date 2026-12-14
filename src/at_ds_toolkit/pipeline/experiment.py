@@ -129,33 +129,85 @@ def run_experiment(
     segment, or a date column of a split by dates, that is not in ``df``.
     """
     started = datetime.now(UTC)
-    check_experiment_settings(settings)
-    target, features, algorithm = settings["target"], settings["features"], settings["algorithm"]
-    check_table(df, settings)
-    segments = settings.get("segments", [])
-    _check_columns_exist(df, segments)
+    _check_settings_and_table(settings, df)
     folder = start_record(record_folder, settings)
     table_rows = len(df)
+    df, row_sets, y = _row_sets_of_rows(settings, df, folder)
+    training, validation = row_sets == "training", row_sets == "validation"
+    learned_steps, x = _treatment(settings, df, y, training, folder)
+    model = _fitted_model(settings, x, y, training, validation, learned_steps, tuner, folder)
+    predictions = pd.Series(predict(settings["algorithm"], model, x), index=df.index)
+    calibrated = None
+    if settings.get("calibrate", False):
+        calibrated = _calibrate(settings, predictions, y, validation, folder)
+    metrics = _metrics(settings, df, row_sets, y, predictions, calibrated)
+    write_metrics(folder, metrics)
+    _write_evaluation(folder, settings, df, row_sets, y, predictions, calibrated, model, learned_steps)
+    log_line(folder, _main_metric_line(metrics, settings["main_metric"], calibrated is not None))
+    write_run_facts(folder, _run_facts(settings, git_commit, table_rows, list(x.columns), row_sets, y, started))
+    return metrics
 
+
+def _check_settings_and_table(settings: dict, df: pd.DataFrame) -> None:
+    """Check the settings, then the table (the target, the key, the listed features), then that each segment is in it."""
+    check_experiment_settings(settings)
+    check_table(df, settings)
+    _check_columns_exist(df, settings.get("segments", []))
+
+
+def _row_sets_of_rows(settings: dict, df: pd.DataFrame, folder: Path) -> tuple[pd.DataFrame, pd.Series, pd.Series]:
+    """Assign each row to a row set, log the row sets, check them, and return the rows kept, their row sets and target.
+
+    A split by dates leaves out the rows in no date range and the rows with
+    a missing date, and its log line counts them. The target is returned as
+    0/1 integers.
+    """
     row_sets = assign_row_sets(df, settings["split"], settings["key"], settings.get("date"))
     kept = row_sets.notna()
-    y = df.loc[kept, target].astype("int64")
+    y = df.loc[kept, settings["target"]].astype("int64")
     log_line(folder, _row_sets_line(row_sets[kept], y, settings))
     if settings["split"]["method"] == "dates":
         log_line(folder, _left_out_line(df[settings["date"]], kept))
     df, row_sets = df[kept], row_sets[kept]
     check_row_sets(df, settings, row_sets)
-    training = row_sets == "training"
+    return df, row_sets, y
 
+
+def _treatment(
+    settings: dict, df: pd.DataFrame, y: pd.Series, training: pd.Series, folder: Path
+) -> tuple[list[dict], pd.DataFrame]:
+    """Learn the treatment steps from the training rows, write and log them, and return them and every row treated.
+
+    The experiment stops when the algorithm cannot use the treated features.
+    """
+    features = settings["features"]
     treatment_settings = settings.get("treatment_settings", {})
     learned_steps = learn_treatment(df.loc[training, features], settings["treatment"], y[training], treatment_settings)
     write_treatment(folder, learned_steps)
     x = apply_treatment(df[features], learned_steps)
     steps = ", ".join(settings["treatment"]) or "none"
     log_line(folder, f"Treatment steps learned from the training rows: {steps}.")
-    check_features(algorithm, x)
+    check_features(settings["algorithm"], x)
+    return learned_steps, x
 
-    validation = row_sets == "validation"
+
+def _fitted_model(
+    settings: dict,
+    x: pd.DataFrame,
+    y: pd.Series,
+    training: pd.Series,
+    validation: pd.Series,
+    learned_steps: list[dict],
+    tuner: Callable,
+    folder: Path,
+):
+    """Tune when the settings ask, fit the model on the training rows, write it and what it is read by, and return it.
+
+    The record gets the model, for logistic regression and the scorecard
+    the coefficients, for the scorecard the points table, and the log the
+    lines on the fit.
+    """
+    algorithm = settings["algorithm"]
     hyperparameters = settings["hyperparameters"]
     if "tune" in settings:
         hyperparameters = _tune(settings, x, y, training, validation, learned_steps, tuner, folder)
@@ -168,18 +220,21 @@ def run_experiment(
         _write_points(settings["scorecard"], model, learned_steps[-1]["learned"], folder)
     for line in _fit_lines(settings, model):
         log_line(folder, line)
+    return model
 
-    predictions = pd.Series(predict(algorithm, model, x), index=df.index)
-    calibrated = None
-    if settings.get("calibrate", False):
-        calibrated = _calibrate(settings, predictions, y, validation, folder)
+
+def _metrics(
+    settings: dict,
+    df: pd.DataFrame,
+    row_sets: pd.Series,
+    y: pd.Series,
+    predictions: pd.Series,
+    calibrated: pd.Series | None,
+) -> pd.DataFrame:
+    """The metrics table, with the thresholds, the segments and the fewest rows of a segment's level the settings give."""
     thresholds, min_rows = settings.get("thresholds", []), settings.get("min_segment_rows", MIN_SEGMENT_ROWS)
-    metrics = metrics_table(row_sets, y, predictions, thresholds, df[segments], min_rows, calibrated)
-    write_metrics(folder, metrics)
-    _write_evaluation(folder, settings, df, row_sets, y, predictions, calibrated, model, learned_steps)
-    log_line(folder, _main_metric_line(metrics, settings["main_metric"], calibrated is not None))
-    write_run_facts(folder, _run_facts(settings, git_commit, table_rows, list(x.columns), row_sets, y, started))
-    return metrics
+    segments = df[settings.get("segments", [])]
+    return metrics_table(row_sets, y, predictions, thresholds, segments, min_rows, calibrated)
 
 
 def _write_evaluation(
