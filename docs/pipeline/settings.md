@@ -263,7 +263,7 @@ drop_features: [income]
 - **A list replaces the base's list whole.** `treatment: []` leaves no treatment step, and `features: [plan, tenure_months]` fits on those two features only, so the result is never a mix the owner did not write. Any other value, such as `seed: 8`, replaces the base's value.
 - **`drop_features` and `add_features` change the base's features** without repeating the whole list: the dropped features are removed, then the added ones put at the end.
 
-The resolved settings, with no `base`, `drop_features` or `add_features` left in them, are what the check sees and what the record holds, so the record stays exact after the base file is edited. The demo project's `experiments/` folder holds its base file and five ablations of it.
+The resolved settings, with no `base`, `drop_features` or `add_features` left in them, are what the check sees and what the record holds, so the record stays exact after the base file is edited. The demo project's `experiments/` folder holds its base file and six ablations of it.
 
 ## Pull settings
 

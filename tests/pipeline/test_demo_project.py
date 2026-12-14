@@ -139,6 +139,7 @@ def test_the_demo_project_has_a_base_file_and_ablations_of_it():
     ablations = [path.name for path in sorted(EXPERIMENTS.glob("*.yaml")) if "base" in pipeline.read_settings(path)]
 
     assert ablations == [
+        "calibrated.yaml",
         "drop_income.yaml",
         "early_stopping.yaml",
         "fewer_leaves.yaml",
@@ -160,6 +161,17 @@ def test_the_drop_income_ablation_is_the_base_without_income():
     features = [name for name in base["features"] if name != "income"]
     hypothesis = "Income adds nothing once tenure, plan and the other features are known."
     assert settings == {**base, "features": features, "hypothesis": hypothesis}
+
+
+def test_the_calibrated_ablation_is_the_base_with_calibration_on():
+    base = pipeline.read_settings(BASE_SETTINGS)
+
+    settings = pipeline.resolve_experiment_settings(EXPERIMENTS / "calibrated.yaml")
+
+    hypothesis = (
+        "A sigmoid calibration on the validation rows brings the mean prediction to the target rate of the test rows."
+    )
+    assert settings == {**base, "calibrate": True, "hypothesis": hypothesis}
 
 
 def test_the_fewer_leaves_ablation_changes_num_leaves_and_keeps_the_other_hyperparameters():
@@ -444,6 +456,7 @@ def test_the_demo_project_s_experiments_run_as_one_batch_the_base_file_among_the
 
     names = [
         "base",
+        "calibrated",
         "drop_income",
         "early_stopping",
         "fewer_leaves",
@@ -455,8 +468,9 @@ def test_the_demo_project_s_experiments_run_as_one_batch_the_base_file_among_the
         "woe",
     ]
     assert table["settings_file"].tolist() == [f"{name}.yaml" for name in names]
-    assert table["status"].tolist() == ["finished"] * 10
+    assert table["status"].tolist() == ["finished"] * 11
     assert table["error"].isna().all()
+    assert (tmp_path / "records" / "calibrated" / "calibration.json").is_file()
     for name, value in zip(names, table["validation_value"]):
         metrics = pd.read_csv(tmp_path / "records" / name / "metrics.csv")
         is_main = (metrics["row_set"] == "validation") & (metrics["segment"] == "(all rows)")
