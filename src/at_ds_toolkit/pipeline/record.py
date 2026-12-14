@@ -7,6 +7,9 @@ from pathlib import Path
 
 import pandas as pd
 import yaml
+from matplotlib.figure import Figure
+
+from .plots import PLOT_DPI
 
 # The files of a record folder.
 SETTINGS_FILE = "settings.yaml"
@@ -21,6 +24,15 @@ POINTS_FILE = "points.csv"
 RUN_FACTS_FILE = "run_facts.yaml"
 TRIALS_FILE = "trials.csv"
 TRACEBACK_FILE = "traceback.txt"
+LIFT_FILE = "lift_by_decile.csv"
+CALIBRATION_TABLE_FILE = "calibration_by_decile.csv"
+IMPORTANCE_FILE = "importance.csv"
+ROC_PLOT_FILE = "roc.png"
+PRECISION_RECALL_PLOT_FILE = "precision_recall.png"
+CALIBRATION_PLOT_FILE = "calibration_by_decile.png"
+CLASS_PREDICTIONS_PLOT_FILE = "class_predictions.png"
+LIFT_PLOT_FILE = "lift_by_decile.png"
+IMPORTANCE_PLOT_FILE = "importance.png"
 
 # The runtime packages pyproject.toml pins, named as it names them. A job has the toolkit as an import zip, with no
 # pyproject.toml beside it, so the list is kept here; a test holds it to the pins.
@@ -101,6 +113,16 @@ def write_coefficients(folder: Path, coefficients: pd.DataFrame) -> None:
 def write_points(folder: Path, points: pd.DataFrame) -> None:
     """Write the scorecard's points table, the points of each level of each feature, as the record's ``points.csv``."""
     points.to_csv(folder / POINTS_FILE, index=False)
+
+
+def write_table(folder: Path, file_name: str, table: pd.DataFrame) -> None:
+    """Write one of the evaluation tables, such as the lift table, into the record as ``file_name``, without the index."""
+    table.to_csv(folder / file_name, index=False)
+
+
+def write_plot(folder: Path, file_name: str, figure: Figure) -> None:
+    """Write one of the plots into the record as the PNG ``file_name``, at ``PLOT_DPI`` dots per inch."""
+    figure.savefig(folder / file_name, dpi=PLOT_DPI)
 
 
 def package_versions() -> dict:

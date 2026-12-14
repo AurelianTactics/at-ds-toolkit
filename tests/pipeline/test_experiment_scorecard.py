@@ -11,20 +11,24 @@ import pytest
 from at_ds_toolkit import pipeline
 from at_ds_toolkit.eda.pandas_eda._helpers import _assign_levels
 
+from data.pipeline_evaluation_tables import EVALUATION_FILES
 from data.pipeline_experiment import experiment_rows
 from data.pipeline_settings import SCORECARD_EXPERIMENT
 
 # The files of the record folder of a scorecard experiment.
-SCORECARD_RECORD_FILES = [
-    "coefficients.csv",
-    "log.txt",
-    "metrics.csv",
-    "model.pkl",
-    "points.csv",
-    "run_facts.yaml",
-    "settings.yaml",
-    "treatment.json",
-]
+SCORECARD_RECORD_FILES = sorted(
+    [
+        "coefficients.csv",
+        "log.txt",
+        "metrics.csv",
+        "model.pkl",
+        "points.csv",
+        "run_facts.yaml",
+        "settings.yaml",
+        "treatment.json",
+        *EVALUATION_FILES,
+    ]
+)
 
 
 def scorecard_record(tmp_path) -> dict:

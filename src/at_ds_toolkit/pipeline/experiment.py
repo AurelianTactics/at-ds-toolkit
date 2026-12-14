@@ -8,12 +8,30 @@ from pathlib import Path
 import pandas as pd
 
 from ..eda.pandas_eda._helpers import ALL_ROWS, _check_columns_exist
-from . import lightgbm_model, logistic_model, scorecard_model
+from . import lightgbm_model, logistic_model, plots, scorecard_model
 from .algorithms import check_features, fit_model, predict
 from .calibration import apply_calibration, fit_calibration
 from .checks import check_row_sets, check_table
-from .evaluation import BEFORE_CALIBRATION, HIGHER_IS_BETTER, MIN_SEGMENT_ROWS, _metric, metrics_table
+from .evaluation import (
+    BEFORE_CALIBRATION,
+    HIGHER_IS_BETTER,
+    MIN_SEGMENT_ROWS,
+    _metric,
+    calibration_table,
+    importance_table,
+    lift_table,
+    metrics_table,
+)
 from .record import (
+    CALIBRATION_PLOT_FILE,
+    CALIBRATION_TABLE_FILE,
+    CLASS_PREDICTIONS_PLOT_FILE,
+    IMPORTANCE_FILE,
+    IMPORTANCE_PLOT_FILE,
+    LIFT_FILE,
+    LIFT_PLOT_FILE,
+    PRECISION_RECALL_PLOT_FILE,
+    ROC_PLOT_FILE,
     log_line,
     package_versions,
     start_record,
@@ -21,8 +39,10 @@ from .record import (
     write_coefficients,
     write_metrics,
     write_model,
+    write_plot,
     write_points,
     write_run_facts,
+    write_table,
     write_treatment,
     write_trials,
 )
@@ -78,7 +98,11 @@ def run_experiment(
        set, and for each level of each column the ``segments`` setting
        names, with precision and recall at each of the ``thresholds``;
        with calibration on, before and after it. The log gives the main
-       metric on all the validation rows before calibration.
+       metric on all the validation rows before calibration;
+    8. the lift and calibration tables by decile (``lift_table``,
+       ``calibration_table``) are worked out for each row set, the
+       importance table (``importance_table``) on the test rows, and the
+       six plots are drawn, with no display.
 
     The record folder then holds ``settings.yaml``, ``treatment.json``,
     the model (``model.pkl``, or for the WoE model and the IV model their
@@ -86,7 +110,11 @@ def run_experiment(
     scorecard its coefficients (``coefficients.csv``), for the scorecard its
     points for each level of each feature, scaled by the ``scorecard``
     settings (``points.csv``), with calibration on the calibration
-    beside it (``calibration.json``), ``metrics.csv``, ``log.txt``, whose
+    beside it (``calibration.json``), ``metrics.csv``,
+    ``lift_by_decile.csv``, ``calibration_by_decile.csv``,
+    ``importance.csv``, the plots ``roc.png``, ``precision_recall.png``,
+    ``calibration_by_decile.png``, ``class_predictions.png``,
+    ``lift_by_decile.png`` and ``importance.png``, ``log.txt``, whose
     lines are printed as they are written, ``run_facts.yaml``: what is needed to repeat the
     experiment (both seeds, the git commit, the versions of Python and of the
     pinned runtime packages, the table and its row count, the features the
@@ -148,9 +176,52 @@ def run_experiment(
     thresholds, min_rows = settings.get("thresholds", []), settings.get("min_segment_rows", MIN_SEGMENT_ROWS)
     metrics = metrics_table(row_sets, y, predictions, thresholds, df[segments], min_rows, calibrated)
     write_metrics(folder, metrics)
+    _write_evaluation(folder, settings, df, row_sets, y, predictions, calibrated, model, learned_steps)
     log_line(folder, _main_metric_line(metrics, settings["main_metric"], calibrated is not None))
     write_run_facts(folder, _run_facts(settings, git_commit, table_rows, list(x.columns), row_sets, y, started))
     return metrics
+
+
+def _write_evaluation(
+    folder: Path,
+    settings: dict,
+    df: pd.DataFrame,
+    row_sets: pd.Series,
+    y: pd.Series,
+    predictions: pd.Series,
+    calibrated: pd.Series | None,
+    model,
+    learned_steps: list[dict],
+) -> None:
+    """Write the lift, calibration and importance tables and the six plots into the record.
+
+    ``calibrated`` holds the calibrated predictions, or None with
+    calibration off. Only the calibration table and plot show them, beside
+    the predictions before calibration; every other table and plot is of
+    the model's predictions before calibration.
+
+    The importance shuffles each feature of the test rows as the table holds
+    them, before the treatment steps, so a feature is shuffled whole however
+    many columns its treatment makes; the shuffled rows are treated and
+    scored as every row is.
+    """
+    lift = lift_table(row_sets, y, predictions)
+    calibration = calibration_table(row_sets, y, predictions, calibrated)
+
+    def score_rows(rows: pd.DataFrame):
+        return predict(settings["algorithm"], model, apply_treatment(rows, learned_steps))
+
+    test_features = df.loc[row_sets == "test", settings["features"]]
+    importance = importance_table(score_rows, test_features, y, settings["seed"])
+    write_table(folder, LIFT_FILE, lift)
+    write_table(folder, CALIBRATION_TABLE_FILE, calibration)
+    write_table(folder, IMPORTANCE_FILE, importance)
+    write_plot(folder, ROC_PLOT_FILE, plots.roc_plot(row_sets, y, predictions))
+    write_plot(folder, PRECISION_RECALL_PLOT_FILE, plots.precision_recall_plot(row_sets, y, predictions))
+    write_plot(folder, CALIBRATION_PLOT_FILE, plots.calibration_plot(calibration))
+    write_plot(folder, CLASS_PREDICTIONS_PLOT_FILE, plots.class_predictions_plot(row_sets, y, predictions))
+    write_plot(folder, LIFT_PLOT_FILE, plots.lift_plot(lift))
+    write_plot(folder, IMPORTANCE_PLOT_FILE, plots.importance_plot(importance))
 
 
 def _fit(

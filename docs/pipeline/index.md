@@ -70,7 +70,8 @@ src/at_ds_toolkit/pipeline/             training pipeline package, pandas only
     scorecard_model.py                  the scorecard: fit, predict, and the points of each level of each feature
     tuning.py                           the plain random search, the tuner outside Snowflake
     calibration.py                      calibration by sigmoid or isotonic: a fit and an apply function
-    evaluation.py                       the long metrics table
+    evaluation.py                       the long metrics table, and the lift, calibration and importance tables
+    plots.py                            the six plots of the record, drawn with no display
     record.py                           writes the files of the record folder
     project.py                          looks up a project's functions by name in its functions.py, and applies them
     pull.py                             the pull stage function, run_pull
@@ -100,6 +101,8 @@ tests/pipeline/test_demo_project.py     runs the demo project's pull, features a
 tests/pipeline/test_lightgbm_model.py   early stopping, monotonic directions and random forest, through the experiment stage
 tests/pipeline/test_experiment_tuning.py  tuning, through the experiment stage
 tests/pipeline/test_experiment_calibration.py  calibration, through the experiment stage, for every algorithm
+tests/pipeline/test_evaluation_tables.py  the lift, calibration and importance tables
+tests/pipeline/test_experiment_evaluation.py  the evaluation tables and plots in the record, through the experiment stage
 tests/pipeline/test_public_functions.py __all__ lists every public function; only the Snowflake module imports Snowflake
 tests/data/pipeline_<module>.py         hand-built test data with hand-worked expectations
 tests/test_docs.py                      the settings page has an entry for every setting each check accepts
