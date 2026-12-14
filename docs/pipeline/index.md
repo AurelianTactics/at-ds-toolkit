@@ -1,0 +1,75 @@
+# Training pipeline
+
+The training pipeline turns a table into a model to keep: it fits and evaluates models against a binary target, one experiment at a time, and writes a record of each. It is one pandas-only package:
+
+- `at_ds_toolkit.pipeline` for pandas DataFrames
+
+The whole design is spec #133 (a GitHub issue), with its decisions in ADRs [0004](../adr/0004-rows-are-assigned-to-row-sets-by-a-hash.md), [0005](../adr/0005-every-snowflake-call-sits-in-one-module.md) and [0006](../adr/0006-fitted-treatment-is-plain-functions-inside-an-experiment.md), and its vocabulary in the "Training pipeline" section of [`GLOSSARY.md`](../../GLOSSARY.md). This area is built a ticket at a time; these pages describe what is built so far.
+
+- [The experiment stage](experiment.md): what an experiment does, from its settings to its record.
+- [Settings](settings.md): every setting of a settings file, what it does and the values it allows.
+
+## Stages
+
+The pipeline has four stages, each run by itself from its own settings file. So far only the experiment stage is built, and it runs on a DataFrame handed to it, with no Snowflake.
+
+| Stage | What it does | Built |
+| --- | --- | --- |
+| Pull | Runs the project's SQL, applies the listed treatment functions, writes a named table. | not yet |
+| Features | Reads a table, applies the listed feature functions, writes a named table. It never fits anything. | not yet |
+| Experiment | Assigns the row sets, fits the treatment steps and one model, evaluates it on the training, validation and test rows, and writes its record. | yes: [the experiment stage](experiment.md) |
+| Register | Registers the model of one finished experiment in the Snowflake Model Registry. | not yet |
+
+## Rules
+
+- **pandas only** ([ADR 0001](../adr/0001-mirrored-pandas-and-polars-packages.md)): there is no polars version.
+- **No module imports Snowflake but the Snowflake module** ([ADR 0005](../adr/0005-every-snowflake-call-sits-in-one-module.md)). The stage functions take resolved settings and DataFrames and write a record to a local folder, so they run and are tested with no connection. A test fails if any other module of the package imports Snowflake.
+- **The same rules as the pandas EDA package.** The pipeline reuses the pandas EDA package's private helpers (`src/at_ds_toolkit/eda/pandas_eda/_helpers.py`) for the target rules, the column kinds and the levels, as the modelling package does, so a target and a level mean the same in every area. It calls the helpers, not the public EDA functions, which display their tables.
+- **Plain functions.** A settings file is read into a plain dict and checked by one plain function; each treatment step is one learn function and one apply function; each algorithm is a small module with a fit function and a predict function, picked by name with a plain `if`/`elif`.
+- **Anything learned from data is learned from the training rows only** ([ADR 0006](../adr/0006-fitted-treatment-is-plain-functions-inside-an-experiment.md)).
+- **Pins move together only when Snowflake upgrades its runtime** ([ADR 0002](../adr/0002-pin-to-snowflake-container-runtime.md)). PyYAML, which reads the settings files, is pinned to the version runtime 3.1 ships.
+
+Use the vocabulary in [`GLOSSARY.md`](../../GLOSSARY.md). Keep each function short and plain, with a docstring that says what it does and what it returns (see [`CLAUDE.md`](../../CLAUDE.md)).
+
+## Projects and the demo project
+
+Everything that belongs to one model being built is a project: a folder with its settings files (and, once the pull and features stages are built, its SQL and its Python functions). A real project lives in a folder of its own, outside this repo.
+
+The demo project, `projects/customer_churn/`, runs on the customer-churn demo data, `data/customer_churn.csv` (see [the EDA index](../eda/index.md#demo-data)). So far it holds one experiment settings file, `experiments/base.yaml`: LightGBM on nine features, with the `categories` treatment step. A test reads it, runs it on the demo csv and checks the record's files. To run it in a notebook:
+
+```python
+import pandas as pd
+from at_ds_toolkit import pipeline
+
+data_df = pd.read_csv("data/customer_churn.csv", converters={"plan": str}, parse_dates=["dob", "signup_date", "last_updated"])
+settings = pipeline.read_settings("projects/customer_churn/experiments/base.yaml")
+metrics = pipeline.run_experiment(settings, data_df, "records/base")
+```
+
+## Layout
+
+```
+src/at_ds_toolkit/pipeline/             training pipeline package, pandas only
+    __init__.py                         imports the public functions, lists them in __all__
+    settings.py                         reads a settings file into a dict; checks an experiment's settings
+    row_sets.py                         assigns each row to the training, validation or test rows by a hash
+    treatment.py                        the treatment steps: a learn and an apply function for each
+    algorithms.py                       fits and predicts with the algorithm named, picked by name
+    lightgbm_model.py                   the LightGBM algorithm: fit and predict
+    evaluation.py                       the long metrics table
+    record.py                           writes the files of the record folder
+    experiment.py                       the experiment stage function, run_experiment
+
+projects/customer_churn/                the demo project, on the customer-churn demo data
+    experiments/base.yaml               its one experiment settings file
+
+tests/pipeline/test_<module>.py         tests, one file per module
+tests/pipeline/test_demo_project.py     runs the demo project's experiment on the demo csv
+tests/pipeline/test_public_functions.py __all__ lists every public function; only the Snowflake module imports Snowflake
+tests/data/pipeline_<module>.py         hand-built test data with hand-worked expectations
+tests/test_docs.py                      the settings page has an entry for every setting the check accepts
+
+docs/pipeline/index.md                  this page
+docs/pipeline/experiment.md             the experiment stage
+docs/pipeline/settings.md               every setting of a settings file
+```

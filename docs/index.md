@@ -6,6 +6,7 @@ Start here, then read only the part your task needs.
 
 - **EDA**: exploratory data analysis of a single tabular dataset, in mirrored pandas and polars packages. See [`docs/eda/index.md`](eda/index.md).
 - **Modelling**: quick models that describe a dataset against its target, in one pandas-only package; the EDA notebooks end with them. See [`docs/modelling/index.md`](modelling/index.md).
+- **Training pipeline**: the stages that turn a table into a model to keep, run from settings files, first as jobs on Snowflake; one pandas-only package, built a ticket at a time. See [`docs/pipeline/index.md`](pipeline/index.md): the experiment stage and every setting.
 
 ## Across the toolkit
 

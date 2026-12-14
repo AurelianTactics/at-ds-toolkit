@@ -31,6 +31,12 @@ them, and the pre-commit hook runs all of them but the test suite. The page
 also lists every command the hook runs, ``clear --check`` among them. The
 workflow and the hook are read as text, never run.
 
+The pipeline's settings page has an entry for every setting the check of
+an experiment's settings accepts, and none for a setting it does not: under
+its experiment settings heading, an entry starts at a third-level heading
+that is the setting's name in backticks, a split setting with its section,
+such as ``### `split.seed```.
+
 No page names a command the notebook script no longer has, such as
 ``run --check``. No page, and no module of the package, names a frame or a
 setting the notebooks no longer have, ``no_text_df`` or ``date_column``.
@@ -45,6 +51,7 @@ import pytest
 
 from at_ds_toolkit import modelling
 from at_ds_toolkit.eda import pandas_eda, polars_eda
+from at_ds_toolkit.pipeline import settings as pipeline_settings
 
 DOCS_DIR = Path(__file__).parent.parent / "docs"
 
@@ -102,13 +109,21 @@ PRE_COMMIT_HOOK = DOCS_DIR.parent / ".githooks" / "pre-commit"
 CI_WORKFLOW = DOCS_DIR.parent / ".github" / "workflows" / "ci.yml"
 
 # The pages whose links are checked: the documentation index, the guardrails
-# page, the coverage page and every page of each area.
+# page, the coverage page, every page of each area and every page of the
+# pipeline's docs, which have no function catalogue.
 LINKED_PAGES = [
     DOCS_DIR / "index.md",
     GUARDRAILS_PAGE,
     DOCS_DIR / "coverage.md",
     *[page for area in AREAS for page in sorted((DOCS_DIR / area).rglob("*.md"))],
+    *sorted((DOCS_DIR / "pipeline").rglob("*.md")),
 ]
+
+# The pipeline's settings page lists the experiment settings under this heading,
+# one entry per setting, each starting at a heading such as ### `split.seed`.
+PIPELINE_SETTINGS_PAGE = DOCS_DIR / "pipeline" / "settings.md"
+EXPERIMENT_SETTINGS_HEADING = "## Experiment settings"
+SETTING_HEADING = re.compile(r"^### `([\w.]+)`$")
 
 
 # The notebook script's commands that are gone, and the pages that might still
@@ -292,6 +307,24 @@ def section_commands(heading: str) -> list[str]:
     return commands
 
 
+def settings_page_entries(heading: str) -> list[str]:
+    """The setting names of the entry headings in the pipeline settings page's section under the heading, in page order."""
+    names = []
+    in_section = False
+    for line in page_lines(PIPELINE_SETTINGS_PAGE):
+        if line.startswith("## "):
+            in_section = line == heading
+        elif in_section and (match := SETTING_HEADING.match(line)):
+            names.append(match.group(1))
+    return names
+
+
+def accepted_experiment_settings() -> list[str]:
+    """Every setting the check of an experiment's settings accepts, a split setting with its section, as in ``split.seed``."""
+    split = [f"split.{name}" for name in pipeline_settings.SPLIT_SETTINGS]
+    return [*pipeline_settings.EXPERIMENT_SETTINGS, *split]
+
+
 def guardrail_commands() -> list[str]:
     """The commands in the code block of the guardrails page's section that lists them, in page order."""
     return section_commands(GUARDRAIL_COMMANDS_HEADING)
@@ -432,4 +465,23 @@ def test_no_page_or_docstring_names_a_notebook_name_that_is_gone(page):
 def test_guardrails_page_lists_the_commands_the_pre_commit_hook_runs():
     assert hook_commands() == section_commands(PRE_COMMIT_HOOK_HEADING), (
         "the pre-commit hook and its section of the guardrails page name different commands"
+    )
+
+
+def test_pipeline_settings_page_has_an_entry_for_every_experiment_setting_the_check_accepts():
+    missing = [
+        name
+        for name in accepted_experiment_settings()
+        if name not in settings_page_entries(EXPERIMENT_SETTINGS_HEADING)
+    ]
+
+    assert missing == [], "the settings page has no entry for settings the check accepts"
+
+
+def test_pipeline_settings_page_has_one_entry_per_setting_and_none_for_a_setting_the_check_refuses():
+    entries = settings_page_entries(EXPERIMENT_SETTINGS_HEADING)
+
+    assert sorted(entries) == sorted(set(entries)), "the settings page has a setting twice"
+    assert [name for name in entries if name not in accepted_experiment_settings()] == [], (
+        "the settings page has entries for settings the check refuses"
     )
