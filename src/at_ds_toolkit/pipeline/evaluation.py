@@ -98,9 +98,9 @@ def metrics_table(
     """
     thresholds = thresholds or []
     target = target.loc[row_sets.index]
-    scored = {BEFORE_CALIBRATION: predictions.loc[row_sets.index]}
-    if calibrated is not None:
-        scored[AFTER_CALIBRATION] = calibrated.loc[row_sets.index]
+    scored = {
+        calibration: chances.loc[row_sets.index] for calibration, chances in _before_and_after(predictions, calibrated)
+    }
     segment_levels = {}
     if segments is not None:
         segments = segments.loc[row_sets.index]
@@ -111,6 +111,30 @@ def metrics_table(
             row_sets, target, scored_predictions, thresholds, segment_levels, min_rows, calibration
         )
     return pd.DataFrame(rows)
+
+
+def _before_and_after(predictions: pd.Series, calibrated: pd.Series | None) -> list[tuple[str, pd.Series]]:
+    """The predictions to score, each beside its calibration value: those before calibration, then any calibrated ones."""
+    scored = [(BEFORE_CALIBRATION, predictions)]
+    if calibrated is not None:
+        scored.append((AFTER_CALIBRATION, calibrated))
+    return scored
+
+
+def main_metric_value(metrics: pd.DataFrame, main_metric: str) -> float:
+    """Return the main metric's value on all the validation rows, of the predictions before calibration.
+
+    ``metrics`` is a metrics table, as ``metrics_table`` returns it. The
+    calibration is fitted on the validation rows, so the metric before it is
+    the one experiments with and without calibration compare by.
+    """
+    is_main = (
+        (metrics["row_set"] == "validation")
+        & (metrics["segment"] == ALL_ROWS)
+        & (metrics["calibration"] == BEFORE_CALIBRATION)
+        & (metrics["metric"] == main_metric)
+    )
+    return metrics.loc[is_main, "value"].item()
 
 
 def _rows_of_predictions(
@@ -246,11 +270,8 @@ def calibration_table(
     - ``mean_prediction``: the mean of the decile's predictions;
     - ``target_rate``: the share of its rows of the positive class.
     """
-    scored_predictions = {BEFORE_CALIBRATION: predictions}
-    if calibrated is not None:
-        scored_predictions[AFTER_CALIBRATION] = calibrated
     tables = []
-    for calibration, chances in scored_predictions.items():
+    for calibration, chances in _before_and_after(predictions, calibrated):
         for row_set in ROW_SETS:
             scored = _scored_rows(row_sets, target, predictions, row_set)
             scored["prediction"] = chances.loc[scored.index]

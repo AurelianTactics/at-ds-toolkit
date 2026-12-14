@@ -7,19 +7,19 @@ from pathlib import Path
 
 import pandas as pd
 
-from ..eda.pandas_eda._helpers import ALL_ROWS, _check_columns_exist
+from ..eda.pandas_eda._helpers import _check_columns_exist
 from . import lightgbm_model, logistic_model, plots, scorecard_model
 from .algorithms import check_features, fit_model, predict
 from .calibration import apply_calibration, fit_calibration
 from .checks import check_row_sets, check_table
 from .evaluation import (
-    BEFORE_CALIBRATION,
     HIGHER_IS_BETTER,
     MIN_SEGMENT_ROWS,
     _metric,
     calibration_table,
     importance_table,
     lift_table,
+    main_metric_value,
     metrics_table,
 )
 from .record import (
@@ -438,11 +438,5 @@ def _main_metric_line(metrics: pd.DataFrame, main_metric: str, calibrated: bool)
     are not those an experiment is compared by. When ``calibrated``, the
     line says the metric is from before calibration.
     """
-    is_main = (
-        (metrics["row_set"] == "validation")
-        & (metrics["segment"] == ALL_ROWS)
-        & (metrics["calibration"] == BEFORE_CALIBRATION)
-        & (metrics["metric"] == main_metric)
-    )
     which = "the main metric, before calibration" if calibrated else "the main metric"
-    return f"{main_metric} on the validation rows: {metrics.loc[is_main, 'value'].item():.4f} ({which})."
+    return f"{main_metric} on the validation rows: {main_metric_value(metrics, main_metric):.4f} ({which})."

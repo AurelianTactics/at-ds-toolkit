@@ -7,10 +7,9 @@ from pathlib import Path
 
 import pandas as pd
 
-from ..eda.pandas_eda._helpers import ALL_ROWS
-from .evaluation import BEFORE_CALIBRATION
+from .evaluation import main_metric_value
 from .experiment import run_experiment
-from .record import log_line, write_traceback
+from .record import log_line, make_new_or_empty_folder, write_traceback
 from .settings import resolve_experiment_settings
 from .tuning import random_search
 
@@ -57,9 +56,9 @@ def run_batch(
     """
     records_folder = Path(records_folder)
     settings_files = _settings_files(Path(path))
-    if records_folder.is_dir() and any(records_folder.iterdir()):
-        raise ValueError(f"Records folder {records_folder} already holds files: give each batch a new one.")
-    records_folder.mkdir(parents=True, exist_ok=True)
+    make_new_or_empty_folder(
+        records_folder, f"Records folder {records_folder} already holds files: give each batch a new one."
+    )
     rows = []
     for number, settings_file in enumerate(settings_files, start=1):
         print(f"Experiment {number} of {len(settings_files)}: {settings_file.name}")
@@ -98,7 +97,7 @@ def _run_one(settings_file: Path, df: pd.DataFrame, record: Path, git_commit: st
         settings = resolve_experiment_settings(settings_file)
         metrics = run_experiment(settings, df, record, git_commit, tuner)
         main_metric = settings["main_metric"]
-        validation_value = _validation_value(metrics, main_metric)
+        validation_value = main_metric_value(metrics, main_metric)
     # Any error fails this experiment only, so every exception is caught; an interrupt still stops the batch.
     except Exception as caught:  # noqa: BLE001
         write_traceback(record, traceback.format_exc())
@@ -112,21 +111,6 @@ def _run_one(settings_file: Path, df: pd.DataFrame, record: Path, git_commit: st
         "run_time_seconds": round(time.perf_counter() - started, 1),
         "error": error,
     }
-
-
-def _validation_value(metrics: pd.DataFrame, main_metric: str) -> float:
-    """The main metric on all the validation rows before calibration, from an experiment's metrics table.
-
-    The calibration is fitted on the validation rows, so the metric before
-    it is the one experiments with and without calibration compare by.
-    """
-    is_main = (
-        (metrics["row_set"] == "validation")
-        & (metrics["segment"] == ALL_ROWS)
-        & (metrics["calibration"] == BEFORE_CALIBRATION)
-        & (metrics["metric"] == main_metric)
-    )
-    return metrics.loc[is_main, "value"].item()
 
 
 def _first_line(error: Exception) -> str:

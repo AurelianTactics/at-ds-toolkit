@@ -58,12 +58,20 @@ def start_record(folder: str | Path, settings: dict) -> Path:
     holds files raises a ValueError, so one record never mixes with another.
     """
     folder = Path(folder)
-    if folder.is_dir() and any(folder.iterdir()):
-        raise ValueError(f"Record folder {folder} already holds files.")
-    folder.mkdir(parents=True, exist_ok=True)
+    make_new_or_empty_folder(folder, f"Record folder {folder} already holds files.")
     text = yaml.safe_dump(settings, sort_keys=False, allow_unicode=True)
     (folder / SETTINGS_FILE).write_text(text, encoding="utf-8")
     return folder
+
+
+def make_new_or_empty_folder(folder: Path, error: str) -> None:
+    """Make ``folder``, which may exist already, but only empty; one that holds files raises a ValueError of ``error``.
+
+    So files written into the folder never mix with earlier ones.
+    """
+    if folder.is_dir() and any(folder.iterdir()):
+        raise ValueError(error)
+    folder.mkdir(parents=True, exist_ok=True)
 
 
 def log_line(folder: Path, line: str) -> None:
