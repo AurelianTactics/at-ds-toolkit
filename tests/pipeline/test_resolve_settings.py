@@ -161,3 +161,66 @@ def test_resolve_experiment_settings_says_a_change_to_the_features_needs_a_base(
 def test_resolve_experiment_settings_says_a_change_to_the_features_is_a_list_of_column_names(tmp_path, name):
     with pytest.raises(TypeError, match=rf"^Setting '{name}' must be a list of column names, not 'region'\.$"):
         resolved(tmp_path, f"base: base.yaml\n{name}: region\n")
+
+
+# --- hypothesis ------------------------------------------------------------------
+
+
+def test_resolve_experiment_settings_keeps_the_hypothesis_of_the_settings_file(tmp_path):
+    base = EXPERIMENT_YAML + "hypothesis: The base's features rank the rows.\n"
+
+    settings = resolved(
+        tmp_path,
+        "base: base.yaml\nhypothesis: Tenure alone ranks the rows.\ndrop_features: [contract_type]\n",
+        base=base,
+    )
+
+    assert settings == expected(features=["tenure_months"], hypothesis="Tenure alone ranks the rows.")
+
+
+def test_resolve_experiment_settings_never_takes_the_hypothesis_of_the_base(tmp_path):
+    base = EXPERIMENT_YAML + "hypothesis: The base's features rank the rows.\n"
+
+    settings = resolved(tmp_path, "base: base.yaml\nseed: 8\n", base=base)
+
+    assert settings == expected(seed=8)
+
+
+def test_resolve_experiment_settings_keeps_the_hypothesis_of_a_base_file_run_by_itself(tmp_path):
+    (tmp_path / "base.yaml").write_text(EXPERIMENT_YAML + "hypothesis: The base's features rank the rows.\n")
+
+    settings = pipeline.resolve_experiment_settings(tmp_path / "base.yaml")
+
+    assert settings == expected(hypothesis="The base's features rank the rows.")
+
+
+def test_check_experiment_settings_says_the_hypothesis_is_text():
+    with pytest.raises(TypeError, match=r"^Setting 'hypothesis' must be text, not \['Tenure'\]\.$"):
+        pipeline.check_experiment_settings(expected(hypothesis=["Tenure"]))
+
+
+# --- the check runs on the resolved settings ---------------------------------------
+
+
+def test_the_resolved_settings_of_an_ablation_pass_the_check(tmp_path):
+    settings = resolved(
+        tmp_path, "base: base.yaml\nhypothesis: Tenure alone ranks the rows.\ndrop_features: [contract_type]\n"
+    )
+
+    pipeline.check_experiment_settings(settings)
+
+
+def test_the_check_of_the_resolved_settings_names_an_unknown_setting_of_an_ablation(tmp_path):
+    settings = resolved(tmp_path, "base: base.yaml\nhyperparameters: {learning_rate: 0.05}\nsed: 8\n")
+
+    with pytest.raises(ValueError, match=r"^Unknown experiment setting 'sed'\.$"):
+        pipeline.check_experiment_settings(settings)
+
+
+def test_the_check_of_the_resolved_settings_names_a_setting_neither_file_gives(tmp_path):
+    base = EXPERIMENT_YAML.replace("main_metric: auc\n", "")
+
+    settings = resolved(tmp_path, "base: base.yaml\nseed: 8\n", base=base)
+
+    with pytest.raises(ValueError, match=r"^Missing experiment setting 'main_metric'\.$"):
+        pipeline.check_experiment_settings(settings)

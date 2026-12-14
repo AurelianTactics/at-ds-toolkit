@@ -1,4 +1,4 @@
-"""Settings files: read a yaml file into a plain dict, and check an experiment's settings against the known settings."""
+"""Settings files: read a yaml file into a plain dict, resolve an experiment's base file, and check its settings."""
 
 from pathlib import Path
 
@@ -18,6 +18,7 @@ EXPERIMENT_SETTINGS = {
     "treatment": True,
     "hyperparameters": True,
     "main_metric": True,
+    "hypothesis": False,
 }
 
 # The settings of the split section, each with whether it must be given. Without by, the split hashes the key.
@@ -56,7 +57,26 @@ def read_settings(path: str | Path) -> dict:
 
 
 def resolve_experiment_settings(path: str | Path) -> dict:
-    """Read the experiment settings file at ``path``, resolve its base file, and return the resolved settings, unchecked."""
+    """Read the experiment settings file at ``path``, resolve its base file, and return the resolved settings, unchecked.
+
+    A file with no ``base`` is a whole experiment, returned as it reads. A
+    file that names a ``base``, by a path relative to itself, has its
+    settings laid over the base file's:
+
+    - a mapping in both is merged key by key, at any depth;
+    - a list, or any other value, replaces the base's;
+    - ``drop_features`` removes features from the base's ``features``, then
+      ``add_features`` adds features at its end, in the order given;
+    - the base's ``hypothesis`` is never taken: it belongs to the base.
+
+    The resolved settings hold no ``base``, ``drop_features`` or
+    ``add_features``; check them with ``check_experiment_settings``. A
+    base file that names a base of its own, dropping a feature the base
+    does not list, adding one it already lists, giving ``features`` with
+    either, or either in a file with no base raises a ValueError that
+    names it; a ``base`` that is not text, or a change to the features
+    that is not a list of column names, a TypeError.
+    """
     settings = read_settings(path)
     changes = [name for name in FEATURE_CHANGES if name in settings]
     for name in changes:
@@ -68,6 +88,7 @@ def resolve_experiment_settings(path: str | Path) -> dict:
     if "base" not in settings:
         return settings
     base = _read_base(Path(path), settings.pop("base"))
+    base.pop("hypothesis", None)
     resolved = _merged(base, settings)
     if changes:
         drop, add = resolved.pop("drop_features", []), resolved.pop("add_features", [])
@@ -142,6 +163,8 @@ def check_experiment_settings(settings: dict) -> None:
     _check_rate(split["test_rate"], "split.test_rate")
     _check_rate(split["validation_rate"], "split.validation_rate")
     _check_hyperparameters(settings["hyperparameters"])
+    if "hypothesis" in settings:
+        _check_text(settings["hypothesis"], "hypothesis")
 
 
 def _check_names(settings: dict, known: dict, prefix: str) -> None:
@@ -175,6 +198,12 @@ def _check_features(features) -> None:
     _check_column_names(features, "features")
     if not features:
         raise ValueError("Setting 'features' must list one or more column names, not none.")
+
+
+def _check_text(value, name: str) -> None:
+    """Raise a TypeError naming the setting unless its value is text."""
+    if not isinstance(value, str):
+        raise TypeError(f"Setting {name!r} must be text, not {value!r}.")
 
 
 def _check_column_names(value, name: str) -> None:
