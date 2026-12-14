@@ -6,13 +6,14 @@ PyYAML reads yaml 1.1: `yes`, `no`, `on` and `off` are booleans, a date such as 
 
 ## Experiment settings
 
-`check_experiment_settings(settings)` checks an experiment's resolved settings; [the experiment stage](experiment.md) runs it first. Every setting below must be given, but for `split.by`. A setting of the wrong type, such as a seed written `"7"`, raises a TypeError; any other fault a ValueError. The demo project's settings file, `projects/customer_churn/experiments/base.yaml`, gives them all.
+`check_experiment_settings(settings)` checks an experiment's resolved settings; [the experiment stage](experiment.md) runs it first. Every setting below must be given, but for `split.by`, `segments`, `min_segment_rows` and `thresholds`, whose entries say what is done without them. A setting of the wrong type, such as a seed written `"7"`, raises a TypeError; any other fault a ValueError. The demo project's settings file, `projects/customer_churn/experiments/base.yaml`, gives them all.
 
 ```yaml
 table: CUSTOMER_CHURN
 target: churned
 key: customer_id
 features: [plan, autopay, tenure_months, income]
+segments: [plan]
 
 seed: 7
 split:
@@ -24,6 +25,7 @@ split:
 algorithm: lightgbm
 treatment: [categories]
 hyperparameters: {n_estimators: 200, learning_rate: 0.05, n_jobs: 1, deterministic: true, force_row_wise: true, verbose: -1}
+thresholds: [0.5]
 main_metric: auc
 ```
 
@@ -83,6 +85,18 @@ The treatment steps, by name, in the order they are learned and applied: a list,
 
 A mapping handed to the algorithm unchanged, read against the algorithm's own documentation (for `lightgbm`, the arguments of `LGBMClassifier`). It may not give a seed (`random_state`, `seed` or `random_seed`): the `seed` setting gives it.
 
+### `segments`
+
+The columns whose levels the metrics are repeated for, as a list of column names, which need not be features (see [Metrics](experiment.md#metrics)). Each must be a column of the table. A numeric column is bucketed by the level rules. Optional: without it, or with `[]`, the metrics are only those of all the rows of each row set.
+
+### `min_segment_rows`
+
+The fewest rows a level of a segment needs for its metrics: a whole number, 1 or more. A level with fewer rows gets missing metrics, and its row count is still shown. Optional: without it, 30. All the rows of a row set have no minimum.
+
+### `thresholds`
+
+The thresholds to give precision and recall at, as a list of numbers above 0 and below 1, none named twice. A row is predicted to be of the positive class when its prediction is at or above the threshold. Each adds the metrics `precision_at_<threshold>` and `recall_at_<threshold>`, such as `precision_at_0.5`. Optional: without it, or with `[]`, there are none.
+
 ### `main_metric`
 
-The metric the log reports on the validation rows: `auc` or `log_loss`.
+The metric the log reports on all the validation rows: one of the metrics table's metrics, `auc`, `gini`, `ks`, `log_loss`, `brier_score`, `average_precision`, `baseline` or `mean_prediction`, or precision or recall at a threshold the `thresholds` setting names, such as `precision_at_0.5`. Any other value stops the experiment with one line.

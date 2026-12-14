@@ -4,7 +4,7 @@ from pathlib import Path
 
 import yaml
 
-from .evaluation import METRICS
+from .evaluation import MIN_SEGMENT_ROWS, metric_names
 
 # The experiment settings known so far, each with whether it must be given.
 EXPERIMENT_SETTINGS = {
@@ -18,6 +18,9 @@ EXPERIMENT_SETTINGS = {
     "treatment": True,
     "hyperparameters": True,
     "main_metric": True,
+    "thresholds": False,
+    "segments": False,
+    "min_segment_rows": False,
 }
 
 # The settings of the split section, each with whether it must be given. Without by, the split hashes the key.
@@ -29,7 +32,7 @@ SPLIT_SETTINGS = {
     "validation_rate": True,
 }
 
-# The values some settings may take, so far; main_metric takes one of the metrics table's METRICS.
+# The values some settings may take, so far; main_metric takes one of the metrics table's metric_names.
 ALGORITHMS = ["lightgbm"]
 TREATMENT_STEPS = ["categories"]
 SPLIT_METHODS = ["random"]
@@ -66,7 +69,11 @@ def check_experiment_settings(settings: dict) -> None:
     _check_mapping(split, "split")
     _check_names(split, SPLIT_SETTINGS, "split.")
     _check_one_of(settings["algorithm"], ALGORITHMS, "algorithm")
-    _check_one_of(settings["main_metric"], METRICS, "main_metric")
+    thresholds = settings.get("thresholds", [])
+    _check_thresholds(thresholds)
+    _check_one_of(settings["main_metric"], metric_names(thresholds), "main_metric")
+    _check_segments(settings.get("segments", []))
+    _check_min_segment_rows(settings.get("min_segment_rows", MIN_SEGMENT_ROWS))
     _check_one_of(split["method"], SPLIT_METHODS, "split.method")
     _check_features(settings["features"])
     _check_treatment(settings["treatment"])
@@ -109,6 +116,35 @@ def _check_features(features) -> None:
         raise TypeError(f"Setting 'features' must be a list of column names, not {features!r}.")
     if not features:
         raise ValueError("Setting 'features' must list one or more column names, not none.")
+
+
+def _check_thresholds(thresholds) -> None:
+    """Raise a TypeError unless thresholds is a list of numbers, and a ValueError for one outside 0 to 1 or named twice."""
+    if not isinstance(thresholds, list) or not all(_is_number(value) for value in thresholds):
+        raise TypeError(f"Setting 'thresholds' must be a list of numbers, not {thresholds!r}.")
+    for place, threshold in enumerate(thresholds):
+        if not 0 < threshold < 1:
+            raise ValueError(f"Setting 'thresholds' must hold numbers above 0 and below 1, not {threshold!r}.")
+        if threshold in thresholds[:place]:
+            raise ValueError(f"Setting 'thresholds' names {threshold!r} twice.")
+
+
+def _check_segments(segments) -> None:
+    """Raise a TypeError unless segments is a list of column names, which may be empty."""
+    if not isinstance(segments, list) or not all(isinstance(name, str) for name in segments):
+        raise TypeError(f"Setting 'segments' must be a list of column names, not {segments!r}.")
+
+
+def _check_min_segment_rows(value) -> None:
+    """Raise a TypeError unless min_segment_rows is a whole number, and a ValueError unless it is 1 or more."""
+    _check_whole_number(value, "min_segment_rows")
+    if value < 1:
+        raise ValueError(f"Setting 'min_segment_rows' must be 1 or more, not {value!r}.")
+
+
+def _is_number(value) -> bool:
+    """Whether value is an integer or a float (True and False are not)."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
 def _check_treatment(steps) -> None:
