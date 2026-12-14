@@ -15,7 +15,7 @@ from data.pipeline_experiment import DATED_EXPERIMENT_SPLIT, dated_experiment_ro
 from data.pipeline_settings import EXPERIMENT
 
 # The files of a record folder.
-RECORD_FILES = ["log.txt", "metrics.csv", "model.pkl", "settings.yaml", "treatment.json"]
+RECORD_FILES = ["log.txt", "metrics.csv", "model.pkl", "run_facts.yaml", "settings.yaml", "treatment.json"]
 
 
 def run(tmp_path, df=None, settings=None, name="record") -> pd.DataFrame:
@@ -165,6 +165,13 @@ def test_run_experiment_says_a_feature_is_not_in_the_dataframe(tmp_path):
         run(tmp_path, df=experiment_rows().drop(columns="contract_type"))
 
 
+def test_run_experiment_says_in_the_run_facts_when_no_git_commit_was_passed(tmp_path):
+    run(tmp_path)
+
+    facts = yaml.safe_load((tmp_path / "record" / "run_facts.yaml").read_text(encoding="utf-8"))
+    assert facts["git_commit"] == "(none passed)"
+
+
 # --- the split by dates -----------------------------------------------------------------------------------------------
 
 
@@ -225,3 +232,27 @@ def test_run_experiment_by_dates_says_a_range_that_holds_no_rows_leaves_its_row_
 
     with pytest.raises(ValueError, match=r"^Row set 'test' has no rows\.$"):
         run(tmp_path, dated_experiment_rows(), settings)
+
+
+def test_run_experiment_by_dates_writes_the_rows_left_out_into_the_run_facts(tmp_path):
+    run(tmp_path, dated_experiment_rows(), dates_experiment())
+
+    facts = yaml.safe_load((tmp_path / "record" / "run_facts.yaml").read_text(encoding="utf-8"))
+    # Of the table's 400 rows, 238 + 61 + 61 are in the row sets, and 35 + 5 are left out.
+    assert facts["table_rows"] == 400
+    assert [facts["row_sets"][row_set]["rows"] for row_set in ["training", "validation", "test"]] == [238, 61, 61]
+    assert facts["rows_left_out"] == 40
+
+
+def test_run_experiment_by_dates_with_a_validation_range_has_no_split_seed_in_the_run_facts(tmp_path):
+    run(tmp_path, dated_experiment_rows(), dates_experiment())
+
+    facts = yaml.safe_load((tmp_path / "record" / "run_facts.yaml").read_text(encoding="utf-8"))
+    assert facts["split_seed"] is None
+
+
+def test_run_experiment_by_a_random_split_leaves_no_rows_out(tmp_path):
+    run(tmp_path)
+
+    facts = yaml.safe_load((tmp_path / "record" / "run_facts.yaml").read_text(encoding="utf-8"))
+    assert facts["rows_left_out"] == 0
