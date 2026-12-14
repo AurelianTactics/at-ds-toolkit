@@ -41,4 +41,4 @@ The batch ends with one table, a row per settings file in the order run. It is p
 | `run_time_seconds` | the seconds the experiment took, failed or finished, to a tenth of a second |
 | `error` | the first line of the error, after the name of its type; missing when it finished |
 
-The demo project's `experiments/` folder runs as one batch: its base file, five ablations, and the WoE model and the IV model. A test runs it on the demo csv and checks that every experiment finished, and another runs a folder with a failing settings file and checks that the others ran and that the closing table shows the failure.
+The demo project's `experiments/` folder runs as one batch: its base file, five ablations, the WoE model, the IV model, logistic regression and the scorecard. A test runs it on the demo csv and checks that every experiment finished, and another runs a folder with a failing settings file and checks that the others ran and that the closing table shows the failure.

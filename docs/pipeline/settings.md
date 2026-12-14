@@ -153,7 +153,7 @@ Optional, for `lightgbm`: a mapping of feature to direction, 1 or -1, such as `{
 
 ### `scorecard`
 
-The section of the three settings that scale the scorecard's points, below: a mapping, which `algorithm: scorecard` needs and every other algorithm leaves alone, so a base file may give it and an ablation switch to the scorecard (see [Algorithms](experiment.md#algorithms)). A row's score is its points added up: `base_points` at `base_odds`, and `points_to_double_odds` more each time the odds double. The odds are those of the other class against the positive class, so **more points mean the positive class is less likely**. All three must be given in the section.
+The section of the three settings that scale the scorecard's points, below: a mapping, which `algorithm: scorecard` needs and every other algorithm leaves alone, so a base file may give it and an ablation switch to the scorecard (see [The scorecard's points](experiment.md#the-scorecards-points)). A row's score is its points added up: `base_points` at `base_odds`, and `points_to_double_odds` more each time the odds double. The odds are those of the other class against the positive class, so **more points mean the positive class is less likely**. All three must be given in the section.
 
 ```yaml
 algorithm: scorecard

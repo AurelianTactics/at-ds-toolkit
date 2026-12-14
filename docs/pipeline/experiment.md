@@ -100,16 +100,39 @@ The learned values of every step are saved, in order, as one readable `treatment
 
 ## Algorithms
 
-So far there are four algorithms:
+So far there are five algorithms:
 
 - **`lightgbm`**: a LightGBM classifier (`LGBMClassifier`) fitted on the training rows. The `hyperparameters` setting is handed over unchanged, so it reads against LightGBM's own documentation and a new hyperparameter needs no code change; the pipeline adds only the seed, as `random_state`. LightGBM gives the same model for the same data and seed only on one thread in its deterministic mode, so give `n_jobs: 1` and `deterministic: true` (with `force_row_wise: true`) among the hyperparameters, as the demo project does, when the same settings must give the same metrics. `verbose: -1` keeps LightGBM's own messages out of the log.
 - **`logistic`**: scikit-learn's logistic regression (`LogisticRegression`) fitted on the training rows. The `hyperparameters` setting is handed over unchanged, so it reads against scikit-learn's own documentation; the pipeline adds only the seed, as `random_state`. Logistic regression needs every feature numeric and none missing after the treatment steps, and stops the experiment with one line that names the first feature that is not, and the step to list (`one_hot` for a feature that is not numeric, `impute` for a missing value). The default solver stops after 100 iterations (`max_iter`) and warns when it has not converged, which unscaled features make likely, so list `scale`, and give a larger `max_iter` if it warns (the demo project gives 1000). scikit-learn 1.9 warns that `penalty` is going: give `l1_ratio` and `C` instead. Its coefficients, on the log odds of the positive class, are written to the record as `coefficients.csv`.
 - **`woe`**, the WoE model: a row's score is the log odds of the baseline, ln(baseline / (1 - baseline)) with the baseline the target rate of the training rows, plus the sum of the row's WoE over the features. WoE above 0 leans towards the positive class, so the score is the log odds of the positive class, and the row's chance of the positive class is 1 / (1 + e^-score). Nothing is fitted beyond the `woe` step's tables, so a score can be checked by hand; a test does so for one row.
 - **`iv`**, the IV model: the same sum, with each feature's WoE multiplied by that feature's share of the total IV (its IV over the sum of every feature's IV), so the features that separate the classes better count for more. When no feature has any IV, every WoE is 0 too, and every weight is 0.
+- **`scorecard`**: scikit-learn's logistic regression fitted on the features as the `woe` step leaves them, written out as points for each level of each feature, so that the model can be read as a table (see [The scorecard's points](#the-scorecards-points)). The `hyperparameters` setting is handed over unchanged, as for `logistic`, and the pipeline adds only the seed; unlike the WoE model and the IV model, it can be tuned. Its coefficients are written to the record as `coefficients.csv`, and its points as `points.csv`.
 
-Both the WoE model and the IV model need the `woe` treatment step, as the last of the `treatment` steps, so that the features they sum are the WoE that step gives; without it, the experiment stops with one line before any file is written. They take no hyperparameters: give `hyperparameters: {}`, or the log says that the ones given were not used.
+The WoE model, the IV model and the scorecard need the `woe` treatment step, as the last of the `treatment` steps, so that the features they use are the WoE that step gives; without it, the experiment stops with one line before any file is written. The WoE model and the IV model take no hyperparameters: give `hyperparameters: {}`, or the log says that the ones given were not used.
 
-**Both treat the features as independent.** Each feature's WoE is the evidence it gives alone, and the two models add the evidence up as if no feature told anything another one already told. When features are correlated, as `device_os` and `app_version` are in the demo data (they are missing together), the same evidence is counted more than once, so the chances are too extreme: too near 0 or 1, though the ranking of the rows can still be good. Read their log loss with that in mind, and use them as baselines that can be checked by hand, not as calibrated models.
+**The WoE model and the IV model treat the features as independent.** Each feature's WoE is the evidence it gives alone, and the two models add the evidence up as if no feature told anything another one already told. When features are correlated, as `device_os` and `app_version` are in the demo data (they are missing together), the same evidence is counted more than once, so the chances are too extreme: too near 0 or 1, though the ranking of the rows can still be good. Read their log loss with that in mind, and use them as baselines that can be checked by hand, not as calibrated models.
+
+### The scorecard's points
+
+The three settings of the `scorecard` section scale the points (see [`scorecard`](settings.md#scorecard)): `base_points`, the score of a row at `base_odds`, and `points_to_double_odds`, the points added each time the odds double. **The odds are those of the other class against the positive class, so more points mean the positive class is less likely**: with the demo project's settings, a customer at odds of 50 to 1 of staying scores 600, one at 100 to 1 scores 620, and one at 25 to 1, likelier to churn, scores 580.
+
+- **A row's score** is offset + factor * ln(odds), with factor = `points_to_double_odds` / ln(2) and offset = `base_points` - factor * ln(`base_odds`). The log odds of the other class are minus the logistic regression's log odds of the positive class, the intercept plus the sum of each feature's coefficient times the row's WoE.
+- **A level's points** are the score's base, offset - factor * intercept, shared evenly over the features, less factor * the feature's coefficient * the level's WoE. So the points of a row's levels, one for each feature, add up to its score, exactly: the points table is the model, not an approximation of it, and the points are not rounded. A test holds this for every row, and holds that a row at the base odds gets the base points and that doubling its odds adds `points_to_double_odds`.
+- **`points.csv`** has a row for each level of each feature, in the features' order and each feature's levels in their learned order, with the columns `feature`, `level`, `woe` (the WoE the `woe` step gives the level's rows) and `points`. A level with no WoE, an empty bucket, gets the WoE the `woe` step gives it: that of `(other)`, or 0. A feature whose training rows had no `(other)` level gets an `(other)` row with WoE 0, last, as a level the training rows never had gets no evidence; so every row's levels are in the table.
+
+Four rows of the demo project's `points.csv`, rounded here: the shortest tenures, the likeliest to churn, get the fewest points.
+
+```
+feature,level,woe,points
+tenure_months,"(-0.001, 6.0]",0.393,35.545
+tenure_months,"(48.0, 72.0]",-1.929,105.757
+tenure_months,(other),0.0,47.422
+channel_and_offer,"web, discount",-1.47,90.17
+```
+
+A coefficient on WoE near 1 takes the feature's evidence as the WoE gives it, since each WoE is already the log odds its level adds; a coefficient below 1 shrinks a feature's evidence where it overlaps another's, which the WoE model cannot do. In the demo project, `plan`, `tenure_months` and `channel_and_offer` have coefficients near 1, and `device_os` and `channel` near 0.3. The scorecard is calibrated as any other algorithm is, after the model, so with `calibrate` on the points give the score before calibration.
+
+### LightGBM
 
 LightGBM has three more things the settings can ask of it:
 
@@ -184,13 +207,14 @@ The record is one folder holding everything the experiment writes about itself:
 | --- | --- |
 | `settings.yaml` | the resolved settings, the `hypothesis` among them, with no `base` left in them, so the record stays exact after the base file is edited |
 | `metrics.csv` | the metrics table; a level whose text pandas reads as missing, such as an empty text, reads back as it was written with `pd.read_csv(path, keep_default_na=False, na_values={"value": [""]})` |
-| `model.pkl` | the fitted LightGBM model, as one file written with Python's pickle |
+| `model.pkl` | the fitted LightGBM model, logistic regression or the scorecard's logistic regression, as one file written with Python's pickle |
 | `model.json` | in place of `model.pkl`, the WoE model or the IV model as its readable tables: `baseline`, its `log_odds`, and for each feature its `weight` (1 in the WoE model, its share of the total IV in the IV model), its `iv` and its `woe` table |
 | `treatment.json` | the learned values of every treatment step, in order: a list of `{"step": name, "learned": values}` |
 | `calibration.json` | with `calibrate` on only: the calibration fitted on the validation rows, applied after the model (see [Calibration](#calibration)) |
 | `trials.csv` | with a `tune` section only: the table of trials, a row per trial with its number (`trial`), the value of each tuned hyperparameter, and its `score` on the validation rows |
 | `log.txt` | the log: each row set's row count and target rate, the rows a split by dates left out, the treatment steps, the tuning (the number of trials, the best score and the best hyperparameters), the fit (with the monotonic directions enforced, the number of trees early stopping kept, and any setting not used), the calibration, and the main metric on all the validation rows, before calibration |
-| `coefficients.csv` | logistic regression only: one row for the intercept, named `(intercept)`, then one per feature the model was given, with the columns `feature` and `coefficient` |
+| `coefficients.csv` | logistic regression and the scorecard only: one row for the intercept, named `(intercept)`, then one per feature the model was given, with the columns `feature` and `coefficient` |
+| `points.csv` | the scorecard only: the points of each level of each feature, with the columns `feature`, `level`, `woe` and `points` (see [The scorecard's points](#the-scorecards-points)); read it with `pd.read_csv(path, keep_default_na=False)` so that a level such as an empty text reads back as it was written |
 | `run_facts.yaml` | the run facts: what is needed to repeat the experiment and to know what it ran on (see [The run facts](#the-run-facts)) |
 
 An experiment run in an [experiment batch](batch.md) that fails keeps what it wrote before it failed, and adds `traceback.txt`, the traceback of its error, with a last line of `log.txt` naming it (see [A failed experiment](batch.md#a-failed-experiment)).
