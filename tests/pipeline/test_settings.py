@@ -115,8 +115,8 @@ def test_check_experiment_settings_says_the_hyperparameters_are_a_mapping():
         (changed(algorithm="xgboost"), "Setting 'algorithm' must be one of 'lightgbm', 'logistic', not 'xgboost'."),
         (changed(main_metric="gini"), "Setting 'main_metric' must be one of 'auc', 'log_loss', not 'gini'."),
         (
-            changed(treatment=["categories", "bin"]),
-            "Setting 'treatment' must list only 'categories', 'impute', 'scale', 'one_hot', not 'bin'.",
+            changed(treatment=["categories", "clip"]),
+            "Setting 'treatment' must list only 'categories', 'impute', 'scale', 'one_hot', not 'clip'.",
         ),
         (split_changed(method="dates"), "Setting 'split.method' must be one of 'random', not 'dates'."),
         (changed(features=[]), "Setting 'features' must list one or more column names, not none."),

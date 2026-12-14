@@ -45,7 +45,7 @@ The columns the model is fitted on, as a list of one or more column names. Each 
 
 ### `seed`
 
-The experiment's seed, a whole number, handed to the algorithm (LightGBM's `random_state`). It is apart from `split.seed`, so changing it changes the fit and keeps the row sets.
+The experiment's seed, a whole number, handed to the algorithm (the `random_state` of LightGBM and of logistic regression). It is apart from `split.seed`, so changing it changes the fit and keeps the row sets.
 
 ### `split`
 

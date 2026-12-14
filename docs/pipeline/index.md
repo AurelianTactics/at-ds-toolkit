@@ -36,7 +36,7 @@ Use the vocabulary in [`GLOSSARY.md`](../../GLOSSARY.md). Keep each function sho
 
 Everything that belongs to one model being built is a project: a folder with its settings files (and, once the pull and features stages are built, its SQL and its Python functions). A real project lives in a folder of its own, outside this repo.
 
-The demo project, `projects/customer_churn/`, runs on the customer-churn demo data, `data/customer_churn.csv` (see [the EDA index](../eda/index.md#demo-data)). So far it holds one experiment settings file, `experiments/base.yaml`: LightGBM on nine features, with the `categories` treatment step. A test reads it, runs it on the demo csv and checks the record's files. To run it in a notebook:
+The demo project, `projects/customer_churn/`, runs on the customer-churn demo data, `data/customer_churn.csv` (see [the EDA index](../eda/index.md#demo-data)). So far it holds two experiment settings files: `experiments/base.yaml`, LightGBM on nine features with the `categories` treatment step, and `experiments/logistic.yaml`, logistic regression on the same features and row sets with the `impute`, `scale` and `one_hot` steps. A test reads each, runs it on the demo csv and checks the record's files. To run it in a notebook:
 
 ```python
 import pandas as pd
@@ -57,15 +57,17 @@ src/at_ds_toolkit/pipeline/             training pipeline package, pandas only
     treatment.py                        the treatment steps: a learn and an apply function for each
     algorithms.py                       fits and predicts with the algorithm named, picked by name
     lightgbm_model.py                   the LightGBM algorithm: fit and predict
+    logistic_model.py                   the logistic regression algorithm: check the features, fit, predict, coefficients
     evaluation.py                       the long metrics table
     record.py                           writes the files of the record folder
     experiment.py                       the experiment stage function, run_experiment
 
 projects/customer_churn/                the demo project, on the customer-churn demo data
-    experiments/base.yaml               its one experiment settings file
+    experiments/base.yaml               its LightGBM experiment
+    experiments/logistic.yaml           its logistic regression experiment
 
 tests/pipeline/test_<module>.py         tests, one file per module
-tests/pipeline/test_demo_project.py     runs the demo project's experiment on the demo csv
+tests/pipeline/test_demo_project.py     runs the demo project's experiments on the demo csv
 tests/pipeline/test_public_functions.py __all__ lists every public function; only the Snowflake module imports Snowflake
 tests/data/pipeline_<module>.py         hand-built test data with hand-worked expectations
 tests/test_docs.py                      the settings page has an entry for every setting the check accepts

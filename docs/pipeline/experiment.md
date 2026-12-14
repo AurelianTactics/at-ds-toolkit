@@ -14,8 +14,8 @@ metrics = pipeline.run_experiment(settings, data_df, "records/base")
 1. **Checks the settings** with `check_experiment_settings`. An unknown setting, a missing setting or a value a setting does not allow stops the experiment with one line that names it, before any file is written: a ValueError, or a TypeError for a value of the wrong type, such as a seed written `"7"`. It then checks that the target holds only 0/1 (or True/False) and that the target and every feature are columns of the table.
 2. **Makes the record folder** and writes the settings into it. The folder may exist, but only empty: a folder that already holds files stops the experiment, so two records never mix.
 3. **Assigns each row to its row set** with `assign_row_sets` (see [Row sets](#row-sets)).
-4. **Learns the treatment steps** from the training rows' features only, in the order the `treatment` setting lists them, each step learning from the rows as the steps before it left them, and applies them to every row (see [Treatment steps](#treatment-steps)).
-5. **Fits the algorithm** on the training rows (see [Algorithms](#algorithms)).
+4. **Learns the treatment steps** from the training rows' features only, in the order the `treatment` setting lists them, each step learning from the rows as the steps before it left them and taking its own settings from `treatment_settings`, and applies them to every row (see [Treatment steps](#treatment-steps)).
+5. **Fits the algorithm** on the training rows (see [Algorithms](#algorithms)), once it has checked that the algorithm can use the treated features of every row set. An algorithm given a treatment it cannot use stops the experiment with one line, such as logistic regression with a missing value left.
 6. **Scores every row** and works out the metrics table for each row set (see [Metrics](#metrics)).
 
 Each step adds a line to the log, which is printed as it is written.
@@ -35,17 +35,23 @@ Every row is assigned to the training rows, the validation rows or the test rows
 
 A treatment step is two plain functions: one learns its values from the training rows and returns them as a plain dict, and one applies them to any rows ([ADR 0006](../adr/0006-fitted-treatment-is-plain-functions-inside-an-experiment.md)). Which features a step treats follows their dtype. Changing only the validation and test rows leaves every learned value unchanged; a test holds this.
 
-So far there is one step:
+A step's own settings sit under its name in the `treatment_settings` setting, such as `{one_hot: {top_n: 5}}`; a step not given there takes its defaults. So far there are four steps:
 
-- **`categories`** (`learn_categories`, `apply_categories`): learns each categorical feature's levels (string, category and boolean columns) from the training rows, every value they hold, most frequent first, and makes the feature a pandas category of exactly those levels, so a level means the same to LightGBM in every row set. A level the training rows never had becomes missing and raises nothing, as does a missing value; LightGBM sends missing values down a branch of their own. Numeric features are left as they are.
+- **`categories`** (`learn_categories`, `apply_categories`): learns each categorical feature's levels (string, category and boolean columns) from the training rows, every value they hold, most frequent first, and makes the feature a pandas category of exactly those levels, so a level means the same to LightGBM in every row set. A level the training rows never had becomes missing and raises nothing, as does a missing value; LightGBM sends missing values down a branch of their own. Numeric features are left as they are. It takes no settings.
+- **`impute`** (`learn_impute`, `apply_impute`): learns each numeric feature's median (integer and float columns) in the training rows, missing values skipped, and fills the feature's missing values with it in any rows. Learned values: `{feature: median}`. It takes no settings.
+- **`scale`** (`learn_scale`, `apply_scale`): learns each numeric feature's mean and standard deviation in the training rows, missing values skipped, and standardises the feature in any rows as (value - mean) / standard deviation, so logistic regression's coefficients can be compared. The standard deviation divides by the row count, as scikit-learn's `StandardScaler` does. A missing value stays missing, and a feature with one value in the training rows stops the experiment, as it has no spread to divide by. Learned values: `{feature: {"mean": ..., "std": ...}}`. It takes no settings.
+- **`one_hot`** (`learn_one_hot`, `apply_one_hot`): learns each categorical feature's top levels in the training rows by the EDA level rules, the `top_n` most frequent values (10 unless `treatment_settings.one_hot.top_n` says otherwise), and turns the feature into 0/1 integer columns in its place, named `feature=level`: one per top level, then `feature=(other)` and `feature=(missing)`. Every row has a 1 in the column of its level. A value that is not a top level is `(other)`, and so is a level the training rows never had; a missing value is `(missing)`. Every row set gets the same columns. Learned values: `{feature: [top level, ...]}`. Two top levels with the same text, such as the number 1 and the text `"1"`, stop the experiment, since they would name the same column.
+
+Which features a step treats follows their dtype when the step learns, so the order of the steps matters: `scale` standardises every numeric column it is given, `one_hot`'s 0/1 columns among them, so list `one_hot` after `scale`, as in `[impute, scale, one_hot]`. Each top level and `(other)` and `(missing)` gets a column, so the columns of one feature always add up to 1; logistic regression's penalty keeps that from being a problem, and a column with no 1 in the training rows gets a coefficient of 0.
 
 The learned values of every step are saved, in order, as one readable `treatment.json` in the record.
 
 ## Algorithms
 
-So far there is one algorithm:
+So far there are two algorithms:
 
 - **`lightgbm`**: a LightGBM classifier (`LGBMClassifier`) fitted on the training rows. The `hyperparameters` setting is handed over unchanged, so it reads against LightGBM's own documentation and a new hyperparameter needs no code change; the pipeline adds only the seed, as `random_state`. LightGBM gives the same model for the same data and seed only on one thread in its deterministic mode, so give `n_jobs: 1` and `deterministic: true` (with `force_row_wise: true`) among the hyperparameters, as the demo project does, when the same settings must give the same metrics. `verbose: -1` keeps LightGBM's own messages out of the log.
+- **`logistic`**: scikit-learn's logistic regression (`LogisticRegression`) fitted on the training rows. The `hyperparameters` setting is handed over unchanged, so it reads against scikit-learn's own documentation; the pipeline adds only the seed, as `random_state`. Logistic regression needs every feature numeric and none missing after the treatment steps, and stops the experiment with one line that names the first feature that is not, and the step to list (`one_hot` for a feature that is not numeric, `impute` for a missing value). The default solver stops after 100 iterations (`max_iter`) and warns when it has not converged, which unscaled features make likely, so list `scale`, and give a larger `max_iter` if it warns (the demo project gives 1000). scikit-learn 1.9 warns that `penalty` is going: give `l1_ratio` and `C` instead. Its coefficients, on the log odds of the positive class, are written to the record as `coefficients.csv`.
 
 ## Metrics
 
@@ -72,8 +78,9 @@ The record is one folder holding everything the experiment writes about itself:
 | `model.pkl` | the fitted model, as one file written with Python's pickle |
 | `treatment.json` | the learned values of every treatment step, in order: a list of `{"step": name, "learned": values}` |
 | `log.txt` | the log: each row set's row count and target rate, the treatment steps, the fit, and the main metric on the validation rows |
+| `coefficients.csv` | logistic regression only: one row for the intercept, named `(intercept)`, then one per feature the model was given, with the columns `feature` and `coefficient` |
 
-To score new rows, apply the learned values with the treatment step's apply function and predict with the model:
+To score new rows, apply the learned values with the treatment steps' apply functions, in order, and predict with the model:
 
 ```python
 import json, pickle
