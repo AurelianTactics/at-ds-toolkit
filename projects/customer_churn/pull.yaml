@@ -1,0 +1,11 @@
+# The demo project's pull: its SQL, then its treatment functions from functions.py, in order.
+# Every setting is described on docs/pipeline/settings.md.
+
+sql: pull.sql
+treatment_functions:
+  - drop_duplicate_rows
+  - drop_reused_customer_ids
+  - mark_sentinels_missing
+  - tidy_referral_source
+write_table: CUSTOMER_CHURN
+overwrite: false
