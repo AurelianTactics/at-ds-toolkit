@@ -42,3 +42,18 @@ TENURE_LEVELS = {"kind": "buckets", "edges": [1.0, 5.5, 10.0]}
 TENURE_OTHER = {"tenure": [-3.0, 5.5, 6.0, 42.0, NAN]}
 TENURE_OTHER_PLACES = [0, 0, 1, 1, 2]
 TENURE_OTHER_ORDER = ["(0.999, 5.5]", "(5.5, 10.0]", "(missing)"]
+
+# --- a numeric column whose levels are its values ----------------------------
+
+# Four training rows of seats, with n_buckets=10: 3 distinct values are no
+# more than 10, so each value is a level, in value order: 0.0, 1.0, 2.0,
+# labelled with their text.
+SEATS_TRAINING = {"seats": [1.0, 0.0, 2.0, 1.0]}
+SEATS_LEVELS = {"kind": "values", "values": [0.0, 1.0, 2.0], "labels": ["0.0", "1.0", "2.0"]}
+
+# Five other rows: 2.0 is the third value (place 2), 5.0 and 1.5 were never
+# seen, so both are (other) (place 3), NaN is (missing) (place 4) and 0.0
+# is the first value (place 0).
+SEATS_OTHER = {"seats": [2.0, 5.0, NAN, 0.0, 1.5]}
+SEATS_OTHER_PLACES = [2, 3, 4, 0, 3]
+SEATS_OTHER_ORDER = ["0.0", "1.0", "2.0", "(other)", "(missing)"]

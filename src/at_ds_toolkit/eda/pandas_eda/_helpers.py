@@ -338,9 +338,10 @@ def _assign_numeric_levels(column: pd.Series, levels: dict) -> tuple[pd.Series, 
     """Each row's level of a numeric column, from its learned levels, as its place, and the levels in order.
 
     With learned values, each value is a level, labelled with its learned
-    text. With learned bucket edges, the levels are the buckets that
-    pd.cut makes from those edges, as pd.qcut makes them from the rows the
-    edges were learned from, labelled with their interval text, such as
+    text, then (other) for a value that is not one of them, if any of these
+    rows have one. With learned bucket edges, the levels are the buckets
+    that pd.cut makes from those edges, as pd.qcut makes them from the rows
+    the edges were learned from, labelled with their interval text, such as
     ``(22.0, 28.0]``; a number below the first edge gets the first bucket,
     and one above the last edge the last bucket. Both in value order, then
     (missing) if any of these rows have it.
@@ -349,6 +350,11 @@ def _assign_numeric_levels(column: pd.Series, levels: dict) -> tuple[pd.Series, 
     if levels["kind"] == "values":
         order = list(levels["labels"])
         places = column.map({value: place for place, value in enumerate(levels["values"])})
+        # A value that is not a learned value gets the place after the values, (other)'s.
+        is_other = column.notna() & places.isna()
+        if is_other.any():
+            places = places.where(~is_other, len(order))
+            order.append(OTHER)
     else:
         edges = levels["edges"]
         # Taking a number outside the edges as the nearest edge puts it in the end bucket on that side.

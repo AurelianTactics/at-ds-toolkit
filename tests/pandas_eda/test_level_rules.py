@@ -14,6 +14,11 @@ from data.level_rules import (
     PLAN_OTHER_ORDER,
     PLAN_OTHER_PLACES,
     PLAN_TRAINING,
+    SEATS_LEVELS,
+    SEATS_OTHER,
+    SEATS_OTHER_ORDER,
+    SEATS_OTHER_PLACES,
+    SEATS_TRAINING,
     TENURE_LEVELS,
     TENURE_OTHER,
     TENURE_OTHER_ORDER,
@@ -51,3 +56,16 @@ def test_buckets_learned_from_some_rows_place_other_rows_below_and_above_them_in
     places, order = _assign_levels(pd.DataFrame(TENURE_OTHER)["tenure"], levels)
     assert places.tolist() == TENURE_OTHER_PLACES
     assert order == TENURE_OTHER_ORDER
+
+
+def test_numeric_values_are_learned_as_plain_numbers_with_their_text():
+    levels = _learn_levels(pd.DataFrame(SEATS_TRAINING), "seats", top_n=10, n_buckets=10)
+    assert levels == SEATS_LEVELS
+    assert [type(value) for value in levels["values"]] == [float, float, float]
+
+
+def test_a_numeric_value_never_learned_gets_other():
+    levels = _learn_levels(pd.DataFrame(SEATS_TRAINING), "seats", top_n=10, n_buckets=10)
+    places, order = _assign_levels(pd.DataFrame(SEATS_OTHER)["seats"], levels)
+    assert places.tolist() == SEATS_OTHER_PLACES
+    assert order == SEATS_OTHER_ORDER
