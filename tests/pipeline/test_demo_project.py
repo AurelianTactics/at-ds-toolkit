@@ -29,3 +29,51 @@ def test_the_demo_experiment_runs_on_the_demo_csv_and_writes_its_record(tmp_path
     # The demo data's churn follows its features, so the model ranks the test rows well above chance.
     test_auc = metrics.loc[(metrics["row_set"] == "test") & (metrics["metric"] == "auc"), "value"].item()
     assert test_auc > 0.7
+
+
+# --- the ablations of the base file -------------------------------------------------
+
+EXPERIMENTS = DEMO_PROJECT / "experiments"
+
+
+def test_the_demo_project_has_a_base_file_and_ablations_of_it():
+    ablations = [path.name for path in sorted(EXPERIMENTS.glob("*.yaml")) if "base" in pipeline.read_settings(path)]
+
+    assert ablations == ["drop_income.yaml", "fewer_leaves.yaml"]
+
+
+def test_every_demo_experiment_settings_file_resolves_to_settings_that_pass_the_check():
+    for path in sorted(EXPERIMENTS.glob("*.yaml")):
+        pipeline.check_experiment_settings(pipeline.resolve_experiment_settings(path))
+
+
+def test_the_drop_income_ablation_is_the_base_without_income():
+    base = pipeline.read_settings(BASE_SETTINGS)
+
+    settings = pipeline.resolve_experiment_settings(EXPERIMENTS / "drop_income.yaml")
+
+    features = [name for name in base["features"] if name != "income"]
+    hypothesis = "Income adds nothing once tenure, plan and the other features are known."
+    assert settings == {**base, "features": features, "hypothesis": hypothesis}
+
+
+def test_the_fewer_leaves_ablation_changes_num_leaves_and_keeps_the_other_hyperparameters():
+    base = pipeline.read_settings(BASE_SETTINGS)
+
+    settings = pipeline.resolve_experiment_settings(EXPERIMENTS / "fewer_leaves.yaml")
+
+    hyperparameters = {**base["hyperparameters"], "num_leaves": 7}
+    hypothesis = "Trees of 7 leaves rank the validation rows as well as trees of 15."
+    assert settings == {**base, "hyperparameters": hyperparameters, "hypothesis": hypothesis}
+
+
+def test_a_demo_ablation_writes_its_resolved_settings_and_hypothesis_into_its_record(tmp_path, churn_pd):
+    settings = pipeline.resolve_experiment_settings(EXPERIMENTS / "drop_income.yaml")
+
+    pipeline.run_experiment(settings, churn_pd, tmp_path / "drop_income")
+
+    recorded = pipeline.read_settings(tmp_path / "drop_income" / "settings.yaml")
+    assert recorded == settings
+    assert recorded["hypothesis"] == "Income adds nothing once tenure, plan and the other features are known."
+    assert "base" not in recorded
+    assert "income" not in recorded["features"]

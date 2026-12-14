@@ -187,7 +187,8 @@ def test_resolve_experiment_settings_never_takes_the_hypothesis_of_the_base(tmp_
 
 
 def test_resolve_experiment_settings_keeps_the_hypothesis_of_a_base_file_run_by_itself(tmp_path):
-    (tmp_path / "base.yaml").write_text(EXPERIMENT_YAML + "hypothesis: The base's features rank the rows.\n")
+    text = EXPERIMENT_YAML + "hypothesis: The base's features rank the rows.\n"
+    (tmp_path / "base.yaml").write_text(text, encoding="utf-8")
 
     settings = pipeline.resolve_experiment_settings(tmp_path / "base.yaml")
 

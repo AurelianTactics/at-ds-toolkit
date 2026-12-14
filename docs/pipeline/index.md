@@ -26,7 +26,7 @@ The pipeline has four stages, each run by itself from its own settings file. So 
 - **pandas only** ([ADR 0001](../adr/0001-mirrored-pandas-and-polars-packages.md)): there is no polars version.
 - **No module imports Snowflake but the Snowflake module** ([ADR 0005](../adr/0005-every-snowflake-call-sits-in-one-module.md)). The stage functions take resolved settings and DataFrames and write a record to a local folder, so they run and are tested with no connection. A test fails if any other module of the package imports Snowflake.
 - **The same rules as the pandas EDA package.** The pipeline reuses the pandas EDA package's private helpers (`src/at_ds_toolkit/eda/pandas_eda/_helpers.py`) for the target rules, the column kinds and the levels, as the modelling package does, so a target and a level mean the same in every area. It calls the helpers, not the public EDA functions, which display their tables.
-- **Plain functions.** A settings file is read into a plain dict and checked by one plain function; each treatment step is one learn function and one apply function; each algorithm is a small module with a fit function and a predict function, picked by name with a plain `if`/`elif`.
+- **Plain functions.** A settings file is read into a plain dict, its base file resolved by one plain function and the result checked by another; each treatment step is one learn function and one apply function; each algorithm is a small module with a fit function and a predict function, picked by name with a plain `if`/`elif`.
 - **Anything learned from data is learned from the training rows only** ([ADR 0006](../adr/0006-fitted-treatment-is-plain-functions-inside-an-experiment.md)).
 - **Pins move together only when Snowflake upgrades its runtime** ([ADR 0002](../adr/0002-pin-to-snowflake-container-runtime.md)). PyYAML, which reads the settings files, and snowflake-ml-python, which the proving job uses, are each pinned to the version runtime 3.1 ships.
 
@@ -36,15 +36,15 @@ Use the vocabulary in [`GLOSSARY.md`](../../GLOSSARY.md). Keep each function sho
 
 Everything that belongs to one model being built is a project: a folder with its settings files (and, once the pull and features stages are built, its SQL and its Python functions). A real project lives in a folder of its own, outside this repo.
 
-The demo project, `projects/customer_churn/`, runs on the customer-churn demo data, `data/customer_churn.csv` (see [the EDA index](../eda/index.md#demo-data)). So far it holds one experiment settings file, `experiments/base.yaml`: LightGBM on nine features, with the `categories` treatment step. A test reads it, runs it on the demo csv and checks the record's files. To run it in a notebook:
+The demo project, `projects/customer_churn/`, runs on the customer-churn demo data, `data/customer_churn.csv` (see [the EDA index](../eda/index.md#demo-data)). Its experiment settings files are in `experiments/`: the base file, `base.yaml`, LightGBM on nine features with the `categories` treatment step, and two ablations of it, each holding only its hypothesis and what differs from the base (see [Base files and overrides](settings.md#base-files-and-overrides)): `drop_income.yaml` drops a feature, and `fewer_leaves.yaml` changes one hyperparameter. A test reads each, runs the base and one ablation on the demo csv and checks the records' files. To run one in a notebook:
 
 ```python
 import pandas as pd
 from at_ds_toolkit import pipeline
 
 data_df = pd.read_csv("data/customer_churn.csv", converters={"plan": str}, parse_dates=["dob", "signup_date", "last_updated"])
-settings = pipeline.read_settings("projects/customer_churn/experiments/base.yaml")
-metrics = pipeline.run_experiment(settings, data_df, "records/base")
+settings = pipeline.resolve_experiment_settings("projects/customer_churn/experiments/drop_income.yaml")
+metrics = pipeline.run_experiment(settings, data_df, "records/drop_income")
 ```
 
 ## Layout
@@ -52,7 +52,7 @@ metrics = pipeline.run_experiment(settings, data_df, "records/base")
 ```
 src/at_ds_toolkit/pipeline/             training pipeline package, pandas only
     __init__.py                         imports the public functions, lists them in __all__
-    settings.py                         reads a settings file into a dict; checks an experiment's settings
+    settings.py                         reads a settings file into a dict; resolves an experiment's base; checks its settings
     row_sets.py                         assigns each row to the training, validation or test rows by a hash
     treatment.py                        the treatment steps: a learn and an apply function for each
     algorithms.py                       fits and predicts with the algorithm named, picked by name
@@ -62,10 +62,13 @@ src/at_ds_toolkit/pipeline/             training pipeline package, pandas only
     experiment.py                       the experiment stage function, run_experiment
 
 projects/customer_churn/                the demo project, on the customer-churn demo data
-    experiments/base.yaml               its one experiment settings file
+    experiments/base.yaml               its base file, a whole experiment
+    experiments/drop_income.yaml        an ablation of the base: without income
+    experiments/fewer_leaves.yaml       an ablation of the base: smaller trees
 
 tests/pipeline/test_<module>.py         tests, one file per module
-tests/pipeline/test_demo_project.py     runs the demo project's experiment on the demo csv
+tests/pipeline/test_resolve_settings.py resolving a base file: each merge rule gives the resolved settings expected
+tests/pipeline/test_demo_project.py     runs the demo project's experiments on the demo csv
 tests/pipeline/test_public_functions.py __all__ lists every public function; only the Snowflake module imports Snowflake
 tests/data/pipeline_<module>.py         hand-built test data with hand-worked expectations
 tests/test_docs.py                      the settings page has an entry for every setting the check accepts
