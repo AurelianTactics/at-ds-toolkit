@@ -337,5 +337,5 @@ def test_the_demo_project_s_experiments_run_as_one_batch_the_base_file_among_the
     assert table["error"].isna().all()
     for name, value in zip(names, table["validation_value"]):
         metrics = pd.read_csv(tmp_path / "records" / name / "metrics.csv")
-        is_main = (metrics["row_set"] == "validation") & (metrics["metric"] == "auc")
-        assert value == metrics.loc[is_main, "value"].item()
+        is_main = (metrics["row_set"] == "validation") & (metrics["segment"] == "(all rows)")
+        assert value == metrics.loc[is_main & (metrics["metric"] == "auc"), "value"].item()
