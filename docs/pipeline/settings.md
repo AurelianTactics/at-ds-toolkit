@@ -6,7 +6,7 @@ PyYAML reads yaml 1.1: `yes`, `no`, `on` and `off` are booleans, a date such as 
 
 ## Experiment settings
 
-`check_experiment_settings(settings)` checks an experiment's resolved settings; [the experiment stage](experiment.md) runs it first. Every setting below must be given, but for `split.by`, `early_stopping_rounds` and `monotonic`. A setting of the wrong type, such as a seed written `"7"`, raises a TypeError; any other fault a ValueError. The demo project's settings file, `projects/customer_churn/experiments/base.yaml`, gives them all.
+`check_experiment_settings(settings)` checks an experiment's resolved settings; [the experiment stage](experiment.md) runs it first. Every setting below must be given, but for `split.by`, `early_stopping_rounds`, `monotonic` and `tune`, whose own settings must be given when it is. A setting of the wrong type, such as a seed written `"7"`, raises a TypeError; any other fault a ValueError. The demo project's settings file, `projects/customer_churn/experiments/base.yaml`, gives them all.
 
 ```yaml
 table: CUSTOMER_CHURN
@@ -90,6 +90,36 @@ Optional, for `lightgbm` gradient boosting: a whole number, 1 or more. Fitting s
 ### `monotonic`
 
 Optional, for `lightgbm`: a mapping of feature to direction, 1 or -1, such as `{tenure_months: -1}`. LightGBM enforces it, so the predictions move only in that direction as the feature rises, other features held fixed. Each feature must be a listed feature, and a numeric one: a categorical feature cannot be held to a direction. Another algorithm does not use it, and the log says so, so a base file that carries it still works when an ablation changes the algorithm.
+
+### `tune`
+
+Optional: the section that asks for tuning, a mapping of the four settings below. Without it, the experiment just fits, with the `hyperparameters` as given. With it, each trial draws the hyperparameters of `tune.ranges`, is fitted on the training rows, with early stopping when `early_stopping_rounds` applies, and is scored on the validation rows by `tune.metric`; the trial with the best score gives its hyperparameters, and the model is one more fit with them (see [Tuning](experiment.md#tuning)). A hyperparameter that is not tuned keeps its value from `hyperparameters`, and a tuned one replaces it. The record holds the table of trials as `trials.csv`.
+
+```yaml
+tune:
+  metric: auc
+  trials: 30
+  search: random
+  ranges: {num_leaves: [15, 255], learning_rate: [0.01, 0.2]}
+```
+
+The WoE model and the IV model have nothing to tune: a `tune` section with `algorithm: woe` or `iv` stops the experiment with one line.
+
+### `tune.metric`
+
+The metric that scores each trial on the validation rows: `auc`, where higher is better, or `log_loss`, where lower is better. It may differ from `main_metric`.
+
+### `tune.trials`
+
+The number of trials, a whole number, 1 or more. Each trial is one fit, so the experiment takes about that many times as long as one fit.
+
+### `tune.search`
+
+How the trials' hyperparameters are drawn: `random` or `bayes`. With `random`, each trial draws each hyperparameter at random from its range, apart from the other trials, from the experiment's `seed`, so the same settings and seed give the same trials. `bayes` is Snowflake's Bayesian search, which picks each trial from the scores of those before it; it runs only on Snowflake, and the plain random search that tunes outside Snowflake stops with one line when asked for it.
+
+### `tune.ranges`
+
+A mapping of hyperparameter to range, for one or more hyperparameters: each range is a list of two numbers, a low and a high, the low no higher than the high, such as `num_leaves: [15, 255]`. Two integers give integers, low and high included; any other range gives numbers drawn evenly between the two, so write `[1, 10]` for a whole number from 1 to 10 and `[1.0, 10.0]` for any number between. A tuned hyperparameter need not be in `hyperparameters`, and may not be the seed (`random_state`, `seed` or `random_seed`).
 
 ### `main_metric`
 

@@ -320,9 +320,10 @@ def settings_page_entries(heading: str) -> list[str]:
 
 
 def accepted_experiment_settings() -> list[str]:
-    """Every setting the check of an experiment's settings accepts, a split setting with its section, as in ``split.seed``."""
+    """Every setting the check of an experiment's settings accepts, a split or tune setting with its section, as in ``split.seed``."""
     split = [f"split.{name}" for name in pipeline_settings.SPLIT_SETTINGS]
-    return [*pipeline_settings.EXPERIMENT_SETTINGS, *split]
+    tune = [f"tune.{name}" for name in pipeline_settings.TUNE_SETTINGS]
+    return [*pipeline_settings.EXPERIMENT_SETTINGS, *split, *tune]
 
 
 def guardrail_commands() -> list[str]:
