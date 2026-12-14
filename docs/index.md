@@ -6,6 +6,7 @@ Start here, then read only the part your task needs.
 
 - **EDA**: exploratory data analysis of a single tabular dataset, in mirrored pandas and polars packages. See [`docs/eda/index.md`](eda/index.md).
 - **Modelling**: quick models that describe a dataset against its target, in one pandas-only package; the EDA notebooks end with them. See [`docs/modelling/index.md`](modelling/index.md).
+- **Training pipeline**: the stages that turn raw data into a registered model, run as Snowflake ML Jobs. Its first piece is the [proving job](pipeline/proving-job.md): what to set up, the one command that submits it to the owner's Snowflake account, what a pass and a failure look like for each of the five facts it settles, and how to remove what it creates.
 
 ## Across the toolkit
 
