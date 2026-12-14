@@ -161,7 +161,7 @@ def test_run_experiment_says_the_record_folder_already_holds_files(tmp_path):
 
 
 def test_run_experiment_says_a_feature_is_not_in_the_dataframe(tmp_path):
-    with pytest.raises(ValueError, match=r"^Column 'contract_type' is not in the DataFrame\.$"):
+    with pytest.raises(ValueError, match=r"^Features not in the DataFrame: 'contract_type'\.$"):
         run(tmp_path, df=experiment_rows().drop(columns="contract_type"))
 
 

@@ -11,14 +11,36 @@ metrics = pipeline.run_experiment(settings, data_df, "records/base")
 
 ## What it does, in order
 
-1. **Checks the settings** with `check_experiment_settings`. An unknown setting, a missing setting or a value a setting does not allow stops the experiment with one line that names it, before any file is written: a ValueError, or a TypeError for a value of the wrong type, such as a seed written `"7"`. It then checks that the target holds only 0/1 (or True/False) and that the target and every feature are columns of the table.
+1. **Checks the settings** with `check_experiment_settings`. An unknown setting, a missing setting or a value a setting does not allow stops the experiment with one line that names it, before any file is written: a ValueError, or a TypeError for a value of the wrong type, such as a seed written `"7"`. It then checks the table: the target, the key and the listed features (see [Checks before fitting](#checks-before-fitting)).
 2. **Makes the record folder** and writes the settings into it. The folder may exist, but only empty: a folder that already holds files stops the experiment, so two records never mix.
-3. **Assigns each row to its row set** with `assign_row_sets` (see [Row sets](#row-sets)).
-4. **Learns the treatment steps** from the training rows' features only, in the order the `treatment` setting lists them, each step learning from the rows as the steps before it left them, and applies them to every row (see [Treatment steps](#treatment-steps)).
+3. **Assigns each row to its row set** with `assign_row_sets` (see [Row sets](#row-sets)), logs each row set's row count, and checks the row sets and the training rows' features (see [Checks before fitting](#checks-before-fitting)).
+4. **Learns the treatment steps** from the training rows only (their features, and for the `woe` step their target too), in the order the `treatment` setting lists them, each step learning from the rows as the steps before it left them, and applies them to every row (see [Treatment steps](#treatment-steps)).
 5. **Fits the algorithm** on the training rows (see [Algorithms](#algorithms)).
 6. **Scores every row** and works out the metrics table for each row set (see [Metrics](#metrics)).
 
 Each step adds a line to the log, which is printed as it is written.
+
+## Checks before fitting
+
+Before anything is fitted, the experiment checks its data. Each check stops it with a ValueError of one line that names the column or the row set at fault, so a fault in the data is found before any time is spent and before any metric is worked out on nothing. They run in this order, and the first fault stops the experiment.
+
+Before the record folder is made, on the whole table (`check_table`):
+
+| Check | The line it stops with |
+| --- | --- |
+| The target is a column of the table. | `Column 'churned' is not in the DataFrame.` |
+| The target holds only 0/1 integers or True/False, the toolkit's target rules. | `Target 'churned' must hold only 0/1 integers or True/False.` |
+| The target has no missing values. | `Target 'churned' has 2 missing values.` |
+| The key is a column of the table. | `Column 'customer_id' is not in the DataFrame.` |
+| The key has no duplicate key, a value that more than one row has. Missing values of the key are left out; when the key is the column the split hashes, a missing value stops the split. | `Key 'customer_id' has 16 duplicate keys, such as 'C01487'.` |
+| Every listed feature is a column of the table. The line names every one that is not. | `Features not in the DataFrame: 'plan', 'income'.` |
+
+After the row sets are assigned and their row counts logged (`check_row_sets`):
+
+| Check | The line it stops with |
+| --- | --- |
+| Every row set has rows, and its target holds both classes. The line names the first row set at fault, in the order training, validation, test, and the one class it holds. | `Row set 'test' has no rows.` or `Row set 'validation' holds a single class, 0: it needs both.` |
+| No listed feature is a constant column in the training rows: a single distinct non-missing value. The line names every one that is. A feature constant only in the held-out rows is fitted on. | `Features that are constant columns in the training rows: 'country', 'data_version'.` |
 
 ## Row sets
 
