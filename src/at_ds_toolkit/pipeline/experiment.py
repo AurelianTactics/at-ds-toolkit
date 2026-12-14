@@ -9,7 +9,7 @@ from .algorithms import fit_model, predict
 from .evaluation import metrics_table
 from .record import log_line, start_record, write_metrics, write_model, write_treatment
 from .row_sets import ROW_SETS, assign_row_sets
-from .settings import check_experiment_settings
+from .settings import WOE_ALGORITHMS, check_experiment_settings
 from .treatment import apply_treatment, learn_treatment
 
 
@@ -46,15 +46,20 @@ def run_experiment(settings: dict, df: pd.DataFrame, record_folder: str | Path) 
     log_line(folder, _row_sets_line(row_sets, y, settings["split"].get("by", settings["key"])))
     training = row_sets == "training"
 
-    learned_steps = learn_treatment(df.loc[training, features], settings["treatment"])
+    treatment_settings = settings.get("treatment_settings", {})
+    learned_steps = learn_treatment(df.loc[training, features], settings["treatment"], y[training], treatment_settings)
     write_treatment(folder, learned_steps)
     x = apply_treatment(df[features], learned_steps)
     steps = ", ".join(settings["treatment"]) or "none"
     log_line(folder, f"Treatment steps learned from the training rows: {steps}.")
 
-    model = fit_model(algorithm, x[training], y[training], settings["hyperparameters"], settings["seed"])
+    hyperparameters = settings["hyperparameters"]
+    model = fit_model(algorithm, x[training], y[training], hyperparameters, settings["seed"], learned_steps)
     write_model(folder, model)
     log_line(folder, f"Fitted {algorithm} on {training.sum():,} training rows with seed {settings['seed']}.")
+    if algorithm in WOE_ALGORITHMS and hyperparameters:
+        unused = ", ".join(hyperparameters)
+        log_line(folder, f"The {algorithm} model takes no hyperparameters: {unused} not used.")
 
     predictions = pd.Series(predict(algorithm, model, x), index=df.index)
     metrics = metrics_table(row_sets, y, predictions)

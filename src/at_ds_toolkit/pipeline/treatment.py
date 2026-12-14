@@ -19,18 +19,24 @@ from ..eda.pandas_eda._helpers import (
 from ..eda.pandas_eda.target import _woe_and_iv_part
 
 
-def learn_treatment(training: pd.DataFrame, steps: list[str]) -> list[dict]:
+def learn_treatment(
+    training: pd.DataFrame, steps: list[str], target: pd.Series, treatment_settings: dict
+) -> list[dict]:
     """Learn the values of each treatment step in ``steps`` from the training rows, in order, and return them.
 
-    ``training`` holds the training rows' features. Each step learns from
-    the training rows as the steps before it left them. Returns one dict
-    per step, in order: ``{"step": name, "learned": learned values}``, as
+    ``training`` holds the training rows' features and ``target`` their 0/1
+    target, which the ``woe`` step learns from. ``treatment_settings`` maps
+    a step's name to its own settings. Each step learns from the training
+    rows as the steps before it left them. Returns one dict per step, in
+    order: ``{"step": name, "learned": learned values}``, as
     ``treatment.json`` holds them. An unknown step raises a ValueError.
     """
     learned_steps = []
     for step in steps:
         if step == "categories":
             learned = learn_categories(training)
+        elif step == "woe":
+            learned = learn_woe(training, target, treatment_settings.get("woe", {}))
         else:
             raise ValueError(f"Unknown treatment step {step!r}.")
         learned_steps.append({"step": step, "learned": learned})
@@ -52,6 +58,8 @@ def _apply_step(rows: pd.DataFrame, step: str, learned: dict) -> pd.DataFrame:
     """Return the rows with one treatment step's learned values applied. An unknown step raises a ValueError."""
     if step == "categories":
         return apply_categories(rows, learned)
+    if step == "woe":
+        return apply_woe(rows, learned)
     raise ValueError(f"Unknown treatment step {step!r}.")
 
 
