@@ -83,12 +83,12 @@ A step's own settings sit under its name in the `treatment_settings` setting, su
   - **Levels** follow the EDA level rules, learned from the training rows: a numeric feature's equal-frequency buckets, or each of its values when it has no more distinct values than buckets; any other feature's top levels; then `(other)` and `(missing)` when the training rows have them. `treatment_settings.woe` may set `n_buckets` and `top_n` (10 each when not given) and give a numeric feature's bucket edges, used in place of the learned ones, so that the owner can make its WoE monotonic.
   - **WoE** is worked out as `woe_table` works it out, the half-row rule included: a level where one class has no rows gets half a row added to both its counts. A test holds the learned WoE equal to `woe_table` on the training rows. WoE above 0 leans towards the positive class.
   - **Rows** are given their level by the same rules: a value that is not a learned top level or value is `(other)`, a missing value `(missing)`, and a number outside the bucket edges goes to the nearest end bucket. A level the training rows never had gets the WoE of `(other)` when the feature has that level, and 0, no evidence, when it has not; so does an empty bucket, which has no WoE.
-  - **Learned values** hold, for each feature, its levels as the level rules hold them, the WoE of each level by its text, and the feature's information value (IV), the sum of its levels' IV parts.
+  - **Learned values** hold, for each feature, its levels as the level rules hold them (`rule` names the rule that made them: `categorical` with its `top` levels, `values` with a numeric feature's distinct values, or `buckets` with its bucket `edges`), the WoE of each level by its text, and the feature's information value (IV), the sum of its levels' IV parts.
 
 ```json
 {"step": "woe", "learned": {
   "tenure_months": {
-    "levels": {"kind": "buckets", "edges": [0.0, 6.0, 12.0, 24.0, 48.0, 72.0]},
+    "levels": {"rule": "buckets", "edges": [0.0, 6.0, 12.0, 24.0, 48.0, 72.0]},
     "woe": {"(-0.001, 6.0]": 0.393, "(6.0, 12.0]": 0.212, "(12.0, 24.0]": -0.126, "(24.0, 48.0]": -0.588, "(48.0, 72.0]": -1.935},
     "iv": 0.253
   }

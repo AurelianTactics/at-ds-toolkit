@@ -230,8 +230,8 @@ def test_learn_woe_learns_the_woe_that_woe_table_shows_on_the_training_rows():
 def test_learn_woe_learns_the_levels_by_the_level_rules():
     learned = pipeline.learn_woe(*woe_training(), WOE_SETTINGS)
 
-    assert learned["contract_type"]["levels"] == {"kind": "categorical", "top": ["monthly", "yearly"]}
-    assert learned["tenure_months"]["levels"] == {"kind": "buckets", "edges": TENURE_EDGES}
+    assert learned["contract_type"]["levels"] == {"rule": "categorical", "top": ["monthly", "yearly"]}
+    assert learned["tenure_months"]["levels"] == {"rule": "buckets", "edges": TENURE_EDGES}
 
 
 def test_learn_woe_takes_ten_top_levels_and_ten_buckets_when_its_settings_give_none():
@@ -239,7 +239,7 @@ def test_learn_woe_takes_ten_top_levels_and_ten_buckets_when_its_settings_give_n
 
     assert list(learned["contract_type"]["woe"]) == ["monthly", "yearly", "two_year"]
     # Ten distinct tenures, no more than ten buckets: each tenure is a level.
-    assert learned["tenure_months"]["levels"]["kind"] == "values"
+    assert learned["tenure_months"]["levels"]["rule"] == "values"
 
 
 def test_learn_woe_uses_the_bucket_edges_the_settings_give_for_a_feature():
@@ -247,7 +247,7 @@ def test_learn_woe_uses_the_bucket_edges_the_settings_give_for_a_feature():
 
     learned = pipeline.learn_woe(*woe_training(), settings)
 
-    assert learned["tenure_months"]["levels"] == {"kind": "buckets", "edges": [0.0, 3.0, 10.0]}
+    assert learned["tenure_months"]["levels"] == {"rule": "buckets", "edges": [0.0, 3.0, 10.0]}
     assert learned["tenure_months"]["woe"] == pytest.approx(OWNER_EDGES_WOE)
     assert list(learned["tenure_months"]["woe"]) == list(OWNER_EDGES_WOE)
     assert learned["contract_type"]["woe"] == pytest.approx(CONTRACT_WOE)

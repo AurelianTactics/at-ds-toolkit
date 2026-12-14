@@ -32,7 +32,7 @@ TWO_PLANS_OTHER_ORDER = ["basic", "pro", "(other)", "(missing)"]
 # and 1 of 1..10: 1.0, 5.5 and 10.0. The first bucket includes its lowest
 # edge, so its label shows that edge less 0.001 (pandas' precision of 3).
 TENURE_TRAINING = {"tenure": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]}
-TENURE_LEVELS = {"kind": "buckets", "edges": [1.0, 5.5, 10.0]}
+TENURE_LEVELS = {"rule": "buckets", "edges": [1.0, 5.5, 10.0]}
 
 # Five other rows: -3 is below the first edge, so it gets the first bucket
 # (place 0); 5.5 is the first bucket's top edge (place 0); 6 is in the
@@ -49,7 +49,7 @@ TENURE_OTHER_ORDER = ["(0.999, 5.5]", "(5.5, 10.0]", "(missing)"]
 # more than 10, so each value is a level, in value order: 0.0, 1.0, 2.0,
 # labelled with their text.
 SEATS_TRAINING = {"seats": [1.0, 0.0, 2.0, 1.0]}
-SEATS_LEVELS = {"kind": "values", "values": [0.0, 1.0, 2.0], "labels": ["0.0", "1.0", "2.0"]}
+SEATS_LEVELS = {"rule": "values", "values": [0.0, 1.0, 2.0], "labels": ["0.0", "1.0", "2.0"]}
 
 # Five other rows: 2.0 is the third value (place 2), 5.0 and 1.5 were never
 # seen, so both are (other) (place 3), NaN is (missing) (place 4) and 0.0

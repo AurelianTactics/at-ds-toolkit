@@ -16,12 +16,12 @@ SCALING = {"base_points": 500, "base_odds": 1, "points_to_double_odds": 20}
 # and tenure has no (other) level.
 WOE_LEARNED = {
     "plan": {
-        "levels": {"kind": "categorical", "top": ["a", "b"]},
+        "levels": {"rule": "categorical", "top": ["a", "b"]},
         "woe": {"a": 0.5, "b": -0.5, "(other)": 0.2},
         "iv": 0.3,
     },
     "tenure": {
-        "levels": {"kind": "buckets", "edges": [0.0, 12.0, 24.0, 72.0]},
+        "levels": {"rule": "buckets", "edges": [0.0, 12.0, 24.0, 72.0]},
         "woe": {"(-0.001, 12.0]": 1.0, "(12.0, 24.0]": None, "(24.0, 72.0]": -1.0},
         "iv": 0.9,
     },

@@ -261,13 +261,13 @@ def _assign_levels(column: pd.Series, levels: dict) -> tuple[pd.Series, list]:
     place in the list of levels (0 for the first), and that list, as
     _column_levels returns them.
     """
-    if levels["kind"] == "categorical":
+    if levels["rule"] == "categorical":
         return _assign_categorical_levels(column, levels)
     return _assign_numeric_levels(column, levels)
 
 
 def _learn_categorical_levels(column: pd.Series, top_n: int) -> dict:
-    """Learn a categorical column's top levels: ``{"kind": "categorical", "top": [...]}``.
+    """Learn a categorical column's top levels: ``{"rule":"categorical", "top": [...]}``.
 
     ``top`` lists the top_n most frequent values, most frequent first (ties
     go to the value that sorts first as text), each the value itself, not
@@ -275,7 +275,7 @@ def _learn_categorical_levels(column: pd.Series, top_n: int) -> dict:
     ValueError naming the column and the value.
     """
     _check_no_reserved_labels(column)
-    return {"kind": "categorical", "top": list(_top_counts(column, top_n).index)}
+    return {"rule": "categorical", "top": list(_top_counts(column, top_n).index)}
 
 
 def _assign_categorical_levels(column: pd.Series, levels: dict) -> tuple[pd.Series, list]:
@@ -318,10 +318,10 @@ def _numeric_levels(column: pd.Series, n_buckets: int) -> tuple[pd.Series, list[
 def _learn_numeric_levels(column: pd.Series, n_buckets: int) -> dict:
     """Learn a numeric column's levels: its distinct values, or the edges of its buckets.
 
-    With n_buckets or fewer distinct values, returns ``{"kind": "values",
+    With n_buckets or fewer distinct values, returns ``{"rule":"values",
     "values": [...], "labels": [...]}``: the distinct values in value order,
     as plain Python numbers, and each one's text as the column's dtype
-    writes it. Otherwise returns ``{"kind": "buckets", "edges": [...]}``:
+    writes it. Otherwise returns ``{"rule":"buckets", "edges": [...]}``:
     the edges of pd.qcut's equal-frequency buckets (``duplicates="drop"``),
     lowest first, as plain Python floats. -0.0 is taken as 0.0.
     """
@@ -330,12 +330,12 @@ def _learn_numeric_levels(column: pd.Series, n_buckets: int) -> dict:
         # numpy numbers: a float32's text (0.3) differs from its Python float's (0.30000001192092896).
         distinct = sorted(values.unique())
         return {
-            "kind": "values",
+            "rule": "values",
             "values": [value.item() for value in distinct],
             "labels": [str(value) for value in distinct],
         }
     _, edges = pd.qcut(values, q=n_buckets, duplicates="drop", retbins=True)
-    return {"kind": "buckets", "edges": edges.tolist()}
+    return {"rule": "buckets", "edges": edges.tolist()}
 
 
 def _assign_numeric_levels(column: pd.Series, levels: dict) -> tuple[pd.Series, list[str]]:
@@ -351,7 +351,7 @@ def _assign_numeric_levels(column: pd.Series, levels: dict) -> tuple[pd.Series, 
     (missing) if any of these rows have it.
     """
     column = _zero_without_sign(column)
-    if levels["kind"] == "values":
+    if levels["rule"] == "values":
         order = list(levels["labels"])
         places = column.map({value: place for place, value in enumerate(levels["values"])})
         # A value that is not a learned value gets the place after the values, (other)'s.

@@ -155,7 +155,7 @@ def learn_woe(training: pd.DataFrame, target: pd.Series, settings: dict) -> dict
     learned = {}
     for name in training.columns:
         if name in edges:
-            levels = {"kind": "buckets", "edges": [float(edge) for edge in edges[name]]}
+            levels = {"rule": "buckets", "edges": [float(edge) for edge in edges[name]]}
         else:
             levels = _learn_levels(training, name, top_n, n_buckets)
         places, order = _assign_levels(training[name], levels)
@@ -330,7 +330,7 @@ def apply_one_hot(rows: pd.DataFrame, learned: dict) -> pd.DataFrame:
         if name not in learned:
             columns[name] = rows[name]
             continue
-        places, order = _assign_categorical_levels(rows[name], {"kind": "categorical", "top": learned[name]})
+        places, order = _assign_categorical_levels(rows[name], {"rule": "categorical", "top": learned[name]})
         texts = pd.Series([str(order[place]) for place in places], index=rows.index)
         for level in [*learned[name], OTHER, MISSING]:
             columns[f"{name}={level}"] = (texts == str(level)).astype("int64")
