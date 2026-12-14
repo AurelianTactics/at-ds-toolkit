@@ -6,18 +6,20 @@ The training pipeline turns a table into a model to keep: it fits and evaluates 
 
 The whole design is spec #133 (a GitHub issue), with its decisions in ADRs [0004](../adr/0004-rows-are-assigned-to-row-sets-by-a-hash.md), [0005](../adr/0005-every-snowflake-call-sits-in-one-module.md) and [0006](../adr/0006-fitted-treatment-is-plain-functions-inside-an-experiment.md), and its vocabulary in the "Training pipeline" section of [`GLOSSARY.md`](../../GLOSSARY.md). This area is built a ticket at a time; these pages describe what is built so far.
 
+- [The pull stage](pull.md): the project's treatment functions, applied in order to the rows its SQL returns.
+- [The features stage](features.md): the project's feature functions, applied in order to a table; it never fits anything.
 - [The experiment stage](experiment.md): what an experiment does, from its settings to its record.
 - [Settings](settings.md): every setting of a settings file, what it does and the values it allows.
 - [The proving job](proving-job.md): the job that settles, in the owner's Snowflake account, the five facts about Snowflake ML Jobs the pipeline is built on; what to set up, the one command that submits it, and how to read its result.
 
 ## Stages
 
-The pipeline has four stages, each run by itself from its own settings file. So far only the experiment stage is built, and it runs on a DataFrame handed to it, with no Snowflake.
+The pipeline has four stages, each run by itself from its own settings file. So far the pull, features and experiment stages are built as stage functions, which run on a DataFrame handed to them, with no Snowflake: running the pull's SQL and reading and writing tables come with the Snowflake module.
 
 | Stage | What it does | Built |
 | --- | --- | --- |
-| Pull | Runs the project's SQL, applies the listed treatment functions, writes a named table. | not yet |
-| Features | Reads a table, applies the listed feature functions, writes a named table. It never fits anything. | not yet |
+| Pull | Runs the project's SQL, applies the listed treatment functions, writes a named table. | the treatment: [the pull stage](pull.md) |
+| Features | Reads a table, applies the listed feature functions, writes a named table. It never fits anything. | the functions: [the features stage](features.md) |
 | Experiment | Assigns the row sets, fits the treatment steps and one model, evaluates it on the training, validation and test rows, and writes its record. | yes: [the experiment stage](experiment.md) |
 | Register | Registers the model of one finished experiment in the Snowflake Model Registry. | not yet |
 
@@ -34,17 +36,20 @@ Use the vocabulary in [`GLOSSARY.md`](../../GLOSSARY.md). Keep each function sho
 
 ## Projects and the demo project
 
-Everything that belongs to one model being built is a project: a folder with its settings files (and, once the pull and features stages are built, its SQL and its Python functions). A real project lives in a folder of its own, outside this repo.
+Everything that belongs to one model being built is a project: a folder with the pull's SQL file, one Python file of treatment and feature functions, `functions.py`, a settings file each for the pull and the features stage, and a directory of experiment settings files. A setting names a function by its name in `functions.py`. A real project lives in a folder of its own, outside this repo.
 
-The demo project, `projects/customer_churn/`, runs on the customer-churn demo data, `data/customer_churn.csv` (see [the EDA index](../eda/index.md#demo-data)). So far it holds one experiment settings file, `experiments/base.yaml`: LightGBM on nine features, with the `categories` treatment step. A test reads it, runs it on the demo csv and checks the record's files. To run it in a notebook:
+The demo project, `projects/customer_churn/`, runs on the customer-churn demo data, `data/customer_churn.csv` (see [the EDA index](../eda/index.md#demo-data)). Its pull treats the demo data with four treatment functions, its features stage adds two features, and its one experiment settings file, `experiments/base.yaml`, fits LightGBM on eleven features with the `categories` treatment step. A test reads the demo csv in place of the pull's SQL result, runs the pull's treatment, the features stage and the experiment, and checks the record's files. To run it in a notebook, from the repo root:
 
 ```python
 import pandas as pd
 from at_ds_toolkit import pipeline
 
 data_df = pd.read_csv("data/customer_churn.csv", converters={"plan": str}, parse_dates=["dob", "signup_date", "last_updated"])
-settings = pipeline.read_settings("projects/customer_churn/experiments/base.yaml")
-metrics = pipeline.run_experiment(settings, data_df, "records/base")
+project = "projects/customer_churn"
+pulled_df = pipeline.run_pull(pipeline.read_settings(f"{project}/pull.yaml"), data_df, project)
+featured_df = pipeline.run_features(pipeline.read_settings(f"{project}/features.yaml"), pulled_df, project)
+settings = pipeline.read_settings(f"{project}/experiments/base.yaml")
+metrics = pipeline.run_experiment(settings, featured_df, "records/base")
 ```
 
 ## Layout
@@ -52,25 +57,34 @@ metrics = pipeline.run_experiment(settings, data_df, "records/base")
 ```
 src/at_ds_toolkit/pipeline/             training pipeline package, pandas only
     __init__.py                         imports the public functions, lists them in __all__
-    settings.py                         reads a settings file into a dict; checks an experiment's settings
+    settings.py                         reads a settings file into a dict; checks the settings of each stage
     row_sets.py                         assigns each row to the training, validation or test rows by a hash
     treatment.py                        the treatment steps: a learn and an apply function for each
     algorithms.py                       fits and predicts with the algorithm named, picked by name
     lightgbm_model.py                   the LightGBM algorithm: fit and predict
     evaluation.py                       the long metrics table
     record.py                           writes the files of the record folder
+    project.py                          looks up a project's functions by name in its functions.py, and applies them
+    pull.py                             the pull stage function, run_pull
+    features.py                         the features stage function, run_features
     experiment.py                       the experiment stage function, run_experiment
 
 projects/customer_churn/                the demo project, on the customer-churn demo data
+    pull.sql                            the pull's SQL
+    functions.py                        its treatment and feature functions
+    pull.yaml                           the pull settings
+    features.yaml                       the features settings
     experiments/base.yaml               its one experiment settings file
 
 tests/pipeline/test_<module>.py         tests, one file per module
-tests/pipeline/test_demo_project.py     runs the demo project's experiment on the demo csv
+tests/pipeline/test_demo_project.py     runs the demo project's pull, features and experiment on the demo csv
 tests/pipeline/test_public_functions.py __all__ lists every public function; only the Snowflake module imports Snowflake
 tests/data/pipeline_<module>.py         hand-built test data with hand-worked expectations
-tests/test_docs.py                      the settings page has an entry for every setting the check accepts
+tests/test_docs.py                      the settings page has an entry for every setting each check accepts
 
 docs/pipeline/index.md                  this page
+docs/pipeline/pull.md                   the pull stage
+docs/pipeline/features.md               the features stage
 docs/pipeline/experiment.md             the experiment stage
 docs/pipeline/settings.md               every setting of a settings file
 docs/pipeline/proving-job.md            the proving job, which settles five facts about Snowflake ML Jobs
