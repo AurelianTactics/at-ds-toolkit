@@ -15,7 +15,7 @@ from data.pipeline_experiment import experiment_rows
 from data.pipeline_settings import EXPERIMENT
 
 # The files of a record folder.
-RECORD_FILES = ["log.txt", "metrics.csv", "model.pkl", "settings.yaml", "treatment.json"]
+RECORD_FILES = ["log.txt", "metrics.csv", "model.pkl", "run_facts.yaml", "settings.yaml", "treatment.json"]
 
 
 def run(tmp_path, df=None, settings=None, name="record") -> pd.DataFrame:
@@ -165,10 +165,17 @@ def test_run_experiment_says_a_feature_is_not_in_the_dataframe(tmp_path):
         run(tmp_path, df=experiment_rows().drop(columns="contract_type"))
 
 
+def test_run_experiment_says_in_the_run_facts_when_no_git_commit_was_passed(tmp_path):
+    run(tmp_path)
+
+    facts = yaml.safe_load((tmp_path / "record" / "run_facts.yaml").read_text(encoding="utf-8"))
+    assert facts["git_commit"] == "(none passed)"
+
+
 # --- the woe step and the WoE and IV models ----------------------------------
 
 # The files of the record folder of a WoE or IV model, saved as its readable tables.
-WOE_RECORD_FILES = ["log.txt", "metrics.csv", "model.json", "settings.yaml", "treatment.json"]
+WOE_RECORD_FILES = ["log.txt", "metrics.csv", "model.json", "run_facts.yaml", "settings.yaml", "treatment.json"]
 
 
 def woe_settings(algorithm: str = "woe", **woe) -> dict:
