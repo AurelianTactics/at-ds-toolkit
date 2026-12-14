@@ -36,13 +36,14 @@ Use the vocabulary in [`GLOSSARY.md`](../../GLOSSARY.md). Keep each function sho
 
 Everything that belongs to one model being built is a project: a folder with its settings files (and, once the pull and features stages are built, its SQL and its Python functions). A real project lives in a folder of its own, outside this repo.
 
-The demo project, `projects/customer_churn/`, runs on the customer-churn demo data, `data/customer_churn.csv` (see [the EDA index](../eda/index.md#demo-data)). So far it holds one experiment settings file, `experiments/base.yaml`: LightGBM on nine features, with the `categories` treatment step. A test reads it, runs it on the demo csv and checks the record's files. To run it in a notebook:
+The demo project, `projects/customer_churn/`, runs on the customer-churn demo data, `data/customer_churn.csv` (see [the EDA index](../eda/index.md#demo-data)). So far it holds one experiment settings file, `experiments/base.yaml`: LightGBM on nine features, with the `categories` treatment step. A test reads it, runs it on the demo csv and checks the record's files. The demo data's key, `customer_id`, has 16 duplicate keys, which [stop an experiment](experiment.md#checks-before-fitting), so their rows are left out first. To run it in a notebook:
 
 ```python
 import pandas as pd
 from at_ds_toolkit import pipeline
 
 data_df = pd.read_csv("data/customer_churn.csv", converters={"plan": str}, parse_dates=["dob", "signup_date", "last_updated"])
+data_df = data_df.drop_duplicates("customer_id", keep=False)
 settings = pipeline.read_settings("projects/customer_churn/experiments/base.yaml")
 metrics = pipeline.run_experiment(settings, data_df, "records/base")
 ```
@@ -54,6 +55,7 @@ src/at_ds_toolkit/pipeline/             training pipeline package, pandas only
     __init__.py                         imports the public functions, lists them in __all__
     settings.py                         reads a settings file into a dict; checks an experiment's settings
     row_sets.py                         assigns each row to the training, validation or test rows by a hash
+    checks.py                           the checks before fitting, of the table and of the row sets
     treatment.py                        the treatment steps: a learn and an apply function for each
     algorithms.py                       fits and predicts with the algorithm named, picked by name
     lightgbm_model.py                   the LightGBM algorithm: fit and predict
