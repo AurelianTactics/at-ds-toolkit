@@ -8,9 +8,12 @@ package's rules for targets and levels, so every area agrees.
 
 from .row_sets import assign_row_sets
 from .settings import check_experiment_settings, read_settings
+from .treatment import apply_categories, learn_categories
 
 __all__ = [
+    "apply_categories",
     "assign_row_sets",
     "check_experiment_settings",
+    "learn_categories",
     "read_settings",
 ]
