@@ -332,8 +332,8 @@ def settings_page_entries(heading: str) -> list[str]:
 def accepted_experiment_settings() -> list[str]:
     """Every setting an experiment settings file may give: those the check accepts, then those resolving a base uses up.
 
-    A split or tune setting is named with its section, as in ``split.seed``, a split setting whichever split method
-    takes it, and a treatment step's own setting with its step, as in ``treatment_settings.woe.n_buckets``.
+    A split, tune or scorecard setting is named with its section, as in ``split.seed``, a split setting whichever split
+    method takes it, and a treatment step's own setting with its step, as in ``treatment_settings.woe.n_buckets``.
     """
     split_settings = (
         pipeline_settings.RANDOM_SPLIT_SETTINGS
@@ -347,7 +347,16 @@ def accepted_experiment_settings() -> list[str]:
         for name in names
     ]
     tune = [f"tune.{name}" for name in pipeline_settings.TUNE_SETTINGS]
-    return [*pipeline_settings.EXPERIMENT_SETTINGS, *split, *steps, *tune, "base", *pipeline_settings.FEATURE_CHANGES]
+    scorecard = [f"scorecard.{name}" for name in pipeline_settings.SCORECARD_SETTINGS]
+    return [
+        *pipeline_settings.EXPERIMENT_SETTINGS,
+        *split,
+        *steps,
+        *tune,
+        *scorecard,
+        "base",
+        *pipeline_settings.FEATURE_CHANGES,
+    ]
 
 
 def guardrail_commands() -> list[str]:

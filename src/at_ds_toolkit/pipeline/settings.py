@@ -32,6 +32,7 @@ EXPERIMENT_SETTINGS = {
     "min_segment_rows": False,
     "calibrate": False,
     "calibration_method": False,
+    "scorecard": False,
 }
 
 # The calibration method an experiment with calibrate on uses when the calibration_method setting is not given.
@@ -44,7 +45,14 @@ TREATMENT_STEP_SETTINGS = {
 }
 
 # The algorithms that score a row from the WoE the woe step gives it, so need it as the last treatment step.
-WOE_ALGORITHMS = ["woe", "iv"]
+WOE_ALGORITHMS = ["woe", "iv", "scorecard"]
+
+# The settings of the scorecard section, which scale the scorecard's points, each with whether it must be given.
+SCORECARD_SETTINGS = {
+    "base_points": True,
+    "base_odds": True,
+    "points_to_double_odds": True,
+}
 
 # The settings of the split section with method random, each with whether it must be given. Without by, the split
 # hashes the key.
@@ -81,13 +89,13 @@ TUNE_SETTINGS = {
 }
 
 # The values some settings may take, so far; main_metric takes one of the metrics table's metric_names.
-ALGORITHMS = ["lightgbm", "logistic", "woe", "iv"]
+ALGORITHMS = ["lightgbm", "logistic", "woe", "iv", "scorecard"]
 TREATMENT_STEPS = ["categories", "impute", "scale", "one_hot", "woe"]
 SPLIT_METHODS = ["random", "dates"]
 SEARCHES = ["random", "bayes"]
 
 # The algorithms with no hyperparameters, so nothing to tune: an experiment of one of them takes no tune section.
-NOTHING_TO_TUNE = WOE_ALGORITHMS
+NOTHING_TO_TUNE = ["woe", "iv"]
 
 # The settings of an experiment settings file that change its base file's features. Resolving the base uses them up,
 # so they are never among the resolved settings.
@@ -221,6 +229,10 @@ def check_experiment_settings(settings: dict) -> None:
     _check_treatment(settings["treatment"])
     _check_treatment_settings(settings.get("treatment_settings", {}))
     _check_algorithm_treatment(settings["algorithm"], settings["treatment"])
+    if settings["algorithm"] == "scorecard" and "scorecard" not in settings:
+        raise ValueError("Missing experiment setting 'scorecard': algorithm 'scorecard' reads it.")
+    if "scorecard" in settings:
+        _check_scorecard(settings["scorecard"])
     _check_whole_number(settings["seed"], "seed")
     if split["method"] == "dates":
         _check_split_by_dates(settings)
@@ -445,6 +457,24 @@ def _check_algorithm_treatment(algorithm: str, steps: list[str]) -> None:
         raise ValueError(
             f"Algorithm {algorithm!r} needs the woe treatment step, as the last step of the setting 'treatment'."
         )
+
+
+def _check_scorecard(scorecard) -> None:
+    """Raise an error naming the first setting of the scorecard section that is not known, given or allowed.
+
+    A TypeError when the section is not a mapping or a setting is not a
+    number (True and False are not numbers); a ValueError for an unknown or
+    missing setting, or base odds or points to double the odds that are not
+    above 0. The base points may be any number.
+    """
+    _check_mapping(scorecard, "scorecard")
+    _check_names(scorecard, SCORECARD_SETTINGS, "scorecard.")
+    for name in SCORECARD_SETTINGS:
+        if not _is_number(scorecard[name]):
+            raise TypeError(f"Setting 'scorecard.{name}' must be a number, not {scorecard[name]!r}.")
+    for name in ["base_odds", "points_to_double_odds"]:
+        if scorecard[name] <= 0:
+            raise ValueError(f"Setting 'scorecard.{name}' must be above 0, not {scorecard[name]!r}.")
 
 
 def _check_whole_number(value, name: str) -> None:

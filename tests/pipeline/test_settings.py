@@ -135,7 +135,7 @@ def test_check_experiment_settings_says_the_hyperparameters_are_a_mapping():
     [
         (
             changed(algorithm="xgboost"),
-            "Setting 'algorithm' must be one of 'lightgbm', 'logistic', 'woe', 'iv', not 'xgboost'.",
+            "Setting 'algorithm' must be one of 'lightgbm', 'logistic', 'woe', 'iv', 'scorecard', not 'xgboost'.",
         ),
         (
             changed(main_metric="accuracy"),
@@ -613,6 +613,91 @@ def test_check_experiment_settings_names_a_tune_value_it_does_not_allow(settings
     ],
 )
 def test_check_experiment_settings_names_a_tune_value_of_the_wrong_type(settings, message):
+    with pytest.raises(TypeError, match="^" + re.escape(message) + "$"):
+        pipeline.check_experiment_settings(settings)
+
+
+# --- check_experiment_settings: the scorecard --------------------------------
+
+# The scorecard's three settings: 600 points at odds of 50 to 1, and 20 points to double the odds.
+SCORECARD = {"base_points": 600, "base_odds": 50, "points_to_double_odds": 20}
+
+
+def scorecard_changed(**scorecard) -> dict:
+    """A deep copy of EXPERIMENT as a scorecard after the woe step, with the scorecard settings given replaced."""
+    return changed(
+        algorithm="scorecard", treatment=["woe"], hyperparameters={"C": 1.0}, scorecard=SCORECARD | scorecard
+    )
+
+
+def test_check_experiment_settings_accepts_a_scorecard_after_the_woe_step():
+    pipeline.check_experiment_settings(scorecard_changed())
+
+
+def test_check_experiment_settings_accepts_a_scorecard_whose_settings_are_numbers_with_a_point():
+    pipeline.check_experiment_settings(scorecard_changed(base_points=500.5, base_odds=0.5, points_to_double_odds=40.0))
+
+
+def test_check_experiment_settings_accepts_a_tuned_scorecard():
+    pipeline.check_experiment_settings(
+        scorecard_changed() | {"tune": copy.deepcopy(TUNE) | {"ranges": {"C": [0.1, 10.0]}}}
+    )
+
+
+def test_check_experiment_settings_leaves_the_scorecard_settings_of_another_algorithm_alone():
+    pipeline.check_experiment_settings(changed(scorecard=copy.deepcopy(SCORECARD)))
+
+
+def test_check_experiment_settings_names_an_unknown_or_a_missing_scorecard_setting():
+    with pytest.raises(ValueError, match=r"^Unknown experiment setting 'scorecard\.base_point'\.$"):
+        pipeline.check_experiment_settings(scorecard_changed(base_point=600))
+    settings = scorecard_changed()
+    del settings["scorecard"]["base_odds"]
+    with pytest.raises(ValueError, match=r"^Missing experiment setting 'scorecard\.base_odds'\.$"):
+        pipeline.check_experiment_settings(settings)
+
+
+@pytest.mark.parametrize(
+    ("settings", "message"),
+    [
+        (
+            changed(algorithm="scorecard", treatment=["categories"], scorecard=SCORECARD),
+            "Algorithm 'scorecard' needs the woe treatment step, as the last step of the setting 'treatment'.",
+        ),
+        (
+            changed(algorithm="scorecard", treatment=["woe", "scale"], scorecard=SCORECARD),
+            "Algorithm 'scorecard' needs the woe treatment step, as the last step of the setting 'treatment'.",
+        ),
+        (
+            changed(algorithm="scorecard", treatment=["woe"]),
+            "Missing experiment setting 'scorecard': algorithm 'scorecard' reads it.",
+        ),
+        (scorecard_changed(base_odds=0), "Setting 'scorecard.base_odds' must be above 0, not 0."),
+        (scorecard_changed(base_odds=-2.5), "Setting 'scorecard.base_odds' must be above 0, not -2.5."),
+        (
+            scorecard_changed(points_to_double_odds=0),
+            "Setting 'scorecard.points_to_double_odds' must be above 0, not 0.",
+        ),
+    ],
+)
+def test_check_experiment_settings_names_a_scorecard_value_it_does_not_allow(settings, message):
+    with pytest.raises(ValueError, match="^" + re.escape(message) + "$"):
+        pipeline.check_experiment_settings(settings)
+
+
+@pytest.mark.parametrize(
+    ("settings", "message"),
+    [
+        (changed(scorecard=[600, 50, 20]), "Setting 'scorecard' must be a mapping, not [600, 50, 20]."),
+        (scorecard_changed(base_points="600"), "Setting 'scorecard.base_points' must be a number, not '600'."),
+        (scorecard_changed(base_odds=True), "Setting 'scorecard.base_odds' must be a number, not True."),
+        (
+            scorecard_changed(points_to_double_odds=None),
+            "Setting 'scorecard.points_to_double_odds' must be a number, not None.",
+        ),
+    ],
+)
+def test_check_experiment_settings_names_a_scorecard_value_of_the_wrong_type(settings, message):
     with pytest.raises(TypeError, match="^" + re.escape(message) + "$"):
         pipeline.check_experiment_settings(settings)
 

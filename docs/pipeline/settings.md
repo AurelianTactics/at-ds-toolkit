@@ -8,7 +8,7 @@ PyYAML reads yaml 1.1: `yes`, `no`, `on` and `off` are booleans, a date such as 
 
 `resolve_experiment_settings(path)` reads an experiment settings file and returns its resolved settings: the file's own settings, laid over those of its base file when it names one (see [Base files and overrides](#base-files-and-overrides)). `check_experiment_settings(settings)` checks the resolved settings; [the experiment stage](experiment.md) runs it first. So an ablation is checked as the whole experiment it resolves to: a typo in it is named, and a setting neither it nor its base gives is missing.
 
-Every setting below must be given, in the file or its base, but for `date`, `split.by`, `treatment_settings` with the settings under it, `early_stopping_rounds`, `monotonic`, `segments`, `min_segment_rows`, `thresholds`, `calibrate`, `calibration_method`, `hypothesis`, `tune` (whose own settings must be given when it is) and the three settings that only an ablation gives (`base`, `drop_features` and `add_features`). The settings of the `split` section hang on its `method`: each entry says which method takes it, and a setting of the other method, such as `test_rate` with `method: dates`, stops the experiment as an unknown setting does. A setting of the wrong type, such as a seed written `"7"`, raises a TypeError; any other fault a ValueError. The demo project's base file, `projects/customer_churn/experiments/base.yaml`, gives every setting that must be given.
+Every setting below must be given, in the file or its base, but for `date`, `split.by`, `treatment_settings` with the settings under it, `early_stopping_rounds`, `monotonic`, `segments`, `min_segment_rows`, `thresholds`, `calibrate`, `calibration_method`, `hypothesis`, `tune` and `scorecard` (whose own settings must be given when they are; `algorithm: scorecard` needs `scorecard`) and the three settings that only an ablation gives (`base`, `drop_features` and `add_features`). The settings of the `split` section hang on its `method`: each entry says which method takes it, and a setting of the other method, such as `test_rate` with `method: dates`, stops the experiment as an unknown setting does. A setting of the wrong type, such as a seed written `"7"`, raises a TypeError; any other fault a ValueError. The demo project's base file, `projects/customer_churn/experiments/base.yaml`, gives every setting that must be given.
 
 ```yaml
 table: CUSTOMER_CHURN
@@ -104,7 +104,7 @@ With `method: dates`: the date range of the validation rows, written as `split.t
 
 ### `algorithm`
 
-The algorithm fitted: `lightgbm`, `logistic` (logistic regression), `woe` (the WoE model) or `iv` (the IV model) (see [Algorithms](experiment.md#algorithms)). Logistic regression needs every feature numeric and none missing after the treatment steps, so its treatment usually lists `impute`, `scale` and `one_hot`; a feature that is not numeric, or a missing value, left after them stops the experiment with one line. The WoE model and the IV model need the `woe` treatment step as the last of the `treatment` steps; without it the experiment stops with one line. Both treat the features as independent, so when features are correlated their chances of the positive class are too extreme.
+The algorithm fitted: `lightgbm`, `logistic` (logistic regression), `woe` (the WoE model), `iv` (the IV model) or `scorecard` (see [Algorithms](experiment.md#algorithms)). Logistic regression needs every feature numeric and none missing after the treatment steps, so its treatment usually lists `impute`, `scale` and `one_hot`; a feature that is not numeric, or a missing value, left after them stops the experiment with one line. The WoE model, the IV model and the scorecard need the `woe` treatment step as the last of the `treatment` steps; without it the experiment stops with one line. The scorecard needs the `scorecard` settings too, which scale its points. The WoE model and the IV model treat the features as independent, so when features are correlated their chances of the positive class are too extreme.
 
 ### `treatment`
 
@@ -141,7 +141,7 @@ Optional: a mapping of a numeric feature to its bucket edges, two or more number
 
 ### `hyperparameters`
 
-A mapping handed to the algorithm unchanged, read against the algorithm's own documentation (for `lightgbm`, the arguments of `LGBMClassifier`; for `logistic`, those of scikit-learn's `LogisticRegression`). It may not give a seed (`random_state`, `seed` or `random_seed`): the `seed` setting gives it. For `logistic`, scikit-learn 1.9 warns that `penalty` is going: give `l1_ratio` (0 for L2, 1 for L1) and `C` instead. The WoE model and the IV model take no hyperparameters: give `{}`, or the log says that the ones given were not used. For `lightgbm`, `boosting_type: gbdt`, the default, is gradient boosting and `boosting_type: rf` is random forest, which needs rows or features sampled for each tree (`subsample` below 1 with `subsample_freq` above 0, or `colsample_bytree` below 1).
+A mapping handed to the algorithm unchanged, read against the algorithm's own documentation (for `lightgbm`, the arguments of `LGBMClassifier`; for `logistic` and `scorecard`, those of scikit-learn's `LogisticRegression`). It may not give a seed (`random_state`, `seed` or `random_seed`): the `seed` setting gives it. For `logistic` and `scorecard`, scikit-learn 1.9 warns that `penalty` is going: give `l1_ratio` (0 for L2, 1 for L1) and `C` instead. The WoE model and the IV model take no hyperparameters: give `{}`, or the log says that the ones given were not used. For `lightgbm`, `boosting_type: gbdt`, the default, is gradient boosting and `boosting_type: rf` is random forest, which needs rows or features sampled for each tree (`subsample` below 1 with `subsample_freq` above 0, or `colsample_bytree` below 1).
 
 ### `early_stopping_rounds`
 
@@ -150,6 +150,33 @@ Optional, for `lightgbm` gradient boosting: a whole number, 1 or more. Fitting s
 ### `monotonic`
 
 Optional, for `lightgbm`: a mapping of feature to direction, 1 or -1, such as `{tenure_months: -1}`. LightGBM enforces it, so the predictions move only in that direction as the feature rises, other features held fixed. Each feature must be a listed feature, and a numeric one: a categorical feature cannot be held to a direction. Another algorithm does not use it, and the log says so, so a base file that carries it still works when an ablation changes the algorithm.
+
+### `scorecard`
+
+The section of the three settings that scale the scorecard's points, below: a mapping, which `algorithm: scorecard` needs and every other algorithm leaves alone, so a base file may give it and an ablation switch to the scorecard (see [Algorithms](experiment.md#algorithms)). A row's score is its points added up: `base_points` at `base_odds`, and `points_to_double_odds` more each time the odds double. The odds are those of the other class against the positive class, so **more points mean the positive class is less likely**. All three must be given in the section.
+
+```yaml
+algorithm: scorecard
+treatment: [woe]
+scorecard:
+  base_points: 600
+  base_odds: 50              # 50 rows of the other class for each row of the positive class
+  points_to_double_odds: 20
+```
+
+With these settings, a row at odds of 50 to 1 scores 600 points, one at 100 to 1 scores 620, and one at 25 to 1 scores 580.
+
+### `scorecard.base_points`
+
+The score of a row at the base odds: any number, such as `600`.
+
+### `scorecard.base_odds`
+
+The odds of the other class against the positive class at which a row scores the base points: a number above 0. `50` means 50 rows of the other class for each row of the positive class, a chance of the positive class of 1 in 51.
+
+### `scorecard.points_to_double_odds`
+
+The points added each time the odds of the other class against the positive class double: a number above 0, such as `20`. A row with odds half the base odds scores that many points fewer than the base points.
 
 ### `segments`
 
