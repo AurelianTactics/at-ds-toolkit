@@ -20,10 +20,18 @@ def run(tmp_path, settings=None, name="record") -> pd.DataFrame:
     return pipeline.run_experiment(settings, experiment_rows(), tmp_path / name)
 
 
-def all_rows_value(metrics: pd.DataFrame, column: str, metric: str = "auc") -> pd.Series:
-    """One column of the metrics table's rows of all the rows of each row set, for one metric before calibration."""
-    is_all = (metrics["segment"] == "(all rows)") & (metrics["metric"] == metric) & (metrics["calibration"] == "before")
-    return metrics[is_all].set_index("row_set")[column]
+def all_rows_value(metrics: pd.DataFrame, column: str, metric: str = "auc", calibration: str = "before") -> pd.Series:
+    """One column of the metrics table's rows of all the rows of each row set, for one metric and calibration."""
+    is_all = (metrics["segment"] == "(all rows)") & (metrics["metric"] == metric)
+    return metrics[is_all & (metrics["calibration"] == calibration)].set_index("row_set")[column]
+
+
+def decile_mean_predictions(calibration: pd.DataFrame, which: str) -> pd.Series:
+    """Each row set's mean prediction, before or after calibration, worked back from its deciles in the calibration table."""
+    deciles = calibration[calibration["calibration"] == which].copy()
+    deciles["total"] = deciles["n"] * deciles["mean_prediction"]
+    sums = deciles.groupby("row_set", sort=False)[["total", "n"]].sum()
+    return sums["total"] / sums["n"]
 
 
 def test_run_experiment_writes_a_lift_table_whose_deciles_hold_every_row_of_each_row_set(tmp_path):
@@ -44,11 +52,27 @@ def test_run_experiment_writes_a_calibration_table_whose_deciles_average_to_the_
 
     calibration = pd.read_csv(tmp_path / "record" / "calibration_by_decile.csv")
 
-    assert list(calibration.columns) == ["row_set", "decile", "n", "mean_prediction", "target_rate"]
-    calibration["total"] = calibration["n"] * calibration["mean_prediction"]
-    sums = calibration.groupby("row_set", sort=False)[["total", "n"]].sum()
+    assert list(calibration.columns) == ["row_set", "calibration", "decile", "n", "mean_prediction", "target_rate"]
+    assert set(calibration["calibration"]) == {"before"}
     mean_prediction = all_rows_value(metrics, "value", "mean_prediction")
-    pd.testing.assert_series_equal(sums["total"] / sums["n"], mean_prediction, check_names=False)
+    pd.testing.assert_series_equal(decile_mean_predictions(calibration, "before"), mean_prediction, check_names=False)
+
+
+def test_run_experiment_with_calibration_writes_the_calibration_table_before_and_after_it(tmp_path):
+    settings = copy.deepcopy(EXPERIMENT) | {"calibrate": True, "calibration_method": "isotonic"}
+
+    metrics = run(tmp_path, settings)
+
+    calibration = pd.read_csv(tmp_path / "record" / "calibration_by_decile.csv")
+    before = calibration[calibration["calibration"] == "before"].reset_index(drop=True)
+    after = calibration[calibration["calibration"] == "after"].reset_index(drop=True)
+    # The same deciles, of the predictions before calibration, so the same rows and target rates.
+    pd.testing.assert_frame_equal(
+        after[["row_set", "decile", "n", "target_rate"]], before[["row_set", "decile", "n", "target_rate"]]
+    )
+    for which in ["before", "after"]:
+        mean_prediction = all_rows_value(metrics, "value", "mean_prediction", which)
+        pd.testing.assert_series_equal(decile_mean_predictions(calibration, which), mean_prediction, check_names=False)
 
 
 def test_run_experiment_writes_the_importance_of_each_feature_on_the_test_rows(tmp_path):

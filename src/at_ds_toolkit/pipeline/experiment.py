@@ -164,7 +164,7 @@ def run_experiment(
     thresholds, min_rows = settings.get("thresholds", []), settings.get("min_segment_rows", MIN_SEGMENT_ROWS)
     metrics = metrics_table(row_sets, y, predictions, thresholds, df[segments], min_rows, calibrated)
     write_metrics(folder, metrics)
-    _write_evaluation(folder, settings, df, row_sets, y, predictions, model, learned_steps)
+    _write_evaluation(folder, settings, df, row_sets, y, predictions, calibrated, model, learned_steps)
     log_line(folder, _main_metric_line(metrics, settings["main_metric"], calibrated is not None))
     write_run_facts(folder, _run_facts(settings, git_commit, table_rows, list(x.columns), row_sets, y, started))
     return metrics
@@ -177,10 +177,16 @@ def _write_evaluation(
     row_sets: pd.Series,
     y: pd.Series,
     predictions: pd.Series,
+    calibrated: pd.Series | None,
     model,
     learned_steps: list[dict],
 ) -> None:
     """Write the lift, calibration and importance tables and the six plots into the record.
+
+    ``calibrated`` holds the calibrated predictions, or None with
+    calibration off. Only the calibration table and plot show them, beside
+    the predictions before calibration; every other table and plot is of
+    the model's predictions before calibration.
 
     The importance shuffles each feature of the test rows as the table holds
     them, before the treatment steps, so a feature is shuffled whole however
@@ -188,7 +194,7 @@ def _write_evaluation(
     scored as every row is.
     """
     lift = lift_table(row_sets, y, predictions)
-    calibration = calibration_table(row_sets, y, predictions)
+    calibration = calibration_table(row_sets, y, predictions, calibrated)
 
     def score_rows(rows: pd.DataFrame):
         return predict(settings["algorithm"], model, apply_treatment(rows, learned_steps))

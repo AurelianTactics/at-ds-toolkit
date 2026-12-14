@@ -219,29 +219,48 @@ def lift_table(row_sets: pd.Series, target: pd.Series, predictions: pd.Series) -
     return pd.concat(tables, ignore_index=True)
 
 
-def calibration_table(row_sets: pd.Series, target: pd.Series, predictions: pd.Series) -> pd.DataFrame:
+def calibration_table(
+    row_sets: pd.Series, target: pd.Series, predictions: pd.Series, calibrated: pd.Series | None = None
+) -> pd.DataFrame:
     """Return the calibration table: for each row set, the mean prediction beside the target rate of each decile.
 
     The rows are matched and put in deciles as ``lift_table`` does: decile 1
     holds a row set's highest predictions. A model whose chances are the
     target rates seen has each decile's mean prediction near its target rate.
 
-    The columns, a row per decile that has rows, row sets in the order
-    training, validation, test, deciles from 1:
-    - ``row_set`` and ``decile``;
+    ``calibrated``, when given, holds the calibrated predictions, matched by
+    the index too: the table then gives every decile's mean prediction
+    before calibration, then the same deciles' mean calibrated prediction.
+    The deciles follow the predictions before calibration in both, so a
+    decile holds the same rows and target rate before and after, and only
+    its mean prediction moves.
+
+    The columns, a row per decile that has rows, the rows before calibration
+    first, then within each the row sets in the order training, validation,
+    test, and the deciles from 1:
+    - ``row_set``;
+    - ``calibration``: ``before`` calibration or ``after`` it; only
+      ``before`` when ``calibrated`` is not given;
+    - ``decile``;
     - ``n``: the count of rows;
     - ``mean_prediction``: the mean of the decile's predictions;
     - ``target_rate``: the share of its rows of the positive class.
     """
+    scored_predictions = {BEFORE_CALIBRATION: predictions}
+    if calibrated is not None:
+        scored_predictions[AFTER_CALIBRATION] = calibrated
     tables = []
-    for row_set in ROW_SETS:
-        scored = _scored_rows(row_sets, target, predictions, row_set)
-        table = scored.groupby("decile").agg(
-            n=("target", "size"), mean_prediction=("prediction", "mean"), target_rate=("target", "mean")
-        )
-        table = table.reset_index()
-        table.insert(0, "row_set", row_set)
-        tables.append(table)
+    for calibration, chances in scored_predictions.items():
+        for row_set in ROW_SETS:
+            scored = _scored_rows(row_sets, target, predictions, row_set)
+            scored["prediction"] = chances.loc[scored.index]
+            table = scored.groupby("decile").agg(
+                n=("target", "size"), mean_prediction=("prediction", "mean"), target_rate=("target", "mean")
+            )
+            table = table.reset_index()
+            table.insert(0, "row_set", row_set)
+            table.insert(1, "calibration", calibration)
+            tables.append(table)
     return pd.concat(tables, ignore_index=True)
 
 

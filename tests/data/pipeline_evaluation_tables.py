@@ -75,12 +75,30 @@ def expected_calibration_table() -> pd.DataFrame:
     return pd.DataFrame(
         {
             "row_set": counts["row_set"],
+            "calibration": "before",
             "decile": counts["decile"],
             "n": counts["n"],
             "mean_prediction": MEAN_PREDICTIONS,
             "target_rate": counts["n_positive"] / counts["n"],
         }
     )
+
+
+# A calibration that gives every row of SCORED_DECILES the chance 0.5, as an isotonic step line with one step does.
+FLAT_CALIBRATED = 0.5
+
+
+def expected_flat_calibration_table() -> pd.DataFrame:
+    """The calibration table of SCORED_DECILES with FLAT_CALIBRATED predictions after calibration.
+
+    The rows before calibration come first, as in expected_calibration_table().
+    The rows after hold the same deciles, which follow the predictions before
+    calibration, so each has the same rows and target rate; only the mean
+    prediction changes, to 0.5 in every decile.
+    """
+    before = expected_calibration_table()
+    after = before.assign(calibration="after", mean_prediction=FLAT_CALIBRATED)
+    return pd.concat([before, after], ignore_index=True)
 
 
 def importance_rows() -> pd.DataFrame:

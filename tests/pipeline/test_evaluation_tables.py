@@ -5,8 +5,10 @@ import pandas as pd
 from at_ds_toolkit import pipeline
 
 from data.pipeline_evaluation_tables import (
+    FLAT_CALIBRATED,
     SCORED_DECILES,
     expected_calibration_table,
+    expected_flat_calibration_table,
     expected_lift_table,
     importance_rows,
     score_by_signal,
@@ -44,6 +46,15 @@ def test_calibration_table_gives_each_deciles_mean_prediction_and_target_rate_wo
     calibration = pipeline.calibration_table(scored["row_set"], scored["target"], scored["prediction"])
 
     pd.testing.assert_frame_equal(calibration, expected_calibration_table())
+
+
+def test_calibration_table_adds_the_calibrated_predictions_of_the_same_deciles_after_those_before():
+    scored = pd.DataFrame(SCORED_DECILES, index=range(100, 135))
+    calibrated = pd.Series(FLAT_CALIBRATED, index=scored.index[::-1])
+
+    calibration = pipeline.calibration_table(scored["row_set"], scored["target"], scored["prediction"], calibrated)
+
+    pd.testing.assert_frame_equal(calibration, expected_flat_calibration_table())
 
 
 # --- importance_table -------------------------------------------------------------
