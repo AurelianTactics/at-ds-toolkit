@@ -1,0 +1,37 @@
+# The demo project's WoE model: the log odds of the baseline plus each feature's WoE, nothing fitted beyond the
+# woe step's tables. It treats the features as independent, so its chances are too extreme where features are
+# correlated (device_os and app_version are missing together). Every setting is described on docs/pipeline/settings.md.
+
+table: CUSTOMER_CHURN
+target: churned
+key: customer_id
+# The features of base.yaml.
+features:
+  - plan
+  - autopay
+  - tenure_months
+  - income
+  - referral_source
+  - device_os
+  - app_version
+  - channel
+  - offer
+
+seed: 7
+split:
+  method: random
+  seed: 11
+  test_rate: 0.2          # share of all rows
+  validation_rate: 0.25   # share of the rows that are not test rows
+
+algorithm: woe
+treatment: [woe]
+treatment_settings:
+  woe:
+    n_buckets: 10
+    top_n: 10
+    # The owner's tenure buckets, in place of the learned ones, so that tenure's WoE falls as tenure grows.
+    edges: {tenure_months: [0, 6, 12, 24, 48, 72]}
+# The WoE model takes no hyperparameters.
+hyperparameters: {}
+main_metric: auc

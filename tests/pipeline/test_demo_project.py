@@ -1,8 +1,9 @@
-"""The demo project's experiment runs on the customer-churn demo data and writes its record."""
+"""The demo project's experiments run on the customer-churn demo data and write their records."""
 
 from pathlib import Path
 
 import pandas as pd
+import pytest
 
 from at_ds_toolkit import pipeline
 
@@ -29,3 +30,23 @@ def test_the_demo_experiment_runs_on_the_demo_csv_and_writes_its_record(tmp_path
     # The demo data's churn follows its features, so the model ranks the test rows well above chance.
     test_auc = metrics.loc[(metrics["row_set"] == "test") & (metrics["metric"] == "auc"), "value"].item()
     assert test_auc > 0.7
+
+
+@pytest.mark.parametrize("name", ["woe", "iv"])
+def test_the_demo_woe_and_iv_experiment_settings_files_pass_the_check(name):
+    pipeline.check_experiment_settings(pipeline.read_settings(DEMO_PROJECT / "experiments" / f"{name}.yaml"))
+
+
+@pytest.mark.parametrize("name", ["woe", "iv"])
+def test_the_demo_woe_and_iv_experiments_run_on_the_demo_csv_and_save_their_model_as_tables(tmp_path, churn_pd, name):
+    settings = pipeline.read_settings(DEMO_PROJECT / "experiments" / f"{name}.yaml")
+
+    metrics = pipeline.run_experiment(settings, churn_pd, tmp_path / name)
+
+    files = ["log.txt", "metrics.csv", "model.json", "settings.yaml", "treatment.json"]
+    assert sorted(path.name for path in (tmp_path / name).iterdir()) == files
+    assert settings["algorithm"] == name
+    assert metrics["value"].notna().all()
+    # Even with the features taken as independent, the WoE tables rank the test rows above chance.
+    test_auc = metrics.loc[(metrics["row_set"] == "test") & (metrics["metric"] == "auc"), "value"].item()
+    assert test_auc > 0.65
