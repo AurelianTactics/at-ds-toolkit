@@ -571,3 +571,29 @@ def test_check_experiment_settings_names_a_tune_value_it_does_not_allow(settings
 def test_check_experiment_settings_names_a_tune_value_of_the_wrong_type(settings, message):
     with pytest.raises(TypeError, match="^" + re.escape(message) + "$"):
         pipeline.check_experiment_settings(settings)
+
+
+# --- calibrate and calibration_method ----------------------------------------
+
+
+@pytest.mark.parametrize("method", ["sigmoid", "isotonic"])
+def test_check_experiment_settings_accepts_calibration_on_with_either_method(method):
+    pipeline.check_experiment_settings(changed(calibrate=True, calibration_method=method))
+
+
+def test_check_experiment_settings_accepts_calibration_on_without_a_method_and_off_with_one():
+    pipeline.check_experiment_settings(changed(calibrate=True))
+    pipeline.check_experiment_settings(changed(calibrate=False, calibration_method="isotonic"))
+
+
+def test_check_experiment_settings_names_a_calibration_method_it_does_not_allow():
+    message = "Setting 'calibration_method' must be one of 'sigmoid', 'isotonic', not 'platt'."
+    with pytest.raises(ValueError, match="^" + re.escape(message) + "$"):
+        pipeline.check_experiment_settings(changed(calibrate=True, calibration_method="platt"))
+
+
+@pytest.mark.parametrize("value", ["yes", 1, None])
+def test_check_experiment_settings_says_calibrate_is_true_or_false(value):
+    message = f"Setting 'calibrate' must be true or false, not {value!r}."
+    with pytest.raises(TypeError, match="^" + re.escape(message) + "$"):
+        pipeline.check_experiment_settings(changed(calibrate=value))

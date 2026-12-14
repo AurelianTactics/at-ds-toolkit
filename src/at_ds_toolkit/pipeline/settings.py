@@ -6,6 +6,7 @@ from pathlib import Path
 
 import yaml
 
+from .calibration import CALIBRATION_METHODS
 from .evaluation import HIGHER_IS_BETTER, MIN_SEGMENT_ROWS, metric_names
 
 # The experiment settings known so far, each with whether it must be given. A split by dates needs the date.
@@ -29,7 +30,12 @@ EXPERIMENT_SETTINGS = {
     "thresholds": False,
     "segments": False,
     "min_segment_rows": False,
+    "calibrate": False,
+    "calibration_method": False,
 }
+
+# The calibration method an experiment with calibrate on uses when the calibration_method setting is not given.
+DEFAULT_CALIBRATION_METHOD = "sigmoid"
 
 # The settings each treatment step takes under treatment_settings, each with whether it must be given.
 TREATMENT_STEP_SETTINGS = {
@@ -228,6 +234,10 @@ def check_experiment_settings(settings: dict) -> None:
         _check_text(settings["hypothesis"], "hypothesis")
     if "tune" in settings:
         _check_tune(settings["tune"], settings["algorithm"])
+    _check_true_or_false(settings.get("calibrate", False), "calibrate")
+    _check_one_of(
+        settings.get("calibration_method", DEFAULT_CALIBRATION_METHOD), CALIBRATION_METHODS, "calibration_method"
+    )
 
 
 def _check_names(settings: dict, known: dict, prefix: str, stage: str = "experiment") -> None:
