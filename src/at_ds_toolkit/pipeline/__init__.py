@@ -6,6 +6,7 @@ DataFrames, and write a record to a local folder. Uses the pandas EDA
 package's rules for targets and levels, so every area agrees.
 """
 
+from .evaluation import metrics_table
 from .row_sets import assign_row_sets
 from .settings import check_experiment_settings, read_settings
 from .treatment import apply_categories, learn_categories
@@ -15,5 +16,6 @@ __all__ = [
     "assign_row_sets",
     "check_experiment_settings",
     "learn_categories",
+    "metrics_table",
     "read_settings",
 ]

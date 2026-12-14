@@ -4,6 +4,8 @@ from pathlib import Path
 
 import yaml
 
+from .evaluation import METRICS
+
 # The experiment settings known so far, each with whether it must be given.
 EXPERIMENT_SETTINGS = {
     "table": True,
@@ -27,11 +29,10 @@ SPLIT_SETTINGS = {
     "validation_rate": True,
 }
 
-# The values some settings may take, so far.
+# The values some settings may take, so far; main_metric takes one of the metrics table's METRICS.
 ALGORITHMS = ["lightgbm"]
 TREATMENT_STEPS = ["categories"]
 SPLIT_METHODS = ["random"]
-METRICS = ["auc", "log_loss"]
 
 # LightGBM's names for its seed, which the hyperparameters may not give: the seed setting gives it.
 SEED_HYPERPARAMETERS = ["random_state", "seed", "random_seed"]
