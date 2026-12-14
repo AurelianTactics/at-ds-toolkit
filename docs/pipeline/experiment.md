@@ -7,7 +7,7 @@ settings = pipeline.read_settings("projects/customer_churn/experiments/base.yaml
 metrics = pipeline.run_experiment(settings, data_df, "records/base")
 ```
 
-`run_experiment(settings, df, record_folder)` takes the resolved settings (a plain dict), the table as a pandas DataFrame and the folder to write the record into, and returns the metrics table. It imports no Snowflake: it is the seam the tests run, with no connection. Every setting it reads is on [the settings page](settings.md).
+`run_experiment(settings, df, record_folder, git_commit=None)` takes the resolved settings (a plain dict), the table as a pandas DataFrame and the folder to write the record into, and returns the metrics table. `git_commit` is the commit of the code the experiment runs, written into the record's [run facts](#the-run-facts); it is passed in because a job has no git repository to read it from. It imports no Snowflake: it is the seam the tests run, with no connection. Every setting it reads is on [the settings page](settings.md).
 
 ## What it does, in order
 
@@ -72,6 +72,25 @@ The record is one folder holding everything the experiment writes about itself:
 | `model.pkl` | the fitted model, as one file written with Python's pickle |
 | `treatment.json` | the learned values of every treatment step, in order: a list of `{"step": name, "learned": values}` |
 | `log.txt` | the log: each row set's row count and target rate, the treatment steps, the fit, and the main metric on the validation rows |
+| `run_facts.yaml` | the run facts: what is needed to repeat the experiment and to know what it ran on (see [The run facts](#the-run-facts)) |
+
+### The run facts
+
+`run_facts.yaml` is written when the experiment ends, and holds, in this order:
+
+| Fact | What it holds |
+| --- | --- |
+| `seed` | the experiment's seed, the `seed` setting |
+| `split_seed` | the split seed, the `split.seed` setting |
+| `git_commit` | the git commit passed to `run_experiment`, or `(none passed)` when none was |
+| `python` | the version of Python, such as `3.12.6` |
+| `packages` | the installed version of each runtime package `pyproject.toml` pins, by its name there; a test holds the list to the pins |
+| `table` | the name of the table read, the `table` setting |
+| `table_rows` | the row count of the table read: every row of the DataFrame handed in |
+| `features` | the features the model was fitted on: the columns the treatment steps handed to the algorithm, in order |
+| `row_sets` | for the training, validation and test rows, in that order, their row count (`rows`) and target rate (`target_rate`) |
+| `started`, `ended` | the start and end times of the experiment, in UTC to the second, such as `2026-12-14T21:55:52+00:00` |
+| `run_time_seconds` | the seconds from the start time to the end time, to a tenth of a second |
 
 To score new rows, apply the learned values with the treatment step's apply function and predict with the model:
 
