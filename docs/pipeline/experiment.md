@@ -7,7 +7,7 @@ settings = pipeline.resolve_experiment_settings("projects/customer_churn/experim
 metrics = pipeline.run_experiment(settings, data_df, "records/base")
 ```
 
-`resolve_experiment_settings(path)` reads an experiment settings file and, when it names a base file, lays its settings over the base's, so an ablation holds only its hypothesis and what differs (see [Base files and overrides](settings.md#base-files-and-overrides)). `run_experiment(settings, df, record_folder, git_commit=None)` takes the resolved settings (a plain dict), the table as a pandas DataFrame and the folder to write the record into, and returns the metrics table. `git_commit` is the commit of the code the experiment runs, written into the record's [run facts](#the-run-facts); it is passed in because a job has no git repository to read it from. It imports no Snowflake: it is the seam the tests run, with no connection. Every setting it reads is on [the settings page](settings.md).
+`resolve_experiment_settings(path)` reads an experiment settings file and, when it names a base file, lays its settings over the base's, so an ablation holds only its hypothesis and what differs (see [Base files and overrides](settings.md#base-files-and-overrides)). `run_experiment(settings, df, record_folder, git_commit=None, tuner=random_search)` takes the resolved settings (a plain dict), the table as a pandas DataFrame and the folder to write the record into, and returns the metrics table. `git_commit` is the commit of the code the experiment runs, written into the record's [run facts](#the-run-facts); it is passed in because a job has no git repository to read it from. `tuner` is the function that tunes an experiment with a `tune` section (see [Tuning](#tuning)). It imports no Snowflake: it is the seam the tests run, with no connection. Every setting it reads is on [the settings page](settings.md).
 
 ## What it does, in order
 
@@ -15,8 +15,9 @@ metrics = pipeline.run_experiment(settings, data_df, "records/base")
 2. **Makes the record folder** and writes the settings into it. The folder may exist, but only empty: a folder that already holds files stops the experiment, so two records never mix.
 3. **Assigns each row to its row set** with `assign_row_sets` (see [Row sets](#row-sets)), and logs each row set's row count. With a split by dates, the rows in no date range and the rows with a missing date are left out of everything after, and counted in the log. It then checks the row sets and the training rows' features (see [Checks before fitting](#checks-before-fitting)).
 4. **Learns the treatment steps** from the training rows' features only, in the order the `treatment` setting lists them, each step learning from the rows as the steps before it left them, and applies them to every row (see [Treatment steps](#treatment-steps)).
-5. **Fits the algorithm** on the training rows (see [Algorithms](#algorithms)).
-6. **Scores every row** and works out the metrics table for each row set (see [Metrics](#metrics)).
+5. **Tunes the hyperparameters**, when the settings have a `tune` section: runs the trials on the training and validation rows (see [Tuning](#tuning)).
+6. **Fits the algorithm** on the training rows (see [Algorithms](#algorithms)), with the best trial's hyperparameters when it was tuned.
+7. **Scores every row** and works out the metrics table for each row set (see [Metrics](#metrics)).
 
 Each step adds a line to the log, which is printed as it is written.
 
@@ -90,6 +91,18 @@ LightGBM has three more things the settings can ask of it:
 
 Only `lightgbm` uses `early_stopping_rounds` and `monotonic`. With any other algorithm, the experiment still runs, and one line of the log says which of the two was not used, so a base file that carries them still works when an ablation changes the algorithm.
 
+## Tuning
+
+An experiment with no `tune` section just fits, with the `hyperparameters` as given. With one, it tunes first: it searches for the hyperparameters that score best on the validation rows, and the model is one more fit with them.
+
+- **Each trial** draws a value for each hyperparameter of `tune.ranges`, which replaces that hyperparameter's value in `hyperparameters`; a hyperparameter that is not tuned keeps its value. The trial is fitted on the training rows exactly as the model is, with the seed, the monotonic directions and early stopping on the validation rows where LightGBM has them, and scored by `tune.metric` on the validation rows. The test rows play no part, so changing only the test rows leaves the trials unchanged; a test holds this.
+- **The best trial** has the highest score, or the lowest for `log_loss`, the earliest trial winning a tie. Its hyperparameters replace the tuned ones, and the model is fitted once more with them, with early stopping where LightGBM has it. That fit is the experiment's model, so it scores on the validation rows exactly what the best trial scored, and a tuned and an untuned experiment end the same way.
+- **The tuner is an argument** of `run_experiment`, so it can be swapped. The default is the plain random search, `random_search(score, ranges, trials, search, seed, higher_is_better)`, which runs on a laptop and in CI. It takes a function from one trial's hyperparameters to its score on the validation rows, the ranges, the number of trials, the search, the experiment's seed and whether a higher score is better, and returns the best hyperparameters as a dict and the table of trials. Snowflake's tuner, in the Snowflake module, takes and returns the same.
+- **The plain random search** draws each trial apart from the others, from `numpy.random.default_rng(seed)`: a range of two integers gives an integer, low and high included, and any other range a number drawn evenly between the two. The same settings and seed give the same trials. It has no Bayesian search: `search: bayes` stops it with one line, as only Snowflake's tuner has one.
+- **The WoE model and the IV model have nothing to tune:** a `tune` section with either stops the experiment with one line before any file is written.
+
+The record holds the table of trials as `trials.csv`, and the log the number of trials, the best score and the best hyperparameters. The demo project's `tuned.yaml` is an ablation of its base file that adds a `tune` section: 20 trials of `num_leaves` and `learning_rate`.
+
 ## Metrics
 
 The metrics table is one long table with a row per row set, segment and metric (`metrics_table`):
@@ -114,7 +127,8 @@ The record is one folder holding everything the experiment writes about itself:
 | `metrics.csv` | the metrics table |
 | `model.pkl` | the fitted model, as one file written with Python's pickle |
 | `treatment.json` | the learned values of every treatment step, in order: a list of `{"step": name, "learned": values}` |
-| `log.txt` | the log: each row set's row count and target rate, the rows a split by dates left out, the treatment steps, the fit (with the monotonic directions enforced, the number of trees early stopping kept, and any setting not used), and the main metric on the validation rows |
+| `trials.csv` | with a `tune` section only: the table of trials, a row per trial with its number (`trial`), the value of each tuned hyperparameter, and its `score` on the validation rows |
+| `log.txt` | the log: each row set's row count and target rate, the rows a split by dates left out, the treatment steps, the tuning (the number of trials, the best score and the best hyperparameters), the fit (with the monotonic directions enforced, the number of trees early stopping kept, and any setting not used), and the main metric on the validation rows |
 | `run_facts.yaml` | the run facts: what is needed to repeat the experiment and to know what it ran on (see [The run facts](#the-run-facts)) |
 
 ### The run facts

@@ -1,6 +1,7 @@
 """The experiment stage: one fit and evaluation of a model, from resolved settings and a DataFrame to a record."""
 
 import platform
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -9,7 +10,7 @@ import pandas as pd
 from . import lightgbm_model
 from .algorithms import fit_model, predict
 from .checks import check_row_sets, check_table
-from .evaluation import metrics_table
+from .evaluation import HIGHER_IS_BETTER, _metric, metrics_table
 from .record import (
     log_line,
     package_versions,
@@ -18,17 +19,23 @@ from .record import (
     write_model,
     write_run_facts,
     write_treatment,
+    write_trials,
 )
 from .row_sets import ROW_SETS, assign_row_sets
 from .settings import check_experiment_settings
 from .treatment import apply_treatment, learn_treatment
+from .tuning import random_search
 
 # What the run facts give as the git commit when none was passed in.
 NO_GIT_COMMIT = "(none passed)"
 
 
 def run_experiment(
-    settings: dict, df: pd.DataFrame, record_folder: str | Path, git_commit: str | None = None
+    settings: dict,
+    df: pd.DataFrame,
+    record_folder: str | Path,
+    git_commit: str | None = None,
+    tuner: Callable = random_search,
 ) -> pd.DataFrame:
     """Run one experiment on the rows of ``df``, write its record into ``record_folder``, and return its metrics table.
 
@@ -46,24 +53,31 @@ def run_experiment(
        constant column in the training rows;
     3. the treatment steps learn their values from the training rows'
        features only, and are applied to every row;
-    4. the algorithm is fitted on the training rows, with the
+    4. with a ``tune`` section, ``tuner`` runs the trials: each is a fit
+       on the training rows with the trial's hyperparameters in place of
+       the tuned ones, scored by the tune metric on the validation rows,
+       and the best trial's hyperparameters replace the tuned ones;
+    5. the algorithm is fitted on the training rows, with the
        hyperparameters handed over unchanged plus the seed, and for
        LightGBM the monotonic directions and early stopping on the
        validation rows;
-    5. every row is scored, and the metrics table (``metrics_table``) is
+    6. every row is scored, and the metrics table (``metrics_table``) is
        worked out for each row set.
 
     The record folder then holds ``settings.yaml``, ``treatment.json``,
     ``model.pkl``, ``metrics.csv``, ``log.txt``, whose lines are printed as
-    they are written, and ``run_facts.yaml``: what is needed to repeat the
+    they are written, ``run_facts.yaml``: what is needed to repeat the
     experiment (both seeds, the git commit, the versions of Python and of the
     pinned runtime packages, the table and its row count, the features the
     model was fitted on, each row set's row count and target rate, and the
-    start time, end time and run time). ``git_commit`` is passed in, because
-    a job has no git repository; when it is None, the run facts say so. Each
-    check before fitting raises a ValueError with one line that names the
-    column or the row set at fault, and so does a date column of a split by
-    dates that is not in ``df``.
+    start time, end time and run time), and with a ``tune`` section the
+    table of trials, ``trials.csv``. ``git_commit`` is passed in, because a
+    job has no git repository; when it is None, the run facts say so.
+    ``tuner`` is the plain random search (``random_search``) unless another
+    function with the same arguments and return is given, such as
+    Snowflake's tuner. Each check before fitting raises a ValueError with one
+    line that names the column or the row set at fault, and so does a date
+    column of a split by dates that is not in ``df``.
     """
     started = datetime.now(UTC)
     check_experiment_settings(settings)
@@ -89,17 +103,10 @@ def run_experiment(
     log_line(folder, f"Treatment steps learned from the training rows: {steps}.")
 
     validation = row_sets == "validation"
-    model = fit_model(
-        algorithm,
-        x[training],
-        y[training],
-        settings["hyperparameters"],
-        settings["seed"],
-        settings.get("monotonic"),
-        settings.get("early_stopping_rounds"),
-        x[validation],
-        y[validation],
-    )
+    hyperparameters = settings["hyperparameters"]
+    if "tune" in settings:
+        hyperparameters = _tune(settings, x, y, training, validation, tuner, folder)
+    model = _fit(settings, hyperparameters, x, y, training, validation)
     write_model(folder, model)
     log_line(folder, f"Fitted {algorithm} on {training.sum():,} training rows with seed {settings['seed']}.")
     for line in _fit_lines(settings, model):
@@ -111,6 +118,69 @@ def run_experiment(
     log_line(folder, _main_metric_line(metrics, settings["main_metric"]))
     write_run_facts(folder, _run_facts(settings, git_commit, table_rows, list(x.columns), row_sets, y, started))
     return metrics
+
+
+def _fit(
+    settings: dict, hyperparameters: dict, x: pd.DataFrame, y: pd.Series, training: pd.Series, validation: pd.Series
+):
+    """Fit the experiment's algorithm with these hyperparameters on the training rows, and return the model.
+
+    For LightGBM, the fit takes the monotonic directions, and early stopping
+    on the validation rows when ``early_stopping_rounds`` applies.
+    """
+    return fit_model(
+        settings["algorithm"],
+        x[training],
+        y[training],
+        hyperparameters,
+        settings["seed"],
+        settings.get("monotonic"),
+        settings.get("early_stopping_rounds"),
+        x[validation],
+        y[validation],
+    )
+
+
+def _tune(
+    settings: dict,
+    x: pd.DataFrame,
+    y: pd.Series,
+    training: pd.Series,
+    validation: pd.Series,
+    tuner: Callable,
+    folder: Path,
+) -> dict:
+    """Run the tuner's trials, write the table of trials and its log line, and return the hyperparameters to fit with.
+
+    Each trial is a fit on the training rows (``_fit``) with the trial's
+    hyperparameters in place of those of the ``hyperparameters`` setting,
+    scored by the tune metric on the validation rows. The hyperparameters
+    returned are those of the setting, with the best trial's in place of
+    the tuned ones.
+    """
+    tune = settings["tune"]
+
+    def score(trial: dict) -> float:
+        model = _fit(settings, settings["hyperparameters"] | trial, x, y, training, validation)
+        predictions = pd.Series(predict(settings["algorithm"], model, x[validation]), index=x.index[validation])
+        return _metric(tune["metric"], y[validation], predictions)
+
+    higher_is_better = HIGHER_IS_BETTER[tune["metric"]]
+    best, trials = tuner(score, tune["ranges"], tune["trials"], tune["search"], settings["seed"], higher_is_better)
+    write_trials(folder, trials)
+    best_score = trials["score"].max() if higher_is_better else trials["score"].min()
+    values = ", ".join(f"{name} {_value_text(value)}" for name, value in best.items())
+    log_line(
+        folder,
+        f"Tuned with {len(trials):,} trials of {tune['search']} search, each scored by {tune['metric']} on the "
+        f"validation rows: the best scored {best_score:.4f}, with {values}.",
+    )
+    return settings["hyperparameters"] | best
+
+
+def _value_text(value) -> str:
+    """A hyperparameter's value as the log writes it: an integer whole, any other number to 4 significant digits."""
+    return f"{value:.4g}" if isinstance(value, float) else str(value)
 
 
 def _left_out_line(dates: pd.Series, kept: pd.Series) -> str:

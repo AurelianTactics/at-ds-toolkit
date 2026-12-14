@@ -131,7 +131,7 @@ EXPERIMENTS = DEMO_PROJECT / "experiments"
 def test_the_demo_project_has_a_base_file_and_ablations_of_it():
     ablations = [path.name for path in sorted(EXPERIMENTS.glob("*.yaml")) if "base" in pipeline.read_settings(path)]
 
-    assert ablations == ["drop_income.yaml", "fewer_leaves.yaml"]
+    assert ablations == ["drop_income.yaml", "fewer_leaves.yaml", "tuned.yaml"]
 
 
 def test_every_demo_experiment_settings_file_resolves_to_settings_that_pass_the_check():
@@ -278,3 +278,34 @@ def test_the_demo_random_forest_experiment_fits_every_tree_of_a_random_forest(tm
 def auc_on_the_test_rows(metrics: pd.DataFrame) -> float:
     """The AUC on the test rows of a metrics table."""
     return metrics.loc[(metrics["row_set"] == "test") & (metrics["metric"] == "auc"), "value"].item()
+
+
+# --- the demo project's tuned experiment ---------------------------------------
+
+
+def test_the_tuned_ablation_is_the_base_with_a_tune_section():
+    base = pipeline.read_settings(BASE_SETTINGS)
+
+    settings = pipeline.resolve_experiment_settings(EXPERIMENTS / "tuned.yaml")
+
+    tune = {
+        "metric": "auc",
+        "trials": 20,
+        "search": "random",
+        "ranges": {"num_leaves": [2, 63], "learning_rate": [0.01, 0.2]},
+    }
+    hypothesis = "Tuned tree sizes and learning rate beat the hand-set ones."
+    assert settings == {**base, "hypothesis": hypothesis, "tune": tune}
+
+
+def test_the_demo_tuned_experiment_runs_its_trials_and_fits_its_model_with_the_best(tmp_path, demo_table):
+    settings = pipeline.resolve_experiment_settings(EXPERIMENTS / "tuned.yaml")
+
+    metrics = pipeline.run_experiment(settings, demo_table, tmp_path / "tuned")
+
+    trials = pd.read_csv(tmp_path / "tuned" / "trials.csv")
+    assert trials.columns.tolist() == ["trial", "num_leaves", "learning_rate", "score"]
+    assert len(trials) == settings["tune"]["trials"]
+    validation_auc = metrics.loc[(metrics["row_set"] == "validation") & (metrics["metric"] == "auc"), "value"].item()
+    assert trials["score"].max() == pytest.approx(validation_auc, abs=1e-12)
+    assert auc_on_the_test_rows(metrics) > 0.7

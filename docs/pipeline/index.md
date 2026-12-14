@@ -38,7 +38,7 @@ Use the vocabulary in [`GLOSSARY.md`](../../GLOSSARY.md). Keep each function sho
 
 Everything that belongs to one model being built is a project: a folder with the pull's SQL file, one Python file of treatment and feature functions, `functions.py`, a settings file each for the pull and the features stage, and a directory of experiment settings files. A setting names a function by its name in `functions.py`. A real project lives in a folder of its own, outside this repo.
 
-The demo project, `projects/customer_churn/`, runs on the customer-churn demo data, `data/customer_churn.csv` (see [the EDA index](../eda/index.md#demo-data)). Its pull treats the demo data with four treatment functions, among them two that drop the rows of the 16 duplicate keys of `customer_id`, which would [stop an experiment](experiment.md#checks-before-fitting). Its features stage adds two features. Its experiment settings files are in `experiments/`. The base file, `base.yaml`, is LightGBM gradient boosting on eleven features, with the `categories` treatment step. Two ablations of it hold only their hypothesis and what differs from the base (see [Base files and overrides](settings.md#base-files-and-overrides)): `drop_income.yaml` drops a feature, and `fewer_leaves.yaml` changes one hyperparameter. Two more experiments, whole settings files, change it: `early_stopping.yaml` stops adding trees by the validation rows, and `random_forest.yaml` fits a LightGBM random forest. Tests read the demo csv in place of the pull's SQL result, run the pull's treatment and the features stage, run the experiments on the result and check the records' files. To run one in a notebook, from the repo root:
+The demo project, `projects/customer_churn/`, runs on the customer-churn demo data, `data/customer_churn.csv` (see [the EDA index](../eda/index.md#demo-data)). Its pull treats the demo data with four treatment functions, among them two that drop the rows of the 16 duplicate keys of `customer_id`, which would [stop an experiment](experiment.md#checks-before-fitting). Its features stage adds two features. Its experiment settings files are in `experiments/`. The base file, `base.yaml`, is LightGBM gradient boosting on eleven features, with the `categories` treatment step. Two ablations of it hold only their hypothesis and what differs from the base (see [Base files and overrides](settings.md#base-files-and-overrides)): `drop_income.yaml` drops a feature, and `fewer_leaves.yaml` changes one hyperparameter. A third ablation, `tuned.yaml`, tunes `num_leaves` and `learning_rate` with 20 trials. Two more experiments, whole settings files, change it: `early_stopping.yaml` stops adding trees by the validation rows, and `random_forest.yaml` fits a LightGBM random forest. Tests read the demo csv in place of the pull's SQL result, run the pull's treatment and the features stage, run the experiments on the result and check the records' files. To run one in a notebook, from the repo root:
 
 ```python
 import pandas as pd
@@ -63,6 +63,7 @@ src/at_ds_toolkit/pipeline/             training pipeline package, pandas only
     treatment.py                        the treatment steps: a learn and an apply function for each
     algorithms.py                       fits and predicts with the algorithm named, picked by name
     lightgbm_model.py                   the LightGBM algorithm: fit, with early stopping and monotonic directions, and predict
+    tuning.py                           the plain random search, the tuner outside Snowflake
     evaluation.py                       the long metrics table
     record.py                           writes the files of the record folder
     project.py                          looks up a project's functions by name in its functions.py, and applies them
@@ -78,6 +79,7 @@ projects/customer_churn/                the demo project, on the customer-churn 
     experiments/base.yaml               its base file, a whole experiment
     experiments/drop_income.yaml        an ablation of the base: without income
     experiments/fewer_leaves.yaml       an ablation of the base: smaller trees
+    experiments/tuned.yaml              an ablation of the base: tuned
     experiments/early_stopping.yaml     the base experiment with early stopping, a whole settings file
     experiments/random_forest.yaml      the base experiment as a random forest, a whole settings file
 
@@ -85,6 +87,7 @@ tests/pipeline/test_<module>.py         tests, one file per module
 tests/pipeline/test_resolve_settings.py resolving a base file: each merge rule gives the resolved settings expected
 tests/pipeline/test_demo_project.py     runs the demo project's pull, features and experiments on the demo csv
 tests/pipeline/test_lightgbm_model.py   early stopping, monotonic directions and random forest, through the experiment stage
+tests/pipeline/test_experiment_tuning.py  tuning, through the experiment stage
 tests/pipeline/test_public_functions.py __all__ lists every public function; only the Snowflake module imports Snowflake
 tests/data/pipeline_<module>.py         hand-built test data with hand-worked expectations
 tests/test_docs.py                      the settings page has an entry for every setting each check accepts

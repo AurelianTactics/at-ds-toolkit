@@ -1,0 +1,14 @@
+# An ablation of base.yaml: the base experiment, tuned. Each of 20 trials draws num_leaves and learning_rate from
+# their ranges in place of the base's values, is fitted on the training rows and scored by AUC on the validation
+# rows; the model is one more fit with the best trial's values. Every other hyperparameter is the base's.
+# Base files and overrides, and the tune section, are described on docs/pipeline/settings.md.
+
+base: base.yaml
+hypothesis: Tuned tree sizes and learning rate beat the hand-set ones.
+tune:
+  metric: auc
+  trials: 20
+  search: random
+  ranges:
+    num_leaves: [2, 63]          # two integers: a whole number of leaves from 2 to 63
+    learning_rate: [0.01, 0.2]   # two numbers: any rate between

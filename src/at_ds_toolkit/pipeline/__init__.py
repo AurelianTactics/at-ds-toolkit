@@ -19,6 +19,7 @@ from .settings import (
     resolve_experiment_settings,
 )
 from .treatment import apply_categories, learn_categories
+from .tuning import random_search
 
 __all__ = [
     "apply_categories",
@@ -28,6 +29,7 @@ __all__ = [
     "check_pull_settings",
     "learn_categories",
     "metrics_table",
+    "random_search",
     "read_settings",
     "resolve_experiment_settings",
     "run_experiment",

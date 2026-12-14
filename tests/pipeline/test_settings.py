@@ -7,6 +7,7 @@ from datetime import date, datetime
 import pytest
 
 from at_ds_toolkit import pipeline
+from at_ds_toolkit.pipeline import settings as settings_module
 
 from data.pipeline_settings import DATE_SPLIT, DATE_SPLIT_YAML, EXPERIMENT, EXPERIMENT_YAML
 
@@ -348,5 +349,101 @@ def test_check_experiment_settings_names_a_direction_or_a_number_of_rounds_it_do
     ],
 )
 def test_check_experiment_settings_names_a_monotonic_or_rounds_value_of_the_wrong_type(settings, message):
+    with pytest.raises(TypeError, match="^" + re.escape(message) + "$"):
+        pipeline.check_experiment_settings(settings)
+
+
+# --- check_experiment_settings: tuning ---------------------------------------
+
+# A tune section that tunes one integer and one number hyperparameter.
+TUNE = {
+    "metric": "auc",
+    "trials": 30,
+    "search": "random",
+    "ranges": {"num_leaves": [15, 255], "learning_rate": [0.01, 0.2]},
+}
+
+
+def tune_changed(**tune) -> dict:
+    """A deep copy of EXPERIMENT with the tune section TUNE, with the tune settings given replaced."""
+    return changed(tune=copy.deepcopy(TUNE) | tune)
+
+
+def test_check_experiment_settings_accepts_a_tune_section():
+    pipeline.check_experiment_settings(tune_changed())
+
+
+def test_check_experiment_settings_accepts_a_bayesian_search_and_a_range_whose_low_is_its_high():
+    pipeline.check_experiment_settings(tune_changed(search="bayes", ranges={"num_leaves": [31, 31]}))
+
+
+def test_check_experiment_settings_names_an_unknown_or_a_missing_tune_setting():
+    with pytest.raises(ValueError, match=r"^Unknown experiment setting 'tune\.metirc'\.$"):
+        pipeline.check_experiment_settings(tune_changed(metirc="auc"))
+    tune = copy.deepcopy(TUNE)
+    del tune["trials"]
+    with pytest.raises(ValueError, match=r"^Missing experiment setting 'tune\.trials'\.$"):
+        pipeline.check_experiment_settings(changed(tune=tune))
+
+
+@pytest.mark.parametrize("algorithm", ["woe", "iv"])
+def test_check_experiment_settings_says_an_algorithm_with_nothing_to_tune_takes_no_tune_section(algorithm, monkeypatch):
+    # The WoE model and the IV model may not be known algorithms yet, so the check is made to know them.
+    monkeypatch.setattr(settings_module, "ALGORITHMS", [*settings_module.ALGORITHMS, "woe", "iv"])
+    monkeypatch.setattr(settings_module, "TREATMENT_STEPS", [*settings_module.TREATMENT_STEPS, "woe"])
+    settings = tune_changed() | {"algorithm": algorithm, "treatment": ["woe"]}
+
+    message = f"Algorithm {algorithm!r} has nothing to tune: leave out the setting 'tune'."
+    with pytest.raises(ValueError, match="^" + re.escape(message) + "$"):
+        pipeline.check_experiment_settings(settings)
+
+
+@pytest.mark.parametrize(
+    ("settings", "message"),
+    [
+        (tune_changed(metric="gini"), "Setting 'tune.metric' must be one of 'auc', 'log_loss', not 'gini'."),
+        (tune_changed(search="grid"), "Setting 'tune.search' must be one of 'random', 'bayes', not 'grid'."),
+        (tune_changed(trials=0), "Setting 'tune.trials' must be 1 or more, not 0."),
+        (tune_changed(ranges={}), "Setting 'tune.ranges' must give a range for one or more hyperparameters, not none."),
+        (
+            tune_changed(ranges={"num_leaves": [255, 15]}),
+            "Setting 'tune.ranges.num_leaves' must have its low no higher than its high, not [255, 15].",
+        ),
+        (
+            tune_changed(ranges={"random_state": [1, 9]}),
+            "Hyperparameter 'random_state' must not be tuned: the seed comes from the setting 'seed'.",
+        ),
+    ],
+)
+def test_check_experiment_settings_names_a_tune_value_it_does_not_allow(settings, message):
+    with pytest.raises(ValueError, match="^" + re.escape(message) + "$"):
+        pipeline.check_experiment_settings(settings)
+
+
+@pytest.mark.parametrize(
+    ("settings", "message"),
+    [
+        (changed(tune=["auc", 30]), "Setting 'tune' must be a mapping, not ['auc', 30]."),
+        (tune_changed(trials=30.0), "Setting 'tune.trials' must be a whole number, not 30.0."),
+        (tune_changed(ranges=[15, 255]), "Setting 'tune.ranges' must be a mapping, not [15, 255]."),
+        (
+            tune_changed(ranges={"num_leaves": [15, 63, 255]}),
+            "Setting 'tune.ranges.num_leaves' must be a low and a high, two numbers, not [15, 63, 255].",
+        ),
+        (
+            tune_changed(ranges={"num_leaves": 31}),
+            "Setting 'tune.ranges.num_leaves' must be a low and a high, two numbers, not 31.",
+        ),
+        (
+            tune_changed(ranges={"learning_rate": ["0.01", 0.2]}),
+            "Setting 'tune.ranges.learning_rate' must be a low and a high, two numbers, not ['0.01', 0.2].",
+        ),
+        (
+            tune_changed(ranges={"extra_trees": [False, True]}),
+            "Setting 'tune.ranges.extra_trees' must be a low and a high, two numbers, not [False, True].",
+        ),
+    ],
+)
+def test_check_experiment_settings_names_a_tune_value_of_the_wrong_type(settings, message):
     with pytest.raises(TypeError, match="^" + re.escape(message) + "$"):
         pipeline.check_experiment_settings(settings)
