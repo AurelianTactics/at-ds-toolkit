@@ -13,6 +13,10 @@ from .row_sets import ROW_SETS
 # The metrics of the metrics table, in its order, before precision and recall at each threshold.
 METRICS = ["auc", "gini", "ks", "log_loss", "brier_score", "average_precision", "baseline", "mean_prediction"]
 
+# The values of the metrics table's calibration column: which predictions a row's metric is of.
+BEFORE_CALIBRATION = "before"
+AFTER_CALIBRATION = "after"
+
 # The fewest rows a level of a segment needs for its metrics, unless the min_segment_rows setting gives another.
 MIN_SEGMENT_ROWS = 30
 # The level rules' numbers for a segment's levels: its most frequent values, or the buckets of a numeric column.
@@ -52,12 +56,16 @@ def metrics_table(
     thresholds: list[float] | None = None,
     segments: pd.DataFrame | None = None,
     min_rows: int = MIN_SEGMENT_ROWS,
+    calibrated: pd.Series | None = None,
 ) -> pd.DataFrame:
-    """Return the long metrics table of the predictions: one row per row set, segment, level and metric.
+    """Return the long metrics table of the predictions: one row per row set, segment, level, calibration and metric.
 
     ``row_sets`` holds each row's row set, ``target`` its class as 0/1
     integers and ``predictions`` the predicted chance of the positive
-    class; the three are matched by their index. The metrics are those of
+    class; the three are matched by their index. ``calibrated``, when
+    given, holds the calibrated predictions, matched by the index too: the
+    table then gives every metric of the predictions before calibration,
+    then every metric of the calibrated ones, in the same order. The metrics are those of
     ``METRICS``, then precision and recall at each of ``thresholds``. A row
     is predicted to be of the positive class when its prediction is at or
     above the threshold.
@@ -82,39 +90,68 @@ def metrics_table(
     - ``segment`` and ``level``: the segment's column and level as text,
       both ``(all rows)`` for all the rows of the row set; the segments in
       the order of the columns of ``segments``, each level in level order;
+    - ``calibration``: which predictions were scored, ``before`` calibration
+      or ``after`` it; only ``before`` when ``calibrated`` is not given;
     - ``metric``: the metric's name, as ``metric_names`` gives them, in that order;
     - ``value``: the metric's value;
     - ``n`` and ``n_positive``: the count of rows and of positive-class rows.
     """
     thresholds = thresholds or []
     target = target.loc[row_sets.index]
-    predictions = predictions.loc[row_sets.index]
+    scored = {BEFORE_CALIBRATION: predictions.loc[row_sets.index]}
+    if calibrated is not None:
+        scored[AFTER_CALIBRATION] = calibrated.loc[row_sets.index]
     segment_levels = {}
     if segments is not None:
         segments = segments.loc[row_sets.index]
         segment_levels = {name: _column_levels(segments, name, SEGMENT_TOP_N, SEGMENT_BUCKETS) for name in segments}
     rows = []
+    for calibration, scored_predictions in scored.items():
+        rows += _rows_of_predictions(
+            row_sets, target, scored_predictions, thresholds, segment_levels, min_rows, calibration
+        )
+    return pd.DataFrame(rows)
+
+
+def _rows_of_predictions(
+    row_sets: pd.Series,
+    target: pd.Series,
+    predictions: pd.Series,
+    thresholds: list[float],
+    segment_levels: dict,
+    min_rows: int,
+    calibration: str,
+) -> list[dict]:
+    """The metrics table's rows of one set of predictions, before or after calibration: each row set, segment and level.
+
+    ``segment_levels`` maps each segment's column to its rows' levels and
+    the level order, as ``_column_levels`` gives them.
+    """
+    rows = []
     for row_set in ROW_SETS:
         in_set = row_sets == row_set
         values = _metric_values(target[in_set], predictions[in_set], thresholds)
-        rows += _rows_of(row_set, ALL_ROWS, ALL_ROWS, values, target[in_set])
+        rows += _rows_of(row_set, ALL_ROWS, ALL_ROWS, calibration, values, target[in_set])
         for name, (places, order) in segment_levels.items():
             for place, level in enumerate(order):
                 in_level = in_set & (places == place)
                 values = _metric_values(target[in_level], predictions[in_level], thresholds)
                 if in_level.sum() < min_rows:
                     values = dict.fromkeys(values, math.nan)
-                rows += _rows_of(row_set, name, str(level), values, target[in_level])
-    return pd.DataFrame(rows)
+                rows += _rows_of(row_set, name, str(level), calibration, values, target[in_level])
+    return rows
 
 
-def _rows_of(row_set: str, segment: str, level: str, values: dict[str, float], target: pd.Series) -> list[dict]:
+def _rows_of(
+    row_set: str, segment: str, level: str, calibration: str, values: dict[str, float], target: pd.Series
+) -> list[dict]:
     """The metrics table's rows of one row set and level of a segment: one per metric of values, with target's counts."""
     return [
         {
             "row_set": row_set,
             "segment": segment,
             "level": level,
+            "calibration": calibration,
             "metric": metric,
             "value": value,
             "n": len(target),

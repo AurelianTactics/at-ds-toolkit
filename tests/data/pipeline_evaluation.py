@@ -66,6 +66,23 @@ VALIDATION = {
 
 # Test rows: two rows of the other class only, so no metric can be worked out: every one is missing.
 
+# The validation rows calibrated to 0.5 each: the classes are tied in every pair, and every row is given an even chance.
+VALIDATION_CALIBRATED_TO_HALF = {
+    # Each of the 2 (positive, other) pairs is a tie, counting half.
+    "auc": 0.5,
+    "gini": 0.0,
+    # Every row at the one prediction: the shares of both classes rise together.
+    "ks": 0.0,
+    # -ln 0.5 for every row.
+    "log_loss": math.log(2),
+    # (0.5 - target) ** 2 = 0.25 for every row.
+    "brier_score": 0.25,
+    # One step from recall 0 to 1 at precision 2 / 3.
+    "average_precision": 2 / 3,
+    "baseline": 2 / 3,
+    "mean_prediction": 0.5,
+}
+
 # Precision and recall at the thresholds 0.35 and 0.5: a row at or above a threshold is predicted positive.
 # Training: at 0.35, the rows 0.4, 0.35 and 0.8 are predicted positive, 2 of them positive (precision 2 / 3), and both
 # positive rows are among them (recall 1). At 0.5, only 0.8 is: precision 1 / 1, recall 1 / 2.
@@ -123,13 +140,19 @@ PLAN_COUNTS = [
 ]
 
 
-def metric_rows(row_set: str, segment: str, level: str, values: dict, n: int, n_positive: int) -> pd.DataFrame:
-    """The rows of the long metrics table for one row set and one level of a segment, from a dict of metric values."""
+def metric_rows(
+    row_set: str, segment: str, level: str, values: dict, n: int, n_positive: int, calibration: str = "before"
+) -> pd.DataFrame:
+    """The rows of the long metrics table for one row set and one level of a segment, from a dict of metric values.
+
+    ``calibration`` says which predictions were scored: ``before`` calibration or ``after`` it.
+    """
     return pd.DataFrame(
         {
             "row_set": row_set,
             "segment": segment,
             "level": level,
+            "calibration": calibration,
             "metric": list(values),
             "value": list(values.values()),
             "n": n,
@@ -138,14 +161,17 @@ def metric_rows(row_set: str, segment: str, level: str, values: dict, n: int, n_
     )
 
 
-def expected_metrics() -> pd.DataFrame:
-    """The long metrics table of SCORED, with no segments and no thresholds, worked out by hand above."""
+def expected_metrics(calibration: str = "before") -> pd.DataFrame:
+    """The long metrics table of SCORED, with no segments and no thresholds, worked out by hand above.
+
+    ``calibration`` fills the column that says which predictions were scored.
+    """
     missing = dict.fromkeys(METRIC_NAMES, math.nan)
     return pd.concat(
         [
-            metric_rows("training", "(all rows)", "(all rows)", TRAINING, 4, 2),
-            metric_rows("validation", "(all rows)", "(all rows)", VALIDATION, 3, 2),
-            metric_rows("test", "(all rows)", "(all rows)", missing, 2, 0),
+            metric_rows("training", "(all rows)", "(all rows)", TRAINING, 4, 2, calibration),
+            metric_rows("validation", "(all rows)", "(all rows)", VALIDATION, 3, 2, calibration),
+            metric_rows("test", "(all rows)", "(all rows)", missing, 2, 0, calibration),
         ],
         ignore_index=True,
     )

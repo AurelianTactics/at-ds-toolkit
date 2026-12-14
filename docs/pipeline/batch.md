@@ -37,7 +37,7 @@ The batch ends with one table, a row per settings file in the order run. It is p
 | `settings_file` | the settings file's name, such as `drop_income.yaml` |
 | `status` | `finished` or `failed` |
 | `main_metric` | the experiment's `main_metric` setting, such as `auc`; missing when it failed |
-| `validation_value` | the main metric on all the validation rows, from the experiment's metrics table; missing when it failed |
+| `validation_value` | the main metric on all the validation rows, from the experiment's metrics table, of the predictions before calibration (see [Calibration](experiment.md#calibration)); missing when it failed |
 | `run_time_seconds` | the seconds the experiment took, failed or finished, to a tenth of a second |
 | `error` | the first line of the error, after the name of its type; missing when it finished |
 

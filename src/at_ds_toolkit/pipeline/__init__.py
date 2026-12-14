@@ -7,6 +7,7 @@ package's rules for targets and levels, so every area agrees.
 """
 
 from .batch import run_batch
+from .calibration import apply_calibration, fit_calibration
 from .evaluation import calibration_table, importance_table, lift_table, metrics_table
 from .experiment import run_experiment
 from .features import run_features
@@ -23,6 +24,7 @@ from .treatment import apply_categories, apply_woe, learn_categories, learn_woe
 from .tuning import random_search
 
 __all__ = [
+    "apply_calibration",
     "apply_categories",
     "apply_woe",
     "assign_row_sets",
@@ -30,6 +32,7 @@ __all__ = [
     "check_experiment_settings",
     "check_features_settings",
     "check_pull_settings",
+    "fit_calibration",
     "importance_table",
     "learn_categories",
     "learn_woe",

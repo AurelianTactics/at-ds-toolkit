@@ -308,9 +308,9 @@ def test_the_demo_random_forest_experiment_fits_every_tree_of_a_random_forest(tm
 
 
 def auc_on_the_test_rows(metrics: pd.DataFrame) -> float:
-    """The AUC on all the test rows of a metrics table."""
+    """The AUC on all the test rows of a metrics table, of the predictions before any calibration."""
     is_auc = (metrics["row_set"] == "test") & (metrics["segment"] == "(all rows)") & (metrics["metric"] == "auc")
-    return metrics.loc[is_auc, "value"].item()
+    return metrics.loc[is_auc & (metrics["calibration"] == "before"), "value"].item()
 
 
 # --- the demo project's WoE model and IV model -------------------------------
@@ -365,7 +365,7 @@ def test_the_demo_tuned_experiment_runs_its_trials_and_fits_its_model_with_the_b
     assert trials.columns.tolist() == ["trial", "num_leaves", "learning_rate", "score"]
     assert len(trials) == settings["tune"]["trials"]
     is_auc = (metrics["row_set"] == "validation") & (metrics["segment"] == "(all rows)") & (metrics["metric"] == "auc")
-    validation_auc = metrics.loc[is_auc, "value"].item()
+    validation_auc = metrics.loc[is_auc & (metrics["calibration"] == "before"), "value"].item()
     assert trials["score"].max() == pytest.approx(validation_auc, abs=1e-12)
     assert auc_on_the_test_rows(metrics) > 0.7
 
@@ -383,4 +383,5 @@ def test_the_demo_project_s_experiments_run_as_one_batch_the_base_file_among_the
     for name, value in zip(names, table["validation_value"]):
         metrics = pd.read_csv(tmp_path / "records" / name / "metrics.csv")
         is_main = (metrics["row_set"] == "validation") & (metrics["segment"] == "(all rows)")
-        assert value == metrics.loc[is_main & (metrics["metric"] == "auc"), "value"].item()
+        is_main &= (metrics["metric"] == "auc") & (metrics["calibration"] == "before")
+        assert value == metrics.loc[is_main, "value"].item()

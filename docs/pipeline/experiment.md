@@ -17,8 +17,9 @@ metrics = pipeline.run_experiment(settings, data_df, "records/base")
 4. **Learns the treatment steps** from the training rows only (their features, and for the `woe` step their target too), in the order the `treatment` setting lists them, each step learning from the rows as the steps before it left them, and applies them to every row (see [Treatment steps](#treatment-steps)).
 5. **Tunes the hyperparameters**, when the settings have a `tune` section: runs the trials on the training and validation rows (see [Tuning](#tuning)).
 6. **Fits the algorithm** on the training rows (see [Algorithms](#algorithms)), with the best trial's hyperparameters when it was tuned.
-7. **Scores every row** and works out the metrics table for each row set and each level of each segment (see [Metrics](#metrics)).
-8. **Writes the evaluation tables and plots**: the lift and calibration tables by decile for each row set, the importance table on the test rows, and six plots (see [Evaluation tables and plots](#evaluation-tables-and-plots)).
+7. **Scores every row**, and with `calibrate` on, fits a calibration on the model's predictions for the validation rows and applies it to the predictions of every row (see [Calibration](#calibration)).
+8. **Works out the metrics table** for each row set and each level of each segment, before and after calibration when it is on (see [Metrics](#metrics)).
+9. **Writes the evaluation tables and plots**: the lift and calibration tables by decile for each row set, the importance table on the test rows, and six plots (see [Evaluation tables and plots](#evaluation-tables-and-plots)).
 
 Each step adds a line to the log, which is printed as it is written.
 
@@ -125,6 +126,17 @@ An experiment with no `tune` section just fits, with the `hyperparameters` as gi
 
 The record holds the table of trials as `trials.csv`, and the log the number of trials, the best score and the best hyperparameters. The demo project's `tuned.yaml` is an ablation of its base file that adds a `tune` section: 20 trials of `num_leaves` and `learning_rate`.
 
+## Calibration
+
+An experiment with `calibrate: true` calibrates its model: one decision per experiment, with `calibration_method` (`sigmoid` unless the settings say) saying how. After the model is fitted, the calibration is fitted on the model's predictions for the validation rows, and on nothing else, then applied to the model's predictions of every row, so the metrics table shows what it changed. Changing only the test rows leaves the calibration unchanged; a test holds this. `fit_calibration(predictions, target, method)` fits it and `apply_calibration(predictions, calibration)` applies it.
+
+- **`sigmoid`** fits a logistic regression with no penalty on the log odds of the predictions: a calibrated chance is `1 / (1 + exp(-(slope * log_odds + intercept)))`, so a slope of 1 and an intercept of 0 change nothing. Its slope is above 0 for a model that ranks better than chance, and then it keeps the order of the predictions, so the AUC, the Gini, the KS and the average precision stay as they were, and only the chances move.
+- **`isotonic`** fits a step line of the target rates that never falls as the prediction rises (scikit-learn's `IsotonicRegression`): where the target rate would fall, the rows are pooled into their mean. A prediction between two corners of the line is read off the straight line between them, and one beyond the first or last corner takes that corner's chance. It bends more freely than the sigmoid, so it needs more validation rows, and predictions on one step become ties, which can change the ranking metrics a little.
+
+Either way, the mean calibrated prediction of the validation rows is their target rate; a test holds this for every algorithm. The calibration is saved in the record beside the model as `calibration.json`, a readable dict: `{"method": "sigmoid", "slope": ..., "intercept": ...}`, or `{"method": "isotonic", "predictions": [...], "calibrated": [...]}`, the corners of the step line. Every algorithm can be calibrated, as the calibration sees only the model's predictions.
+
+**The validation rows are used for tuning, early stopping and calibration, so only the test rows judge a model** ([ADR 0006](../adr/0006-fitted-treatment-is-plain-functions-inside-an-experiment.md)). Every trial is scored on them, early stopping picks the number of trees on them, and the calibration is fitted on them, so the metrics of the validation rows lean towards the model, and those after calibration most. Read the test rows' metrics, before and after calibration, to judge it. The trials of tuning are scored before calibration, and the main metric in the log and in an [experiment batch](batch.md)'s closing table is the one before calibration, so experiments with and without calibration compare on the same footing.
+
 ## Metrics
 
 The metrics table is one long table with a row per row set, segment, level and metric (`metrics_table`), so every number can be found, filtered and checked, and any two experiments compared:
@@ -133,6 +145,7 @@ The metrics table is one long table with a row per row set, segment, level and m
 | --- | --- |
 | `row_set` | `training`, `validation` or `test`, in that order |
 | `segment`, `level` | the segment's column and level, as text; both `(all rows)` for all the rows of a row set, which come first |
+| `calibration` | which predictions were scored: `before` calibration or `after` it. With calibration off, every row is `before`; with it on, the whole table of rows `before` comes first, then the same rows `after` |
 | `metric` | the metric's name, in the order of the list below |
 | `value` | the metric's value |
 | `n`, `n_positive` | the count of rows, and of positive-class rows, it was worked out on |
@@ -198,8 +211,9 @@ The record is one folder holding everything the experiment writes about itself:
 | `model.pkl` | the fitted LightGBM model, as one file written with Python's pickle |
 | `model.json` | in place of `model.pkl`, the WoE model or the IV model as its readable tables: `baseline`, its `log_odds`, and for each feature its `weight` (1 in the WoE model, its share of the total IV in the IV model), its `iv` and its `woe` table |
 | `treatment.json` | the learned values of every treatment step, in order: a list of `{"step": name, "learned": values}` |
+| `calibration.json` | with `calibrate` on only: the calibration fitted on the validation rows, applied after the model (see [Calibration](#calibration)) |
 | `trials.csv` | with a `tune` section only: the table of trials, a row per trial with its number (`trial`), the value of each tuned hyperparameter, and its `score` on the validation rows |
-| `log.txt` | the log: each row set's row count and target rate, the rows a split by dates left out, the treatment steps, the tuning (the number of trials, the best score and the best hyperparameters), the fit (with the monotonic directions enforced, the number of trees early stopping kept, and any setting not used), and the main metric on all the validation rows |
+| `log.txt` | the log: each row set's row count and target rate, the rows a split by dates left out, the treatment steps, the tuning (the number of trials, the best score and the best hyperparameters), the fit (with the monotonic directions enforced, the number of trees early stopping kept, and any setting not used), the calibration, and the main metric on all the validation rows, before calibration |
 | `run_facts.yaml` | the run facts: what is needed to repeat the experiment and to know what it ran on (see [The run facts](#the-run-facts)) |
 
 An experiment run in an [experiment batch](batch.md) that fails keeps what it wrote before it failed, and adds `traceback.txt`, the traceback of its error, with a last line of `log.txt` naming it (see [A failed experiment](batch.md#a-failed-experiment)).
@@ -231,6 +245,13 @@ import json, pickle
 learned = json.load(open("records/base/treatment.json"))[0]["learned"]
 model = pickle.load(open("records/base/model.pkl", "rb"))
 predictions = model.predict_proba(pipeline.apply_categories(new_df[settings["features"]], learned))[:, 1]
+```
+
+With `calibrate` on, apply the calibration after the model, as the experiment did:
+
+```python
+calibration = json.load(open("records/base/calibration.json"))
+predictions = pipeline.apply_calibration(predictions, calibration)
 ```
 
 For the WoE model or the IV model, apply the `woe` step and add up the weighted WoE by hand:

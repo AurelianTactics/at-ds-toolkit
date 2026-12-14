@@ -7,6 +7,7 @@ from pathlib import Path
 import pandas as pd
 
 from ..eda.pandas_eda._helpers import ALL_ROWS
+from .evaluation import BEFORE_CALIBRATION
 from .experiment import run_experiment
 from .record import log_line, write_traceback
 from .settings import resolve_experiment_settings
@@ -38,7 +39,7 @@ def run_batch(
     - ``settings_file``: the settings file's name
     - ``status``: ``finished`` or ``failed``
     - ``main_metric``: the ``main_metric`` setting, missing when failed
-    - ``validation_value``: the main metric on all the validation rows, missing when failed
+    - ``validation_value``: the main metric on all the validation rows, before any calibration, missing when failed
     - ``run_time_seconds``: the seconds the experiment took, to a tenth of a second
     - ``error``: the first line of the error, missing when finished
 
@@ -107,9 +108,16 @@ def _run_one(settings_file: Path, df: pd.DataFrame, record: Path, git_commit: st
 
 
 def _validation_value(metrics: pd.DataFrame, main_metric: str) -> float:
-    """The main metric on all the validation rows, from an experiment's metrics table."""
+    """The main metric on all the validation rows before calibration, from an experiment's metrics table.
+
+    The calibration is fitted on the validation rows, so the metric before
+    it is the one experiments with and without calibration compare by.
+    """
     is_main = (
-        (metrics["row_set"] == "validation") & (metrics["segment"] == ALL_ROWS) & (metrics["metric"] == main_metric)
+        (metrics["row_set"] == "validation")
+        & (metrics["segment"] == ALL_ROWS)
+        & (metrics["calibration"] == BEFORE_CALIBRATION)
+        & (metrics["metric"] == main_metric)
     )
     return metrics.loc[is_main, "value"].item()
 

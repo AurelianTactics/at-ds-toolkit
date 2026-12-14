@@ -16,6 +16,7 @@ from data.pipeline_evaluation import (
     TRAINING_PRO,
     VALIDATION,
     VALIDATION_AT_THRESHOLDS,
+    VALIDATION_CALIBRATED_TO_HALF,
     expected_metrics,
     metric_rows,
 )
@@ -145,3 +146,56 @@ def test_metrics_table_buckets_a_numeric_segment_learned_from_all_the_rows_of_ev
         in_set = counts[counts["row_set"] == row_set]
         assert in_set["level"].tolist() == buckets
         assert in_set["n"].tolist() == n
+
+
+# --- before and after calibration ---------------------------------------------
+
+
+def test_metrics_table_says_its_metrics_are_of_the_predictions_before_calibration():
+    scored = pd.DataFrame(SCORED)
+
+    metrics = pipeline.metrics_table(scored["row_set"], scored["target"], scored["prediction"])
+
+    assert metrics.columns.tolist() == [
+        "row_set",
+        "segment",
+        "level",
+        "calibration",
+        "metric",
+        "value",
+        "n",
+        "n_positive",
+    ]
+    assert set(metrics["calibration"]) == {"before"}
+
+
+def test_metrics_table_gives_the_metrics_after_calibration_below_those_before_it():
+    scored = pd.DataFrame(SCORED)
+    calibrated = scored["prediction"].where(scored["row_set"] != "validation", 0.5)
+
+    metrics = pipeline.metrics_table(scored["row_set"], scored["target"], scored["prediction"], calibrated=calibrated)
+
+    before = metrics.iloc[: len(metrics) // 2].reset_index(drop=True)
+    after = metrics.iloc[len(metrics) // 2 :].reset_index(drop=True)
+    pd.testing.assert_frame_equal(before, expected_metrics())
+    expected_after = expected_metrics("after")
+    is_validation = expected_after["row_set"] == "validation"
+    expected_after.loc[is_validation, "value"] = list(VALIDATION_CALIBRATED_TO_HALF.values())
+    pd.testing.assert_frame_equal(after, expected_after)
+
+
+def test_metrics_table_repeats_each_segment_after_calibration_with_the_same_levels():
+    scored = pd.DataFrame(SCORED)
+
+    metrics = pipeline.metrics_table(
+        scored["row_set"],
+        scored["target"],
+        scored["prediction"],
+        segments=scored[["plan"]],
+        min_rows=2,
+        calibrated=scored["prediction"],
+    )
+
+    before, after = metrics[metrics["calibration"] == "before"], metrics[metrics["calibration"] == "after"]
+    columns = ["row_set", "segment", "level", "metric", "value", "n", "n_positive"]
+    pd.testing.assert_frame_equal(after[columns].reset_index(drop=True), before[columns].reset_index(drop=True))

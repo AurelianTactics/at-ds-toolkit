@@ -175,3 +175,20 @@ def test_run_batch_prints_its_closing_table_and_saves_it_as_batch_csv_in_the_rec
     # The csv reads a missing value back as NaN, where the table holds None in its text columns.
     expected = table.astype(object).where(table.notna(), float("nan"))
     pd.testing.assert_frame_equal(saved, expected, check_dtype=False)
+
+
+# A whole experiment that calibrates its model.
+CALIBRATED_YAML = EXPERIMENT_YAML + "calibrate: true\ncalibration_method: isotonic\n"
+
+
+def test_run_batch_gives_a_calibrated_experiment_s_main_metric_before_calibration(tmp_path):
+    experiments = write_settings_files(tmp_path / "experiments", {"calibrated.yaml": CALIBRATED_YAML})
+
+    table = pipeline.run_batch(experiments, experiment_rows(), tmp_path / "records")
+
+    metrics = pd.read_csv(tmp_path / "records" / "calibrated" / "metrics.csv")
+    is_main = (metrics["row_set"] == "validation") & (metrics["segment"] == "(all rows)") & (metrics["metric"] == "auc")
+    assert set(metrics.loc[is_main, "calibration"]) == {"before", "after"}
+    assert table["status"].tolist() == ["finished"]
+    before = metrics.loc[is_main & (metrics["calibration"] == "before"), "value"].item()
+    assert table["validation_value"].item() == before

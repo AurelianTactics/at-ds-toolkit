@@ -21,8 +21,8 @@ def run(tmp_path, settings=None, name="record") -> pd.DataFrame:
 
 
 def all_rows_value(metrics: pd.DataFrame, column: str, metric: str = "auc") -> pd.Series:
-    """One column of the metrics table's rows of all the rows of each row set, for one metric, by row set."""
-    is_all = (metrics["segment"] == "(all rows)") & (metrics["metric"] == metric)
+    """One column of the metrics table's rows of all the rows of each row set, for one metric before calibration."""
+    is_all = (metrics["segment"] == "(all rows)") & (metrics["metric"] == metric) & (metrics["calibration"] == "before")
     return metrics[is_all].set_index("row_set")[column]
 
 
