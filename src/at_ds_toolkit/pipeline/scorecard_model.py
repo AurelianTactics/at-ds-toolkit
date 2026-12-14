@@ -14,8 +14,9 @@ import numpy as np
 import pandas as pd
 from sklearn.linear_model import LogisticRegression
 
-from ..eda.pandas_eda._helpers import OTHER
+from ..eda.pandas_eda._helpers import MISSING, OTHER
 from . import logistic_model
+from .treatment import level_woe
 
 
 def fit(x: pd.DataFrame, y: pd.Series, hyperparameters: dict, seed: int) -> LogisticRegression:
@@ -53,11 +54,13 @@ def points(coefficients: pd.DataFrame, woe_learned: dict, scaling: dict) -> pd.D
 
     The columns are ``feature``, ``level`` (as text) and ``woe``, the WoE the
     woe step gives the level's rows, and ``points``, in the features' order
-    and each feature's levels in their learned order. A level with no WoE
-    (an empty bucket) gets the WoE of ``(other)``, or 0 when the feature has
-    no ``(other)``, as the woe step gives it. A feature with no ``(other)``
-    level gets one with WoE 0, last: a level the training rows never had
-    gets its points.
+    and each feature's levels in their learned order. Each level's WoE is
+    the one the woe step gives its rows (``treatment.level_woe``), so a level
+    with no WoE (an empty bucket) gets the WoE of ``(other)``, or 0 when the
+    feature has no ``(other)``. A feature whose training rows had no
+    ``(other)`` level, or no ``(missing)`` level, gets a row for it, last,
+    with the WoE the woe step gives a level the training rows never had:
+    every row's levels, a missing value among them, have their points.
     """
     by_feature = coefficients.set_index("feature")["coefficient"]
     intercept = by_feature.pop(logistic_model.INTERCEPT)
@@ -67,9 +70,8 @@ def points(coefficients: pd.DataFrame, woe_learned: dict, scaling: dict) -> pd.D
     rows = []
     for name, coefficient in by_feature.items():
         woe = woe_learned[name]["woe"]
-        unseen = woe.get(OTHER) or 0.0
-        level_woe = {level: (unseen if value is None else value) for level, value in woe.items()}
-        level_woe.setdefault(OTHER, 0.0)
-        for level, value in level_woe.items():
+        levels = [*woe, *[label for label in [OTHER, MISSING] if label not in woe]]
+        for level in levels:
+            value = level_woe(woe, level)
             rows.append({"feature": name, "level": level, "woe": value, "points": share - factor * coefficient * value})
     return pd.DataFrame(rows, columns=["feature", "level", "woe", "points"])

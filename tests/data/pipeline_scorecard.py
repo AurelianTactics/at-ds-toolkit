@@ -39,13 +39,25 @@ COEFFICIENTS = {"feature": ["(intercept)", "plan", "tenure"], "coefficient": [-0
 # - tenure (12.0, 24.0]:  no WoE and no (other) to fall back on, so WoE 0, as the woe step gives it: 255.770780
 # - tenure (24.0, 72.0]:  255.770780 - 28.853901 * 0.5 * -1.0 = 270.197731
 # - tenure (other): a level the training rows never had gets WoE 0 too: 255.770780
+# - plan (missing): the training rows had no missing plan, so a missing plan gets the WoE of (other), 0.2: 250.000000
+# - tenure (missing): no missing tenure and no (other) either, so WoE 0: 255.770780
 # A row of plan a and tenure (-0.001, 12.0] has log odds of the positive class -0.4 + 0.5 + 0.5 = 0.6, so its score is
 # 500 + 28.853901 * -0.6 = 482.687660 = 241.343830 + 241.343830.
 POINTS = {
-    "feature": ["plan", "plan", "plan", "tenure", "tenure", "tenure", "tenure"],
-    "level": ["a", "b", "(other)", "(-0.001, 12.0]", "(12.0, 24.0]", "(24.0, 72.0]", "(other)"],
-    "woe": [0.5, -0.5, 0.2, 1.0, 0.0, -1.0, 0.0],
-    "points": [241.343830, 270.197731, 250.0, 241.343830, 255.770780, 270.197731, 255.770780],
+    "feature": ["plan"] * 4 + ["tenure"] * 5,
+    "level": [
+        "a",
+        "b",
+        "(other)",
+        "(missing)",
+        "(-0.001, 12.0]",
+        "(12.0, 24.0]",
+        "(24.0, 72.0]",
+        "(other)",
+        "(missing)",
+    ],
+    "woe": [0.5, -0.5, 0.2, 0.2, 1.0, 0.0, -1.0, 0.0, 0.0],
+    "points": [241.343830, 270.197731, 250.0, 250.0, 241.343830, 255.770780, 270.197731, 255.770780, 255.770780],
 }
 
 # The levels of the ten training rows of data.pipeline_woe, learned with two top levels and two buckets: contract_type

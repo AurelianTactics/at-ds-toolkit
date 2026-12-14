@@ -68,10 +68,12 @@ def test_run_experiment_of_a_scorecard_gives_a_row_of_points_for_each_level_of_e
 
     points, learned = record["points"], record["learned"]
     assert points.columns.tolist() == ["feature", "level", "woe", "points"]
-    # Neither feature has an (other) level in the training rows: tenure_months is bucketed, and contract_type has
-    # three values, all top levels. So each gets an (other) row last, for a level the training rows never had.
+    # Neither feature has an (other) or a (missing) level in the training rows: tenure_months is bucketed, and
+    # contract_type has three values, all top levels, and neither has a missing value. So each gets an (other) row and
+    # a (missing) row last, for a level the training rows never had and a missing value.
     for name in ["tenure_months", "contract_type"]:
-        assert points.loc[points["feature"] == name, "level"].tolist() == [*learned[name]["woe"], "(other)"]
+        levels = [*learned[name]["woe"], "(other)", "(missing)"]
+        assert points.loc[points["feature"] == name, "level"].tolist() == levels
 
 
 def test_run_experiment_of_a_scorecard_gives_every_row_the_points_that_add_up_to_its_score(tmp_path):

@@ -41,6 +41,22 @@ def test_the_points_of_a_rows_levels_add_up_to_the_logistic_regressions_score_sc
     assert row_points.tolist() == pytest.approx((500 + factor * odds.apply(math.log)).tolist())
 
 
+def test_the_points_of_a_row_with_missing_values_add_up_to_its_score():
+    training, target = pd.DataFrame(TRAINING), pd.Series(TARGET, name="churned")
+    learned = pipeline.learn_woe(training, target, WOE_SETTINGS)
+    model = scorecard_model.fit(pipeline.apply_woe(training, learned), target, {}, seed=0)
+    table = scorecard_model.points(logistic_model.coefficients(model), learned, SCALING)
+    # The training rows had no missing value, so both features' missing values are levels they never had.
+    row = pd.DataFrame({"contract_type": [None], "tenure_months": [None]}).astype({"tenure_months": "float64"})
+
+    chance = scorecard_model.predict(model, pipeline.apply_woe(row, learned))[0]
+
+    points = table.set_index(["feature", "level"])["points"]
+    row_points = points[("contract_type", "(missing)")] + points[("tenure_months", "(missing)")]
+    factor = 20 / math.log(2)
+    assert row_points == pytest.approx(500 + factor * math.log((1 - chance) / chance))
+
+
 def test_a_row_at_the_base_odds_gets_the_base_points():
     _, odds = fitted_scorecard(SCALING)
     scaling = {"base_points": 600, "base_odds": odds[0], "points_to_double_odds": 20}
