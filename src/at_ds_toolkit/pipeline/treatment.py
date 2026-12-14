@@ -13,6 +13,7 @@ from ..eda.pandas_eda._helpers import (
     _assign_categorical_levels,
     _assign_levels,
     _categorical_columns,
+    _check_no_reserved_labels,
     _learn_categorical_levels,
     _learn_levels,
     _level_counts,
@@ -91,26 +92,34 @@ def learn_categories(training: pd.DataFrame) -> dict:
     every value its training rows hold, most frequent first, equal counts
     going to the value whose text sorts first. A missing value is not a
     level. The levels are plain Python values (a boolean feature's are True
-    and False), so the dict can be written as JSON.
+    and False), so the dict can be written as JSON. A value whose text is
+    one of the labels of the level rules, such as ``(other)``, raises a
+    ValueError naming the feature and the value.
     """
-    return {
-        name: [_plain(level) for level in _top_counts(training[name], top_n=len(training)).index]
-        for name in _categorical_columns(training)
-    }
+    learned = {}
+    for name in _categorical_columns(training):
+        _check_no_reserved_labels(training[name])
+        learned[name] = [_plain(level) for level in _top_counts(training[name], top_n=len(training)).index]
+    return learned
 
 
 def apply_categories(rows: pd.DataFrame, learned: dict) -> pd.DataFrame:
-    """Return a copy of any rows in which each learned feature is a pandas category of its learned levels.
+    """Return a copy of any rows in which each learned feature is a pandas category of its learned levels, then ``(other)``.
 
     ``learned`` is what ``learn_categories`` returned. A feature's
-    categories are exactly its learned levels, in their order, so a level
-    means the same to the model in every row set. A value the training rows
-    never had becomes missing and raises nothing, as does a missing value.
-    Other columns are left as they were.
+    categories are its learned levels, in their order, then ``(other)``, so
+    a level means the same to the model in every row set. A value the
+    training rows never had becomes ``(other)``, a category the model knows,
+    and raises nothing; a missing value stays missing. Other columns are
+    left as they were.
     """
     treated = rows.copy()
     for name, levels in learned.items():
-        treated[name] = pd.Categorical(rows[name], categories=levels)
+        categories = pd.Categorical(rows[name], categories=[*levels, OTHER])
+        # A value that is not one of the categories gets no code (-1), as a missing value does.
+        unseen = (categories.codes == -1) & rows[name].notna().to_numpy()
+        categories[unseen] = OTHER
+        treated[name] = categories
     return treated
 
 
@@ -175,12 +184,22 @@ def apply_woe(rows: pd.DataFrame, learned: dict) -> pd.DataFrame:
     treated = rows.copy()
     for name, feature in learned.items():
         places, order = _assign_levels(rows[name], feature["levels"])
-        woe = feature["woe"]
-        unseen = woe.get(OTHER) or 0.0
-        level_woe = [woe.get(str(level)) for level in order]
-        level_woe = [unseen if value is None else value for value in level_woe]
-        treated[name] = places.map(dict(enumerate(level_woe))).astype("float64")
+        woe_by_place = {place: level_woe(feature["woe"], str(level)) for place, level in enumerate(order)}
+        treated[name] = places.map(woe_by_place).astype("float64")
     return treated
+
+
+def level_woe(woe: dict, level: str) -> float:
+    """Return the WoE the woe step gives the rows of a level, by its text, from one feature's learned ``woe``.
+
+    A level with a WoE gets it. A level the training rows never had, such as
+    ``(missing)`` when they had no missing value, gets the WoE of
+    ``(other)`` when the feature has that level, and 0, no evidence, when
+    it has not; so does a level with no WoE (an empty bucket).
+    """
+    if woe.get(level) is not None:
+        return woe[level]
+    return woe.get(OTHER) or 0.0
 
 
 def _check_woe_edges(training: pd.DataFrame, edges: dict) -> None:

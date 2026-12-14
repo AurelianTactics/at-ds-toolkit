@@ -49,21 +49,29 @@ def test_learn_categories_returns_values_that_survive_json():
     assert json.loads(json.dumps(learned)) == CATEGORIES
 
 
-def test_apply_categories_makes_each_learned_feature_a_category_of_the_learned_levels():
+def test_apply_categories_makes_each_learned_feature_a_category_of_the_learned_levels_then_other():
     treated = pipeline.apply_categories(pd.DataFrame(TRAINING), CATEGORIES)
 
     for name, levels in CATEGORIES.items():
-        assert treated[name].cat.categories.tolist() == levels
+        assert treated[name].cat.categories.tolist() == [*levels, "(other)"]
     assert treated["contract_type"].tolist()[:6] == TRAINING["contract_type"][:6]
     assert pd.isna(treated["contract_type"].iloc[6])
 
 
-def test_apply_categories_makes_a_level_the_training_rows_never_had_missing():
+def test_apply_categories_makes_a_level_the_training_rows_never_had_other_and_leaves_a_missing_value_missing():
     treated = pipeline.apply_categories(pd.DataFrame(OTHER_ROWS), CATEGORIES)
 
-    assert treated["contract_type"].tolist() == ["yearly", np.nan, np.nan]
-    assert treated["plan"].tolist() == [np.nan, "a", "c"]
-    assert treated["plan"].cat.categories.tolist() == ["c", "a", "b"]
+    assert treated["contract_type"].tolist() == ["yearly", "(other)", np.nan]
+    assert treated["plan"].tolist() == ["(other)", "a", "c"]
+    assert treated["plan"].cat.categories.tolist() == ["c", "a", "b", "(other)"]
+    assert treated["autopay"].tolist() == [False, True, True]
+
+
+def test_learn_categories_says_a_value_that_is_a_label_of_the_level_rules_cannot_be_a_level():
+    training = pd.DataFrame({"plan": ["a", "(other)", "a"]})
+
+    with pytest.raises(ValueError, match=r"'plan'.*'\(other\)'"):
+        pipeline.learn_categories(training)
 
 
 def test_apply_categories_leaves_the_numeric_features_and_the_rows_given_as_they_were():
