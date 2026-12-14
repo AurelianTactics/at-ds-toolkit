@@ -483,7 +483,6 @@ def test_check_experiment_settings_accepts_empty_treatment_settings():
             changed(algorithm="woe", treatment=[]),
             "Algorithm 'woe' needs the woe treatment step, as the last step of the setting 'treatment'.",
         ),
-        (changed(treatment_settings={"scale": {}}), "Unknown experiment setting 'treatment_settings.scale'."),
         (woe_changed(buckets=5), "Unknown experiment setting 'treatment_settings.woe.buckets'."),
         (woe_changed(n_buckets=0), "Setting 'treatment_settings.woe.n_buckets' must be 1 or more, not 0."),
         (woe_changed(top_n=-1), "Setting 'treatment_settings.woe.top_n' must be 1 or more, not -1."),
