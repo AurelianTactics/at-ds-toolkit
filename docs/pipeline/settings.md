@@ -8,7 +8,7 @@ PyYAML reads yaml 1.1: `yes`, `no`, `on` and `off` are booleans, a date such as 
 
 `resolve_experiment_settings(path)` reads an experiment settings file and returns its resolved settings: the file's own settings, laid over those of its base file when it names one (see [Base files and overrides](#base-files-and-overrides)). `check_experiment_settings(settings)` checks the resolved settings; [the experiment stage](experiment.md) runs it first. So an ablation is checked as the whole experiment it resolves to: a typo in it is named, and a setting neither it nor its base gives is missing.
 
-Every setting below must be given, in the file or its base, but for `split.by`, `treatment_settings` with the settings under it, `early_stopping_rounds`, `monotonic`, `hypothesis` and the three settings that only an ablation gives (`base`, `drop_features` and `add_features`). A setting of the wrong type, such as a seed written `"7"`, raises a TypeError; any other fault a ValueError. The demo project's base file, `projects/customer_churn/experiments/base.yaml`, gives every setting that must be given.
+Every setting below must be given, in the file or its base, but for `date`, `split.by`, `treatment_settings` with the settings under it, `early_stopping_rounds`, `monotonic`, `hypothesis` and the three settings that only an ablation gives (`base`, `drop_features` and `add_features`). The settings of the `split` section hang on its `method`: each entry says which method takes it, and a setting of the other method, such as `test_rate` with `method: dates`, stops the experiment as an unknown setting does. A setting of the wrong type, such as a seed written `"7"`, raises a TypeError; any other fault a ValueError. The demo project's base file, `projects/customer_churn/experiments/base.yaml`, gives every setting that must be given.
 
 ```yaml
 table: CUSTOMER_CHURN
@@ -41,6 +41,10 @@ The column that holds the binary target: 0/1 integers or True/False, the positiv
 
 The column that identifies a row. Without `split.by`, it is the column the split hashes.
 
+### `date`
+
+The column that holds each row's date: a datetime64 column, with or without a time of day. A split by dates (`split.method: dates`) reads it and must be given it; otherwise it may be left out.
+
 ### `features`
 
 The columns the model is fitted on, as a list of one or more column names. Each must be a column of the table.
@@ -53,25 +57,48 @@ The experiment's seed, a whole number, handed to the algorithm (LightGBM's `rand
 
 The section that says how the rows are assigned to the training, validation and test rows (see [Row sets](experiment.md#row-sets)). A mapping of the settings below.
 
+A split by dates gives a date range for the training rows and one for the test rows, and the validation rows either their own range or, with `validation: sample`, a share of the rows of the training range:
+
+```yaml
+date: signup_date
+split:
+  method: dates
+  train: [2023-01-01, 2023-06-30]
+  test: [2023-08-01, 2023-08-31]
+  validation: [2023-07-01, 2023-07-31]   # or: sample, with seed and validation_rate
+```
+
 ### `split.method`
 
-How the rows are split. So far only `random`: each row by a hash of one column's value.
+How the rows are split: `random`, each row by a hash of one column's value, or `dates`, each row by its date in the `date` column (see [Row sets](experiment.md#row-sets)).
 
 ### `split.seed`
 
-The split's seed, a whole number, hashed with each value. Changing it changes every row set.
+The split's seed, a whole number, hashed with each value. Changing it changes every row set. With `method: random`; with `method: dates` only when `validation` is `sample`, as the hash samples the validation rows then.
 
 ### `split.by`
 
-The column whose value is hashed, such as a customer, so that all the rows of one customer land in the same row set. Optional: without it, the `key` is hashed. A missing value in it stops the experiment.
+The column whose value is hashed, such as a customer, so that all the rows of one customer land in the same row set. Optional: without it, the `key` is hashed. A missing value in it stops the experiment. With `method: random`, or with `method: dates` when `validation` is `sample`.
 
 ### `split.test_rate`
 
-The share of all rows that are test rows: a number above 0 and below 1. The share is near it, not exactly it.
+With `method: random`: the share of all rows that are test rows, a number above 0 and below 1. The share is near it, not exactly it.
 
 ### `split.validation_rate`
 
-The share of the rows that are not test rows that are validation rows: a number above 0 and below 1. With `test_rate: 0.2` and `validation_rate: 0.25`, about 20% of the rows are test rows, 20% validation rows and 60% training rows.
+A number above 0 and below 1. With `method: random`, the share of the rows that are not test rows that are validation rows: with `test_rate: 0.2` and `validation_rate: 0.25`, about 20% of the rows are test rows, 20% validation rows and 60% training rows. With `method: dates` and `validation: sample`, the share of the rows of the training range that are validation rows. Either way the share is near it, not exactly it.
+
+### `split.train`
+
+With `method: dates`: the date range of the training rows, a list of its first and last day, such as `[2023-01-01, 2023-06-30]`. A range includes both of its ends, whatever the time of day of a row's date. The days are written as dates, unquoted, so that PyYAML reads them as dates; the last may not come before the first.
+
+### `split.test`
+
+With `method: dates`: the date range of the test rows, written as `split.train` is. It may not share a day with another range.
+
+### `split.validation`
+
+With `method: dates`: the date range of the validation rows, written as `split.train` is, or the word `sample`. With `sample`, the rows of the training range are hashed as the random split hashes rows, by `split.by` or the key with `split.seed`, and `validation_rate` of them become validation rows; `seed` and `validation_rate` must then be given. Ranges that share a day stop the experiment with one line that names them, so a row is never in two row sets.
 
 ### `algorithm`
 

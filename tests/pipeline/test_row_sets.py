@@ -1,4 +1,4 @@
-"""Each row is assigned to the training, validation or test rows by a fixed hash of the split seed and one column's value."""
+"""Each row is assigned to the training, validation or test rows by a fixed hash of the split seed and one column's value, or by its date."""
 
 import numpy as np
 import pandas as pd
@@ -7,12 +7,18 @@ import pytest
 from at_ds_toolkit import pipeline
 
 from data.pipeline_row_sets import (
+    DATE_SPLIT,
+    DATED,
+    DATED_ROW_SETS,
     HOUSEHOLD_ROW_SETS,
     HOUSEHOLDS,
     INTEGER_KEYS,
     KEYS,
     ROW_SETS_SEED_11,
     ROW_SETS_SEED_12,
+    SAMPLED,
+    SAMPLED_ROW_SETS,
+    SAMPLED_SPLIT,
     SPLIT,
 )
 
@@ -90,3 +96,74 @@ def test_assign_row_sets_says_the_hashed_column_has_missing_values():
 def test_assign_row_sets_says_the_hashed_column_is_not_in_the_dataframe():
     with pytest.raises(ValueError, match=r"^Column 'household' is not in the DataFrame\.$"):
         pipeline.assign_row_sets(pd.DataFrame(KEYS), SPLIT | {"by": "household"}, "customer_id")
+
+
+# --- the split by dates -----------------------------------------------------------------------------------------------
+
+
+def test_assign_row_sets_by_dates_includes_the_first_and_last_day_of_each_range_and_leaves_out_the_other_rows():
+    row_sets = pipeline.assign_row_sets(pd.DataFrame(DATED), DATE_SPLIT, "customer_id", "signup_date")
+
+    pd.testing.assert_series_equal(row_sets, pd.Series(DATED_ROW_SETS, name="row_set"))
+
+
+def test_assign_row_sets_by_dates_samples_the_validation_rows_from_the_training_range_by_the_hash():
+    row_sets = pipeline.assign_row_sets(pd.DataFrame(SAMPLED), SAMPLED_SPLIT, "customer_id", "signup_date")
+
+    pd.testing.assert_series_equal(row_sets, pd.Series(SAMPLED_ROW_SETS, name="row_set"))
+
+
+def test_assign_row_sets_by_dates_samples_by_the_column_split_by_names():
+    df = pd.DataFrame(HOUSEHOLDS).assign(signup_date=pd.Timestamp("2023-03-01"))
+    split = SAMPLED_SPLIT | {"by": "customer"}
+
+    row_sets = pipeline.assign_row_sets(df, split, "row_id", "signup_date")
+
+    # C00007 0.2272 and C00001 0.3900 are below 0.45, C00003 0.7479 is not.
+    assert row_sets.tolist() == ["validation", "validation", "validation", "training", "validation", "validation"]
+
+
+def test_assign_row_sets_by_dates_gives_a_validation_share_of_the_training_range_near_the_rate():
+    df = pd.DataFrame(
+        {
+            "customer_id": [f"C{number:06d}" for number in range(20_000)],
+            "signup_date": pd.Timestamp("2023-03-01"),
+        }
+    )
+
+    shares = pipeline.assign_row_sets(df, SAMPLED_SPLIT, "customer_id", "signup_date").value_counts(normalize=True)
+
+    assert shares["validation"] == pytest.approx(0.45, abs=0.01)
+    assert shares["training"] == pytest.approx(0.55, abs=0.01)
+
+
+def test_assign_row_sets_by_dates_hashes_only_the_rows_of_the_training_range():
+    df = pd.DataFrame(SAMPLED)
+    df.loc[[6, 7], "customer_id"] = None
+
+    row_sets = pipeline.assign_row_sets(df, SAMPLED_SPLIT, "customer_id", "signup_date")
+
+    assert row_sets.tolist() == SAMPLED_ROW_SETS
+
+
+def test_assign_row_sets_by_dates_says_the_hashed_column_has_missing_values_in_the_training_range():
+    df = pd.DataFrame(SAMPLED)
+    df.loc[0, "customer_id"] = None
+
+    with pytest.raises(ValueError, match=r"^Column 'customer_id', which the split hashes, has 1 missing values\.$"):
+        pipeline.assign_row_sets(df, SAMPLED_SPLIT, "customer_id", "signup_date")
+
+
+def test_assign_row_sets_by_dates_says_the_date_column_is_not_in_the_dataframe():
+    with pytest.raises(ValueError, match=r"^Column 'signup_date' is not in the DataFrame\.$"):
+        pipeline.assign_row_sets(pd.DataFrame(KEYS), DATE_SPLIT, "customer_id", "signup_date")
+
+
+def test_assign_row_sets_by_dates_says_the_date_column_must_be_a_datetime64_column():
+    df = pd.DataFrame(DATED).astype({"signup_date": str})
+
+    with pytest.raises(
+        ValueError,
+        match=r"^Column 'signup_date', which the split by dates reads, must be a datetime64 column, not object\.$",
+    ):
+        pipeline.assign_row_sets(df, DATE_SPLIT, "customer_id", "signup_date")
