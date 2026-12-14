@@ -1,5 +1,6 @@
 """The record: the folder an experiment writes everything about itself into."""
 
+import importlib.metadata
 import json
 import pickle
 from pathlib import Path
@@ -13,6 +14,23 @@ METRICS_FILE = "metrics.csv"
 MODEL_FILE = "model.pkl"
 TREATMENT_FILE = "treatment.json"
 LOG_FILE = "log.txt"
+RUN_FACTS_FILE = "run_facts.yaml"
+
+# The runtime packages pyproject.toml pins, named as it names them. A job has the toolkit as an import zip, with no
+# pyproject.toml beside it, so the list is kept here; a test holds it to the pins.
+RUNTIME_PACKAGES = [
+    "ipython",
+    "lightgbm",
+    "matplotlib",
+    "numpy",
+    "pandas",
+    "polars",
+    "pyyaml",
+    "scikit-learn",
+    "scipy",
+    "seaborn",
+    "snowflake-ml-python",
+]
 
 
 def start_record(folder: str | Path, settings: dict) -> Path:
@@ -52,3 +70,14 @@ def write_model(folder: Path, model) -> None:
 def write_metrics(folder: Path, metrics: pd.DataFrame) -> None:
     """Write the long metrics table as the record's ``metrics.csv``, without the index."""
     metrics.to_csv(folder / METRICS_FILE, index=False)
+
+
+def package_versions() -> dict:
+    """Return the installed version of each runtime package pyproject.toml pins, by its name there."""
+    return {name: importlib.metadata.version(name) for name in RUNTIME_PACKAGES}
+
+
+def write_run_facts(folder: Path, facts: dict) -> None:
+    """Write the run facts, what is needed to repeat the experiment, as the record's readable ``run_facts.yaml``."""
+    text = yaml.safe_dump(facts, sort_keys=False, allow_unicode=True)
+    (folder / RUN_FACTS_FILE).write_text(text, encoding="utf-8")

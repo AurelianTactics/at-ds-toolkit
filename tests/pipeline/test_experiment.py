@@ -14,7 +14,7 @@ from data.pipeline_experiment import experiment_rows
 from data.pipeline_settings import EXPERIMENT
 
 # The files of a record folder.
-RECORD_FILES = ["log.txt", "metrics.csv", "model.pkl", "settings.yaml", "treatment.json"]
+RECORD_FILES = ["log.txt", "metrics.csv", "model.pkl", "run_facts.yaml", "settings.yaml", "treatment.json"]
 
 
 def run(tmp_path, df=None, settings=None, name="record") -> pd.DataFrame:
@@ -162,3 +162,10 @@ def test_run_experiment_says_the_record_folder_already_holds_files(tmp_path):
 def test_run_experiment_says_a_feature_is_not_in_the_dataframe(tmp_path):
     with pytest.raises(ValueError, match=r"^Column 'contract_type' is not in the DataFrame\.$"):
         run(tmp_path, df=experiment_rows().drop(columns="contract_type"))
+
+
+def test_run_experiment_says_in_the_run_facts_when_no_git_commit_was_passed(tmp_path):
+    run(tmp_path)
+
+    facts = yaml.safe_load((tmp_path / "record" / "run_facts.yaml").read_text(encoding="utf-8"))
+    assert facts["git_commit"] == "(none passed)"

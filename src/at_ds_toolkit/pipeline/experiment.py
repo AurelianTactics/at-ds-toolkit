@@ -1,5 +1,7 @@
 """The experiment stage: one fit and evaluation of a model, from resolved settings and a DataFrame to a record."""
 
+import platform
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pandas as pd
@@ -7,13 +9,26 @@ import pandas as pd
 from ..eda.pandas_eda._helpers import _check_columns_exist, _check_target
 from .algorithms import fit_model, predict
 from .evaluation import metrics_table
-from .record import log_line, start_record, write_metrics, write_model, write_treatment
+from .record import (
+    log_line,
+    package_versions,
+    start_record,
+    write_metrics,
+    write_model,
+    write_run_facts,
+    write_treatment,
+)
 from .row_sets import ROW_SETS, assign_row_sets
 from .settings import check_experiment_settings
 from .treatment import apply_treatment, learn_treatment
 
+# What the run facts give as the git commit when none was passed in.
+NO_GIT_COMMIT = "(none passed)"
 
-def run_experiment(settings: dict, df: pd.DataFrame, record_folder: str | Path) -> pd.DataFrame:
+
+def run_experiment(
+    settings: dict, df: pd.DataFrame, record_folder: str | Path, git_commit: str | None = None
+) -> pd.DataFrame:
     """Run one experiment on the rows of ``df``, write its record into ``record_folder``, and return its metrics table.
 
     ``settings`` is the experiment's resolved settings, checked first by
@@ -31,10 +46,17 @@ def run_experiment(settings: dict, df: pd.DataFrame, record_folder: str | Path) 
        worked out for each row set.
 
     The record folder then holds ``settings.yaml``, ``treatment.json``,
-    ``model.pkl``, ``metrics.csv`` and ``log.txt``, whose lines are printed
-    as they are written. A target that is not 0/1, or a target, key or
-    feature that is not in ``df``, raises a ValueError.
+    ``model.pkl``, ``metrics.csv``, ``log.txt``, whose lines are printed as
+    they are written, and ``run_facts.yaml``: what is needed to repeat the
+    experiment (both seeds, the git commit, the versions of Python and of the
+    pinned runtime packages, the table and its row count, the features the
+    model was fitted on, each row set's row count and target rate, and the
+    start time, end time and run time). ``git_commit`` is passed in, because
+    a job has no git repository; when it is None, the run facts say so. A
+    target that is not 0/1, or a target, key or feature that is not in
+    ``df``, raises a ValueError.
     """
+    started = datetime.now(UTC)
     check_experiment_settings(settings)
     target, features, algorithm = settings["target"], settings["features"], settings["algorithm"]
     _check_target(df, target)
@@ -60,6 +82,7 @@ def run_experiment(settings: dict, df: pd.DataFrame, record_folder: str | Path) 
     metrics = metrics_table(row_sets, y, predictions)
     write_metrics(folder, metrics)
     log_line(folder, _main_metric_line(metrics, settings["main_metric"]))
+    write_run_facts(folder, _run_facts(settings, git_commit, len(df), list(x.columns), row_sets, y, started))
     return metrics
 
 
@@ -71,6 +94,40 @@ def _row_sets_line(row_sets: pd.Series, y: pd.Series, by: str) -> str:
         rate = y[in_set].mean() if in_set.any() else float("nan")
         parts.append(f"{in_set.sum():,} {row_set} rows (target rate {rate:.3f})")
     return f"Row sets by the hash of {by!r}: {', '.join(parts)}."
+
+
+def _run_facts(
+    settings: dict,
+    git_commit: str | None,
+    table_rows: int,
+    fitted_features: list[str],
+    row_sets: pd.Series,
+    y: pd.Series,
+    started: datetime,
+) -> dict:
+    """The run facts of the record: what is needed to repeat the experiment and to know what it ran on.
+
+    The experiment ends now: its end time is taken here, and its run time is
+    the seconds from ``started``. Both times are UTC, to the second.
+    """
+    ended = datetime.now(UTC)
+    return {
+        "seed": settings["seed"],
+        "split_seed": settings["split"]["seed"],
+        "git_commit": NO_GIT_COMMIT if git_commit is None else git_commit,
+        "python": platform.python_version(),
+        "packages": package_versions(),
+        "table": settings["table"],
+        "table_rows": table_rows,
+        "features": fitted_features,
+        "row_sets": {
+            row_set: {"rows": int((row_sets == row_set).sum()), "target_rate": float(y[row_sets == row_set].mean())}
+            for row_set in ROW_SETS
+        },
+        "started": started.isoformat(timespec="seconds"),
+        "ended": ended.isoformat(timespec="seconds"),
+        "run_time_seconds": round((ended - started).total_seconds(), 1),
+    }
 
 
 def _main_metric_line(metrics: pd.DataFrame, main_metric: str) -> str:
