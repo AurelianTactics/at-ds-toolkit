@@ -19,6 +19,7 @@ EXPERIMENT_SETTINGS = {
     "split": True,
     "algorithm": True,
     "treatment": True,
+    "treatment_settings": False,
     "hyperparameters": True,
     "main_metric": True,
     "early_stopping_rounds": False,
@@ -29,6 +30,14 @@ EXPERIMENT_SETTINGS = {
     "segments": False,
     "min_segment_rows": False,
 }
+
+# The settings each treatment step takes under treatment_settings, each with whether it must be given.
+TREATMENT_STEP_SETTINGS = {
+    "woe": {"n_buckets": False, "top_n": False, "edges": False},
+}
+
+# The algorithms that score a row from the WoE the woe step gives it, so need it as the last treatment step.
+WOE_ALGORITHMS = ["woe", "iv"]
 
 # The settings of the split section with method random, each with whether it must be given. Without by, the split
 # hashes the key.
@@ -65,13 +74,13 @@ TUNE_SETTINGS = {
 }
 
 # The values some settings may take, so far; main_metric takes one of the metrics table's metric_names.
-ALGORITHMS = ["lightgbm"]
-TREATMENT_STEPS = ["categories"]
+ALGORITHMS = ["lightgbm", "woe", "iv"]
+TREATMENT_STEPS = ["categories", "woe"]
 SPLIT_METHODS = ["random", "dates"]
 SEARCHES = ["random", "bayes"]
 
 # The algorithms with no hyperparameters, so nothing to tune: an experiment of one of them takes no tune section.
-NOTHING_TO_TUNE = ["woe", "iv"]
+NOTHING_TO_TUNE = WOE_ALGORITHMS
 
 # The settings of an experiment settings file that change its base file's features. Resolving the base uses them up,
 # so they are never among the resolved settings.
@@ -201,6 +210,8 @@ def check_experiment_settings(settings: dict) -> None:
     _check_min_segment_rows(settings.get("min_segment_rows", MIN_SEGMENT_ROWS))
     _check_features(settings["features"])
     _check_treatment(settings["treatment"])
+    _check_treatment_settings(settings.get("treatment_settings", {}))
+    _check_algorithm_treatment(settings["algorithm"], settings["treatment"])
     _check_whole_number(settings["seed"], "seed")
     if split["method"] == "dates":
         _check_split_by_dates(settings)
@@ -359,6 +370,55 @@ def _check_treatment(steps) -> None:
             raise ValueError(
                 f"Setting 'treatment' must list only {', '.join(map(repr, TREATMENT_STEPS))}, not {step!r}."
             )
+
+
+def _check_treatment_settings(treatment_settings) -> None:
+    """Raise an error naming the first setting under treatment_settings that is not known or not allowed.
+
+    A step's settings may be given whether or not the treatment setting
+    lists the step; they are used only when it does.
+    """
+    _check_mapping(treatment_settings, "treatment_settings")
+    _check_names(treatment_settings, {step: False for step in TREATMENT_STEP_SETTINGS}, "treatment_settings.")
+    if "woe" in treatment_settings:
+        _check_woe_settings(treatment_settings["woe"])
+
+
+def _check_woe_settings(woe: dict) -> None:
+    """Raise an error naming the first setting of the woe step that is not known or not allowed."""
+    _check_mapping(woe, "treatment_settings.woe")
+    _check_names(woe, TREATMENT_STEP_SETTINGS["woe"], "treatment_settings.woe.")
+    for name in ["n_buckets", "top_n"]:
+        if name in woe:
+            _check_whole_number(woe[name], f"treatment_settings.woe.{name}")
+            if woe[name] < 1:
+                raise ValueError(f"Setting 'treatment_settings.woe.{name}' must be 1 or more, not {woe[name]!r}.")
+    edges = woe.get("edges", {})
+    _check_mapping(edges, "treatment_settings.woe.edges")
+    for feature, feature_edges in edges.items():
+        _check_edges(feature, feature_edges)
+
+
+def _check_edges(feature: str, edges) -> None:
+    """Raise an error unless edges, the bucket edges given for a feature, are two or more numbers, each above the last."""
+    name = "treatment_settings.woe.edges"
+    is_number = isinstance(edges, list) and all(
+        isinstance(edge, (int, float)) and not isinstance(edge, bool) for edge in edges
+    )
+    if not is_number:
+        raise TypeError(f"Setting {name!r} must give {feature!r} a list of numbers, not {edges!r}.")
+    if len(edges) < 2 or any(low >= high for low, high in itertools.pairwise(edges)):
+        raise ValueError(
+            f"Setting {name!r} must give {feature!r} two or more edges, each above the one before, not {edges!r}."
+        )
+
+
+def _check_algorithm_treatment(algorithm: str, steps: list[str]) -> None:
+    """Raise a ValueError when the algorithm scores from WoE and the woe step is not the last treatment step."""
+    if algorithm in WOE_ALGORITHMS and steps[-1:] != ["woe"]:
+        raise ValueError(
+            f"Algorithm {algorithm!r} needs the woe treatment step, as the last step of the setting 'treatment'."
+        )
 
 
 def _check_whole_number(value, name: str) -> None:
