@@ -1,0 +1,38 @@
+"""Hand-built settings for the training pipeline's tests: one whole experiment settings file.
+
+``EXPERIMENT_YAML`` is the text of a settings file, and ``EXPERIMENT`` the
+plain dict it reads as. Each test that changes a setting changes a deep copy
+of ``EXPERIMENT``.
+"""
+
+EXPERIMENT_YAML = """\
+table: CHURN_FEATURES_V1
+target: churned
+key: customer_id
+features: [tenure_months, contract_type]
+
+seed: 7
+split:
+  method: random
+  seed: 11
+  test_rate: 0.2          # share of all rows
+  validation_rate: 0.25   # share of the rows that are not test rows
+
+algorithm: lightgbm
+treatment: [categories]
+hyperparameters: {n_estimators: 20, learning_rate: 0.1}
+main_metric: auc
+"""
+
+EXPERIMENT = {
+    "table": "CHURN_FEATURES_V1",
+    "target": "churned",
+    "key": "customer_id",
+    "features": ["tenure_months", "contract_type"],
+    "seed": 7,
+    "split": {"method": "random", "seed": 11, "test_rate": 0.2, "validation_rate": 0.25},
+    "algorithm": "lightgbm",
+    "treatment": ["categories"],
+    "hyperparameters": {"n_estimators": 20, "learning_rate": 0.1},
+    "main_metric": "auc",
+}
