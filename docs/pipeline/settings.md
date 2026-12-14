@@ -6,7 +6,9 @@ PyYAML reads yaml 1.1: `yes`, `no`, `on` and `off` are booleans, a date such as 
 
 ## Experiment settings
 
-`check_experiment_settings(settings)` checks an experiment's resolved settings; [the experiment stage](experiment.md) runs it first. Every setting below must be given, but for `split.by`, `segments`, `min_segment_rows` and `thresholds`, whose entries say what is done without them. A setting of the wrong type, such as a seed written `"7"`, raises a TypeError; any other fault a ValueError. The demo project's settings file, `projects/customer_churn/experiments/base.yaml`, gives them all.
+`resolve_experiment_settings(path)` reads an experiment settings file and returns its resolved settings: the file's own settings, laid over those of its base file when it names one (see [Base files and overrides](#base-files-and-overrides)). `check_experiment_settings(settings)` checks the resolved settings; [the experiment stage](experiment.md) runs it first. So an ablation is checked as the whole experiment it resolves to: a typo in it is named, and a setting neither it nor its base gives is missing.
+
+Every setting below must be given, in the file or its base, but for `split.by`, `early_stopping_rounds`, `monotonic`, `segments`, `min_segment_rows`, `thresholds`, `hypothesis` and the three settings that only an ablation gives (`base`, `drop_features` and `add_features`). A setting of the wrong type, such as a seed written `"7"`, raises a TypeError; any other fault a ValueError. The demo project's base file, `projects/customer_churn/experiments/base.yaml`, gives every setting that must be given.
 
 ```yaml
 table: CUSTOMER_CHURN
@@ -83,7 +85,15 @@ The treatment steps, by name, in the order they are learned and applied: a list,
 
 ### `hyperparameters`
 
-A mapping handed to the algorithm unchanged, read against the algorithm's own documentation (for `lightgbm`, the arguments of `LGBMClassifier`). It may not give a seed (`random_state`, `seed` or `random_seed`): the `seed` setting gives it.
+A mapping handed to the algorithm unchanged, read against the algorithm's own documentation (for `lightgbm`, the arguments of `LGBMClassifier`). It may not give a seed (`random_state`, `seed` or `random_seed`): the `seed` setting gives it. For `lightgbm`, `boosting_type: gbdt`, the default, is gradient boosting and `boosting_type: rf` is random forest, which needs rows or features sampled for each tree (`subsample` below 1 with `subsample_freq` above 0, or `colsample_bytree` below 1).
+
+### `early_stopping_rounds`
+
+Optional, for `lightgbm` gradient boosting: a whole number, 1 or more. Fitting stops once the validation rows' score has not improved for that many trees in a row, and the model keeps the trees up to its best score, so `n_estimators` becomes the most trees it may have. The score is LightGBM's metric, log loss unless the hyperparameters name another `metric`. The log gives the number of trees kept. Early stopping does not apply to a random forest or any boosting type but `gbdt`, nor to another algorithm: the setting is then not used, and the log says so.
+
+### `monotonic`
+
+Optional, for `lightgbm`: a mapping of feature to direction, 1 or -1, such as `{tenure_months: -1}`. LightGBM enforces it, so the predictions move only in that direction as the feature rises, other features held fixed. Each feature must be a listed feature, and a numeric one: a categorical feature cannot be held to a direction. Another algorithm does not use it, and the log says so, so a base file that carries it still works when an ablation changes the algorithm.
 
 ### `segments`
 
@@ -100,3 +110,36 @@ The thresholds to give precision and recall at, as a list of numbers above 0 and
 ### `main_metric`
 
 The metric the log reports on all the validation rows: one of the metrics table's metrics, `auc`, `gini`, `ks`, `log_loss`, `brier_score`, `average_precision`, `baseline` or `mean_prediction`, or precision or recall at a threshold the `thresholds` setting names, such as `precision_at_0.5`. Any other value stops the experiment with one line.
+
+### `hypothesis`
+
+One line of text that says what the experiment is for, such as `Income adds nothing once tenure and plan are known.` Optional. It is kept in the record's resolved settings. An ablation never takes its base file's hypothesis: without a `hypothesis` of its own, it has none.
+
+### `base`
+
+The path of the base file, relative to the settings file that names it, such as `base.yaml` or `../base.yaml`. Optional. The settings file then holds only the settings that differ from the base (see [Base files and overrides](#base-files-and-overrides)). The base file must not name a base of its own. There is no `base` in the resolved settings.
+
+### `drop_features`
+
+A list of features to remove from the base file's `features`, in a file that names a `base`. Each must be in the base's list; one that is not stops the experiment with one line that names it. It may not be given with `features`. There is no `drop_features` in the resolved settings.
+
+### `add_features`
+
+A list of features to add at the end of the base file's `features`, in the order given, in a file that names a `base`. None may be in the base's list already; one that is stops the experiment with one line that names it. It may not be given with `features`, but may be with `drop_features`, which is applied first. There is no `add_features` in the resolved settings.
+
+## Base files and overrides
+
+An experiment settings file may name one base file and hold only the settings that differ from it, so that an ablation reads as its hypothesis:
+
+```yaml
+base: base.yaml
+hypothesis: Income adds nothing once tenure and plan are known.
+drop_features: [income]
+```
+
+- **One level of base.** A base file is a whole experiment by itself and runs as one. A base file that names a base of its own stops the experiment with one line, so the settings that ran are never at the end of a chain.
+- **A mapping merges key by key, at any depth.** `hyperparameters: {num_leaves: 7}` changes `num_leaves` and keeps every other hyperparameter of the base, and `split: {seed: 12}` changes the split's seed and keeps its rates.
+- **A list replaces the base's list whole.** `treatment: []` leaves no treatment step, and `features: [plan, tenure_months]` fits on those two features only, so the result is never a mix the owner did not write. Any other value, such as `seed: 8`, replaces the base's value.
+- **`drop_features` and `add_features` change the base's features** without repeating the whole list: the dropped features are removed, then the added ones put at the end.
+
+The resolved settings, with no `base`, `drop_features` or `add_features` left in them, are what the check sees and what the record holds, so the record stays exact after the base file is edited. The demo project's `experiments/` folder holds its base file and two ablations of it.
