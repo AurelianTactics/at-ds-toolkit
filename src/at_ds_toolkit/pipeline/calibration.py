@@ -24,7 +24,8 @@ def fit_calibration(predictions: pd.Series, target: pd.Series, method: str) -> d
       A logistic regression with no penalty on the log odds of the
       predictions, so a calibrated chance is
       ``1 / (1 + exp(-(slope * log_odds + intercept)))``; a slope of 1 and an
-      intercept of 0 change nothing. It keeps the order of the predictions.
+      intercept of 0 change nothing. With a slope above 0, as for any model
+      that ranks better than chance, it keeps the order of the predictions.
     - ``isotonic``: ``{"method": "isotonic", "predictions": [...],
       "calibrated": [...]}``. The target rates as a step line that never
       falls as the prediction rises (scikit-learn's ``IsotonicRegression``):
