@@ -11,13 +11,8 @@ from at_ds_toolkit import pipeline
 
 from data.pipeline_evaluation_tables import PLOT_FILES, PNG_SIGNATURE
 from data.pipeline_experiment import experiment_rows
+from data.pipeline_runs import run
 from data.pipeline_settings import EXPERIMENT
-
-
-def run(tmp_path, settings=None, name="record") -> pd.DataFrame:
-    """Run the experiment of EXPERIMENT, or of settings, on experiment_rows() into tmp_path / name."""
-    settings = copy.deepcopy(EXPERIMENT) if settings is None else settings
-    return pipeline.run_experiment(settings, experiment_rows(), tmp_path / name)
 
 
 def all_rows_value(metrics: pd.DataFrame, column: str, metric: str = "auc", calibration: str = "before") -> pd.Series:

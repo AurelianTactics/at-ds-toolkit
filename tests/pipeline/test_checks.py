@@ -9,14 +9,8 @@ import pytest
 from at_ds_toolkit import pipeline
 
 from data.pipeline_experiment import experiment_rows
+from data.pipeline_runs import run
 from data.pipeline_settings import EXPERIMENT
-
-
-def run(tmp_path, df, settings=None) -> pd.DataFrame:
-    """Run the experiment of EXPERIMENT, or of settings, on df, into tmp_path / "record"."""
-    settings = copy.deepcopy(EXPERIMENT) if settings is None else settings
-    return pipeline.run_experiment(settings, df, tmp_path / "record")
-
 
 # --- the target --------------------------------------------------------------
 
@@ -27,7 +21,7 @@ def test_run_experiment_stops_when_the_target_has_missing_values(tmp_path):
     df.loc[[3, 10], "churned"] = np.nan
 
     with pytest.raises(ValueError, match=r"^Target 'churned' has 2 missing values\.$"):
-        run(tmp_path, df)
+        run(tmp_path, df=df)
 
 
 @pytest.mark.parametrize("values", [[0, 1, 2], ["no", "yes", "no"], [0.0, 1.0, 0.5]])
@@ -36,21 +30,21 @@ def test_run_experiment_stops_when_the_target_is_not_binary(tmp_path, values):
     df["churned"] = (values * len(df))[: len(df)]
 
     with pytest.raises(ValueError, match=r"^Target 'churned' must hold only 0/1 integers or True/False\.$"):
-        run(tmp_path, df)
+        run(tmp_path, df=df)
 
 
 def test_run_experiment_takes_a_true_false_target(tmp_path):
     df = experiment_rows()
     df["churned"] = df["churned"].astype(bool)
 
-    metrics = run(tmp_path, df)
+    metrics = run(tmp_path, df=df)
 
     assert metrics["value"].notna().all()
 
 
 def test_run_experiment_stops_when_the_target_is_not_in_the_table(tmp_path):
     with pytest.raises(ValueError, match=r"^Column 'churned' is not in the DataFrame\.$"):
-        run(tmp_path, experiment_rows().drop(columns="churned"))
+        run(tmp_path, df=experiment_rows().drop(columns="churned"))
 
 
 # --- the key -----------------------------------------------------------------
@@ -63,7 +57,7 @@ def test_run_experiment_stops_when_the_key_has_duplicate_keys(tmp_path):
     df.loc[12, "customer_id"] = "C00002"
 
     with pytest.raises(ValueError, match=r"^Key 'customer_id' has 2 duplicate keys, such as 'C00001'\.$"):
-        run(tmp_path, df)
+        run(tmp_path, df=df)
 
 
 def test_run_experiment_stops_when_the_key_is_not_in_the_table(tmp_path):
@@ -71,7 +65,7 @@ def test_run_experiment_stops_when_the_key_is_not_in_the_table(tmp_path):
     settings["split"]["by"] = "contract_type"
 
     with pytest.raises(ValueError, match=r"^Column 'customer_id' is not in the DataFrame\.$"):
-        run(tmp_path, experiment_rows().drop(columns="customer_id"), settings)
+        run(tmp_path, settings, experiment_rows().drop(columns="customer_id"))
 
 
 def test_run_experiment_leaves_missing_values_of_the_key_out_of_the_duplicate_keys(tmp_path):
@@ -82,7 +76,7 @@ def test_run_experiment_leaves_missing_values_of_the_key_out_of_the_duplicate_ke
     settings = copy.deepcopy(EXPERIMENT)
     settings["split"]["by"] = "account"
 
-    metrics = run(tmp_path, df, settings)
+    metrics = run(tmp_path, settings, df)
 
     assert metrics.drop_duplicates("row_set")["n"].sum() == len(df)
 
@@ -95,7 +89,7 @@ def test_run_experiment_stops_naming_every_feature_that_is_not_in_the_table(tmp_
     settings["features"] = ["plan", "tenure_months", "income", "contract_type"]
 
     with pytest.raises(ValueError, match=r"^Features not in the DataFrame: 'plan', 'income'\.$"):
-        run(tmp_path, experiment_rows(), settings)
+        run(tmp_path, settings)
 
 
 # --- the row sets ------------------------------------------------------------
@@ -113,7 +107,7 @@ def test_run_experiment_stops_naming_a_row_set_that_is_empty(tmp_path, row_set):
     df = df[row_sets_of(df) != row_set]
 
     with pytest.raises(ValueError, match=rf"^Row set {row_set!r} has no rows\.$"):
-        run(tmp_path, df)
+        run(tmp_path, df=df)
 
 
 @pytest.mark.parametrize("row_set, target", [("training", 1), ("validation", 0), ("test", 1)])
@@ -122,7 +116,7 @@ def test_run_experiment_stops_naming_a_row_set_that_holds_a_single_class(tmp_pat
     df.loc[row_sets_of(df) == row_set, "churned"] = target
 
     with pytest.raises(ValueError, match=rf"^Row set {row_set!r} holds a single class, {target}: it needs both\.$"):
-        run(tmp_path, df)
+        run(tmp_path, df=df)
 
 
 def test_run_experiment_names_a_single_class_of_a_true_false_target_as_0_or_1(tmp_path):
@@ -131,7 +125,7 @@ def test_run_experiment_names_a_single_class_of_a_true_false_target_as_0_or_1(tm
     df.loc[row_sets_of(df) == "test", "churned"] = False
 
     with pytest.raises(ValueError, match=r"^Row set 'test' holds a single class, 0: it needs both\.$"):
-        run(tmp_path, df)
+        run(tmp_path, df=df)
 
 
 # --- constant features -------------------------------------------------------
@@ -149,13 +143,13 @@ def test_run_experiment_stops_naming_every_feature_that_is_a_constant_column_in_
         ValueError,
         match=r"^Features that are constant columns in the training rows: 'tenure_months', 'contract_type'\.$",
     ):
-        run(tmp_path, df)
+        run(tmp_path, df=df)
 
 
 def test_run_experiment_fits_a_feature_that_is_constant_only_in_the_held_out_rows(tmp_path):
     df = experiment_rows()
     df.loc[row_sets_of(df) != "training", "tenure_months"] = 12
 
-    metrics = run(tmp_path, df)
+    metrics = run(tmp_path, df=df)
 
     assert metrics["value"].notna().all()

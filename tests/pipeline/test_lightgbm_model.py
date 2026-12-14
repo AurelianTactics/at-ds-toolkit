@@ -11,6 +11,7 @@ from lightgbm import LGBMClassifier
 from at_ds_toolkit import pipeline
 
 from data.pipeline_experiment import experiment_rows
+from data.pipeline_runs import run, saved_model
 from data.pipeline_settings import EXPERIMENT
 
 # Gradient boosting with far more trees than the 240 training rows of experiment_rows() can use, so early stopping
@@ -25,11 +26,10 @@ def experiment(**settings) -> dict:
     return result
 
 
-def run(tmp_path, settings: dict, name="record"):
+def fitted_model(tmp_path, settings: dict, name="record"):
     """Run the experiment of settings on experiment_rows() into tmp_path / name, and return its fitted model."""
-    pipeline.run_experiment(settings, experiment_rows(), tmp_path / name)
-    with open(tmp_path / name / "model.pkl", "rb") as file:
-        return pickle.load(file)
+    run(tmp_path, settings, name=name)
+    return saved_model(tmp_path / name)
 
 
 def treated_features(tmp_path, df: pd.DataFrame, name="record") -> pd.DataFrame:
@@ -53,7 +53,7 @@ def test_early_stopping_keeps_the_trees_after_which_the_validation_rows_score_di
     row_sets = pipeline.assign_row_sets(df, EXPERIMENT["split"], "customer_id")
     training, validation = row_sets == "training", row_sets == "validation"
 
-    model = run(tmp_path, experiment(hyperparameters=MANY_TREES, early_stopping_rounds=20))
+    model = fitted_model(tmp_path, experiment(hyperparameters=MANY_TREES, early_stopping_rounds=20))
 
     # The validation rows' log loss after each tree of a fit of all 2,000 trees, with no early stopping. The best tree
     # is the one of lowest loss so far; fitting stops once 20 trees in a row after it bring no lower loss.
@@ -72,7 +72,7 @@ def test_early_stopping_keeps_the_trees_after_which_the_validation_rows_score_di
 
 
 def test_early_stopping_writes_the_number_of_trees_kept_in_the_log(tmp_path):
-    model = run(tmp_path, experiment(hyperparameters=MANY_TREES, early_stopping_rounds=20))
+    model = fitted_model(tmp_path, experiment(hyperparameters=MANY_TREES, early_stopping_rounds=20))
 
     kept = model.booster_.num_trees()
     assert f"Early stopping kept {kept:,} trees of at most 2,000" in log(tmp_path)
@@ -95,7 +95,7 @@ def test_early_stopping_scores_every_row_with_the_trees_kept(tmp_path):
 
 
 def test_without_early_stopping_rounds_every_tree_is_fitted(tmp_path):
-    model = run(tmp_path, experiment(hyperparameters=EXPERIMENT["hyperparameters"] | {"n_estimators": 300}))
+    model = fitted_model(tmp_path, experiment(hyperparameters=EXPERIMENT["hyperparameters"] | {"n_estimators": 300}))
 
     assert model.booster_.num_trees() == 300
     assert "Early stopping" not in log(tmp_path)
@@ -114,7 +114,7 @@ RANDOM_FOREST = EXPERIMENT["hyperparameters"] | {
 
 
 def test_boosting_type_rf_fits_a_random_forest_with_the_hyperparameters_unchanged(tmp_path):
-    model = run(tmp_path, experiment(hyperparameters=RANDOM_FOREST))
+    model = fitted_model(tmp_path, experiment(hyperparameters=RANDOM_FOREST))
 
     params = model.get_params()
     assert {name: params[name] for name in RANDOM_FOREST} == RANDOM_FOREST
@@ -122,7 +122,7 @@ def test_boosting_type_rf_fits_a_random_forest_with_the_hyperparameters_unchange
 
 
 def test_early_stopping_does_not_apply_to_a_random_forest_and_the_log_says_so(tmp_path):
-    model = run(tmp_path, experiment(hyperparameters=RANDOM_FOREST, early_stopping_rounds=5))
+    model = fitted_model(tmp_path, experiment(hyperparameters=RANDOM_FOREST, early_stopping_rounds=5))
 
     assert model.booster_.num_trees() == 50
     assert (
@@ -149,9 +149,9 @@ def predictions_as_tenure_rises(tmp_path, model, name="record") -> pd.DataFrame:
 def test_monotonic_makes_the_predictions_move_only_in_its_direction_as_the_feature_rises(tmp_path, direction):
     settings = experiment(hyperparameters=EXPERIMENT["hyperparameters"] | {"n_estimators": 100})
 
-    free = predictions_as_tenure_rises(tmp_path, run(tmp_path, settings, "free"), "free")
+    free = predictions_as_tenure_rises(tmp_path, fitted_model(tmp_path, settings, "free"), "free")
     held = predictions_as_tenure_rises(
-        tmp_path, run(tmp_path, settings | {"monotonic": {"tenure_months": direction}}, "held"), "held"
+        tmp_path, fitted_model(tmp_path, settings | {"monotonic": {"tenure_months": direction}}, "held"), "held"
     )
 
     # Without the direction the predictions go both ways as the tenure rises; with it, only the way it gives.
@@ -161,17 +161,17 @@ def test_monotonic_makes_the_predictions_move_only_in_its_direction_as_the_featu
 
 
 def test_monotonic_writes_the_directions_enforced_in_the_log(tmp_path):
-    run(tmp_path, experiment(monotonic={"tenure_months": -1}))
+    fitted_model(tmp_path, experiment(monotonic={"tenure_months": -1}))
 
     assert "Monotonic directions enforced by LightGBM: tenure_months -1.\n" in log(tmp_path)
 
 
 def test_monotonic_says_a_categorical_feature_cannot_be_held_to_a_direction(tmp_path):
     with pytest.raises(ValueError, match=r"^Feature 'contract_type' of the setting 'monotonic' must be numeric: "):
-        run(tmp_path, experiment(monotonic={"contract_type": 1}))
+        fitted_model(tmp_path, experiment(monotonic={"contract_type": 1}))
 
 
 def test_a_feature_of_monotonic_that_is_not_a_listed_feature_stops_the_experiment_before_its_record(tmp_path):
     with pytest.raises(ValueError, match=r"^Feature 'income' of the setting 'monotonic' is not a listed feature\.$"):
-        run(tmp_path, experiment(monotonic={"income": 1}))
+        fitted_model(tmp_path, experiment(monotonic={"income": 1}))
     assert not (tmp_path / "record").exists()

@@ -15,19 +15,13 @@ from at_ds_toolkit import pipeline
 
 from data.pipeline_evaluation_tables import EVALUATION_FILES
 from data.pipeline_experiment import DATED_EXPERIMENT_SPLIT, dated_experiment_rows, experiment_rows
+from data.pipeline_runs import read_json, run
 from data.pipeline_settings import EXPERIMENT, LOGISTIC
 
 # The files of a record folder.
 RECORD_FILES = sorted(
     ["log.txt", "metrics.csv", "model.pkl", "run_facts.yaml", "settings.yaml", "treatment.json", *EVALUATION_FILES]
 )
-
-
-def run(tmp_path, df=None, settings=None, name="record") -> pd.DataFrame:
-    """Run the experiment of EXPERIMENT, or of settings, on experiment_rows(), or on df, into tmp_path / name."""
-    df = experiment_rows() if df is None else df
-    settings = copy.deepcopy(EXPERIMENT) if settings is None else settings
-    return pipeline.run_experiment(settings, df, tmp_path / name)
 
 
 def test_run_experiment_writes_the_record_files(tmp_path):
@@ -53,7 +47,7 @@ def test_run_experiment_gives_every_metric_of_all_rows_of_each_row_set(tmp_path)
     df = experiment_rows()
     row_sets = pipeline.assign_row_sets(df, EXPERIMENT["split"], "customer_id")
 
-    metrics = run(tmp_path, df)
+    metrics = run(tmp_path, df=df)
 
     assert metrics["row_set"].tolist() == ["training"] * 8 + ["validation"] * 8 + ["test"] * 8
     metrics_names = ["auc", "gini", "ks", "log_loss", "brier_score", "average_precision", "baseline", "mean_prediction"]
@@ -73,7 +67,7 @@ def test_run_experiment_writes_the_values_learned_from_the_training_rows_as_trea
     df = experiment_rows()
     training = pipeline.assign_row_sets(df, EXPERIMENT["split"], "customer_id") == "training"
 
-    run(tmp_path, df)
+    run(tmp_path, df=df)
 
     written = json.loads((tmp_path / "record" / "treatment.json").read_text(encoding="utf-8"))
     learned = pipeline.learn_categories(df.loc[training, EXPERIMENT["features"]])
@@ -88,8 +82,8 @@ def test_run_experiment_learns_nothing_from_the_validation_and_test_rows(tmp_pat
     changed.loc[held_out, "tenure_months"] = 999
     changed.loc[held_out, "churned"] = 1 - changed.loc[held_out, "churned"]
 
-    run(tmp_path, df, name="first")
-    run(tmp_path, changed, name="changed")
+    run(tmp_path, df=df, name="first")
+    run(tmp_path, df=changed, name="changed")
 
     first = (tmp_path / "first" / "treatment.json").read_text(encoding="utf-8")
     assert (tmp_path / "changed" / "treatment.json").read_text(encoding="utf-8") == first
@@ -110,7 +104,7 @@ def test_run_experiment_saves_the_model_that_gave_the_metrics(tmp_path):
     df = experiment_rows()
     test_rows = pipeline.assign_row_sets(df, EXPERIMENT["split"], "customer_id") == "test"
 
-    metrics = run(tmp_path, df)
+    metrics = run(tmp_path, df=df)
 
     with open(tmp_path / "record" / "model.pkl", "rb") as file:
         model = pickle.load(file)
@@ -184,7 +178,7 @@ def rows_with_missing_tenure() -> pd.DataFrame:
 
 def logistic_record(tmp_path, name="record") -> dict:
     """Run LOGISTIC on rows_with_missing_tenure() into tmp_path / name, and return the metrics and the record's files."""
-    metrics = run(tmp_path, rows_with_missing_tenure(), copy.deepcopy(LOGISTIC), name)
+    metrics = run(tmp_path, copy.deepcopy(LOGISTIC), rows_with_missing_tenure(), name)
     folder = tmp_path / name
     with open(folder / "model.pkl", "rb") as file:
         model = pickle.load(file)
@@ -221,8 +215,8 @@ def test_run_experiment_learns_no_treatment_value_from_the_validation_and_test_r
     changed.loc[held_out & (df.index % 3 == 0), "tenure_months"] = np.nan
     changed.loc[held_out, "churned"] = 1 - changed.loc[held_out, "churned"]
 
-    run(tmp_path, df, copy.deepcopy(LOGISTIC), name="first")
-    run(tmp_path, changed, copy.deepcopy(LOGISTIC), name="changed")
+    run(tmp_path, copy.deepcopy(LOGISTIC), df, name="first")
+    run(tmp_path, copy.deepcopy(LOGISTIC), changed, name="changed")
 
     first = (tmp_path / "first" / "treatment.json").read_text(encoding="utf-8")
     assert (tmp_path / "changed" / "treatment.json").read_text(encoding="utf-8") == first
@@ -292,11 +286,6 @@ def woe_settings(algorithm: str = "woe", **woe) -> dict:
     return settings
 
 
-def read_json(path):
-    """The JSON file at path, read back."""
-    return json.loads(path.read_text(encoding="utf-8"))
-
-
 @pytest.mark.parametrize("algorithm", ["woe", "iv"])
 def test_run_experiment_saves_the_woe_and_iv_models_as_their_tables_in_model_json(tmp_path, algorithm):
     run(tmp_path, settings=woe_settings(algorithm))
@@ -315,7 +304,7 @@ def test_run_experiment_learns_the_woe_step_from_the_training_rows_with_its_sett
     df = experiment_rows()
     training = pipeline.assign_row_sets(df, EXPERIMENT["split"], "customer_id") == "training"
 
-    run(tmp_path, df, settings=woe_settings(edges={"tenure_months": [1, 12, 72]}))
+    run(tmp_path, df=df, settings=woe_settings(edges={"tenure_months": [1, 12, 72]}))
 
     written = read_json(tmp_path / "record" / "treatment.json")
     learned = pipeline.learn_woe(
@@ -332,8 +321,8 @@ def test_run_experiment_learns_no_woe_from_the_validation_and_test_rows(tmp_path
     changed.loc[held_out, "contract_type"] = "a level only the held-out rows have"
     changed.loc[held_out, "churned"] = 1 - changed.loc[held_out, "churned"]
 
-    run(tmp_path, df, settings=woe_settings(), name="first")
-    run(tmp_path, changed, settings=woe_settings(), name="changed")
+    run(tmp_path, df=df, settings=woe_settings(), name="first")
+    run(tmp_path, df=changed, settings=woe_settings(), name="changed")
 
     for name in ["treatment.json", "model.json"]:
         first = (tmp_path / "first" / name).read_text(encoding="utf-8")
@@ -344,7 +333,7 @@ def test_run_experiment_saves_the_woe_model_that_gave_the_metrics(tmp_path):
     df = experiment_rows()
     test_rows = pipeline.assign_row_sets(df, EXPERIMENT["split"], "customer_id") == "test"
 
-    metrics = run(tmp_path, df, settings=woe_settings())
+    metrics = run(tmp_path, df=df, settings=woe_settings())
 
     model = read_json(tmp_path / "record" / "model.json")
     learned = read_json(tmp_path / "record" / "treatment.json")[0]["learned"]
@@ -403,14 +392,14 @@ def dates_experiment(**split) -> dict:
 
 
 def test_run_experiment_by_dates_scores_the_rows_of_each_range_and_leaves_out_the_others(tmp_path):
-    metrics = run(tmp_path, dated_experiment_rows(), dates_experiment())
+    metrics = run(tmp_path, dates_experiment(), dated_experiment_rows())
 
     # 238 training, 61 validation and 61 test rows; the 5 rows with a missing date and the 35 in 2024 are left out.
     assert metrics["n"].tolist() == [238] * 8 + [61] * 8 + [61] * 8
 
 
 def test_run_experiment_by_dates_logs_the_rows_of_each_range_and_the_rows_left_out(tmp_path):
-    metrics = run(tmp_path, dated_experiment_rows(), dates_experiment())
+    metrics = run(tmp_path, dates_experiment(), dated_experiment_rows())
 
     log = (tmp_path / "record" / "log.txt").read_text(encoding="utf-8")
     assert "Row sets by the dates in 'signup_date': 238 training rows (target rate" in log
@@ -425,7 +414,7 @@ def test_run_experiment_by_dates_samples_the_validation_rows_from_the_training_r
     settings = dates_experiment(validation="sample", seed=11, validation_rate=0.25)
     row_sets = pipeline.assign_row_sets(df, settings["split"], "customer_id", "signup_date")
 
-    metrics = run(tmp_path, df, settings)
+    metrics = run(tmp_path, settings, df)
 
     n_validation = (row_sets == "validation").sum()
     # The 238 rows of the training range are shared between the training and the validation rows.
@@ -439,8 +428,8 @@ def test_run_experiment_by_dates_learns_nothing_from_the_rows_left_out(tmp_path)
     changed = df.copy()
     changed.loc[365:, "contract_type"] = "weekly"
 
-    run(tmp_path, df, dates_experiment(), name="first")
-    run(tmp_path, changed, dates_experiment(), name="changed")
+    run(tmp_path, dates_experiment(), df, name="first")
+    run(tmp_path, dates_experiment(), changed, name="changed")
 
     first = (tmp_path / "first" / "treatment.json").read_text(encoding="utf-8")
     assert (tmp_path / "changed" / "treatment.json").read_text(encoding="utf-8") == first
@@ -450,11 +439,11 @@ def test_run_experiment_by_dates_says_a_range_that_holds_no_rows_leaves_its_row_
     settings = dates_experiment(test=[date(2025, 1, 1), date(2025, 12, 31)])
 
     with pytest.raises(ValueError, match=r"^Row set 'test' has no rows\.$"):
-        run(tmp_path, dated_experiment_rows(), settings)
+        run(tmp_path, settings, dated_experiment_rows())
 
 
 def test_run_experiment_by_dates_writes_the_rows_left_out_into_the_run_facts(tmp_path):
-    run(tmp_path, dated_experiment_rows(), dates_experiment())
+    run(tmp_path, dates_experiment(), dated_experiment_rows())
 
     facts = yaml.safe_load((tmp_path / "record" / "run_facts.yaml").read_text(encoding="utf-8"))
     # Of the table's 400 rows, 238 + 61 + 61 are in the row sets, and 35 + 5 are left out.
@@ -464,7 +453,7 @@ def test_run_experiment_by_dates_writes_the_rows_left_out_into_the_run_facts(tmp
 
 
 def test_run_experiment_by_dates_with_a_validation_range_has_no_split_seed_in_the_run_facts(tmp_path):
-    run(tmp_path, dated_experiment_rows(), dates_experiment())
+    run(tmp_path, dates_experiment(), dated_experiment_rows())
 
     facts = yaml.safe_load((tmp_path / "record" / "run_facts.yaml").read_text(encoding="utf-8"))
     assert facts["split_seed"] is None
@@ -504,7 +493,7 @@ def test_run_experiment_scores_logistic_regression_better_than_chance(tmp_path):
 def test_run_experiment_says_logistic_regression_used_neither_monotonic_nor_early_stopping_rounds(tmp_path):
     settings = copy.deepcopy(LOGISTIC) | {"monotonic": {"tenure_months": -1}, "early_stopping_rounds": 5}
 
-    run(tmp_path, rows_with_missing_tenure(), settings)
+    run(tmp_path, settings, rows_with_missing_tenure())
 
     log = (tmp_path / "record" / "log.txt").read_text(encoding="utf-8").splitlines()
     assert "The setting 'monotonic' was not used: only lightgbm takes monotonic directions, not logistic." in log
@@ -538,7 +527,7 @@ def test_run_experiment_says_logistic_regression_needs_numeric_features_after_th
     )
 
     with pytest.raises(ValueError, match=message):
-        run(tmp_path, rows_with_missing_tenure(), settings)
+        run(tmp_path, settings, rows_with_missing_tenure())
 
 
 def test_run_experiment_says_logistic_regression_cannot_use_missing_values_left_after_the_treatment_steps(tmp_path):
@@ -549,4 +538,4 @@ def test_run_experiment_says_logistic_regression_cannot_use_missing_values_left_
     )
 
     with pytest.raises(ValueError, match=message):
-        run(tmp_path, rows_with_missing_tenure(), settings)
+        run(tmp_path, settings, rows_with_missing_tenure())

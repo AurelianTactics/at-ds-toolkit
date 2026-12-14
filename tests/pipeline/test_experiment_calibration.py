@@ -1,7 +1,6 @@
 """An experiment with calibrate on fits a calibration on the validation rows' predictions, saves it, and scores before and after it."""
 
 import copy
-import json
 import pickle
 
 import pandas as pd
@@ -12,6 +11,7 @@ from at_ds_toolkit.pipeline import settings as pipeline_settings
 
 from data.pipeline_evaluation_tables import EVALUATION_FILES
 from data.pipeline_experiment import experiment_rows
+from data.pipeline_runs import read_json, run
 from data.pipeline_settings import EXPERIMENT, LOGISTIC, SCORECARD_EXPERIMENT
 
 # The files of the record folder of a calibrated LightGBM experiment.
@@ -53,17 +53,6 @@ EXPERIMENT_OF = {
 def calibrated(method: str = "sigmoid", algorithm: str = "lightgbm") -> dict:
     """The experiment of the algorithm named, with calibrate on and the calibration method given."""
     return EXPERIMENT_OF[algorithm]() | {"calibrate": True, "calibration_method": method}
-
-
-def run(tmp_path, settings, df=None, name="record") -> pd.DataFrame:
-    """Run the experiment of settings on experiment_rows(), or on df, into tmp_path / name."""
-    df = experiment_rows() if df is None else df
-    return pipeline.run_experiment(settings, df, tmp_path / name)
-
-
-def read_json(path):
-    """The JSON file at path, read back."""
-    return json.loads(path.read_text(encoding="utf-8"))
 
 
 def value(metrics: pd.DataFrame, row_set: str, metric: str, calibration: str) -> float:

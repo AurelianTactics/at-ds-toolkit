@@ -1,7 +1,6 @@
 """An experiment with a tune section runs its trials on the training and validation rows, then fits once more with the best hyperparameters."""
 
 import copy
-import pickle
 
 import pandas as pd
 import pytest
@@ -10,6 +9,7 @@ from at_ds_toolkit import pipeline
 from at_ds_toolkit.pipeline import evaluation
 
 from data.pipeline_experiment import experiment_rows
+from data.pipeline_runs import run, saved_model
 from data.pipeline_settings import EXPERIMENT
 
 # A tune section of four trials: an integer and a number hyperparameter, learning_rate also given in EXPERIMENT.
@@ -24,18 +24,6 @@ TUNE = {
 def tuned(**tune) -> dict:
     """A deep copy of EXPERIMENT with the tune section TUNE, with the tune settings given replaced."""
     return copy.deepcopy(EXPERIMENT) | {"tune": copy.deepcopy(TUNE) | tune}
-
-
-def run(tmp_path, settings, df=None, name="record", **tuner) -> pd.DataFrame:
-    """Run the experiment of settings on experiment_rows(), or on df, into tmp_path / name, with the tuner given if any."""
-    df = experiment_rows() if df is None else df
-    return pipeline.run_experiment(settings, df, tmp_path / name, **tuner)
-
-
-def saved_model(folder):
-    """The model a record folder saved."""
-    with open(folder / "model.pkl", "rb") as file:
-        return pickle.load(file)
 
 
 def validation_value(metrics: pd.DataFrame, metric: str) -> float:
