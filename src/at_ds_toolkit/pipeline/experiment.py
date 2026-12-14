@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pandas as pd
 
-from ..eda.pandas_eda._helpers import _check_columns_exist, _check_target
 from .algorithms import fit_model, predict
+from .checks import check_table
 from .evaluation import metrics_table
 from .record import log_line, start_record, write_metrics, write_model, write_treatment
 from .row_sets import ROW_SETS, assign_row_sets
@@ -37,8 +37,7 @@ def run_experiment(settings: dict, df: pd.DataFrame, record_folder: str | Path) 
     """
     check_experiment_settings(settings)
     target, features, algorithm = settings["target"], settings["features"], settings["algorithm"]
-    _check_target(df, target)
-    _check_columns_exist(df, features)
+    check_table(df, settings)
     folder = start_record(record_folder, settings)
     y = df[target].astype("int64")
 
