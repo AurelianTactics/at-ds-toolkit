@@ -10,13 +10,15 @@ from .evaluation import metrics_table
 from .experiment import run_experiment
 from .row_sets import assign_row_sets
 from .settings import check_experiment_settings, read_settings
-from .treatment import apply_categories, learn_categories
+from .treatment import apply_categories, apply_woe, learn_categories, learn_woe
 
 __all__ = [
     "apply_categories",
+    "apply_woe",
     "assign_row_sets",
     "check_experiment_settings",
     "learn_categories",
+    "learn_woe",
     "metrics_table",
     "read_settings",
     "run_experiment",
