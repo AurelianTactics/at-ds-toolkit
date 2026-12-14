@@ -125,6 +125,7 @@ def learn_woe(training: pd.DataFrame, target: pd.Series, settings: dict) -> dict
     n_buckets, top_n = settings.get("n_buckets", 10), settings.get("top_n", 10)
     edges = settings.get("edges", {})
     _check_woe_edges(training, edges)
+    n_positive = int(target.sum())
     learned = {}
     for name in training.columns:
         if name in edges:
@@ -133,7 +134,6 @@ def learn_woe(training: pd.DataFrame, target: pd.Series, settings: dict) -> dict
             levels = _learn_levels(training, name, top_n, n_buckets)
         places, order = _assign_levels(training[name], levels)
         counts = _level_counts(target, places, order)
-        n_positive = int(target.sum())
         table = _woe_and_iv_part(counts, n_positive, len(target) - n_positive)
         learned[name] = {
             "levels": levels,
