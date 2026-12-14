@@ -5,7 +5,8 @@
 table: CUSTOMER_CHURN_FEATURES_V1   # written by the features stage (features.yaml)
 target: churned
 key: customer_id
-# The features of base.yaml. income keeps its -999 sentinels, which scale treats as a value like any other.
+# The features of base.yaml. The pull made income's -999 sentinels missing (mark_sentinels_missing), so impute
+# fills them with the median of the training rows, and scale never sees a -999.
 features:
   - plan
   - autopay
