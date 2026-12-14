@@ -6,7 +6,7 @@ Start here, then read only the part your task needs.
 
 - **EDA**: exploratory data analysis of a single tabular dataset, in mirrored pandas and polars packages. See [`docs/eda/index.md`](eda/index.md).
 - **Modelling**: quick models that describe a dataset against its target, in one pandas-only package; the EDA notebooks end with them. See [`docs/modelling/index.md`](modelling/index.md).
-- **Training pipeline**: the stages that turn a table into a model to keep, run from settings files, first as jobs on Snowflake; one pandas-only package, built a ticket at a time. See [`docs/pipeline/index.md`](pipeline/index.md): [the pull stage](pipeline/pull.md), [the features stage](pipeline/features.md), [the experiment stage](pipeline/experiment.md), [every setting](pipeline/settings.md), and [the proving job](pipeline/proving-job.md): what to set up, the one command that submits it to the owner's Snowflake account, what a pass and a failure look like for each of the five facts it settles, and how to remove what it creates.
+- **Training pipeline**: the stages that turn a table into a model to keep, run from settings files, first as jobs on Snowflake; one pandas-only package, built a ticket at a time. See [`docs/pipeline/index.md`](pipeline/index.md): [the pull stage](pipeline/pull.md), [the features stage](pipeline/features.md), [the experiment stage](pipeline/experiment.md), [the experiment batch](pipeline/batch.md), [every setting](pipeline/settings.md), and [the proving job](pipeline/proving-job.md): what to set up, the one command that submits it to the owner's Snowflake account, what a pass and a failure look like for each of the five facts it settles, and how to remove what it creates.
 
 ## Across the toolkit
 
