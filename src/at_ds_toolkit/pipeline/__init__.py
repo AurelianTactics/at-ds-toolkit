@@ -11,7 +11,13 @@ from .experiment import run_experiment
 from .features import run_features
 from .pull import run_pull
 from .row_sets import assign_row_sets
-from .settings import check_experiment_settings, check_features_settings, check_pull_settings, read_settings
+from .settings import (
+    check_experiment_settings,
+    check_features_settings,
+    check_pull_settings,
+    read_settings,
+    resolve_experiment_settings,
+)
 from .treatment import apply_categories, learn_categories
 
 __all__ = [
@@ -23,6 +29,7 @@ __all__ = [
     "learn_categories",
     "metrics_table",
     "read_settings",
+    "resolve_experiment_settings",
     "run_experiment",
     "run_features",
     "run_pull",

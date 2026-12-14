@@ -28,7 +28,7 @@ The pipeline has four stages, each run by itself from its own settings file. So 
 - **pandas only** ([ADR 0001](../adr/0001-mirrored-pandas-and-polars-packages.md)): there is no polars version.
 - **No module imports Snowflake but the Snowflake module** ([ADR 0005](../adr/0005-every-snowflake-call-sits-in-one-module.md)). The stage functions take resolved settings and DataFrames and write a record to a local folder, so they run and are tested with no connection. A test fails if any other module of the package imports Snowflake.
 - **The same rules as the pandas EDA package.** The pipeline reuses the pandas EDA package's private helpers (`src/at_ds_toolkit/eda/pandas_eda/_helpers.py`) for the target rules, the column kinds and the levels, as the modelling package does, so a target and a level mean the same in every area. It calls the helpers, not the public EDA functions, which display their tables.
-- **Plain functions.** A settings file is read into a plain dict and checked by one plain function; each treatment step is one learn function and one apply function; each algorithm is a small module with a fit function and a predict function, picked by name with a plain `if`/`elif`.
+- **Plain functions.** A settings file is read into a plain dict, its base file resolved by one plain function and the result checked by another; each treatment step is one learn function and one apply function; each algorithm is a small module with a fit function and a predict function, picked by name with a plain `if`/`elif`.
 - **Anything learned from data is learned from the training rows only** ([ADR 0006](../adr/0006-fitted-treatment-is-plain-functions-inside-an-experiment.md)).
 - **Pins move together only when Snowflake upgrades its runtime** ([ADR 0002](../adr/0002-pin-to-snowflake-container-runtime.md)). PyYAML, which reads the settings files, and snowflake-ml-python, which the proving job uses, are each pinned to the version runtime 3.1 ships.
 
@@ -38,7 +38,7 @@ Use the vocabulary in [`GLOSSARY.md`](../../GLOSSARY.md). Keep each function sho
 
 Everything that belongs to one model being built is a project: a folder with the pull's SQL file, one Python file of treatment and feature functions, `functions.py`, a settings file each for the pull and the features stage, and a directory of experiment settings files. A setting names a function by its name in `functions.py`. A real project lives in a folder of its own, outside this repo.
 
-The demo project, `projects/customer_churn/`, runs on the customer-churn demo data, `data/customer_churn.csv` (see [the EDA index](../eda/index.md#demo-data)). Its pull treats the demo data with four treatment functions, among them two that drop the rows of the 16 duplicate keys of `customer_id`, which would [stop an experiment](experiment.md#checks-before-fitting). Its features stage adds two features. Its base experiment, `experiments/base.yaml`, is LightGBM gradient boosting on eleven features, with the `categories` treatment step. Two more experiments change it: `experiments/early_stopping.yaml` stops adding trees by the validation rows, and `experiments/random_forest.yaml` fits a LightGBM random forest. Tests read the demo csv in place of the pull's SQL result, run the pull's treatment, the features stage and the experiments, and check the record's files. To run it in a notebook, from the repo root:
+The demo project, `projects/customer_churn/`, runs on the customer-churn demo data, `data/customer_churn.csv` (see [the EDA index](../eda/index.md#demo-data)). Its pull treats the demo data with four treatment functions, among them two that drop the rows of the 16 duplicate keys of `customer_id`, which would [stop an experiment](experiment.md#checks-before-fitting). Its features stage adds two features. Its experiment settings files are in `experiments/`. The base file, `base.yaml`, is LightGBM gradient boosting on eleven features, with the `categories` treatment step. Two ablations of it hold only their hypothesis and what differs from the base (see [Base files and overrides](settings.md#base-files-and-overrides)): `drop_income.yaml` drops a feature, and `fewer_leaves.yaml` changes one hyperparameter. Two more experiments, whole settings files, change it: `early_stopping.yaml` stops adding trees by the validation rows, and `random_forest.yaml` fits a LightGBM random forest. Tests read the demo csv in place of the pull's SQL result, run the pull's treatment and the features stage, run the experiments on the result and check the records' files. To run one in a notebook, from the repo root:
 
 ```python
 import pandas as pd
@@ -48,8 +48,8 @@ data_df = pd.read_csv("data/customer_churn.csv", converters={"plan": str}, parse
 project = "projects/customer_churn"
 pulled_df = pipeline.run_pull(pipeline.read_settings(f"{project}/pull.yaml"), data_df, project)
 featured_df = pipeline.run_features(pipeline.read_settings(f"{project}/features.yaml"), pulled_df, project)
-settings = pipeline.read_settings(f"{project}/experiments/base.yaml")
-metrics = pipeline.run_experiment(settings, featured_df, "records/base")
+settings = pipeline.resolve_experiment_settings(f"{project}/experiments/drop_income.yaml")
+metrics = pipeline.run_experiment(settings, featured_df, "records/drop_income")
 ```
 
 ## Layout
@@ -57,7 +57,7 @@ metrics = pipeline.run_experiment(settings, featured_df, "records/base")
 ```
 src/at_ds_toolkit/pipeline/             training pipeline package, pandas only
     __init__.py                         imports the public functions, lists them in __all__
-    settings.py                         reads a settings file into a dict; checks the settings of each stage
+    settings.py                         reads a settings file into a dict; resolves an experiment's base; checks the settings of each stage
     row_sets.py                         assigns each row to the training, validation or test rows by a hash
     checks.py                           the checks before fitting, of the table and of the row sets
     treatment.py                        the treatment steps: a learn and an apply function for each
@@ -75,11 +75,14 @@ projects/customer_churn/                the demo project, on the customer-churn 
     functions.py                        its treatment and feature functions
     pull.yaml                           the pull settings
     features.yaml                       the features settings
-    experiments/base.yaml               its base experiment settings file
-    experiments/early_stopping.yaml     the base experiment with early stopping
-    experiments/random_forest.yaml      the base experiment as a random forest
+    experiments/base.yaml               its base file, a whole experiment
+    experiments/drop_income.yaml        an ablation of the base: without income
+    experiments/fewer_leaves.yaml       an ablation of the base: smaller trees
+    experiments/early_stopping.yaml     the base experiment with early stopping, a whole settings file
+    experiments/random_forest.yaml      the base experiment as a random forest, a whole settings file
 
 tests/pipeline/test_<module>.py         tests, one file per module
+tests/pipeline/test_resolve_settings.py resolving a base file: each merge rule gives the resolved settings expected
 tests/pipeline/test_demo_project.py     runs the demo project's pull, features and experiments on the demo csv
 tests/pipeline/test_lightgbm_model.py   early stopping, monotonic directions and random forest, through the experiment stage
 tests/pipeline/test_public_functions.py __all__ lists every public function; only the Snowflake module imports Snowflake
