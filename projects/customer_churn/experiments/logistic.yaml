@@ -1,10 +1,11 @@
-# The demo project's logistic regression: the base experiment's table, features and row sets, with logistic
-# regression in place of LightGBM. Every setting is described on docs/pipeline/settings.md.
+# The demo project's logistic regression: base.yaml's table, features and row sets, with logistic regression in
+# place of LightGBM. A whole file, not an ablation of base.yaml: its hyperparameters would merge with LightGBM's.
+# Every setting is described on docs/pipeline/settings.md.
 
-table: CUSTOMER_CHURN
+table: CUSTOMER_CHURN_FEATURES_V1   # written by the features stage (features.yaml)
 target: churned
 key: customer_id
-# The base experiment's features. income keeps its -999 sentinels, which scale treats as a value like any other.
+# The features of base.yaml. income keeps its -999 sentinels, which scale treats as a value like any other.
 features:
   - plan
   - autopay
@@ -15,6 +16,10 @@ features:
   - app_version
   - channel
   - offer
+  - channel_and_offer
+  - days_to_last_update
+# The segments and thresholds of base.yaml, so that its metrics compare with base.yaml's.
+segments: [plan, tenure_months]
 
 seed: 7
 split:
@@ -35,4 +40,5 @@ treatment_settings:
 hyperparameters:
   C: 1.0
   max_iter: 1000
+thresholds: [0.3, 0.5]
 main_metric: auc

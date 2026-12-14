@@ -2,12 +2,13 @@
 
 import copy
 import re
+from datetime import date, datetime
 
 import pytest
 
 from at_ds_toolkit import pipeline
 
-from data.pipeline_settings import EXPERIMENT, EXPERIMENT_YAML
+from data.pipeline_settings import DATE_SPLIT, DATE_SPLIT_YAML, EXPERIMENT, EXPERIMENT_YAML
 
 
 def changed(**settings) -> dict:
@@ -28,6 +29,26 @@ def split_changed(**split) -> dict:
     """A deep copy of EXPERIMENT with the split settings given replaced."""
     result = copy.deepcopy(EXPERIMENT)
     result["split"].update(split)
+    return result
+
+
+def dates_split(**split) -> dict:
+    """A deep copy of EXPERIMENT split by the dates of signup_date, its split settings those of DATE_SPLIT and split."""
+    result = copy.deepcopy(EXPERIMENT)
+    result["date"] = "signup_date"
+    result["split"] = copy.deepcopy(DATE_SPLIT) | split
+    return result
+
+
+def sampled_split(**split) -> dict:
+    """dates_split with the validation rows a sample of the training range, by the split seed 11 and a rate of 0.25."""
+    return dates_split(**({"validation": "sample", "seed": 11, "validation_rate": 0.25} | split))
+
+
+def dates_split_without(name: str) -> dict:
+    """dates_split, or sampled_split for its seed and validation_rate, without the split setting name."""
+    result = sampled_split() if name in ["seed", "validation_rate"] else dates_split()
+    del result["split"][name]
     return result
 
 
@@ -112,13 +133,33 @@ def test_check_experiment_settings_says_the_hyperparameters_are_a_mapping():
 @pytest.mark.parametrize(
     ("settings", "message"),
     [
-        (changed(algorithm="xgboost"), "Setting 'algorithm' must be one of 'lightgbm', 'logistic', not 'xgboost'."),
-        (changed(main_metric="gini"), "Setting 'main_metric' must be one of 'auc', 'log_loss', not 'gini'."),
+        (
+            changed(algorithm="xgboost"),
+            "Setting 'algorithm' must be one of 'lightgbm', 'logistic', 'woe', 'iv', not 'xgboost'.",
+        ),
+        (
+            changed(main_metric="accuracy"),
+            (
+                "Setting 'main_metric' must be one of 'auc', 'gini', 'ks', 'log_loss', 'brier_score', 'average_precision', "
+                "'baseline', 'mean_prediction', not 'accuracy'."
+            ),
+        ),
+        (
+            changed(main_metric="precision_at_0.5", thresholds=[0.3]),
+            (
+                "Setting 'main_metric' must be one of 'auc', 'gini', 'ks', 'log_loss', 'brier_score', 'average_precision', "
+                "'baseline', 'mean_prediction', 'precision_at_0.3', 'recall_at_0.3', not 'precision_at_0.5'."
+            ),
+        ),
+        (changed(thresholds=[0.5, 1]), "Setting 'thresholds' must hold numbers above 0 and below 1, not 1."),
+        (changed(thresholds=[0.0]), "Setting 'thresholds' must hold numbers above 0 and below 1, not 0.0."),
+        (changed(thresholds=[0.5, 0.2, 0.5]), "Setting 'thresholds' names 0.5 twice."),
+        (changed(min_segment_rows=0), "Setting 'min_segment_rows' must be 1 or more, not 0."),
         (
             changed(treatment=["categories", "clip"]),
-            "Setting 'treatment' must list only 'categories', 'impute', 'scale', 'one_hot', not 'clip'.",
+            "Setting 'treatment' must list only 'categories', 'impute', 'scale', 'one_hot', 'woe', not 'clip'.",
         ),
-        (split_changed(method="dates"), "Setting 'split.method' must be one of 'random', not 'dates'."),
+        (split_changed(method="weekly"), "Setting 'split.method' must be one of 'random', 'dates', not 'weekly'."),
         (changed(features=[]), "Setting 'features' must list one or more column names, not none."),
         (split_changed(test_rate=0), "Setting 'split.test_rate' must be above 0 and below 1, not 0."),
         (split_changed(test_rate=1), "Setting 'split.test_rate' must be above 0 and below 1, not 1."),
@@ -148,6 +189,12 @@ def test_check_experiment_settings_names_a_value_it_does_not_allow(settings, mes
         (changed(seed=True), "Setting 'seed' must be a whole number, not True."),
         (split_changed(seed=1.5), "Setting 'split.seed' must be a whole number, not 1.5."),
         (split_changed(validation_rate="0.2"), "Setting 'split.validation_rate' must be a number, not '0.2'."),
+        (changed(thresholds=0.5), "Setting 'thresholds' must be a list of numbers, not 0.5."),
+        (changed(thresholds=[0.5, "0.7"]), "Setting 'thresholds' must be a list of numbers, not [0.5, '0.7']."),
+        (changed(thresholds=[True]), "Setting 'thresholds' must be a list of numbers, not [True]."),
+        (changed(segments="plan"), "Setting 'segments' must be a list of column names, not 'plan'."),
+        (changed(segments=["plan", 3]), "Setting 'segments' must be a list of column names, not ['plan', 3]."),
+        (changed(min_segment_rows=30.0), "Setting 'min_segment_rows' must be a whole number, not 30.0."),
     ],
 )
 def test_check_experiment_settings_names_a_value_of_the_wrong_type(settings, message):
@@ -198,3 +245,399 @@ def test_check_experiment_settings_names_a_treatment_setting_it_does_not_allow(t
 def test_check_experiment_settings_names_a_treatment_setting_of_the_wrong_type(treatment_settings, message):
     with pytest.raises(TypeError, match="^" + re.escape(message) + "$"):
         pipeline.check_experiment_settings(changed(treatment_settings=treatment_settings))
+
+
+# --- check_experiment_settings: thresholds, segments and the main metric -----
+
+
+def test_check_experiment_settings_accepts_thresholds_segments_and_a_minimum_of_rows_for_a_segment():
+    pipeline.check_experiment_settings(changed(thresholds=[0.5, 0.25], segments=["plan", "region"], min_segment_rows=1))
+
+
+def test_check_experiment_settings_accepts_no_segments_and_no_thresholds():
+    pipeline.check_experiment_settings(changed(thresholds=[], segments=[]))
+
+
+@pytest.mark.parametrize("main_metric", ["gini", "ks", "brier_score", "average_precision", "mean_prediction"])
+def test_check_experiment_settings_accepts_any_metric_of_the_metrics_table_as_the_main_metric(main_metric):
+    pipeline.check_experiment_settings(changed(main_metric=main_metric))
+
+
+@pytest.mark.parametrize("main_metric", ["precision_at_0.5", "recall_at_0.25"])
+def test_check_experiment_settings_accepts_precision_or_recall_at_a_threshold_named_as_the_main_metric(main_metric):
+    pipeline.check_experiment_settings(changed(main_metric=main_metric, thresholds=[0.5, 0.25]))
+
+
+# --- check_experiment_settings: the split by dates -----------------------------------------------------------------
+
+
+def test_check_experiment_settings_accepts_a_split_by_dates_with_a_validation_range():
+    pipeline.check_experiment_settings(dates_split())
+
+
+def test_check_experiment_settings_accepts_a_split_by_dates_with_validation_rows_sampled():
+    pipeline.check_experiment_settings(sampled_split())
+
+
+def test_check_experiment_settings_accepts_a_sample_by_another_column():
+    pipeline.check_experiment_settings(sampled_split(by="household_id"))
+
+
+def test_check_experiment_settings_accepts_ranges_that_meet_without_overlapping():
+    split = {"train": [date(2023, 1, 1), date(2023, 1, 31)], "test": [date(2023, 2, 1), date(2023, 2, 1)]}
+
+    pipeline.check_experiment_settings(sampled_split(**split))
+
+
+def test_check_experiment_settings_accepts_a_date_column_with_a_random_split():
+    pipeline.check_experiment_settings(changed(date="signup_date"))
+
+
+def test_check_experiment_settings_says_a_split_by_dates_needs_the_date_setting():
+    settings = dates_split()
+    del settings["date"]
+
+    with pytest.raises(ValueError, match=r"^Missing experiment setting 'date': split\.method 'dates' reads it\.$"):
+        pipeline.check_experiment_settings(settings)
+
+
+@pytest.mark.parametrize("name", ["train", "test", "validation", "seed", "validation_rate"])
+def test_check_experiment_settings_names_a_missing_setting_of_the_split_by_dates(name):
+    with pytest.raises(ValueError, match=rf"^Missing experiment setting 'split\.{name}'\.$"):
+        pipeline.check_experiment_settings(dates_split_without(name))
+
+
+@pytest.mark.parametrize(
+    ("settings", "name"),
+    [
+        (dates_split(test_rate=0.2), "test_rate"),
+        (sampled_split(test_rate=0.2), "test_rate"),
+        (dates_split(validation_rate=0.2), "validation_rate"),
+        (dates_split(seed=11), "seed"),
+        (dates_split(by="household_id"), "by"),
+        (split_changed(train=[date(2023, 1, 1), date(2023, 6, 30)]), "train"),
+        (split_changed(validation="sample"), "validation"),
+    ],
+)
+def test_check_experiment_settings_names_a_split_setting_of_the_other_method_as_unknown(settings, name):
+    with pytest.raises(ValueError, match=rf"^Unknown experiment setting 'split\.{name}'\.$"):
+        pipeline.check_experiment_settings(settings)
+
+
+@pytest.mark.parametrize(
+    ("split", "message"),
+    [
+        (
+            {"test": [date(2023, 6, 30), date(2023, 8, 31)]},
+            "Date ranges 'split.train' (2023-01-01 to 2023-06-30) and 'split.test' (2023-06-30 to 2023-08-31) overlap.",
+        ),
+        (
+            {"validation": [date(2023, 6, 1), date(2023, 7, 31)]},
+            (
+                "Date ranges 'split.train' (2023-01-01 to 2023-06-30) and 'split.validation' (2023-06-01 to 2023-07-31) "
+                "overlap."
+            ),
+        ),
+        (
+            {"validation": [date(2023, 7, 1), date(2023, 9, 30)]},
+            (
+                "Date ranges 'split.test' (2023-08-01 to 2023-08-31) and 'split.validation' (2023-07-01 to 2023-09-30) "
+                "overlap."
+            ),
+        ),
+    ],
+)
+def test_check_experiment_settings_says_two_date_ranges_overlap(split, message):
+    with pytest.raises(ValueError, match="^" + re.escape(message) + "$"):
+        pipeline.check_experiment_settings(dates_split(**split))
+
+
+def test_check_experiment_settings_says_a_date_range_ends_before_it_starts():
+    message = "Setting 'split.test' must end on or after its first day, not run from 2023-08-31 to 2023-08-01."
+
+    with pytest.raises(ValueError, match="^" + re.escape(message) + "$"):
+        pipeline.check_experiment_settings(dates_split(test=[date(2023, 8, 31), date(2023, 8, 1)]))
+
+
+@pytest.mark.parametrize(
+    ("settings", "message"),
+    [
+        (dates_split(train="2023-01-01"), "Setting 'split.train' must be a list of two dates, its first and last day"),
+        (dates_split(train=[date(2023, 1, 1)]), "Setting 'split.train' must be a list of two dates"),
+        (
+            dates_split(test=[date(2023, 8, 1), date(2023, 8, 15), date(2023, 8, 31)]),
+            "Setting 'split.test' must be a list of two dates",
+        ),
+        (dates_split(test=["2023-08-01", "2023-08-31"]), "Setting 'split.test' must be a list of two dates"),
+        (
+            dates_split(test=[datetime(2023, 8, 1, 9, 0), date(2023, 8, 31)]),
+            "Setting 'split.test' must be a list of two dates",
+        ),
+        (dates_split(validation=7), "Setting 'split.validation' must be a list of two dates"),
+        (sampled_split(seed="11"), "Setting 'split.seed' must be a whole number, not '11'."),
+        (sampled_split(validation_rate="0.2"), "Setting 'split.validation_rate' must be a number, not '0.2'."),
+    ],
+)
+def test_check_experiment_settings_names_a_split_by_dates_value_of_the_wrong_type(settings, message):
+    with pytest.raises(TypeError, match="^" + re.escape(message)):
+        pipeline.check_experiment_settings(settings)
+
+
+@pytest.mark.parametrize(
+    ("settings", "message"),
+    [
+        (
+            dates_split(validation="samples"),
+            "Setting 'split.validation' must be a list of two dates or 'sample', not 'samples'.",
+        ),
+        (sampled_split(validation_rate=0), "Setting 'split.validation_rate' must be above 0 and below 1, not 0."),
+    ],
+)
+def test_check_experiment_settings_names_a_split_by_dates_value_it_does_not_allow(settings, message):
+    with pytest.raises(ValueError, match="^" + re.escape(message) + "$"):
+        pipeline.check_experiment_settings(settings)
+
+
+def test_read_settings_reads_the_days_of_a_split_by_dates_as_dates(tmp_path):
+    path = tmp_path / "dates.yaml"
+    path.write_text(DATE_SPLIT_YAML, encoding="utf-8")
+
+    assert pipeline.read_settings(path) == {"split": DATE_SPLIT}
+
+
+# --- check_experiment_settings: early stopping and monotonic directions ------
+
+
+def test_check_experiment_settings_accepts_early_stopping_rounds_and_monotonic_directions():
+    pipeline.check_experiment_settings(changed(early_stopping_rounds=50, monotonic={"tenure_months": -1}))
+
+
+def test_check_experiment_settings_names_a_feature_of_monotonic_that_is_not_a_listed_feature():
+    with pytest.raises(ValueError, match=r"^Feature 'income' of the setting 'monotonic' is not a listed feature\.$"):
+        pipeline.check_experiment_settings(changed(monotonic={"tenure_months": 1, "income": 1}))
+
+
+@pytest.mark.parametrize(
+    ("settings", "message"),
+    [
+        (changed(monotonic={"tenure_months": 0}), "Setting 'monotonic.tenure_months' must be 1 or -1, not 0."),
+        (changed(monotonic={"tenure_months": 2}), "Setting 'monotonic.tenure_months' must be 1 or -1, not 2."),
+        (changed(monotonic={"tenure_months": True}), "Setting 'monotonic.tenure_months' must be 1 or -1, not True."),
+        (changed(early_stopping_rounds=0), "Setting 'early_stopping_rounds' must be 1 or more, not 0."),
+    ],
+)
+def test_check_experiment_settings_names_a_direction_or_a_number_of_rounds_it_does_not_allow(settings, message):
+    with pytest.raises(ValueError, match="^" + re.escape(message) + "$"):
+        pipeline.check_experiment_settings(settings)
+
+
+@pytest.mark.parametrize(
+    ("settings", "message"),
+    [
+        (changed(monotonic=["tenure_months"]), "Setting 'monotonic' must be a mapping, not ['tenure_months']."),
+        (changed(early_stopping_rounds=10.0), "Setting 'early_stopping_rounds' must be a whole number, not 10.0."),
+    ],
+)
+def test_check_experiment_settings_names_a_monotonic_or_rounds_value_of_the_wrong_type(settings, message):
+    with pytest.raises(TypeError, match="^" + re.escape(message) + "$"):
+        pipeline.check_experiment_settings(settings)
+
+
+# --- check_experiment_settings: the woe step and the WoE and IV models -------
+
+
+# The start of the line that says bucket edges given for tenure_months are not allowed.
+EDGES_RULE = "Setting 'treatment_settings.woe.edges' must give 'tenure_months' two or more edges, each above the one before, not "
+
+
+def woe_changed(**woe) -> dict:
+    """A deep copy of EXPERIMENT with the woe step's settings given under treatment_settings."""
+    return changed(treatment=["woe"], treatment_settings={"woe": woe})
+
+
+@pytest.mark.parametrize("algorithm", ["woe", "iv"])
+def test_check_experiment_settings_accepts_the_woe_and_iv_models_after_the_woe_step(algorithm):
+    pipeline.check_experiment_settings(changed(algorithm=algorithm, treatment=["categories", "woe"]))
+
+
+def test_check_experiment_settings_accepts_the_woe_steps_own_settings():
+    pipeline.check_experiment_settings(woe_changed(n_buckets=5, top_n=3, edges={"tenure_months": [0, 12, 24.5]}))
+
+
+def test_check_experiment_settings_accepts_empty_treatment_settings():
+    pipeline.check_experiment_settings(changed(treatment_settings={}))
+
+
+@pytest.mark.parametrize(
+    ("settings", "message"),
+    [
+        (
+            changed(algorithm="woe", treatment=["categories"]),
+            "Algorithm 'woe' needs the woe treatment step, as the last step of the setting 'treatment'.",
+        ),
+        (
+            changed(algorithm="iv", treatment=["woe", "categories"]),
+            "Algorithm 'iv' needs the woe treatment step, as the last step of the setting 'treatment'.",
+        ),
+        (
+            changed(algorithm="woe", treatment=[]),
+            "Algorithm 'woe' needs the woe treatment step, as the last step of the setting 'treatment'.",
+        ),
+        (changed(treatment_settings={"scale": {}}), "Unknown experiment setting 'treatment_settings.scale'."),
+        (woe_changed(buckets=5), "Unknown experiment setting 'treatment_settings.woe.buckets'."),
+        (woe_changed(n_buckets=0), "Setting 'treatment_settings.woe.n_buckets' must be 1 or more, not 0."),
+        (woe_changed(top_n=-1), "Setting 'treatment_settings.woe.top_n' must be 1 or more, not -1."),
+        (woe_changed(edges={"tenure_months": [0]}), EDGES_RULE + "[0]."),
+        (woe_changed(edges={"tenure_months": [0, 12, 12]}), EDGES_RULE + "[0, 12, 12]."),
+    ],
+)
+def test_check_experiment_settings_names_a_woe_value_it_does_not_allow(settings, message):
+    with pytest.raises(ValueError, match="^" + re.escape(message) + "$"):
+        pipeline.check_experiment_settings(settings)
+
+
+@pytest.mark.parametrize(
+    ("settings", "message"),
+    [
+        (changed(treatment_settings=["woe"]), "Setting 'treatment_settings' must be a mapping, not ['woe']."),
+        (changed(treatment_settings={"woe": 5}), "Setting 'treatment_settings.woe' must be a mapping, not 5."),
+        (woe_changed(n_buckets=2.5), "Setting 'treatment_settings.woe.n_buckets' must be a whole number, not 2.5."),
+        (woe_changed(edges=[0, 12]), "Setting 'treatment_settings.woe.edges' must be a mapping, not [0, 12]."),
+        (
+            woe_changed(edges={"tenure_months": 12}),
+            "Setting 'treatment_settings.woe.edges' must give 'tenure_months' a list of numbers, not 12.",
+        ),
+        (
+            woe_changed(edges={"tenure_months": [0, "12"]}),
+            "Setting 'treatment_settings.woe.edges' must give 'tenure_months' a list of numbers, not [0, '12'].",
+        ),
+    ],
+)
+def test_check_experiment_settings_names_a_woe_value_of_the_wrong_type(settings, message):
+    with pytest.raises(TypeError, match="^" + re.escape(message) + "$"):
+        pipeline.check_experiment_settings(settings)
+
+
+# --- check_experiment_settings: tuning ---------------------------------------
+
+# A tune section that tunes one integer and one number hyperparameter.
+TUNE = {
+    "metric": "auc",
+    "trials": 30,
+    "search": "random",
+    "ranges": {"num_leaves": [15, 255], "learning_rate": [0.01, 0.2]},
+}
+
+
+def tune_changed(**tune) -> dict:
+    """A deep copy of EXPERIMENT with the tune section TUNE, with the tune settings given replaced."""
+    return changed(tune=copy.deepcopy(TUNE) | tune)
+
+
+def test_check_experiment_settings_accepts_a_tune_section():
+    pipeline.check_experiment_settings(tune_changed())
+
+
+def test_check_experiment_settings_accepts_a_bayesian_search_and_a_range_whose_low_is_its_high():
+    pipeline.check_experiment_settings(tune_changed(search="bayes", ranges={"num_leaves": [31, 31]}))
+
+
+def test_check_experiment_settings_names_an_unknown_or_a_missing_tune_setting():
+    with pytest.raises(ValueError, match=r"^Unknown experiment setting 'tune\.metirc'\.$"):
+        pipeline.check_experiment_settings(tune_changed(metirc="auc"))
+    tune = copy.deepcopy(TUNE)
+    del tune["trials"]
+    with pytest.raises(ValueError, match=r"^Missing experiment setting 'tune\.trials'\.$"):
+        pipeline.check_experiment_settings(changed(tune=tune))
+
+
+@pytest.mark.parametrize("algorithm", ["woe", "iv"])
+def test_check_experiment_settings_says_an_algorithm_with_nothing_to_tune_takes_no_tune_section(algorithm):
+    settings = tune_changed() | {"algorithm": algorithm, "treatment": ["woe"]}
+
+    message = f"Algorithm {algorithm!r} has nothing to tune: leave out the setting 'tune'."
+    with pytest.raises(ValueError, match="^" + re.escape(message) + "$"):
+        pipeline.check_experiment_settings(settings)
+
+
+@pytest.mark.parametrize(
+    ("settings", "message"),
+    [
+        (
+            tune_changed(metric="baseline"),
+            (
+                "Setting 'tune.metric' must be one of 'auc', 'gini', 'ks', 'log_loss', 'brier_score', "
+                "'average_precision', not 'baseline'."
+            ),
+        ),
+        (tune_changed(search="grid"), "Setting 'tune.search' must be one of 'random', 'bayes', not 'grid'."),
+        (tune_changed(trials=0), "Setting 'tune.trials' must be 1 or more, not 0."),
+        (tune_changed(ranges={}), "Setting 'tune.ranges' must give a range for one or more hyperparameters, not none."),
+        (
+            tune_changed(ranges={"num_leaves": [255, 15]}),
+            "Setting 'tune.ranges.num_leaves' must have its low no higher than its high, not [255, 15].",
+        ),
+        (
+            tune_changed(ranges={"random_state": [1, 9]}),
+            "Hyperparameter 'random_state' must not be tuned: the seed comes from the setting 'seed'.",
+        ),
+    ],
+)
+def test_check_experiment_settings_names_a_tune_value_it_does_not_allow(settings, message):
+    with pytest.raises(ValueError, match="^" + re.escape(message) + "$"):
+        pipeline.check_experiment_settings(settings)
+
+
+@pytest.mark.parametrize(
+    ("settings", "message"),
+    [
+        (changed(tune=["auc", 30]), "Setting 'tune' must be a mapping, not ['auc', 30]."),
+        (tune_changed(trials=30.0), "Setting 'tune.trials' must be a whole number, not 30.0."),
+        (tune_changed(ranges=[15, 255]), "Setting 'tune.ranges' must be a mapping, not [15, 255]."),
+        (
+            tune_changed(ranges={"num_leaves": [15, 63, 255]}),
+            "Setting 'tune.ranges.num_leaves' must be a low and a high, two numbers, not [15, 63, 255].",
+        ),
+        (
+            tune_changed(ranges={"num_leaves": 31}),
+            "Setting 'tune.ranges.num_leaves' must be a low and a high, two numbers, not 31.",
+        ),
+        (
+            tune_changed(ranges={"learning_rate": ["0.01", 0.2]}),
+            "Setting 'tune.ranges.learning_rate' must be a low and a high, two numbers, not ['0.01', 0.2].",
+        ),
+        (
+            tune_changed(ranges={"extra_trees": [False, True]}),
+            "Setting 'tune.ranges.extra_trees' must be a low and a high, two numbers, not [False, True].",
+        ),
+    ],
+)
+def test_check_experiment_settings_names_a_tune_value_of_the_wrong_type(settings, message):
+    with pytest.raises(TypeError, match="^" + re.escape(message) + "$"):
+        pipeline.check_experiment_settings(settings)
+
+
+# --- calibrate and calibration_method ----------------------------------------
+
+
+@pytest.mark.parametrize("method", ["sigmoid", "isotonic"])
+def test_check_experiment_settings_accepts_calibration_on_with_either_method(method):
+    pipeline.check_experiment_settings(changed(calibrate=True, calibration_method=method))
+
+
+def test_check_experiment_settings_accepts_calibration_on_without_a_method_and_off_with_one():
+    pipeline.check_experiment_settings(changed(calibrate=True))
+    pipeline.check_experiment_settings(changed(calibrate=False, calibration_method="isotonic"))
+
+
+def test_check_experiment_settings_names_a_calibration_method_it_does_not_allow():
+    message = "Setting 'calibration_method' must be one of 'sigmoid', 'isotonic', not 'platt'."
+    with pytest.raises(ValueError, match="^" + re.escape(message) + "$"):
+        pipeline.check_experiment_settings(changed(calibrate=True, calibration_method="platt"))
+
+
+@pytest.mark.parametrize("value", ["yes", 1, None])
+def test_check_experiment_settings_says_calibrate_is_true_or_false(value):
+    message = f"Setting 'calibrate' must be true or false, not {value!r}."
+    with pytest.raises(TypeError, match="^" + re.escape(message) + "$"):
+        pipeline.check_experiment_settings(changed(calibrate=value))

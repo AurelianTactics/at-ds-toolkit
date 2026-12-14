@@ -1,5 +1,6 @@
 """The record: the folder an experiment writes everything about itself into."""
 
+import importlib.metadata
 import json
 import pickle
 from pathlib import Path
@@ -11,9 +12,30 @@ import yaml
 SETTINGS_FILE = "settings.yaml"
 METRICS_FILE = "metrics.csv"
 MODEL_FILE = "model.pkl"
+MODEL_TABLES_FILE = "model.json"
 TREATMENT_FILE = "treatment.json"
+CALIBRATION_FILE = "calibration.json"
 LOG_FILE = "log.txt"
 COEFFICIENTS_FILE = "coefficients.csv"
+RUN_FACTS_FILE = "run_facts.yaml"
+TRIALS_FILE = "trials.csv"
+TRACEBACK_FILE = "traceback.txt"
+
+# The runtime packages pyproject.toml pins, named as it names them. A job has the toolkit as an import zip, with no
+# pyproject.toml beside it, so the list is kept here; a test holds it to the pins.
+RUNTIME_PACKAGES = [
+    "ipython",
+    "lightgbm",
+    "matplotlib",
+    "numpy",
+    "pandas",
+    "polars",
+    "pyyaml",
+    "scikit-learn",
+    "scipy",
+    "seaborn",
+    "snowflake-ml-python",
+]
 
 
 def start_record(folder: str | Path, settings: dict) -> Path:
@@ -45,9 +67,24 @@ def write_treatment(folder: Path, learned_steps: list[dict]) -> None:
 
 
 def write_model(folder: Path, model) -> None:
-    """Write the fitted model as the record's one model file, ``model.pkl``, with Python's pickle."""
+    """Write the fitted model as the record's one model file.
+
+    A model that is a plain dict of learned tables, as the WoE model and the
+    IV model are, is written as readable JSON, ``model.json``; any other
+    model with Python's pickle, as ``model.pkl``.
+    """
+    if isinstance(model, dict):
+        text = json.dumps(model, indent=2, ensure_ascii=False)
+        (folder / MODEL_TABLES_FILE).write_text(text + "\n", encoding="utf-8")
+        return
     with open(folder / MODEL_FILE, "wb") as file:
         pickle.dump(model, file)
+
+
+def write_calibration(folder: Path, calibration: dict) -> None:
+    """Write the fitted calibration, applied after the model, as the record's readable ``calibration.json``."""
+    text = json.dumps(calibration, indent=2, ensure_ascii=False)
+    (folder / CALIBRATION_FILE).write_text(text + "\n", encoding="utf-8")
 
 
 def write_metrics(folder: Path, metrics: pd.DataFrame) -> None:
@@ -58,3 +95,25 @@ def write_metrics(folder: Path, metrics: pd.DataFrame) -> None:
 def write_coefficients(folder: Path, coefficients: pd.DataFrame) -> None:
     """Write a fitted model's table of coefficients as the record's ``coefficients.csv``, without the index."""
     coefficients.to_csv(folder / COEFFICIENTS_FILE, index=False)
+
+
+def package_versions() -> dict:
+    """Return the installed version of each runtime package pyproject.toml pins, by its name there."""
+    return {name: importlib.metadata.version(name) for name in RUNTIME_PACKAGES}
+
+
+def write_run_facts(folder: Path, facts: dict) -> None:
+    """Write the run facts, what is needed to repeat the experiment, as the record's readable ``run_facts.yaml``."""
+    text = yaml.safe_dump(facts, sort_keys=False, allow_unicode=True)
+    (folder / RUN_FACTS_FILE).write_text(text, encoding="utf-8")
+
+
+def write_trials(folder: Path, trials: pd.DataFrame) -> None:
+    """Write the table of trials, each trial's hyperparameters and score, as the record's ``trials.csv``, without the index."""
+    trials.to_csv(folder / TRIALS_FILE, index=False)
+
+
+def write_traceback(folder: Path, text: str) -> None:
+    """Write the traceback of a failed experiment as the record's ``traceback.txt``, making the folder if need be."""
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / TRACEBACK_FILE).write_text(text, encoding="utf-8")

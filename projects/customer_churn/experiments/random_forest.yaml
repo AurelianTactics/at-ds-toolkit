@@ -1,0 +1,15 @@
+# An ablation of base.yaml: a LightGBM random forest in place of gradient boosting. LightGBM fits a random forest only
+# with rows or features sampled for each tree, so subsample and subsample_freq sample the rows and colsample_bytree the
+# features. The mapping of hyperparameters is merged with the base's key by key, so the base's learning_rate stays in
+# it, unused by a random forest, and so do its settings for one thread, deterministic mode and no messages.
+# Base files and overrides are described on docs/pipeline/settings.md.
+
+base: base.yaml
+hypothesis: A LightGBM random forest ranks the validation rows as well as gradient boosting.
+hyperparameters:
+  boosting_type: rf
+  n_estimators: 300
+  num_leaves: 63
+  subsample: 0.632
+  subsample_freq: 1
+  colsample_bytree: 0.6

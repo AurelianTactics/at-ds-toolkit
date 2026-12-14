@@ -1,10 +1,25 @@
 """The long metrics table has a row per row set, segment and metric, with the row count and the count of the positive class."""
 
+import math
+
 import pandas as pd
 
 from at_ds_toolkit import pipeline
 
-from data.pipeline_evaluation import SCORED, expected_metrics
+from data.pipeline_evaluation import (
+    METRIC_NAMES,
+    PLAN_COUNTS,
+    SCORED,
+    TRAINING,
+    TRAINING_AT_THRESHOLDS,
+    TRAINING_BASIC,
+    TRAINING_PRO,
+    VALIDATION,
+    VALIDATION_AT_THRESHOLDS,
+    VALIDATION_CALIBRATED_TO_HALF,
+    expected_metrics,
+    metric_rows,
+)
 
 
 def test_metrics_table_gives_each_metric_of_each_row_set_worked_out_by_hand():
@@ -22,3 +37,165 @@ def test_metrics_table_reads_the_rows_by_their_index_not_their_place():
     metrics = pipeline.metrics_table(scored["row_set"], scored["target"], prediction)
 
     pd.testing.assert_frame_equal(metrics, expected_metrics())
+
+
+def test_metrics_table_adds_precision_and_recall_at_each_threshold_named():
+    scored = pd.DataFrame(SCORED)
+
+    metrics = pipeline.metrics_table(scored["row_set"], scored["target"], scored["prediction"], thresholds=[0.35, 0.5])
+
+    missing = dict.fromkeys([*METRIC_NAMES, *TRAINING_AT_THRESHOLDS], math.nan)
+    expected = pd.concat(
+        [
+            metric_rows("training", "(all rows)", "(all rows)", TRAINING | TRAINING_AT_THRESHOLDS, 4, 2),
+            metric_rows("validation", "(all rows)", "(all rows)", VALIDATION | VALIDATION_AT_THRESHOLDS, 3, 2),
+            metric_rows("test", "(all rows)", "(all rows)", missing, 2, 0),
+        ],
+        ignore_index=True,
+    )
+    pd.testing.assert_frame_equal(metrics, expected)
+
+
+def test_metrics_table_gives_missing_precision_when_no_row_is_at_or_above_the_threshold():
+    scored = pd.DataFrame(SCORED)
+
+    metrics = pipeline.metrics_table(scored["row_set"], scored["target"], scored["prediction"], thresholds=[0.95])
+
+    training = metrics[metrics["row_set"] == "training"].set_index("metric")["value"]
+    assert math.isnan(training["precision_at_0.95"])
+    assert training["recall_at_0.95"] == 0.0
+
+
+def test_metrics_table_repeats_every_metric_for_each_level_of_a_segment_in_each_row_set():
+    scored = pd.DataFrame(SCORED)
+
+    metrics = pipeline.metrics_table(
+        scored["row_set"], scored["target"], scored["prediction"], segments=scored[["plan"]], min_rows=2
+    )
+
+    plan = metrics[metrics["segment"] == "plan"]
+    counts = plan[["row_set", "level", "n", "n_positive"]].drop_duplicates()
+    assert list(counts.itertuples(index=False, name=None)) == PLAN_COUNTS
+    for _, level_rows in plan.groupby(["row_set", "level"], sort=False):
+        assert level_rows["metric"].tolist() == METRIC_NAMES
+    expected = pd.concat(
+        [
+            metric_rows("training", "plan", "basic", TRAINING_BASIC, 2, 1),
+            metric_rows("training", "plan", "pro", TRAINING_PRO, 2, 1),
+        ],
+        ignore_index=True,
+    )
+    training = plan[(plan["row_set"] == "training") & (plan["level"] != "(missing)")]
+    pd.testing.assert_frame_equal(training.reset_index(drop=True), expected)
+    # Every other level of the plan segment holds a single class or no rows.
+    assert plan.loc[~plan.index.isin(training.index), "value"].isna().all()
+
+
+def test_metrics_table_gives_each_row_set_its_all_rows_metrics_before_its_segments():
+    scored = pd.DataFrame(SCORED)
+
+    metrics = pipeline.metrics_table(
+        scored["row_set"], scored["target"], scored["prediction"], segments=scored[["plan"]], min_rows=2
+    )
+
+    without_segments = metrics[metrics["segment"] == "(all rows)"].reset_index(drop=True)
+    pd.testing.assert_frame_equal(without_segments, expected_metrics())
+    blocks = metrics[["row_set", "segment"]].drop_duplicates()
+    assert list(blocks.itertuples(index=False, name=None)) == [
+        (row_set, segment) for row_set in ["training", "validation", "test"] for segment in ["(all rows)", "plan"]
+    ]
+
+
+def test_metrics_table_gives_missing_metrics_to_a_level_with_fewer_rows_than_the_minimum():
+    scored = pd.DataFrame(SCORED)
+
+    metrics = pipeline.metrics_table(
+        scored["row_set"], scored["target"], scored["prediction"], segments=scored[["plan"]], min_rows=3
+    )
+
+    plan = metrics[metrics["segment"] == "plan"]
+    assert plan["value"].isna().all()
+    # The row counts are still shown, and the minimum does not apply to all the rows of a row set.
+    assert plan.loc[plan["row_set"] == "training", "n"].tolist() == [2] * 8 + [2] * 8 + [0] * 8
+    all_rows = metrics[metrics["segment"] == "(all rows)"].reset_index(drop=True)
+    pd.testing.assert_frame_equal(all_rows, expected_metrics())
+
+
+def test_metrics_table_buckets_a_numeric_segment_learned_from_all_the_rows_of_every_row_set():
+    # Ages 0 to 39: the training rows hold 0 to 19, the validation rows 20 to 29 and the test rows 30 to 39.
+    rows = pd.DataFrame(
+        {
+            "row_set": ["training"] * 20 + ["validation"] * 10 + ["test"] * 10,
+            "target": [0, 1] * 20,
+            "prediction": [0.5] * 40,
+            "age": range(40),
+        }
+    )
+
+    metrics = pipeline.metrics_table(rows["row_set"], rows["target"], rows["prediction"], segments=rows[["age"]])
+
+    # The 10 equal-frequency buckets of all 40 ages hold 4 ages each, the same in every row set.
+    buckets = ["(-0.001, 3.9]", "(3.9, 7.8]", "(7.8, 11.7]", "(11.7, 15.6]", "(15.6, 19.5]"]
+    buckets += ["(19.5, 23.4]", "(23.4, 27.3]", "(27.3, 31.2]", "(31.2, 35.1]", "(35.1, 39.0]"]
+    counts = metrics[(metrics["segment"] == "age") & (metrics["metric"] == "auc")]
+    for row_set, n in [
+        ("training", [4, 4, 4, 4, 4, 0, 0, 0, 0, 0]),
+        ("validation", [0, 0, 0, 0, 0, 4, 4, 2, 0, 0]),
+        ("test", [0, 0, 0, 0, 0, 0, 0, 2, 4, 4]),
+    ]:
+        in_set = counts[counts["row_set"] == row_set]
+        assert in_set["level"].tolist() == buckets
+        assert in_set["n"].tolist() == n
+
+
+# --- before and after calibration ---------------------------------------------
+
+
+def test_metrics_table_says_its_metrics_are_of_the_predictions_before_calibration():
+    scored = pd.DataFrame(SCORED)
+
+    metrics = pipeline.metrics_table(scored["row_set"], scored["target"], scored["prediction"])
+
+    assert metrics.columns.tolist() == [
+        "row_set",
+        "segment",
+        "level",
+        "calibration",
+        "metric",
+        "value",
+        "n",
+        "n_positive",
+    ]
+    assert set(metrics["calibration"]) == {"before"}
+
+
+def test_metrics_table_gives_the_metrics_after_calibration_below_those_before_it():
+    scored = pd.DataFrame(SCORED)
+    calibrated = scored["prediction"].where(scored["row_set"] != "validation", 0.5)
+
+    metrics = pipeline.metrics_table(scored["row_set"], scored["target"], scored["prediction"], calibrated=calibrated)
+
+    before = metrics.iloc[: len(metrics) // 2].reset_index(drop=True)
+    after = metrics.iloc[len(metrics) // 2 :].reset_index(drop=True)
+    pd.testing.assert_frame_equal(before, expected_metrics())
+    expected_after = expected_metrics("after")
+    is_validation = expected_after["row_set"] == "validation"
+    expected_after.loc[is_validation, "value"] = list(VALIDATION_CALIBRATED_TO_HALF.values())
+    pd.testing.assert_frame_equal(after, expected_after)
+
+
+def test_metrics_table_repeats_each_segment_after_calibration_with_the_same_levels():
+    scored = pd.DataFrame(SCORED)
+
+    metrics = pipeline.metrics_table(
+        scored["row_set"],
+        scored["target"],
+        scored["prediction"],
+        segments=scored[["plan"]],
+        min_rows=2,
+        calibrated=scored["prediction"],
+    )
+
+    before, after = metrics[metrics["calibration"] == "before"], metrics[metrics["calibration"] == "after"]
+    columns = ["row_set", "segment", "level", "metric", "value", "n", "n_positive"]
+    pd.testing.assert_frame_equal(after[columns].reset_index(drop=True), before[columns].reset_index(drop=True))

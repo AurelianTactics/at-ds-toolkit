@@ -1,7 +1,8 @@
-# The demo project's base experiment: LightGBM on the customer-churn demo data (data/customer_churn.csv).
+# The demo project's base experiment: LightGBM on the customer-churn demo data (data/customer_churn.csv), after
+# the pull's treatment (pull.yaml) and the features stage (features.yaml).
 # Every setting is described on docs/pipeline/settings.md.
 
-table: CUSTOMER_CHURN
+table: CUSTOMER_CHURN_FEATURES_V1   # written by the features stage (features.yaml)
 target: churned
 key: customer_id
 # Left out: the PII columns, support_note (text), the dates, country and data_version (constant),
@@ -17,6 +18,10 @@ features:
   - app_version
   - channel
   - offer
+  - channel_and_offer
+  - days_to_last_update
+# The metrics are repeated for each level of these columns: the plans, and buckets of the tenure.
+segments: [plan, tenure_months]
 
 seed: 7
 split:
@@ -38,4 +43,5 @@ hyperparameters:
   deterministic: true
   force_row_wise: true
   verbose: -1
+thresholds: [0.3, 0.5]
 main_metric: auc

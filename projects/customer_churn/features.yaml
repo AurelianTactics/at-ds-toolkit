@@ -1,0 +1,9 @@
+# The demo project's features stage: the pull's table, then its feature functions from functions.py, in order.
+# None of them fits anything. Every setting is described on docs/pipeline/settings.md.
+
+read_table: CUSTOMER_CHURN
+feature_functions:
+  - add_channel_and_offer
+  - add_days_to_last_update
+write_table: CUSTOMER_CHURN_FEATURES_V1
+overwrite: false

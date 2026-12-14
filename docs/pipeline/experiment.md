@@ -3,26 +3,54 @@
 An experiment is one fit and evaluation of a model, described by one experiment settings file and made to try one hypothesis. The experiment stage reads its settings and a table, and writes the experiment's record to a folder.
 
 ```python
-settings = pipeline.read_settings("projects/customer_churn/experiments/base.yaml")
+settings = pipeline.resolve_experiment_settings("projects/customer_churn/experiments/base.yaml")
 metrics = pipeline.run_experiment(settings, data_df, "records/base")
 ```
 
-`run_experiment(settings, df, record_folder)` takes the resolved settings (a plain dict), the table as a pandas DataFrame and the folder to write the record into, and returns the metrics table. It imports no Snowflake: it is the seam the tests run, with no connection. Every setting it reads is on [the settings page](settings.md).
+`resolve_experiment_settings(path)` reads an experiment settings file and, when it names a base file, lays its settings over the base's, so an ablation holds only its hypothesis and what differs (see [Base files and overrides](settings.md#base-files-and-overrides)). `run_experiment(settings, df, record_folder, git_commit=None, tuner=random_search)` takes the resolved settings (a plain dict), the table as a pandas DataFrame and the folder to write the record into, and returns the metrics table. `git_commit` is the commit of the code the experiment runs, written into the record's [run facts](#the-run-facts); it is passed in because a job has no git repository to read it from. `tuner` is the function that tunes an experiment with a `tune` section (see [Tuning](#tuning)). It imports no Snowflake: it is the seam the tests run, with no connection. Every setting it reads is on [the settings page](settings.md).
 
 ## What it does, in order
 
-1. **Checks the settings** with `check_experiment_settings`. An unknown setting, a missing setting or a value a setting does not allow stops the experiment with one line that names it, before any file is written: a ValueError, or a TypeError for a value of the wrong type, such as a seed written `"7"`. It then checks that the target holds only 0/1 (or True/False) and that the target and every feature are columns of the table.
+1. **Checks the settings** with `check_experiment_settings`. An unknown setting, a missing setting or a value a setting does not allow stops the experiment with one line that names it, before any file is written: a ValueError, or a TypeError for a value of the wrong type, such as a seed written `"7"`. It then checks the table: the target, the key and the listed features (see [Checks before fitting](#checks-before-fitting)).
 2. **Makes the record folder** and writes the settings into it. The folder may exist, but only empty: a folder that already holds files stops the experiment, so two records never mix.
-3. **Assigns each row to its row set** with `assign_row_sets` (see [Row sets](#row-sets)).
-4. **Learns the treatment steps** from the training rows' features only, in the order the `treatment` setting lists them, each step learning from the rows as the steps before it left them and taking its own settings from `treatment_settings`, and applies them to every row (see [Treatment steps](#treatment-steps)).
-5. **Fits the algorithm** on the training rows (see [Algorithms](#algorithms)), once it has checked that the algorithm can use the treated features of every row set. An algorithm given a treatment it cannot use stops the experiment with one line, such as logistic regression with a missing value left.
-6. **Scores every row** and works out the metrics table for each row set (see [Metrics](#metrics)).
+3. **Assigns each row to its row set** with `assign_row_sets` (see [Row sets](#row-sets)), and logs each row set's row count. With a split by dates, the rows in no date range and the rows with a missing date are left out of everything after, and counted in the log. It then checks the row sets and the training rows' features (see [Checks before fitting](#checks-before-fitting)).
+4. **Learns the treatment steps** from the training rows only (their features, and for the `woe` step their target too), in the order the `treatment` setting lists them, each step learning from the rows as the steps before it left them and taking its own settings from `treatment_settings`, and applies them to every row (see [Treatment steps](#treatment-steps)). It then checks that the algorithm can use the treated features of every row set: an algorithm given a treatment it cannot use stops the experiment with one line, such as logistic regression with a missing value left.
+5. **Tunes the hyperparameters**, when the settings have a `tune` section: runs the trials on the training and validation rows (see [Tuning](#tuning)).
+6. **Fits the algorithm** on the training rows (see [Algorithms](#algorithms)), with the best trial's hyperparameters when it was tuned.
+7. **Scores every row**, and with `calibrate` on, fits a calibration on the model's predictions for the validation rows and applies it to the predictions of every row (see [Calibration](#calibration)).
+8. **Works out the metrics table** for each row set and each level of each segment, before and after calibration when it is on (see [Metrics](#metrics)).
 
 Each step adds a line to the log, which is printed as it is written.
 
+## Checks before fitting
+
+Before anything is fitted, the experiment checks its data. Each check stops it with a ValueError of one line that names the column or the row set at fault, so a fault in the data is found before any time is spent and before any metric is worked out on nothing. They run in this order, and the first fault stops the experiment.
+
+Before the record folder is made, on the whole table (`check_table`):
+
+| Check | The line it stops with |
+| --- | --- |
+| The target is a column of the table. | `Column 'churned' is not in the DataFrame.` |
+| The target holds only 0/1 integers or True/False, the toolkit's target rules. | `Target 'churned' must hold only 0/1 integers or True/False.` |
+| The target has no missing values. | `Target 'churned' has 2 missing values.` |
+| The key is a column of the table. | `Column 'customer_id' is not in the DataFrame.` |
+| The key has no duplicate key, a value that more than one row has. Missing values of the key are left out; when the key is the column the split hashes, a missing value stops the split. | `Key 'customer_id' has 16 duplicate keys, such as 'C01487'.` |
+| Every listed feature is a column of the table. The line names every one that is not. | `Features not in the DataFrame: 'plan', 'income'.` |
+
+After the row sets are assigned and their row counts logged (`check_row_sets`):
+
+| Check | The line it stops with |
+| --- | --- |
+| Every row set has rows, and its target holds both classes. The line names the first row set at fault, in the order training, validation, test, and the one class it holds. | `Row set 'test' has no rows.` or `Row set 'validation' holds a single class, 0: it needs both.` |
+| No listed feature is a constant column in the training rows: a single distinct non-missing value. The line names every one that is. A feature constant only in the held-out rows is fitted on. | `Features that are constant columns in the training rows: 'country', 'data_version'.` |
+
 ## Row sets
 
-Every row is assigned to the training rows, the validation rows or the test rows by a hash, not a seeded shuffle ([ADR 0004](../adr/0004-rows-are-assigned-to-row-sets-by-a-hash.md)):
+`split.method` says how the rows are assigned to the training rows, the validation rows and the test rows: `random`, by a hash, or `dates`, by each row's date ([ADR 0004](../adr/0004-rows-are-assigned-to-row-sets-by-a-hash.md)). `assign_row_sets(df, split, key, date=None)` returns each row's row set.
+
+### The random split
+
+With `method: random`, every row is assigned by a hash, not a seeded shuffle:
 
 - The value of one column, the `key` unless `split.by` names another, is hashed with `split.seed`: the first 16 hex digits of the SHA-256 of the text `"<split seed>|<value>"`, read as a number and divided by 16**16, which gives a number from 0 to 1. The hash does not depend on the machine or the Python session, and a test holds it to values worked out apart from the toolkit.
 - A number below `split.test_rate` makes a test row; one below `test_rate + (1 - test_rate) * validation_rate` a validation row; the rest are training rows. So `validation_rate` is a share of the rows that are not test rows: with both rates at 0.2, about 20% of the rows are test rows, 16% validation rows and 64% training rows.
@@ -31,41 +59,122 @@ Every row is assigned to the training rows, the validation rows or the test rows
 - The shares are near the rates, not exactly them, and the split is not stratified by the target. With `split.by` naming a column of many rows per value, such as a customer, all of a value's rows land in one row set.
 - A missing value in the hashed column stops the experiment with one line.
 
+### The split by dates
+
+With `method: dates`, a model is tested on a later period: each row is assigned by its day in the column the `date` setting names, which must be a datetime64 column.
+
+- A row whose day falls in the `split.train` range is a training row, and one in the `split.test` range a test row. A range is a list of its first and last day, and includes both: a row at 23:59 on the last day is in it.
+- `split.validation` is a third range, or the word `sample`. With `sample`, the rows of the training range are hashed as the random split hashes rows, by `split.by` or the key with `split.seed`, and a hash number below `split.validation_rate` makes a validation row; the rest stay training rows. So the validation rows come from the same period as the training rows, and the test rows alone from a later one.
+- A row in no range, or with a missing date, is left out: `assign_row_sets` gives it the row set None, and the experiment drops it before anything is learned or fitted. The log counts the rows left out, those outside every range and those with a missing date.
+- Ranges that share a day stop the experiment with one line that names them, so a row is never in two row sets. So does a setting of the random split, such as `test_rate`, as an unknown setting does.
+
 ## Treatment steps
 
 A treatment step is two plain functions: one learns its values from the training rows and returns them as a plain dict, and one applies them to any rows ([ADR 0006](../adr/0006-fitted-treatment-is-plain-functions-inside-an-experiment.md)). Which features a step treats follows their dtype. Changing only the validation and test rows leaves every learned value unchanged; a test holds this.
 
-A step's own settings sit under its name in the `treatment_settings` setting, such as `{one_hot: {top_n: 5}}`; a step not given there takes its defaults. So far there are four steps:
+A step's own settings sit under its name in the `treatment_settings` setting, such as `{one_hot: {top_n: 5}}`; a step not given there takes its defaults. So far there are five steps:
 
 - **`categories`** (`learn_categories`, `apply_categories`): learns each categorical feature's levels (string, category and boolean columns) from the training rows, every value they hold, most frequent first, and makes the feature a pandas category of exactly those levels, so a level means the same to LightGBM in every row set. A level the training rows never had becomes missing and raises nothing, as does a missing value; LightGBM sends missing values down a branch of their own. Numeric features are left as they are. It takes no settings.
 - **`impute`** (`learn_impute`, `apply_impute`): learns each numeric feature's median (integer and float columns) in the training rows, missing values skipped, and fills the feature's missing values with it in any rows. Learned values: `{feature: median}`. It takes no settings.
 - **`scale`** (`learn_scale`, `apply_scale`): learns each numeric feature's mean and standard deviation in the training rows, missing values skipped, and standardises the feature in any rows as (value - mean) / standard deviation, so logistic regression's coefficients can be compared. The standard deviation divides by the row count, as scikit-learn's `StandardScaler` does. A missing value stays missing, and a feature with one value in the training rows stops the experiment, as it has no spread to divide by. Learned values: `{feature: {"mean": ..., "std": ...}}`. It takes no settings.
 - **`one_hot`** (`learn_one_hot`, `apply_one_hot`): learns each categorical feature's top levels in the training rows by the EDA level rules, the `top_n` most frequent values (10 unless `treatment_settings.one_hot.top_n` says otherwise), and turns the feature into 0/1 integer columns in its place, named `feature=level`: one per top level, then `feature=(other)` and `feature=(missing)`. Every row has a 1 in the column of its level. A value that is not a top level is `(other)`, and so is a level the training rows never had; a missing value is `(missing)`. Every row set gets the same columns. Learned values: `{feature: [top level, ...]}`. Two top levels with the same text, such as the number 1 and the text `"1"`, stop the experiment, since they would name the same column.
+- **`woe`** (`learn_woe`, `apply_woe`): replaces every feature with the weight of evidence (WoE) of the row's level, so a model is fitted on the same WoE that `woe_table` shows. It learns from the training rows' target as well as their features.
+  - **Levels** follow the EDA level rules, learned from the training rows: a numeric feature's equal-frequency buckets, or each of its values when it has no more distinct values than buckets; any other feature's top levels; then `(other)` and `(missing)` when the training rows have them. `treatment_settings.woe` may set `n_buckets` and `top_n` (10 each when not given) and give a numeric feature's bucket edges, used in place of the learned ones, so that the owner can make its WoE monotonic.
+  - **WoE** is worked out as `woe_table` works it out, the half-row rule included: a level where one class has no rows gets half a row added to both its counts. A test holds the learned WoE equal to `woe_table` on the training rows. WoE above 0 leans towards the positive class.
+  - **Rows** are given their level by the same rules: a value that is not a learned top level or value is `(other)`, a missing value `(missing)`, and a number outside the bucket edges goes to the nearest end bucket. A level the training rows never had gets the WoE of `(other)` when the feature has that level, and 0, no evidence, when it has not; so does an empty bucket, which has no WoE.
+  - **Learned values** hold, for each feature, its levels as the level rules hold them, the WoE of each level by its text, and the feature's information value (IV), the sum of its levels' IV parts.
 
-Which features a step treats follows their dtype when the step learns, so the order of the steps matters: `scale` standardises every numeric column it is given, `one_hot`'s 0/1 columns among them, so list `one_hot` after `scale`, as in `[impute, scale, one_hot]`. Each top level and `(other)` and `(missing)` gets a column, so the columns of one feature always add up to 1; logistic regression's penalty keeps that from being a problem, and a column with no 1 in the training rows gets a coefficient of 0.
+```json
+{"step": "woe", "learned": {
+  "tenure_months": {
+    "levels": {"kind": "buckets", "edges": [0.0, 6.0, 12.0, 24.0, 48.0, 72.0]},
+    "woe": {"(-0.001, 6.0]": 0.393, "(6.0, 12.0]": 0.212, "(12.0, 24.0]": -0.126, "(24.0, 48.0]": -0.588, "(48.0, 72.0]": -1.935},
+    "iv": 0.253
+  }
+}}
+```
+
+Which features `categories`, `impute`, `scale` and `one_hot` treat follows their dtype when the step learns, and `woe` treats every column it is given, so the order of the steps matters: `scale` standardises every numeric column it is given, `one_hot`'s 0/1 columns among them, so list `one_hot` after `scale`, as in `[impute, scale, one_hot]`. Each top level and `(other)` and `(missing)` gets a column, so the columns of one feature always add up to 1; logistic regression's penalty keeps that from being a problem, and a column with no 1 in the training rows gets a coefficient of 0.
 
 The learned values of every step are saved, in order, as one readable `treatment.json` in the record.
 
 ## Algorithms
 
-So far there are two algorithms:
+So far there are four algorithms:
 
 - **`lightgbm`**: a LightGBM classifier (`LGBMClassifier`) fitted on the training rows. The `hyperparameters` setting is handed over unchanged, so it reads against LightGBM's own documentation and a new hyperparameter needs no code change; the pipeline adds only the seed, as `random_state`. LightGBM gives the same model for the same data and seed only on one thread in its deterministic mode, so give `n_jobs: 1` and `deterministic: true` (with `force_row_wise: true`) among the hyperparameters, as the demo project does, when the same settings must give the same metrics. `verbose: -1` keeps LightGBM's own messages out of the log.
 - **`logistic`**: scikit-learn's logistic regression (`LogisticRegression`) fitted on the training rows. The `hyperparameters` setting is handed over unchanged, so it reads against scikit-learn's own documentation; the pipeline adds only the seed, as `random_state`. Logistic regression needs every feature numeric and none missing after the treatment steps, and stops the experiment with one line that names the first feature that is not, and the step to list (`one_hot` for a feature that is not numeric, `impute` for a missing value). The default solver stops after 100 iterations (`max_iter`) and warns when it has not converged, which unscaled features make likely, so list `scale`, and give a larger `max_iter` if it warns (the demo project gives 1000). scikit-learn 1.9 warns that `penalty` is going: give `l1_ratio` and `C` instead. Its coefficients, on the log odds of the positive class, are written to the record as `coefficients.csv`.
+- **`woe`**, the WoE model: a row's score is the log odds of the baseline, ln(baseline / (1 - baseline)) with the baseline the target rate of the training rows, plus the sum of the row's WoE over the features. WoE above 0 leans towards the positive class, so the score is the log odds of the positive class, and the row's chance of the positive class is 1 / (1 + e^-score). Nothing is fitted beyond the `woe` step's tables, so a score can be checked by hand; a test does so for one row.
+- **`iv`**, the IV model: the same sum, with each feature's WoE multiplied by that feature's share of the total IV (its IV over the sum of every feature's IV), so the features that separate the classes better count for more. When no feature has any IV, every WoE is 0 too, and every weight is 0.
+
+Both the WoE model and the IV model need the `woe` treatment step, as the last of the `treatment` steps, so that the features they sum are the WoE that step gives; without it, the experiment stops with one line before any file is written. They take no hyperparameters: give `hyperparameters: {}`, or the log says that the ones given were not used.
+
+**Both treat the features as independent.** Each feature's WoE is the evidence it gives alone, and the two models add the evidence up as if no feature told anything another one already told. When features are correlated, as `device_os` and `app_version` are in the demo data (they are missing together), the same evidence is counted more than once, so the chances are too extreme: too near 0 or 1, though the ranking of the rows can still be good. Read their log loss with that in mind, and use them as baselines that can be checked by hand, not as calibrated models.
+
+LightGBM has three more things the settings can ask of it:
+
+- **Gradient boosting or random forest.** `boosting_type: gbdt` among the hyperparameters, LightGBM's default, is gradient boosting, and `boosting_type: rf` is random forest. The hyperparameters a random forest needs are handed over unchanged too: LightGBM refuses `rf` unless rows or features are sampled for each tree, so give `subsample` below 1 with `subsample_freq` above 0, or `colsample_bytree` below 1, as the demo project's `random_forest.yaml` does.
+- **Early stopping** (`early_stopping_rounds`). With gradient boosting, each tree is scored on the validation rows as it is added, and fitting stops once the score has not improved for that many trees in a row. The model keeps the trees up to its best score, and the log gives how many it kept, of at most `n_estimators`. The score is LightGBM's metric, log loss unless the hyperparameters name another `metric`. Early stopping does not apply to a random forest, whose trees do not build on one another, nor to any boosting type but `gbdt`: every tree is then fitted, and the log says the setting was not used.
+- **Monotonic directions** (`monotonic`). A mapping of feature to direction, 1 or -1, handed to LightGBM as its `monotone_constraints`, so the predictions move only in that direction as the feature rises, other features held fixed; a test holds this. A feature in it that is not a listed feature stops the experiment with one line before any file is written, and so does a categorical feature, which LightGBM cannot hold to a direction. The log gives the directions enforced.
+
+Only `lightgbm` uses `early_stopping_rounds` and `monotonic`. With any other algorithm, the experiment still runs, and one line of the log says which of the two was not used, so a base file that carries them still works when an ablation changes the algorithm.
+
+## Tuning
+
+An experiment with no `tune` section just fits, with the `hyperparameters` as given. With one, it tunes first: it searches for the hyperparameters that score best on the validation rows, and the model is one more fit with them.
+
+- **Each trial** draws a value for each hyperparameter of `tune.ranges`, which replaces that hyperparameter's value in `hyperparameters`; a hyperparameter that is not tuned keeps its value. The trial is fitted on the training rows exactly as the model is, with the seed, the monotonic directions and early stopping on the validation rows where LightGBM has them, and scored by `tune.metric` on the validation rows. The test rows play no part, so changing only the test rows leaves the trials unchanged; a test holds this.
+- **The best trial** has the highest score, or the lowest for `log_loss` and `brier_score`, the earliest trial winning a tie. Its hyperparameters replace the tuned ones, and the model is fitted once more with them, with early stopping where LightGBM has it. That fit is the experiment's model, so it scores on the validation rows exactly what the best trial scored, and a tuned and an untuned experiment end the same way.
+- **The tuner is an argument** of `run_experiment`, so it can be swapped. The default is the plain random search, `random_search(score, ranges, trials, search, seed, higher_is_better)`, which runs on a laptop and in CI. It takes a function from one trial's hyperparameters to its score on the validation rows, the ranges, the number of trials, the search, the experiment's seed and whether a higher score is better, and returns the best hyperparameters as a dict and the table of trials. Snowflake's tuner, in the Snowflake module, takes and returns the same.
+- **The plain random search** draws each trial apart from the others, from `numpy.random.default_rng(seed)`: a range of two integers gives an integer, low and high included, and any other range a number drawn evenly between the two. The same settings and seed give the same trials. It has no Bayesian search: `search: bayes` stops it with one line, as only Snowflake's tuner has one.
+- **The WoE model and the IV model have nothing to tune:** a `tune` section with either stops the experiment with one line before any file is written.
+
+The record holds the table of trials as `trials.csv`, and the log the number of trials, the best score and the best hyperparameters. The demo project's `tuned.yaml` is an ablation of its base file that adds a `tune` section: 20 trials of `num_leaves` and `learning_rate`.
+
+## Calibration
+
+An experiment with `calibrate: true` calibrates its model: one decision per experiment, with `calibration_method` (`sigmoid` unless the settings say) saying how. After the model is fitted, the calibration is fitted on the model's predictions for the validation rows, and on nothing else, then applied to the model's predictions of every row, so the metrics table shows what it changed. Changing only the test rows leaves the calibration unchanged; a test holds this. `fit_calibration(predictions, target, method)` fits it and `apply_calibration(predictions, calibration)` applies it.
+
+- **`sigmoid`** fits a logistic regression with no penalty on the log odds of the predictions: a calibrated chance is `1 / (1 + exp(-(slope * log_odds + intercept)))`, so a slope of 1 and an intercept of 0 change nothing. Its slope is above 0 for a model that ranks better than chance, and then it keeps the order of the predictions, so the AUC, the Gini, the KS and the average precision stay as they were, and only the chances move.
+- **`isotonic`** fits a step line of the target rates that never falls as the prediction rises (scikit-learn's `IsotonicRegression`): where the target rate would fall, the rows are pooled into their mean. A prediction between two corners of the line is read off the straight line between them, and one beyond the first or last corner takes that corner's chance. It bends more freely than the sigmoid, so it needs more validation rows, and predictions on one step become ties, which can change the ranking metrics a little.
+
+Either way, the mean calibrated prediction of the validation rows is their target rate; a test holds this for every algorithm. The calibration is saved in the record beside the model as `calibration.json`, a readable dict: `{"method": "sigmoid", "slope": ..., "intercept": ...}`, or `{"method": "isotonic", "predictions": [...], "calibrated": [...]}`, the corners of the step line. Every algorithm can be calibrated, as the calibration sees only the model's predictions.
+
+**The validation rows are used for tuning, early stopping and calibration, so only the test rows judge a model** ([ADR 0006](../adr/0006-fitted-treatment-is-plain-functions-inside-an-experiment.md)). Every trial is scored on them, early stopping picks the number of trees on them, and the calibration is fitted on them, so the metrics of the validation rows lean towards the model, and those after calibration most. Read the test rows' metrics, before and after calibration, to judge it. The trials of tuning are scored before calibration, and the main metric in the log and in an [experiment batch](batch.md)'s closing table is the one before calibration, so experiments with and without calibration compare on the same footing.
 
 ## Metrics
 
-The metrics table is one long table with a row per row set, segment and metric (`metrics_table`):
+The metrics table is one long table with a row per row set, segment, level and metric (`metrics_table`), so every number can be found, filtered and checked, and any two experiments compared:
 
 | Column | What it holds |
 | --- | --- |
 | `row_set` | `training`, `validation` or `test`, in that order |
-| `segment`, `level` | the segment's column and level; both `(all rows)` for all the rows of a row set |
-| `metric` | `auc` or `log_loss` |
+| `segment`, `level` | the segment's column and level, as text; both `(all rows)` for all the rows of a row set, which come first |
+| `calibration` | which predictions were scored: `before` calibration or `after` it. With calibration off, every row is `before`; with it on, the whole table of rows `before` comes first, then the same rows `after` |
+| `metric` | the metric's name, in the order of the list below |
 | `value` | the metric's value |
 | `n`, `n_positive` | the count of rows, and of positive-class rows, it was worked out on |
 
-So far it holds AUC and log loss for the segment `(all rows)` of each row set. A metric of rows that do not hold both classes is missing, not an error. The same data and the same settings give the same metrics.
+Every experiment writes the same metrics, worked out on the predicted chance of the positive class:
+
+| Metric | What it is |
+| --- | --- |
+| `auc` | The chance that a positive-class row is predicted higher than an other-class row, ties counting half: 0.5 is no better than chance, 1 a perfect ranking. |
+| `gini` | `2 * auc - 1`: 0 is no better than chance, 1 a perfect ranking. |
+| `ks` | The KS statistic: the largest gap, over every cut-off, between the share of the positive class's rows and the share of the other class's rows predicted at or above it. |
+| `log_loss` | The mean of `-ln` of the chance the model gave each row's own class. Lower is better; it punishes a confident wrong prediction hard. |
+| `brier_score` | The mean of `(prediction - target) ** 2`. Lower is better. |
+| `average_precision` | The area under the precision-recall curve, as scikit-learn works it out: the precision at each prediction, from the highest down, weighted by the rise in recall there. Read it against the baseline, which is what a model no better than chance gets. |
+| `baseline` | The target rate of the rows. |
+| `mean_prediction` | The mean prediction of the rows. Far from the baseline, the model's chances are not the target rates seen. |
+| `precision_at_<t>` | For each threshold `t` the `thresholds` setting names: of the rows predicted at or above `t`, the share of the positive class. Missing when no row is at or above `t`. |
+| `recall_at_<t>` | Of the positive class's rows, the share predicted at or above `t`. |
+
+AUC, Gini, KS and average precision say how well the model ranks the rows; log loss, the Brier score and the mean prediction against the baseline say how near its chances are to the target rates. The gap between the training rows and the held-out rows shows overfitting.
+
+Each column the `segments` setting names repeats every metric for each of its levels, in each row set, so the table shows where the model is weak. The column need not be a feature. Its levels follow the level rules, as the EDA tables form them: its 10 most frequent values then `(other)`, or a numeric column's 10 equal-frequency buckets (each of its values, when it has 10 or fewer), then `(missing)`. They are learned once from all the experiment's rows and given to each row set, so a level means the same in every row set, and every row set lists every level, with its rows or none.
+
+A level with fewer rows than `min_segment_rows` (30 unless the settings say), or rows that do not hold both classes, gets every metric missing and raises nothing; its row counts are still shown. All the rows of a row set have no minimum, but rows of a single class get missing metrics there too. The same data and the same settings give the same metrics.
 
 ## The record
 
@@ -73,12 +182,37 @@ The record is one folder holding everything the experiment writes about itself:
 
 | File | What it holds |
 | --- | --- |
-| `settings.yaml` | the resolved settings |
-| `metrics.csv` | the metrics table |
-| `model.pkl` | the fitted model, as one file written with Python's pickle |
+| `settings.yaml` | the resolved settings, the `hypothesis` among them, with no `base` left in them, so the record stays exact after the base file is edited |
+| `metrics.csv` | the metrics table; a level whose text pandas reads as missing, such as an empty text, reads back as it was written with `pd.read_csv(path, keep_default_na=False, na_values={"value": [""]})` |
+| `model.pkl` | the fitted LightGBM model, as one file written with Python's pickle |
+| `model.json` | in place of `model.pkl`, the WoE model or the IV model as its readable tables: `baseline`, its `log_odds`, and for each feature its `weight` (1 in the WoE model, its share of the total IV in the IV model), its `iv` and its `woe` table |
 | `treatment.json` | the learned values of every treatment step, in order: a list of `{"step": name, "learned": values}` |
-| `log.txt` | the log: each row set's row count and target rate, the treatment steps, the fit, and the main metric on the validation rows |
+| `calibration.json` | with `calibrate` on only: the calibration fitted on the validation rows, applied after the model (see [Calibration](#calibration)) |
+| `trials.csv` | with a `tune` section only: the table of trials, a row per trial with its number (`trial`), the value of each tuned hyperparameter, and its `score` on the validation rows |
+| `log.txt` | the log: each row set's row count and target rate, the rows a split by dates left out, the treatment steps, the tuning (the number of trials, the best score and the best hyperparameters), the fit (with the monotonic directions enforced, the number of trees early stopping kept, and any setting not used), the calibration, and the main metric on all the validation rows, before calibration |
 | `coefficients.csv` | logistic regression only: one row for the intercept, named `(intercept)`, then one per feature the model was given, with the columns `feature` and `coefficient` |
+| `run_facts.yaml` | the run facts: what is needed to repeat the experiment and to know what it ran on (see [The run facts](#the-run-facts)) |
+
+An experiment run in an [experiment batch](batch.md) that fails keeps what it wrote before it failed, and adds `traceback.txt`, the traceback of its error, with a last line of `log.txt` naming it (see [A failed experiment](batch.md#a-failed-experiment)).
+
+### The run facts
+
+`run_facts.yaml` is written when the experiment ends, and holds, in this order:
+
+| Fact | What it holds |
+| --- | --- |
+| `seed` | the experiment's seed, the `seed` setting |
+| `split_seed` | the split seed, the `split.seed` setting, or `null` for a split by dates with a validation range, which has none |
+| `git_commit` | the git commit passed to `run_experiment`, or `(none passed)` when none was |
+| `python` | the version of Python, such as `3.12.6` |
+| `packages` | the installed version of each runtime package `pyproject.toml` pins, by its name there; a test holds the list to the pins |
+| `table` | the name of the table read, the `table` setting |
+| `table_rows` | the row count of the table read: every row of the DataFrame handed in |
+| `features` | the features the model was fitted on: the columns the treatment steps handed to the algorithm, in order |
+| `row_sets` | for the training, validation and test rows, in that order, their row count (`rows`) and target rate (`target_rate`) |
+| `rows_left_out` | the row count of the rows a split by dates left out, in no date range or with a missing date; 0 for a random split |
+| `started`, `ended` | the start and end times of the experiment, in UTC to the second, such as `2026-12-14T21:55:52+00:00` |
+| `run_time_seconds` | the seconds from the start time to the end time, to a tenth of a second |
 
 To score new rows, apply the learned values with the treatment steps' apply functions, in order, and predict with the model:
 
@@ -88,4 +222,23 @@ import json, pickle
 learned = json.load(open("records/base/treatment.json"))[0]["learned"]
 model = pickle.load(open("records/base/model.pkl", "rb"))
 predictions = model.predict_proba(pipeline.apply_categories(new_df[settings["features"]], learned))[:, 1]
+```
+
+With `calibrate` on, apply the calibration after the model, as the experiment did:
+
+```python
+calibration = json.load(open("records/base/calibration.json"))
+predictions = pipeline.apply_calibration(predictions, calibration)
+```
+
+For the WoE model or the IV model, apply the `woe` step and add up the weighted WoE by hand:
+
+```python
+import numpy as np
+
+learned = json.load(open("records/woe/treatment.json"))[-1]["learned"]
+model = json.load(open("records/woe/model.json"))
+x = pipeline.apply_woe(new_df[settings["features"]], learned)
+score = model["log_odds"] + sum(feature["weight"] * x[name] for name, feature in model["features"].items())
+predictions = 1 / (1 + np.exp(-score))
 ```

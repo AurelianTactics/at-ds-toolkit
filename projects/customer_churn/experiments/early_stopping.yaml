@@ -1,0 +1,10 @@
+# An ablation of base.yaml: gradient boosting with early stopping. It stops adding trees once the validation rows'
+# log loss has not improved for 50 trees, so the number of trees is found and not guessed. The mapping of
+# hyperparameters is merged with the base's key by key, so this raises n_estimators to the most trees and keeps every
+# other hyperparameter of the base. Base files and overrides are described on docs/pipeline/settings.md.
+
+base: base.yaml
+hypothesis: Early stopping on the validation rows keeps as many trees as rank them best.
+hyperparameters:
+  n_estimators: 2000      # the most trees; early stopping finds how many to keep
+early_stopping_rounds: 50

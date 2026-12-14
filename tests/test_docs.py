@@ -32,11 +32,14 @@ also lists every command the hook runs, ``clear --check`` among them. The
 workflow and the hook are read as text, never run.
 
 The pipeline's settings page has an entry for every setting the check of
-an experiment's settings accepts, and none for a setting it does not: under
+an experiment's settings accepts, or that resolving a base file uses up
+(``base``, ``drop_features``, ``add_features``), and none for another: under
 its experiment settings heading, an entry starts at a third-level heading
 that is the setting's name in backticks, a split setting with its section,
 such as ``### `split.seed```, and a treatment step's own setting with its
-section and step, such as ``### `treatment_settings.one_hot.top_n```.
+section and step, such as ``### `treatment_settings.one_hot.top_n```. The
+same holds for the pull settings and the features settings, each under its
+own heading.
 
 No page names a command the notebook script no longer has, such as
 ``run --check``. No page, and no module of the package, names a frame or a
@@ -124,6 +127,12 @@ LINKED_PAGES = [
 # one entry per setting, each starting at a heading such as ### `split.seed`.
 PIPELINE_SETTINGS_PAGE = DOCS_DIR / "pipeline" / "settings.md"
 EXPERIMENT_SETTINGS_HEADING = "## Experiment settings"
+
+# The pull and features settings, each under its own heading of the settings page, with the settings its check accepts.
+STAGE_SETTINGS = {
+    "## Pull settings": pipeline_settings.PULL_SETTINGS,
+    "## Features settings": pipeline_settings.FEATURES_SETTINGS,
+}
 SETTING_HEADING = re.compile(r"^### `([\w.]+)`$")
 
 
@@ -321,18 +330,24 @@ def settings_page_entries(heading: str) -> list[str]:
 
 
 def accepted_experiment_settings() -> list[str]:
-    """Every setting the check of an experiment's settings accepts, a split setting with its section, as in ``split.seed``.
+    """Every setting an experiment settings file may give: those the check accepts, then those resolving a base uses up.
 
-    A treatment step's own setting is named with its section and step, as in
-    ``treatment_settings.one_hot.top_n``.
+    A split or tune setting is named with its section, as in ``split.seed``, a split setting whichever split method
+    takes it, and a treatment step's own setting with its step, as in ``treatment_settings.woe.n_buckets``.
     """
-    split = [f"split.{name}" for name in pipeline_settings.SPLIT_SETTINGS]
+    split_settings = (
+        pipeline_settings.RANDOM_SPLIT_SETTINGS
+        | pipeline_settings.DATE_SPLIT_SETTINGS
+        | pipeline_settings.SAMPLE_SPLIT_SETTINGS
+    )
+    split = [f"split.{name}" for name in split_settings]
     steps = [
         f"treatment_settings.{step}.{name}"
-        for step, step_settings in pipeline_settings.TREATMENT_SETTINGS.items()
-        for name in step_settings
+        for step, names in pipeline_settings.TREATMENT_STEP_SETTINGS.items()
+        for name in names
     ]
-    return [*pipeline_settings.EXPERIMENT_SETTINGS, *split, *steps]
+    tune = [f"tune.{name}" for name in pipeline_settings.TUNE_SETTINGS]
+    return [*pipeline_settings.EXPERIMENT_SETTINGS, *split, *steps, *tune, "base", *pipeline_settings.FEATURE_CHANGES]
 
 
 def guardrail_commands() -> list[str]:
@@ -494,4 +509,13 @@ def test_pipeline_settings_page_has_one_entry_per_setting_and_none_for_a_setting
     assert sorted(entries) == sorted(set(entries)), "the settings page has a setting twice"
     assert [name for name in entries if name not in accepted_experiment_settings()] == [], (
         "the settings page has entries for settings the check refuses"
+    )
+
+
+@pytest.mark.parametrize("heading", STAGE_SETTINGS)
+def test_pipeline_settings_page_has_one_entry_for_each_setting_the_check_of_a_stage_accepts(heading):
+    entries = settings_page_entries(heading)
+
+    assert sorted(entries) == sorted(STAGE_SETTINGS[heading]), (
+        f"the entries under {heading} differ from the settings its check accepts"
     )

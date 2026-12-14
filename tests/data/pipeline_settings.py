@@ -2,8 +2,11 @@
 
 ``EXPERIMENT_YAML`` is the text of a settings file, and ``EXPERIMENT`` the
 plain dict it reads as. Each test that changes a setting changes a deep copy
-of ``EXPERIMENT``.
+of ``EXPERIMENT``. ``DATE_SPLIT`` is a split by dates with ranges that do not
+overlap, and ``DATE_SPLIT_YAML`` its text in a settings file.
 """
+
+from datetime import date
 
 EXPERIMENT_YAML = """\
 table: CHURN_FEATURES_V1
@@ -45,6 +48,22 @@ EXPERIMENT = {
     "main_metric": "auc",
 }
 
+# A split by dates: the training rows in the first half of 2023, the validation rows in July and the test rows in August.
+DATE_SPLIT = {
+    "method": "dates",
+    "train": [date(2023, 1, 1), date(2023, 6, 30)],
+    "validation": [date(2023, 7, 1), date(2023, 7, 31)],
+    "test": [date(2023, 8, 1), date(2023, 8, 31)],
+}
+
+# DATE_SPLIT as a settings file writes it: PyYAML reads a day such as 2023-01-01 as a date.
+DATE_SPLIT_YAML = """\
+split:
+  method: dates
+  train: [2023-01-01, 2023-06-30]
+  validation: [2023-07-01, 2023-07-31]
+  test: [2023-08-01, 2023-08-31]
+"""
 # A logistic regression experiment: EXPERIMENT with the algorithm, its treatment steps and its hyperparameters changed.
 LOGISTIC = EXPERIMENT | {
     "algorithm": "logistic",
