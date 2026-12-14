@@ -3,6 +3,7 @@
 import copy
 import json
 import pickle
+from datetime import date
 
 import pandas as pd
 import pytest
@@ -217,3 +218,10 @@ def test_run_experiment_by_dates_learns_nothing_from_the_rows_left_out(tmp_path)
 
     first = (tmp_path / "first" / "treatment.json").read_text(encoding="utf-8")
     assert (tmp_path / "changed" / "treatment.json").read_text(encoding="utf-8") == first
+
+
+def test_run_experiment_by_dates_says_a_range_that_holds_no_rows_leaves_its_row_set_empty(tmp_path):
+    settings = dates_experiment(test=[date(2025, 1, 1), date(2025, 12, 31)])
+
+    with pytest.raises(ValueError, match=r"^Row set 'test' has no rows\.$"):
+        run(tmp_path, dated_experiment_rows(), settings)
