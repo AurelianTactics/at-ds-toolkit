@@ -1,5 +1,5 @@
 # CLAUDE.md
-- Data scientist EDA utility `.py` modules that are imported into notebooks, where the results are run and read.
+- Data scientist utility `.py` modules: EDA helpers imported into notebooks, where the results are run and read, and a training pipeline whose code is also run as jobs, from settings files.
 - Use the vocabulary in `GLOSSARY.md`
 - Decisions with lasting consequences are recorded in `docs/adr/`.
 - The documentation starts at `docs/index.md`.
