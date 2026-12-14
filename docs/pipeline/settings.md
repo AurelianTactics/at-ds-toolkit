@@ -8,11 +8,7 @@ PyYAML reads yaml 1.1: `yes`, `no`, `on` and `off` are booleans, a date such as 
 
 `resolve_experiment_settings(path)` reads an experiment settings file and returns its resolved settings: the file's own settings, laid over those of its base file when it names one (see [Base files and overrides](#base-files-and-overrides)). `check_experiment_settings(settings)` checks the resolved settings; [the experiment stage](experiment.md) runs it first. So an ablation is checked as the whole experiment it resolves to: a typo in it is named, and a setting neither it nor its base gives is missing.
 
-<<<<<<< HEAD
-Every setting below must be given, in the file or its base, but for `split.by`, `early_stopping_rounds`, `monotonic`, `segments`, `min_segment_rows`, `thresholds`, `hypothesis` and the three settings that only an ablation gives (`base`, `drop_features` and `add_features`). A setting of the wrong type, such as a seed written `"7"`, raises a TypeError; any other fault a ValueError. The demo project's base file, `projects/customer_churn/experiments/base.yaml`, gives every setting that must be given.
-=======
-Every setting below must be given, in the file or its base, but for `date`, `split.by`, `early_stopping_rounds`, `monotonic`, `hypothesis` and the three settings that only an ablation gives (`base`, `drop_features` and `add_features`). The settings of the `split` section hang on its `method`: each entry says which method takes it, and a setting of the other method, such as `test_rate` with `method: dates`, stops the experiment as an unknown setting does. A setting of the wrong type, such as a seed written `"7"`, raises a TypeError; any other fault a ValueError. The demo project's base file, `projects/customer_churn/experiments/base.yaml`, gives every setting that must be given.
->>>>>>> pipeline-v1
+Every setting below must be given, in the file or its base, but for `date`, `split.by`, `early_stopping_rounds`, `monotonic`, `segments`, `min_segment_rows`, `thresholds`, `hypothesis`, `tune` (whose own settings must be given when it is) and the three settings that only an ablation gives (`base`, `drop_features` and `add_features`). The settings of the `split` section hang on its `method`: each entry says which method takes it, and a setting of the other method, such as `test_rate` with `method: dates`, stops the experiment as an unknown setting does. A setting of the wrong type, such as a seed written `"7"`, raises a TypeError; any other fault a ValueError. The demo project's base file, `projects/customer_churn/experiments/base.yaml`, gives every setting that must be given.
 
 ```yaml
 table: CUSTOMER_CHURN
@@ -137,6 +133,36 @@ The fewest rows a level of a segment needs for its metrics: a whole number, 1 or
 ### `thresholds`
 
 The thresholds to give precision and recall at, as a list of numbers above 0 and below 1, none named twice. A row is predicted to be of the positive class when its prediction is at or above the threshold. Each adds the metrics `precision_at_<threshold>` and `recall_at_<threshold>`, such as `precision_at_0.5`. Optional: without it, or with `[]`, there are none.
+
+### `tune`
+
+Optional: the section that asks for tuning, a mapping of the four settings below. Without it, the experiment just fits, with the `hyperparameters` as given. With it, each trial draws the hyperparameters of `tune.ranges`, is fitted on the training rows, with early stopping when `early_stopping_rounds` applies, and is scored on the validation rows by `tune.metric`; the trial with the best score gives its hyperparameters, and the model is one more fit with them (see [Tuning](experiment.md#tuning)). A hyperparameter that is not tuned keeps its value from `hyperparameters`, and a tuned one replaces it. The record holds the table of trials as `trials.csv`.
+
+```yaml
+tune:
+  metric: auc
+  trials: 30
+  search: random
+  ranges: {num_leaves: [15, 255], learning_rate: [0.01, 0.2]}
+```
+
+The WoE model and the IV model have nothing to tune: a `tune` section with `algorithm: woe` or `iv` stops the experiment with one line.
+
+### `tune.metric`
+
+The metric that scores each trial on the validation rows: `auc`, `gini`, `ks` or `average_precision`, where higher is better, or `log_loss` or `brier_score`, where lower is better (see [Metrics](experiment.md#metrics)). The baseline and the mean prediction cannot score a trial, nor can precision or recall at a threshold. It may differ from `main_metric`.
+
+### `tune.trials`
+
+The number of trials, a whole number, 1 or more. Each trial is one fit, so the experiment takes about that many times as long as one fit.
+
+### `tune.search`
+
+How the trials' hyperparameters are drawn: `random` or `bayes`. With `random`, each trial draws each hyperparameter at random from its range, apart from the other trials, from the experiment's `seed`, so the same settings and seed give the same trials. `bayes` is Snowflake's Bayesian search, which picks each trial from the scores of those before it; it runs only on Snowflake, and the plain random search that tunes outside Snowflake stops with one line when asked for it.
+
+### `tune.ranges`
+
+A mapping of hyperparameter to range, for one or more hyperparameters: each range is a list of two numbers, a low and a high, the low no higher than the high, such as `num_leaves: [15, 255]`. Two integers give integers, low and high included; any other range gives numbers drawn evenly between the two, so write `[1, 10]` for a whole number from 1 to 10 and `[1.0, 10.0]` for any number between. A tuned hyperparameter need not be in `hyperparameters`, and may not be the seed (`random_state`, `seed` or `random_seed`).
 
 ### `main_metric`
 

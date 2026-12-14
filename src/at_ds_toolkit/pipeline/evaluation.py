@@ -17,6 +17,17 @@ MIN_SEGMENT_ROWS = 30
 SEGMENT_TOP_N = 10
 SEGMENT_BUCKETS = 10
 
+# Whether a higher value of each metric that can score a trial is better, which tuning needs to pick its best trial.
+# The baseline and the mean prediction are neither better high nor low, so they cannot tune.
+HIGHER_IS_BETTER = {
+    "auc": True,
+    "gini": True,
+    "ks": True,
+    "log_loss": False,
+    "brier_score": False,
+    "average_precision": True,
+}
+
 
 def metric_names(thresholds: list[float]) -> list[str]:
     """Return the names of the metrics table's metrics, in its order, with precision and recall at each threshold.
@@ -130,6 +141,11 @@ def _metric_values(target: pd.Series, predictions: pd.Series, thresholds: list[f
         values[f"precision_at_{threshold}"] = n_true_positive / n_predicted if n_predicted else math.nan
         values[f"recall_at_{threshold}"] = n_true_positive / int(target.sum())
     return values
+
+
+def _metric(metric: str, target: pd.Series, predictions: pd.Series) -> float:
+    """One metric of METRICS of the predictions against the 0/1 target: missing unless the rows hold both classes."""
+    return _metric_values(target, predictions, [])[metric]
 
 
 def _ks(target: pd.Series, predictions: pd.Series) -> float:
