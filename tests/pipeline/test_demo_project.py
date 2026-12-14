@@ -110,16 +110,19 @@ def test_each_demo_feature_of_a_row_depends_on_that_row_only_so_nothing_is_fitte
 
 def test_the_demo_project_runs_from_the_demo_csv_through_its_pull_features_and_experiment(demo_table, demo_record):
     settings = pipeline.read_settings(BASE_SETTINGS)
-    metrics = pd.read_csv(demo_record / "metrics.csv")
+    # A segment level is read back as written, not as missing, with keep_default_na.
+    metrics = pd.read_csv(demo_record / "metrics.csv", keep_default_na=False, na_values={"value": [""]})
 
     assert set(DEMO_FEATURES) <= set(settings["features"])
     files = ["log.txt", "metrics.csv", "model.pkl", "run_facts.yaml", "settings.yaml", "treatment.json"]
     assert sorted(path.name for path in demo_record.iterdir()) == files
     assert pipeline.read_settings(demo_record / "settings.yaml") == settings
-    assert metrics["n"].iloc[::2].sum() == len(demo_table) == 4_978
-    assert metrics["value"].notna().all()
+    all_rows = metrics[metrics["segment"] == "(all rows)"]
+    assert all_rows.drop_duplicates("row_set")["n"].sum() == len(demo_table) == 4_978
+    assert all_rows["value"].notna().all()
+    assert set(metrics["segment"]) == {"(all rows)", "plan", "tenure_months"}
     # The demo data's churn follows its features, so the model ranks the test rows well above chance.
-    test_auc = metrics.loc[(metrics["row_set"] == "test") & (metrics["metric"] == "auc"), "value"].item()
+    test_auc = all_rows.loc[(all_rows["row_set"] == "test") & (all_rows["metric"] == "auc"), "value"].item()
     assert test_auc > 0.7
 
 
@@ -225,7 +228,7 @@ def test_the_demo_run_facts_hold_the_features_the_model_was_fitted_on(demo_recor
 
 def test_the_demo_run_facts_hold_the_row_count_and_the_target_rate_of_each_row_set(demo_record):
     metrics = pd.read_csv(demo_record / "metrics.csv")
-    counts = metrics[metrics["metric"] == "auc"].set_index("row_set")
+    counts = metrics[(metrics["segment"] == "(all rows)") & (metrics["metric"] == "auc")].set_index("row_set")
 
     row_sets = run_facts(demo_record)["row_sets"]
 
@@ -303,8 +306,9 @@ def test_the_demo_random_forest_experiment_fits_every_tree_of_a_random_forest(tm
 
 
 def auc_on_the_test_rows(metrics: pd.DataFrame) -> float:
-    """The AUC on the test rows of a metrics table."""
-    return metrics.loc[(metrics["row_set"] == "test") & (metrics["metric"] == "auc"), "value"].item()
+    """The AUC on all the test rows of a metrics table."""
+    is_auc = (metrics["row_set"] == "test") & (metrics["segment"] == "(all rows)") & (metrics["metric"] == "auc")
+    return metrics.loc[is_auc, "value"].item()
 
 
 # --- the demo project's WoE model and IV model -------------------------------
@@ -324,7 +328,10 @@ def test_the_demo_woe_and_iv_experiments_run_on_the_demo_csv_and_save_their_mode
     files = ["log.txt", "metrics.csv", "model.json", "run_facts.yaml", "settings.yaml", "treatment.json"]
     assert sorted(path.name for path in (tmp_path / name).iterdir()) == files
     assert settings["algorithm"] == name
-    assert metrics["value"].notna().all()
+    all_rows = metrics[metrics["segment"] == "(all rows)"]
+    # Precision is missing at a threshold no chance reaches: the IV model's chances stay below 0.5.
+    assert all_rows.loc[~all_rows["metric"].str.startswith("precision_at_"), "value"].notna().all()
+    assert set(metrics["segment"]) == {"(all rows)", "plan", "tenure_months"}
     # Even with the features taken as independent, the WoE tables rank the test rows above chance.
     assert auc_on_the_test_rows(metrics) > 0.65
 
@@ -355,7 +362,8 @@ def test_the_demo_tuned_experiment_runs_its_trials_and_fits_its_model_with_the_b
     trials = pd.read_csv(tmp_path / "tuned" / "trials.csv")
     assert trials.columns.tolist() == ["trial", "num_leaves", "learning_rate", "score"]
     assert len(trials) == settings["tune"]["trials"]
-    validation_auc = metrics.loc[(metrics["row_set"] == "validation") & (metrics["metric"] == "auc"), "value"].item()
+    is_auc = (metrics["row_set"] == "validation") & (metrics["segment"] == "(all rows)") & (metrics["metric"] == "auc")
+    validation_auc = metrics.loc[is_auc, "value"].item()
     assert trials["score"].max() == pytest.approx(validation_auc, abs=1e-12)
     assert auc_on_the_test_rows(metrics) > 0.7
 
@@ -372,5 +380,5 @@ def test_the_demo_project_s_experiments_run_as_one_batch_the_base_file_among_the
     assert table["error"].isna().all()
     for name, value in zip(names, table["validation_value"]):
         metrics = pd.read_csv(tmp_path / "records" / name / "metrics.csv")
-        is_main = (metrics["row_set"] == "validation") & (metrics["metric"] == "auc")
-        assert value == metrics.loc[is_main, "value"].item()
+        is_main = (metrics["row_set"] == "validation") & (metrics["segment"] == "(all rows)")
+        assert value == metrics.loc[is_main & (metrics["metric"] == "auc"), "value"].item()

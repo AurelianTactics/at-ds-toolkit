@@ -84,7 +84,7 @@ def test_run_experiment_leaves_missing_values_of_the_key_out_of_the_duplicate_ke
 
     metrics = run(tmp_path, df, settings)
 
-    assert metrics["n"].sum() == len(df) * 2
+    assert metrics.drop_duplicates("row_set")["n"].sum() == len(df)
 
 
 # --- the features ------------------------------------------------------------

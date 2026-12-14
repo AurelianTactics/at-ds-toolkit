@@ -17,7 +17,7 @@ metrics = pipeline.run_experiment(settings, data_df, "records/base")
 4. **Learns the treatment steps** from the training rows only (their features, and for the `woe` step their target too), in the order the `treatment` setting lists them, each step learning from the rows as the steps before it left them, and applies them to every row (see [Treatment steps](#treatment-steps)).
 5. **Tunes the hyperparameters**, when the settings have a `tune` section: runs the trials on the training and validation rows (see [Tuning](#tuning)).
 6. **Fits the algorithm** on the training rows (see [Algorithms](#algorithms)), with the best trial's hyperparameters when it was tuned.
-7. **Scores every row** and works out the metrics table for each row set (see [Metrics](#metrics)).
+7. **Scores every row** and works out the metrics table for each row set and each level of each segment (see [Metrics](#metrics)).
 
 Each step adds a line to the log, which is printed as it is written.
 
@@ -117,7 +117,7 @@ Only `lightgbm` uses `early_stopping_rounds` and `monotonic`. With any other alg
 An experiment with no `tune` section just fits, with the `hyperparameters` as given. With one, it tunes first: it searches for the hyperparameters that score best on the validation rows, and the model is one more fit with them.
 
 - **Each trial** draws a value for each hyperparameter of `tune.ranges`, which replaces that hyperparameter's value in `hyperparameters`; a hyperparameter that is not tuned keeps its value. The trial is fitted on the training rows exactly as the model is, with the seed, the monotonic directions and early stopping on the validation rows where LightGBM has them, and scored by `tune.metric` on the validation rows. The test rows play no part, so changing only the test rows leaves the trials unchanged; a test holds this.
-- **The best trial** has the highest score, or the lowest for `log_loss`, the earliest trial winning a tie. Its hyperparameters replace the tuned ones, and the model is fitted once more with them, with early stopping where LightGBM has it. That fit is the experiment's model, so it scores on the validation rows exactly what the best trial scored, and a tuned and an untuned experiment end the same way.
+- **The best trial** has the highest score, or the lowest for `log_loss` and `brier_score`, the earliest trial winning a tie. Its hyperparameters replace the tuned ones, and the model is fitted once more with them, with early stopping where LightGBM has it. That fit is the experiment's model, so it scores on the validation rows exactly what the best trial scored, and a tuned and an untuned experiment end the same way.
 - **The tuner is an argument** of `run_experiment`, so it can be swapped. The default is the plain random search, `random_search(score, ranges, trials, search, seed, higher_is_better)`, which runs on a laptop and in CI. It takes a function from one trial's hyperparameters to its score on the validation rows, the ranges, the number of trials, the search, the experiment's seed and whether a higher score is better, and returns the best hyperparameters as a dict and the table of trials. Snowflake's tuner, in the Snowflake module, takes and returns the same.
 - **The plain random search** draws each trial apart from the others, from `numpy.random.default_rng(seed)`: a range of two integers gives an integer, low and high included, and any other range a number drawn evenly between the two. The same settings and seed give the same trials. It has no Bayesian search: `search: bayes` stops it with one line, as only Snowflake's tuner has one.
 - **The WoE model and the IV model have nothing to tune:** a `tune` section with either stops the experiment with one line before any file is written.
@@ -126,17 +126,36 @@ The record holds the table of trials as `trials.csv`, and the log the number of 
 
 ## Metrics
 
-The metrics table is one long table with a row per row set, segment and metric (`metrics_table`):
+The metrics table is one long table with a row per row set, segment, level and metric (`metrics_table`), so every number can be found, filtered and checked, and any two experiments compared:
 
 | Column | What it holds |
 | --- | --- |
 | `row_set` | `training`, `validation` or `test`, in that order |
-| `segment`, `level` | the segment's column and level; both `(all rows)` for all the rows of a row set |
-| `metric` | `auc` or `log_loss` |
+| `segment`, `level` | the segment's column and level, as text; both `(all rows)` for all the rows of a row set, which come first |
+| `metric` | the metric's name, in the order of the list below |
 | `value` | the metric's value |
 | `n`, `n_positive` | the count of rows, and of positive-class rows, it was worked out on |
 
-So far it holds AUC and log loss for the segment `(all rows)` of each row set. A metric of rows that do not hold both classes is missing, not an error. The same data and the same settings give the same metrics.
+Every experiment writes the same metrics, worked out on the predicted chance of the positive class:
+
+| Metric | What it is |
+| --- | --- |
+| `auc` | The chance that a positive-class row is predicted higher than an other-class row, ties counting half: 0.5 is no better than chance, 1 a perfect ranking. |
+| `gini` | `2 * auc - 1`: 0 is no better than chance, 1 a perfect ranking. |
+| `ks` | The KS statistic: the largest gap, over every cut-off, between the share of the positive class's rows and the share of the other class's rows predicted at or above it. |
+| `log_loss` | The mean of `-ln` of the chance the model gave each row's own class. Lower is better; it punishes a confident wrong prediction hard. |
+| `brier_score` | The mean of `(prediction - target) ** 2`. Lower is better. |
+| `average_precision` | The area under the precision-recall curve, as scikit-learn works it out: the precision at each prediction, from the highest down, weighted by the rise in recall there. Read it against the baseline, which is what a model no better than chance gets. |
+| `baseline` | The target rate of the rows. |
+| `mean_prediction` | The mean prediction of the rows. Far from the baseline, the model's chances are not the target rates seen. |
+| `precision_at_<t>` | For each threshold `t` the `thresholds` setting names: of the rows predicted at or above `t`, the share of the positive class. Missing when no row is at or above `t`. |
+| `recall_at_<t>` | Of the positive class's rows, the share predicted at or above `t`. |
+
+AUC, Gini, KS and average precision say how well the model ranks the rows; log loss, the Brier score and the mean prediction against the baseline say how near its chances are to the target rates. The gap between the training rows and the held-out rows shows overfitting.
+
+Each column the `segments` setting names repeats every metric for each of its levels, in each row set, so the table shows where the model is weak. The column need not be a feature. Its levels follow the level rules, as the EDA tables form them: its 10 most frequent values then `(other)`, or a numeric column's 10 equal-frequency buckets (each of its values, when it has 10 or fewer), then `(missing)`. They are learned once from all the experiment's rows and given to each row set, so a level means the same in every row set, and every row set lists every level, with its rows or none.
+
+A level with fewer rows than `min_segment_rows` (30 unless the settings say), or rows that do not hold both classes, gets every metric missing and raises nothing; its row counts are still shown. All the rows of a row set have no minimum, but rows of a single class get missing metrics there too. The same data and the same settings give the same metrics.
 
 ## The record
 
@@ -145,12 +164,12 @@ The record is one folder holding everything the experiment writes about itself:
 | File | What it holds |
 | --- | --- |
 | `settings.yaml` | the resolved settings, the `hypothesis` among them, with no `base` left in them, so the record stays exact after the base file is edited |
-| `metrics.csv` | the metrics table |
+| `metrics.csv` | the metrics table; a level whose text pandas reads as missing, such as an empty text, reads back as it was written with `pd.read_csv(path, keep_default_na=False, na_values={"value": [""]})` |
 | `model.pkl` | the fitted LightGBM model, as one file written with Python's pickle |
 | `model.json` | in place of `model.pkl`, the WoE model or the IV model as its readable tables: `baseline`, its `log_odds`, and for each feature its `weight` (1 in the WoE model, its share of the total IV in the IV model), its `iv` and its `woe` table |
 | `treatment.json` | the learned values of every treatment step, in order: a list of `{"step": name, "learned": values}` |
 | `trials.csv` | with a `tune` section only: the table of trials, a row per trial with its number (`trial`), the value of each tuned hyperparameter, and its `score` on the validation rows |
-| `log.txt` | the log: each row set's row count and target rate, the rows a split by dates left out, the treatment steps, the tuning (the number of trials, the best score and the best hyperparameters), the fit (with the monotonic directions enforced, the number of trees early stopping kept, and any setting not used), and the main metric on the validation rows |
+| `log.txt` | the log: each row set's row count and target rate, the rows a split by dates left out, the treatment steps, the tuning (the number of trials, the best score and the best hyperparameters), the fit (with the monotonic directions enforced, the number of trees early stopping kept, and any setting not used), and the main metric on all the validation rows |
 | `run_facts.yaml` | the run facts: what is needed to repeat the experiment and to know what it ran on (see [The run facts](#the-run-facts)) |
 
 An experiment run in an [experiment batch](batch.md) that fails keeps what it wrote before it failed, and adds `traceback.txt`, the traceback of its error, with a last line of `log.txt` naming it (see [A failed experiment](batch.md#a-failed-experiment)).

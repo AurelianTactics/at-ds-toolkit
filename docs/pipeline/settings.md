@@ -8,13 +8,14 @@ PyYAML reads yaml 1.1: `yes`, `no`, `on` and `off` are booleans, a date such as 
 
 `resolve_experiment_settings(path)` reads an experiment settings file and returns its resolved settings: the file's own settings, laid over those of its base file when it names one (see [Base files and overrides](#base-files-and-overrides)). `check_experiment_settings(settings)` checks the resolved settings; [the experiment stage](experiment.md) runs it first. So an ablation is checked as the whole experiment it resolves to: a typo in it is named, and a setting neither it nor its base gives is missing.
 
-Every setting below must be given, in the file or its base, but for `date`, `split.by`, `treatment_settings` with the settings under it, `early_stopping_rounds`, `monotonic`, `hypothesis`, `tune` (whose own settings must be given when it is) and the three settings that only an ablation gives (`base`, `drop_features` and `add_features`). The settings of the `split` section hang on its `method`: each entry says which method takes it, and a setting of the other method, such as `test_rate` with `method: dates`, stops the experiment as an unknown setting does. A setting of the wrong type, such as a seed written `"7"`, raises a TypeError; any other fault a ValueError. The demo project's base file, `projects/customer_churn/experiments/base.yaml`, gives every setting that must be given.
+Every setting below must be given, in the file or its base, but for `date`, `split.by`, `treatment_settings` with the settings under it, `early_stopping_rounds`, `monotonic`, `segments`, `min_segment_rows`, `thresholds`, `hypothesis`, `tune` (whose own settings must be given when it is) and the three settings that only an ablation gives (`base`, `drop_features` and `add_features`). The settings of the `split` section hang on its `method`: each entry says which method takes it, and a setting of the other method, such as `test_rate` with `method: dates`, stops the experiment as an unknown setting does. A setting of the wrong type, such as a seed written `"7"`, raises a TypeError; any other fault a ValueError. The demo project's base file, `projects/customer_churn/experiments/base.yaml`, gives every setting that must be given.
 
 ```yaml
 table: CUSTOMER_CHURN
 target: churned
 key: customer_id
 features: [plan, autopay, tenure_months, income]
+segments: [plan]
 
 seed: 7
 split:
@@ -26,6 +27,7 @@ split:
 algorithm: lightgbm
 treatment: [categories]
 hyperparameters: {n_estimators: 200, learning_rate: 0.05, n_jobs: 1, deterministic: true, force_row_wise: true, verbose: -1}
+thresholds: [0.5]
 main_metric: auc
 ```
 
@@ -145,6 +147,18 @@ Optional, for `lightgbm` gradient boosting: a whole number, 1 or more. Fitting s
 
 Optional, for `lightgbm`: a mapping of feature to direction, 1 or -1, such as `{tenure_months: -1}`. LightGBM enforces it, so the predictions move only in that direction as the feature rises, other features held fixed. Each feature must be a listed feature, and a numeric one: a categorical feature cannot be held to a direction. Another algorithm does not use it, and the log says so, so a base file that carries it still works when an ablation changes the algorithm.
 
+### `segments`
+
+The columns whose levels the metrics are repeated for, as a list of column names, which need not be features (see [Metrics](experiment.md#metrics)). Each must be a column of the table. A numeric column is bucketed by the level rules. Optional: without it, or with `[]`, the metrics are only those of all the rows of each row set.
+
+### `min_segment_rows`
+
+The fewest rows a level of a segment needs for its metrics: a whole number, 1 or more. A level with fewer rows gets missing metrics, and its row count is still shown. Optional: without it, 30. All the rows of a row set have no minimum.
+
+### `thresholds`
+
+The thresholds to give precision and recall at, as a list of numbers above 0 and below 1, none named twice. A row is predicted to be of the positive class when its prediction is at or above the threshold. Each adds the metrics `precision_at_<threshold>` and `recall_at_<threshold>`, such as `precision_at_0.5`. Optional: without it, or with `[]`, there are none.
+
 ### `tune`
 
 Optional: the section that asks for tuning, a mapping of the four settings below. Without it, the experiment just fits, with the `hyperparameters` as given. With it, each trial draws the hyperparameters of `tune.ranges`, is fitted on the training rows, with early stopping when `early_stopping_rounds` applies, and is scored on the validation rows by `tune.metric`; the trial with the best score gives its hyperparameters, and the model is one more fit with them (see [Tuning](experiment.md#tuning)). A hyperparameter that is not tuned keeps its value from `hyperparameters`, and a tuned one replaces it. The record holds the table of trials as `trials.csv`.
@@ -161,7 +175,7 @@ The WoE model and the IV model have nothing to tune: a `tune` section with `algo
 
 ### `tune.metric`
 
-The metric that scores each trial on the validation rows: `auc`, where higher is better, or `log_loss`, where lower is better. It may differ from `main_metric`.
+The metric that scores each trial on the validation rows: `auc`, `gini`, `ks` or `average_precision`, where higher is better, or `log_loss` or `brier_score`, where lower is better (see [Metrics](experiment.md#metrics)). The baseline and the mean prediction cannot score a trial, nor can precision or recall at a threshold. It may differ from `main_metric`.
 
 ### `tune.trials`
 
@@ -177,7 +191,7 @@ A mapping of hyperparameter to range, for one or more hyperparameters: each rang
 
 ### `main_metric`
 
-The metric the log reports on the validation rows: `auc` or `log_loss`.
+The metric the log reports on all the validation rows: one of the metrics table's metrics, `auc`, `gini`, `ks`, `log_loss`, `brier_score`, `average_precision`, `baseline` or `mean_prediction`, or precision or recall at a threshold the `thresholds` setting names, such as `precision_at_0.5`. Any other value stops the experiment with one line.
 
 ### `hypothesis`
 

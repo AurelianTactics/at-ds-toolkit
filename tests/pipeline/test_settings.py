@@ -134,7 +134,24 @@ def test_check_experiment_settings_says_the_hyperparameters_are_a_mapping():
     ("settings", "message"),
     [
         (changed(algorithm="xgboost"), "Setting 'algorithm' must be one of 'lightgbm', 'woe', 'iv', not 'xgboost'."),
-        (changed(main_metric="gini"), "Setting 'main_metric' must be one of 'auc', 'log_loss', not 'gini'."),
+        (
+            changed(main_metric="accuracy"),
+            (
+                "Setting 'main_metric' must be one of 'auc', 'gini', 'ks', 'log_loss', 'brier_score', 'average_precision', "
+                "'baseline', 'mean_prediction', not 'accuracy'."
+            ),
+        ),
+        (
+            changed(main_metric="precision_at_0.5", thresholds=[0.3]),
+            (
+                "Setting 'main_metric' must be one of 'auc', 'gini', 'ks', 'log_loss', 'brier_score', 'average_precision', "
+                "'baseline', 'mean_prediction', 'precision_at_0.3', 'recall_at_0.3', not 'precision_at_0.5'."
+            ),
+        ),
+        (changed(thresholds=[0.5, 1]), "Setting 'thresholds' must hold numbers above 0 and below 1, not 1."),
+        (changed(thresholds=[0.0]), "Setting 'thresholds' must hold numbers above 0 and below 1, not 0.0."),
+        (changed(thresholds=[0.5, 0.2, 0.5]), "Setting 'thresholds' names 0.5 twice."),
+        (changed(min_segment_rows=0), "Setting 'min_segment_rows' must be 1 or more, not 0."),
         (
             changed(treatment=["categories", "scale"]),
             "Setting 'treatment' must list only 'categories', 'woe', not 'scale'.",
@@ -169,6 +186,12 @@ def test_check_experiment_settings_names_a_value_it_does_not_allow(settings, mes
         (changed(seed=True), "Setting 'seed' must be a whole number, not True."),
         (split_changed(seed=1.5), "Setting 'split.seed' must be a whole number, not 1.5."),
         (split_changed(validation_rate="0.2"), "Setting 'split.validation_rate' must be a number, not '0.2'."),
+        (changed(thresholds=0.5), "Setting 'thresholds' must be a list of numbers, not 0.5."),
+        (changed(thresholds=[0.5, "0.7"]), "Setting 'thresholds' must be a list of numbers, not [0.5, '0.7']."),
+        (changed(thresholds=[True]), "Setting 'thresholds' must be a list of numbers, not [True]."),
+        (changed(segments="plan"), "Setting 'segments' must be a list of column names, not 'plan'."),
+        (changed(segments=["plan", 3]), "Setting 'segments' must be a list of column names, not ['plan', 3]."),
+        (changed(min_segment_rows=30.0), "Setting 'min_segment_rows' must be a whole number, not 30.0."),
     ],
 )
 def test_check_experiment_settings_names_a_value_of_the_wrong_type(settings, message):
@@ -178,6 +201,27 @@ def test_check_experiment_settings_names_a_value_of_the_wrong_type(settings, mes
 
 def test_check_experiment_settings_accepts_no_treatment_steps():
     pipeline.check_experiment_settings(changed(treatment=[]))
+
+
+# --- check_experiment_settings: thresholds, segments and the main metric -----
+
+
+def test_check_experiment_settings_accepts_thresholds_segments_and_a_minimum_of_rows_for_a_segment():
+    pipeline.check_experiment_settings(changed(thresholds=[0.5, 0.25], segments=["plan", "region"], min_segment_rows=1))
+
+
+def test_check_experiment_settings_accepts_no_segments_and_no_thresholds():
+    pipeline.check_experiment_settings(changed(thresholds=[], segments=[]))
+
+
+@pytest.mark.parametrize("main_metric", ["gini", "ks", "brier_score", "average_precision", "mean_prediction"])
+def test_check_experiment_settings_accepts_any_metric_of_the_metrics_table_as_the_main_metric(main_metric):
+    pipeline.check_experiment_settings(changed(main_metric=main_metric))
+
+
+@pytest.mark.parametrize("main_metric", ["precision_at_0.5", "recall_at_0.25"])
+def test_check_experiment_settings_accepts_precision_or_recall_at_a_threshold_named_as_the_main_metric(main_metric):
+    pipeline.check_experiment_settings(changed(main_metric=main_metric, thresholds=[0.5, 0.25]))
 
 
 # --- check_experiment_settings: the split by dates -----------------------------------------------------------------
@@ -475,7 +519,13 @@ def test_check_experiment_settings_says_an_algorithm_with_nothing_to_tune_takes_
 @pytest.mark.parametrize(
     ("settings", "message"),
     [
-        (tune_changed(metric="gini"), "Setting 'tune.metric' must be one of 'auc', 'log_loss', not 'gini'."),
+        (
+            tune_changed(metric="baseline"),
+            (
+                "Setting 'tune.metric' must be one of 'auc', 'gini', 'ks', 'log_loss', 'brier_score', "
+                "'average_precision', not 'baseline'."
+            ),
+        ),
         (tune_changed(search="grid"), "Setting 'tune.search' must be one of 'random', 'bayes', not 'grid'."),
         (tune_changed(trials=0), "Setting 'tune.trials' must be 1 or more, not 0."),
         (tune_changed(ranges={}), "Setting 'tune.ranges' must give a range for one or more hyperparameters, not none."),

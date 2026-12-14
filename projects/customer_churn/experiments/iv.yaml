@@ -18,6 +18,8 @@ features:
   - offer
   - channel_and_offer
   - days_to_last_update
+# The segments and thresholds of base.yaml, so that its metrics compare with base.yaml's.
+segments: [plan, tenure_months]
 
 seed: 7
 split:
@@ -36,4 +38,6 @@ treatment_settings:
     edges: {tenure_months: [0, 6, 12, 24, 48, 72]}
 # The IV model takes no hyperparameters.
 hyperparameters: {}
+# The IV model's chances stay below 0.5 on the demo data, so its precision at 0.5 is missing.
+thresholds: [0.3, 0.5]
 main_metric: auc

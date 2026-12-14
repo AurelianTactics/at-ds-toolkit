@@ -20,6 +20,8 @@ features:
   - offer
   - channel_and_offer
   - days_to_last_update
+# The metrics are repeated for each level of these columns: the plans, and buckets of the tenure.
+segments: [plan, tenure_months]
 
 seed: 7
 split:
@@ -41,4 +43,5 @@ hyperparameters:
   deterministic: true
   force_row_wise: true
   verbose: -1
+thresholds: [0.3, 0.5]
 main_metric: auc

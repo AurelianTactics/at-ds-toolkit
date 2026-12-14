@@ -18,6 +18,8 @@ features:
   - offer
   - channel_and_offer
   - days_to_last_update
+# The segments and thresholds of base.yaml, so that its metrics compare with base.yaml's.
+segments: [plan, tenure_months]
 
 seed: 7
 split:
@@ -36,4 +38,5 @@ treatment_settings:
     edges: {tenure_months: [0, 6, 12, 24, 48, 72]}
 # The WoE model takes no hyperparameters.
 hyperparameters: {}
+thresholds: [0.3, 0.5]
 main_metric: auc

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import yaml
 
-from .evaluation import METRICS
+from .evaluation import HIGHER_IS_BETTER, MIN_SEGMENT_ROWS, metric_names
 
 # The experiment settings known so far, each with whether it must be given. A split by dates needs the date.
 EXPERIMENT_SETTINGS = {
@@ -26,6 +26,9 @@ EXPERIMENT_SETTINGS = {
     "monotonic": False,
     "hypothesis": False,
     "tune": False,
+    "thresholds": False,
+    "segments": False,
+    "min_segment_rows": False,
 }
 
 # The settings each treatment step takes under treatment_settings, each with whether it must be given.
@@ -70,7 +73,7 @@ TUNE_SETTINGS = {
     "ranges": True,
 }
 
-# The values some settings may take, so far; main_metric takes one of the metrics table's METRICS.
+# The values some settings may take, so far; main_metric takes one of the metrics table's metric_names.
 ALGORITHMS = ["lightgbm", "woe", "iv"]
 TREATMENT_STEPS = ["categories", "woe"]
 SPLIT_METHODS = ["random", "dates"]
@@ -200,7 +203,11 @@ def check_experiment_settings(settings: dict) -> None:
     _check_mapping(split, "split")
     _check_names(split, _split_settings(split), "split.")
     _check_one_of(settings["algorithm"], ALGORITHMS, "algorithm")
-    _check_one_of(settings["main_metric"], METRICS, "main_metric")
+    thresholds = settings.get("thresholds", [])
+    _check_thresholds(thresholds)
+    _check_one_of(settings["main_metric"], metric_names(thresholds), "main_metric")
+    _check_column_names(settings.get("segments", []), "segments")
+    _check_min_segment_rows(settings.get("min_segment_rows", MIN_SEGMENT_ROWS))
     _check_features(settings["features"])
     _check_treatment(settings["treatment"])
     _check_treatment_settings(settings.get("treatment_settings", {}))
@@ -318,6 +325,29 @@ def _check_features(features) -> None:
     _check_column_names(features, "features")
     if not features:
         raise ValueError("Setting 'features' must list one or more column names, not none.")
+
+
+def _check_thresholds(thresholds) -> None:
+    """Raise a TypeError unless thresholds is a list of numbers, and a ValueError for one outside 0 to 1 or named twice."""
+    if not isinstance(thresholds, list) or not all(_is_number(value) for value in thresholds):
+        raise TypeError(f"Setting 'thresholds' must be a list of numbers, not {thresholds!r}.")
+    for place, threshold in enumerate(thresholds):
+        if not 0 < threshold < 1:
+            raise ValueError(f"Setting 'thresholds' must hold numbers above 0 and below 1, not {threshold!r}.")
+        if threshold in thresholds[:place]:
+            raise ValueError(f"Setting 'thresholds' names {threshold!r} twice.")
+
+
+def _check_min_segment_rows(value) -> None:
+    """Raise a TypeError unless min_segment_rows is a whole number, and a ValueError unless it is 1 or more."""
+    _check_whole_number(value, "min_segment_rows")
+    if value < 1:
+        raise ValueError(f"Setting 'min_segment_rows' must be 1 or more, not {value!r}.")
+
+
+def _is_number(value) -> bool:
+    """Whether value is an integer or a float (True and False are not)."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
 def _check_text(value, name: str) -> None:
@@ -447,7 +477,7 @@ def _check_tune(tune, algorithm: str) -> None:
     _check_names(tune, TUNE_SETTINGS, "tune.")
     if algorithm in NOTHING_TO_TUNE:
         raise ValueError(f"Algorithm {algorithm!r} has nothing to tune: leave out the setting 'tune'.")
-    _check_one_of(tune["metric"], METRICS, "tune.metric")
+    _check_one_of(tune["metric"], list(HIGHER_IS_BETTER), "tune.metric")
     _check_one_of(tune["search"], SEARCHES, "tune.search")
     _check_whole_number(tune["trials"], "tune.trials")
     if tune["trials"] < 1:
