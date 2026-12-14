@@ -18,11 +18,14 @@ from ..eda.pandas_eda._helpers import (
 )
 
 
-def learn_treatment(training: pd.DataFrame, steps: list[str]) -> list[dict]:
+def learn_treatment(training: pd.DataFrame, steps: list[str], treatment_settings: dict) -> list[dict]:
     """Learn the values of each treatment step in ``steps`` from the training rows, in order, and return them.
 
-    ``training`` holds the training rows' features. Each step learns from
-    the training rows as the steps before it left them. Returns one dict
+    ``training`` holds the training rows' features, and
+    ``treatment_settings`` the steps' own settings, each under the step's
+    name, as the experiment setting ``treatment_settings`` gives them; a
+    step not in it takes its defaults. Each step learns from the training
+    rows as the steps before it left them. Returns one dict
     per step, in order: ``{"step": name, "learned": learned values}``, as
     ``treatment.json`` holds them. An unknown step raises a ValueError.
     """
@@ -30,6 +33,12 @@ def learn_treatment(training: pd.DataFrame, steps: list[str]) -> list[dict]:
     for step in steps:
         if step == "categories":
             learned = learn_categories(training)
+        elif step == "impute":
+            learned = learn_impute(training)
+        elif step == "scale":
+            learned = learn_scale(training)
+        elif step == "one_hot":
+            learned = learn_one_hot(training, **treatment_settings.get("one_hot", {}))
         else:
             raise ValueError(f"Unknown treatment step {step!r}.")
         learned_steps.append({"step": step, "learned": learned})
@@ -51,6 +60,12 @@ def _apply_step(rows: pd.DataFrame, step: str, learned: dict) -> pd.DataFrame:
     """Return the rows with one treatment step's learned values applied. An unknown step raises a ValueError."""
     if step == "categories":
         return apply_categories(rows, learned)
+    if step == "impute":
+        return apply_impute(rows, learned)
+    if step == "scale":
+        return apply_scale(rows, learned)
+    if step == "one_hot":
+        return apply_one_hot(rows, learned)
     raise ValueError(f"Unknown treatment step {step!r}.")
 
 

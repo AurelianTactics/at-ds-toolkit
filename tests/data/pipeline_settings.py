@@ -44,3 +44,11 @@ EXPERIMENT = {
     },
     "main_metric": "auc",
 }
+
+# A logistic regression experiment: EXPERIMENT with the algorithm, its treatment steps and its hyperparameters changed.
+LOGISTIC = EXPERIMENT | {
+    "algorithm": "logistic",
+    "treatment": ["impute", "scale", "one_hot"],
+    "treatment_settings": {"one_hot": {"top_n": 2}},
+    "hyperparameters": {"C": 0.5, "max_iter": 1000},
+}

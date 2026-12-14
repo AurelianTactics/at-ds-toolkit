@@ -16,6 +16,7 @@ EXPERIMENT_SETTINGS = {
     "split": True,
     "algorithm": True,
     "treatment": True,
+    "treatment_settings": False,
     "hyperparameters": True,
     "main_metric": True,
 }
@@ -29,9 +30,15 @@ SPLIT_SETTINGS = {
     "validation_rate": True,
 }
 
+# The settings of each treatment step that takes any, under the step's name in treatment_settings, each with whether
+# it must be given. A step's settings may be given when the treatment does not list the step, as a base file may.
+TREATMENT_SETTINGS = {
+    "one_hot": {"top_n": False},
+}
+
 # The values some settings may take, so far; main_metric takes one of the metrics table's METRICS.
-ALGORITHMS = ["lightgbm"]
-TREATMENT_STEPS = ["categories"]
+ALGORITHMS = ["lightgbm", "logistic"]
+TREATMENT_STEPS = ["categories", "impute", "scale", "one_hot"]
 SPLIT_METHODS = ["random"]
 
 # LightGBM's names for its seed, which the hyperparameters may not give: the seed setting gives it.
@@ -57,7 +64,8 @@ def check_experiment_settings(settings: dict) -> None:
     The error is one line that names the setting: a ValueError for an
     unknown setting, a missing setting or a value the setting does not
     allow, and a TypeError for a value of the wrong type. A split
-    setting is named with its section, as in ``'split.seed'``. Every
+    setting is named with its section, as in ``'split.seed'``, and a treatment
+    step's setting with its step, as in ``'treatment_settings.one_hot.top_n'``. Every
     setting is listed, with the values it allows, on the settings page of
     the pipeline docs.
     """
@@ -70,6 +78,8 @@ def check_experiment_settings(settings: dict) -> None:
     _check_one_of(split["method"], SPLIT_METHODS, "split.method")
     _check_features(settings["features"])
     _check_treatment(settings["treatment"])
+    if "treatment_settings" in settings:
+        _check_treatment_settings(settings["treatment_settings"])
     _check_whole_number(settings["seed"], "seed")
     _check_whole_number(split["seed"], "split.seed")
     _check_rate(split["test_rate"], "split.test_rate")
@@ -120,6 +130,23 @@ def _check_treatment(steps) -> None:
             raise ValueError(
                 f"Setting 'treatment' must list only {', '.join(map(repr, TREATMENT_STEPS))}, not {step!r}."
             )
+
+
+def _check_treatment_settings(treatment_settings) -> None:
+    """Raise an error naming the first setting of treatment_settings that TREATMENT_SETTINGS does not know or allow.
+
+    treatment_settings maps a treatment step's name to the step's own
+    settings, such as ``{"one_hot": {"top_n": 5}}``.
+    """
+    _check_mapping(treatment_settings, "treatment_settings")
+    _check_names(treatment_settings, {step: False for step in TREATMENT_SETTINGS}, "treatment_settings.")
+    for step, step_settings in treatment_settings.items():
+        _check_mapping(step_settings, f"treatment_settings.{step}")
+        _check_names(step_settings, TREATMENT_SETTINGS[step], f"treatment_settings.{step}.")
+    top_n = treatment_settings.get("one_hot", {}).get("top_n", 1)
+    _check_whole_number(top_n, "treatment_settings.one_hot.top_n")
+    if top_n < 1:
+        raise ValueError(f"Setting 'treatment_settings.one_hot.top_n' must be 1 or more, not {top_n!r}.")
 
 
 def _check_whole_number(value, name: str) -> None:

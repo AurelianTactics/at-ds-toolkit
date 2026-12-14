@@ -6,7 +6,7 @@ PyYAML reads yaml 1.1: `yes`, `no`, `on` and `off` are booleans, a date such as 
 
 ## Experiment settings
 
-`check_experiment_settings(settings)` checks an experiment's resolved settings; [the experiment stage](experiment.md) runs it first. Every setting below must be given, but for `split.by`. A setting of the wrong type, such as a seed written `"7"`, raises a TypeError; any other fault a ValueError. The demo project's settings file, `projects/customer_churn/experiments/base.yaml`, gives them all.
+`check_experiment_settings(settings)` checks an experiment's resolved settings; [the experiment stage](experiment.md) runs it first. Every setting below must be given, but for `split.by`, `treatment_settings` and the settings within it. A setting of the wrong type, such as a seed written `"7"`, raises a TypeError; any other fault a ValueError. The demo project's settings file, `projects/customer_churn/experiments/base.yaml`, gives them all.
 
 ```yaml
 table: CUSTOMER_CHURN
@@ -73,15 +73,23 @@ The share of the rows that are not test rows that are validation rows: a number 
 
 ### `algorithm`
 
-The algorithm fitted. So far only `lightgbm` (see [Algorithms](experiment.md#algorithms)).
+The algorithm fitted: `lightgbm` or `logistic` (see [Algorithms](experiment.md#algorithms)). Logistic regression needs every feature numeric and none missing after the treatment steps, so its treatment usually lists `impute`, `scale` and `one_hot`.
 
 ### `treatment`
 
-The treatment steps, by name, in the order they are learned and applied: a list, which may be empty. So far only `categories` (see [Treatment steps](experiment.md#treatment-steps)).
+The treatment steps, by name, in the order they are learned and applied: a list, which may be empty, of `categories`, `impute`, `scale` and `one_hot` (see [Treatment steps](experiment.md#treatment-steps)). The order matters: `scale` standardises every numeric column it is given, so list `one_hot` after it, or its 0/1 columns are standardised too.
+
+### `treatment_settings`
+
+Optional. The treatment steps' own settings, each under the step's name: a mapping such as `{one_hot: {top_n: 5}}`. A step that is not given here takes its defaults. Settings may be given for a step the `treatment` does not list, so a base file can carry them for its ablations; they are then not used. So far only `one_hot` has settings.
+
+### `treatment_settings.one_hot.top_n`
+
+Optional, 10 by default. The number of top levels of each categorical feature that the `one_hot` step gives a 0/1 column of its own, a whole number of 1 or more. Every other level shares the `(other)` column.
 
 ### `hyperparameters`
 
-A mapping handed to the algorithm unchanged, read against the algorithm's own documentation (for `lightgbm`, the arguments of `LGBMClassifier`). It may not give a seed (`random_state`, `seed` or `random_seed`): the `seed` setting gives it.
+A mapping handed to the algorithm unchanged, read against the algorithm's own documentation (for `lightgbm`, the arguments of `LGBMClassifier`; for `logistic`, those of scikit-learn's `LogisticRegression`). It may not give a seed (`random_state`, `seed` or `random_seed`): the `seed` setting gives it. scikit-learn 1.9 warns that `penalty` is going: give `l1_ratio` (0 for L2, 1 for L1) and `C` instead.
 
 ### `main_metric`
 

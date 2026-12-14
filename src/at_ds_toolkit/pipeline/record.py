@@ -13,6 +13,7 @@ METRICS_FILE = "metrics.csv"
 MODEL_FILE = "model.pkl"
 TREATMENT_FILE = "treatment.json"
 LOG_FILE = "log.txt"
+COEFFICIENTS_FILE = "coefficients.csv"
 
 
 def start_record(folder: str | Path, settings: dict) -> Path:
@@ -52,3 +53,8 @@ def write_model(folder: Path, model) -> None:
 def write_metrics(folder: Path, metrics: pd.DataFrame) -> None:
     """Write the long metrics table as the record's ``metrics.csv``, without the index."""
     metrics.to_csv(folder / METRICS_FILE, index=False)
+
+
+def write_coefficients(folder: Path, coefficients: pd.DataFrame) -> None:
+    """Write a fitted model's table of coefficients as the record's ``coefficients.csv``, without the index."""
+    coefficients.to_csv(folder / COEFFICIENTS_FILE, index=False)

@@ -35,7 +35,8 @@ The pipeline's settings page has an entry for every setting the check of
 an experiment's settings accepts, and none for a setting it does not: under
 its experiment settings heading, an entry starts at a third-level heading
 that is the setting's name in backticks, a split setting with its section,
-such as ``### `split.seed```.
+such as ``### `split.seed```, and a treatment step's own setting with its
+section and step, such as ``### `treatment_settings.one_hot.top_n```.
 
 No page names a command the notebook script no longer has, such as
 ``run --check``. No page, and no module of the package, names a frame or a
@@ -320,9 +321,18 @@ def settings_page_entries(heading: str) -> list[str]:
 
 
 def accepted_experiment_settings() -> list[str]:
-    """Every setting the check of an experiment's settings accepts, a split setting with its section, as in ``split.seed``."""
+    """Every setting the check of an experiment's settings accepts, a split setting with its section, as in ``split.seed``.
+
+    A treatment step's own setting is named with its section and step, as in
+    ``treatment_settings.one_hot.top_n``.
+    """
     split = [f"split.{name}" for name in pipeline_settings.SPLIT_SETTINGS]
-    return [*pipeline_settings.EXPERIMENT_SETTINGS, *split]
+    steps = [
+        f"treatment_settings.{step}.{name}"
+        for step, step_settings in pipeline_settings.TREATMENT_SETTINGS.items()
+        for name in step_settings
+    ]
+    return [*pipeline_settings.EXPERIMENT_SETTINGS, *split, *steps]
 
 
 def guardrail_commands() -> list[str]:
