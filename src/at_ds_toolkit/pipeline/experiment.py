@@ -10,12 +10,14 @@ import pandas as pd
 from ..eda.pandas_eda._helpers import ALL_ROWS, _check_columns_exist
 from . import lightgbm_model
 from .algorithms import fit_model, predict
+from .calibration import apply_calibration, fit_calibration
 from .checks import check_row_sets, check_table
-from .evaluation import HIGHER_IS_BETTER, MIN_SEGMENT_ROWS, _metric, metrics_table
+from .evaluation import BEFORE_CALIBRATION, HIGHER_IS_BETTER, MIN_SEGMENT_ROWS, _metric, metrics_table
 from .record import (
     log_line,
     package_versions,
     start_record,
+    write_calibration,
     write_metrics,
     write_model,
     write_run_facts,
@@ -23,7 +25,7 @@ from .record import (
     write_trials,
 )
 from .row_sets import ROW_SETS, assign_row_sets
-from .settings import WOE_ALGORITHMS, check_experiment_settings
+from .settings import DEFAULT_CALIBRATION_METHOD, WOE_ALGORITHMS, check_experiment_settings
 from .treatment import apply_treatment, learn_treatment
 from .tuning import random_search
 
@@ -64,14 +66,20 @@ def run_experiment(
        LightGBM the monotonic directions and early stopping on the
        validation rows (the WoE model and the IV model take no
        hyperparameters, and the log says so when some are given);
-    6. every row is scored, and the metrics table (``metrics_table``) is
-       worked out for each row set, and for each level of each column the
-       ``segments`` setting names, with precision and recall at each of
-       the ``thresholds``.
+    6. every row is scored; with ``calibrate`` on, a calibration by
+       ``calibration_method`` is fitted on the model's predictions for the
+       validation rows, and on nothing else, and applied to the predictions
+       of every row;
+    7. the metrics table (``metrics_table``) is worked out for each row
+       set, and for each level of each column the ``segments`` setting
+       names, with precision and recall at each of the ``thresholds``;
+       with calibration on, before and after it. The log gives the main
+       metric on all the validation rows before calibration.
 
     The record folder then holds ``settings.yaml``, ``treatment.json``,
     the model (``model.pkl``, or for the WoE model and the IV model their
-    readable tables, ``model.json``), ``metrics.csv``, ``log.txt``, whose
+    readable tables, ``model.json``), with calibration on the calibration
+    beside it (``calibration.json``), ``metrics.csv``, ``log.txt``, whose
     lines are printed as they are written, ``run_facts.yaml``: what is needed to repeat the
     experiment (both seeds, the git commit, the versions of Python and of the
     pinned runtime packages, the table and its row count, the features the
@@ -122,10 +130,13 @@ def run_experiment(
         log_line(folder, line)
 
     predictions = pd.Series(predict(algorithm, model, x), index=df.index)
+    calibrated = None
+    if settings.get("calibrate", False):
+        calibrated = _calibrate(settings, predictions, y, validation, folder)
     thresholds, min_rows = settings.get("thresholds", []), settings.get("min_segment_rows", MIN_SEGMENT_ROWS)
-    metrics = metrics_table(row_sets, y, predictions, thresholds, df[segments], min_rows)
+    metrics = metrics_table(row_sets, y, predictions, thresholds, df[segments], min_rows, calibrated)
     write_metrics(folder, metrics)
-    log_line(folder, _main_metric_line(metrics, settings["main_metric"]))
+    log_line(folder, _main_metric_line(metrics, settings["main_metric"], calibrated is not None))
     write_run_facts(folder, _run_facts(settings, git_commit, table_rows, list(x.columns), row_sets, y, started))
     return metrics
 
@@ -306,9 +317,35 @@ def _fit_lines(settings: dict, model) -> list[str]:
     return lines
 
 
-def _main_metric_line(metrics: pd.DataFrame, main_metric: str) -> str:
-    """The log line that gives the main metric on all the validation rows."""
-    is_main = (
-        (metrics["row_set"] == "validation") & (metrics["segment"] == ALL_ROWS) & (metrics["metric"] == main_metric)
+def _calibrate(settings: dict, predictions: pd.Series, y: pd.Series, validation: pd.Series, folder: Path) -> pd.Series:
+    """Fit the calibration on the model's predictions for the validation rows, write it and its log line, and return
+    the calibrated predictions of every row.
+
+    The method is the ``calibration_method`` setting, sigmoid when it is not given.
+    """
+    method = settings.get("calibration_method", DEFAULT_CALIBRATION_METHOD)
+    calibration = fit_calibration(predictions[validation], y[validation], method)
+    write_calibration(folder, calibration)
+    log_line(
+        folder,
+        f"Calibrated by {method}, fitted on the model's predictions for the {validation.sum():,} validation rows, "
+        "and applied to the predictions of every row.",
     )
-    return f"{main_metric} on the validation rows: {metrics.loc[is_main, 'value'].item():.4f} (the main metric)."
+    return pd.Series(apply_calibration(predictions, calibration), index=predictions.index)
+
+
+def _main_metric_line(metrics: pd.DataFrame, main_metric: str, calibrated: bool) -> str:
+    """The log line that gives the main metric on all the validation rows, of the predictions before calibration.
+
+    The calibration is fitted on the validation rows, so its metrics there
+    are not those an experiment is compared by. When ``calibrated``, the
+    line says the metric is from before calibration.
+    """
+    is_main = (
+        (metrics["row_set"] == "validation")
+        & (metrics["segment"] == ALL_ROWS)
+        & (metrics["calibration"] == BEFORE_CALIBRATION)
+        & (metrics["metric"] == main_metric)
+    )
+    which = "the main metric, before calibration" if calibrated else "the main metric"
+    return f"{main_metric} on the validation rows: {metrics.loc[is_main, 'value'].item():.4f} ({which})."
