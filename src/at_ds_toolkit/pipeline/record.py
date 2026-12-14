@@ -15,6 +15,7 @@ MODEL_FILE = "model.pkl"
 TREATMENT_FILE = "treatment.json"
 LOG_FILE = "log.txt"
 RUN_FACTS_FILE = "run_facts.yaml"
+TRACEBACK_FILE = "traceback.txt"
 
 # The runtime packages pyproject.toml pins, named as it names them. A job has the toolkit as an import zip, with no
 # pyproject.toml beside it, so the list is kept here; a test holds it to the pins.
@@ -81,3 +82,9 @@ def write_run_facts(folder: Path, facts: dict) -> None:
     """Write the run facts, what is needed to repeat the experiment, as the record's readable ``run_facts.yaml``."""
     text = yaml.safe_dump(facts, sort_keys=False, allow_unicode=True)
     (folder / RUN_FACTS_FILE).write_text(text, encoding="utf-8")
+
+
+def write_traceback(folder: Path, text: str) -> None:
+    """Write the traceback of a failed experiment as the record's ``traceback.txt``, making the folder if need be."""
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / TRACEBACK_FILE).write_text(text, encoding="utf-8")
