@@ -107,7 +107,7 @@ The column an analysis is trying to explain or predict.
 _Avoid_: Label, outcome, y, response
 
 **Feature**:
-Any column that is not the target.
+Any column that is not the target. In an experiment, only the columns that its settings file lists as features.
 _Avoid_: Predictor, variable, x
 
 **Class**:
@@ -163,8 +163,20 @@ A small model fitted to describe the data, and thrown away, not kept to make pre
 _Avoid_: Baseline model, toy model, prototype model
 
 **Held-out rows**:
-Rows kept out of fitting a model and used only to score it.
-_Avoid_: Test set, validation set, holdout
+Rows kept out of fitting a model, to score it or to choose between fits. The validation rows and the test rows of an experiment are both held-out rows.
+_Avoid_: Holdout
+
+**Training rows**:
+The rows a model is fitted on.
+_Avoid_: Train set, training set
+
+**Validation rows**:
+Held-out rows that an experiment may use to choose, such as when tuning hyperparameters.
+_Avoid_: Validation set, dev set
+
+**Test rows**:
+Held-out rows that are only scored, and never used to choose anything inside an experiment.
+_Avoid_: Test set
 
 **Importance**:
 How far a model's score falls when one feature's values are shuffled.
@@ -173,6 +185,79 @@ _Avoid_: Feature importance, split gain
 **Interaction**:
 Two features that together say more about the target than either says alone.
 _Avoid_: Synergy, feature cross, combined effect
+
+### Training pipeline
+
+**Training pipeline**:
+The stages that turn raw data into a registered model.
+_Avoid_: Workflow, flow, framework
+
+**Project**:
+The SQL, functions and settings files that belong to one model being built.
+_Avoid_: Use case, workspace
+
+**Stage**:
+One separately runnable step of the training pipeline: pull, features, experiment or register. A Snowflake stage, a place that holds files, is always written in full.
+_Avoid_: Process, phase
+
+**Settings file**:
+The file that holds the settings of one run of a stage. An experiment settings file may name one base file and hold only the settings that differ from it.
+_Avoid_: Config file, parameter file
+
+**Experiment**:
+One fit and evaluation of a model, described by one settings file and made to try one hypothesis. A Snowflake experiment, a group of runs, is always written in full, and an experiment appears in one as a run.
+_Avoid_: Run, job
+
+**Experiment batch**:
+A set of experiments run one after another, where an experiment that fails does not stop the ones after it.
+_Avoid_: Sweep, grid
+
+**Record**:
+Everything an experiment writes about itself: its resolved settings, metrics, plots, model and log.
+_Avoid_: Artifacts, results folder
+
+**Refresh**:
+Running the pull, features and experiment stages again on newer data.
+_Avoid_: Retrain
+
+**Row set**:
+One of the three groups an experiment's rows are assigned to: the training rows, the validation rows or the test rows.
+_Avoid_: Partition, fold, subset
+
+**Treatment**:
+A change made to a dataset's values before a model sees them.
+_Avoid_: Preprocessing, cleaning, transform
+
+**Treatment step**:
+One named treatment whose values are learned from the training rows and then applied to any rows.
+_Avoid_: Transformer, preprocessor
+
+**WoE model**:
+A model whose score for a row is the log odds of the baseline plus the sum, over the features, of the weight of evidence of the row's level.
+_Avoid_: Naive Bayes, WoE baseline
+
+**IV model**:
+A WoE model in which each feature's weight of evidence is multiplied by that feature's share of the total information value.
+
+**Scorecard**:
+A logistic regression on weight of evidence, written out as points for each level of each feature.
+_Avoid_: Points model, score table
+
+**Tuning**:
+Searching for the hyperparameters that score best on the validation rows.
+_Avoid_: Hyperparameter search, optimisation, sweep
+
+**Trial**:
+One fit made while tuning the hyperparameters of an experiment.
+_Avoid_: Iteration, tuning run
+
+**Calibration**:
+A final adjustment that makes a model's predicted probabilities match the target rates actually seen.
+_Avoid_: Recalibration, probability scaling
+
+**Hyperparameter**:
+An argument of an algorithm that is chosen before fitting, by the owner or by tuning, and not learned from the data.
+_Avoid_: Parameter, model argument, knob
 
 ### Privacy
 
@@ -197,7 +282,7 @@ _Avoid_: Shrink, compress, reduce
 ### Notebooks
 
 **Setting**:
-A choice the owner makes at the top of a notebook about how its dataset is read, such as the target, the key or the date columns. A setting the owner leaves unset is filled from the guessed kinds, where a kind can stand for it.
+A choice the owner makes about how something is run, named for where it is made: a notebook setting at the top of a notebook, or a pull, features or experiment setting in that stage's settings file. A notebook setting is about how the dataset is read, such as the target, the key or the date columns, and one the owner leaves unset is filled from the guessed kinds, where a kind can stand for it.
 _Avoid_: Parameter, option, config
 
 **Demo notebook**:

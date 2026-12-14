@@ -16,6 +16,9 @@ Start here, then read only the part your task needs.
   - [0001](adr/0001-mirrored-pandas-and-polars-packages.md): mirrored pandas and polars packages, no shared abstraction.
   - [0002](adr/0002-pin-to-snowflake-container-runtime.md): Python and packages pinned to the Snowflake Container Runtime.
   - [0003](adr/0003-column-kinds-are-guessed-in-one-place.md): column kinds are guessed in one place, and the caller overrules.
+  - [0004](adr/0004-rows-are-assigned-to-row-sets-by-a-hash.md): the training pipeline assigns rows to their row set by a hash, not a seeded shuffle.
+  - [0005](adr/0005-every-snowflake-call-sits-in-one-module.md): the training pipeline is built for Snowflake first, with every Snowflake call in one module.
+  - [0006](adr/0006-fitted-treatment-is-plain-functions-inside-an-experiment.md): fitted treatment is plain learn and apply functions, fitted only inside an experiment.
 - [`docs/agents/`](agents/): how agents work in this repo.
   - [Issue tracker](agents/issue-tracker.md): issues and specs are GitHub issues, managed with `gh`.
   - [Triage labels](agents/triage-labels.md): the five triage labels.
