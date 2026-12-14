@@ -4,9 +4,9 @@ from pathlib import Path
 
 import pandas as pd
 
-from ..eda.pandas_eda._helpers import _check_columns_exist, _check_target
+from ..eda.pandas_eda._helpers import ALL_ROWS, _check_columns_exist, _check_target
 from .algorithms import fit_model, predict
-from .evaluation import metrics_table
+from .evaluation import MIN_SEGMENT_ROWS, metrics_table
 from .record import log_line, start_record, write_metrics, write_model, write_treatment
 from .row_sets import ROW_SETS, assign_row_sets
 from .settings import check_experiment_settings
@@ -28,17 +28,21 @@ def run_experiment(settings: dict, df: pd.DataFrame, record_folder: str | Path) 
     4. the algorithm is fitted on the training rows, with the
        hyperparameters handed over unchanged plus the seed;
     5. every row is scored, and the metrics table (``metrics_table``) is
-       worked out for each row set.
+       worked out for each row set, and for each level of each column the
+       ``segments`` setting names, with precision and recall at each of
+       the ``thresholds``.
 
     The record folder then holds ``settings.yaml``, ``treatment.json``,
     ``model.pkl``, ``metrics.csv`` and ``log.txt``, whose lines are printed
-    as they are written. A target that is not 0/1, or a target, key or
-    feature that is not in ``df``, raises a ValueError.
+    as they are written. A target that is not 0/1, or a target, key,
+    feature or segment that is not in ``df``, raises a ValueError.
     """
     check_experiment_settings(settings)
     target, features, algorithm = settings["target"], settings["features"], settings["algorithm"]
     _check_target(df, target)
     _check_columns_exist(df, features)
+    segments = settings.get("segments", [])
+    _check_columns_exist(df, segments)
     folder = start_record(record_folder, settings)
     y = df[target].astype("int64")
 
@@ -57,7 +61,8 @@ def run_experiment(settings: dict, df: pd.DataFrame, record_folder: str | Path) 
     log_line(folder, f"Fitted {algorithm} on {training.sum():,} training rows with seed {settings['seed']}.")
 
     predictions = pd.Series(predict(algorithm, model, x), index=df.index)
-    metrics = metrics_table(row_sets, y, predictions)
+    thresholds, min_rows = settings.get("thresholds", []), settings.get("min_segment_rows", MIN_SEGMENT_ROWS)
+    metrics = metrics_table(row_sets, y, predictions, thresholds, df[segments], min_rows)
     write_metrics(folder, metrics)
     log_line(folder, _main_metric_line(metrics, settings["main_metric"]))
     return metrics
@@ -74,6 +79,8 @@ def _row_sets_line(row_sets: pd.Series, y: pd.Series, by: str) -> str:
 
 
 def _main_metric_line(metrics: pd.DataFrame, main_metric: str) -> str:
-    """The log line that gives the main metric on the validation rows."""
-    is_main = (metrics["row_set"] == "validation") & (metrics["metric"] == main_metric)
+    """The log line that gives the main metric on all the validation rows."""
+    is_main = (
+        (metrics["row_set"] == "validation") & (metrics["segment"] == ALL_ROWS) & (metrics["metric"] == main_metric)
+    )
     return f"{main_metric} on the validation rows: {metrics.loc[is_main, 'value'].item():.4f} (the main metric)."

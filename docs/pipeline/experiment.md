@@ -16,7 +16,7 @@ metrics = pipeline.run_experiment(settings, data_df, "records/base")
 3. **Assigns each row to its row set** with `assign_row_sets` (see [Row sets](#row-sets)).
 4. **Learns the treatment steps** from the training rows' features only, in the order the `treatment` setting lists them, each step learning from the rows as the steps before it left them, and applies them to every row (see [Treatment steps](#treatment-steps)).
 5. **Fits the algorithm** on the training rows (see [Algorithms](#algorithms)).
-6. **Scores every row** and works out the metrics table for each row set (see [Metrics](#metrics)).
+6. **Scores every row** and works out the metrics table for each row set and each level of each segment (see [Metrics](#metrics)).
 
 Each step adds a line to the log, which is printed as it is written.
 
@@ -49,17 +49,36 @@ So far there is one algorithm:
 
 ## Metrics
 
-The metrics table is one long table with a row per row set, segment and metric (`metrics_table`):
+The metrics table is one long table with a row per row set, segment, level and metric (`metrics_table`), so every number can be found, filtered and checked, and any two experiments compared:
 
 | Column | What it holds |
 | --- | --- |
 | `row_set` | `training`, `validation` or `test`, in that order |
-| `segment`, `level` | the segment's column and level; both `(all rows)` for all the rows of a row set |
-| `metric` | `auc` or `log_loss` |
+| `segment`, `level` | the segment's column and level, as text; both `(all rows)` for all the rows of a row set, which come first |
+| `metric` | the metric's name, in the order of the list below |
 | `value` | the metric's value |
 | `n`, `n_positive` | the count of rows, and of positive-class rows, it was worked out on |
 
-So far it holds AUC and log loss for the segment `(all rows)` of each row set. A metric of rows that do not hold both classes is missing, not an error. The same data and the same settings give the same metrics.
+Every experiment writes the same metrics, worked out on the predicted chance of the positive class:
+
+| Metric | What it is |
+| --- | --- |
+| `auc` | The chance that a positive-class row is predicted higher than an other-class row, ties counting half: 0.5 is no better than chance, 1 a perfect ranking. |
+| `gini` | `2 * auc - 1`: 0 is no better than chance, 1 a perfect ranking. |
+| `ks` | The KS statistic: the largest gap, over every cut-off, between the share of the positive class's rows and the share of the other class's rows predicted at or above it. |
+| `log_loss` | The mean of `-ln` of the chance the model gave each row's own class. Lower is better; it punishes a confident wrong prediction hard. |
+| `brier_score` | The mean of `(prediction - target) ** 2`. Lower is better. |
+| `average_precision` | The area under the precision-recall curve, as scikit-learn works it out: the precision at each prediction, from the highest down, weighted by the rise in recall there. Read it against the baseline, which is what a model no better than chance gets. |
+| `baseline` | The target rate of the rows. |
+| `mean_prediction` | The mean prediction of the rows. Far from the baseline, the model's chances are not the target rates seen. |
+| `precision_at_<t>` | For each threshold `t` the `thresholds` setting names: of the rows predicted at or above `t`, the share of the positive class. Missing when no row is at or above `t`. |
+| `recall_at_<t>` | Of the positive class's rows, the share predicted at or above `t`. |
+
+AUC, Gini, KS and average precision say how well the model ranks the rows; log loss, the Brier score and the mean prediction against the baseline say how near its chances are to the target rates. The gap between the training rows and the held-out rows shows overfitting.
+
+Each column the `segments` setting names repeats every metric for each of its levels, in each row set, so the table shows where the model is weak. The column need not be a feature. Its levels follow the level rules, as the EDA tables form them: its 10 most frequent values then `(other)`, or a numeric column's 10 equal-frequency buckets (each of its values, when it has 10 or fewer), then `(missing)`. They are learned once from all the experiment's rows and given to each row set, so a level means the same in every row set, and every row set lists every level, with its rows or none.
+
+A level with fewer rows than `min_segment_rows` (30 unless the settings say), or rows that do not hold both classes, gets every metric missing and raises nothing; its row counts are still shown. All the rows of a row set have no minimum, but rows of a single class get missing metrics there too. The same data and the same settings give the same metrics.
 
 ## The record
 
@@ -68,7 +87,7 @@ The record is one folder holding everything the experiment writes about itself:
 | File | What it holds |
 | --- | --- |
 | `settings.yaml` | the resolved settings |
-| `metrics.csv` | the metrics table |
+| `metrics.csv` | the metrics table; a level whose text pandas reads as missing, such as an empty text, reads back as it was written with `pd.read_csv(path, keep_default_na=False, na_values={"value": [""]})` |
 | `model.pkl` | the fitted model, as one file written with Python's pickle |
 | `treatment.json` | the learned values of every treatment step, in order: a list of `{"step": name, "learned": values}` |
 | `log.txt` | the log: each row set's row count and target rate, the treatment steps, the fit, and the main metric on the validation rows |
