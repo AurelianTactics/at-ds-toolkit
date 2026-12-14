@@ -73,7 +73,7 @@ The share of the rows that are not test rows that are validation rows: a number 
 
 ### `algorithm`
 
-The algorithm fitted: `lightgbm`, `woe` (the WoE model) or `iv` (the IV model) (see [Algorithms](experiment.md#algorithms)). The WoE model and the IV model need the `woe` treatment step as the last of the `treatment` steps; without it the experiment stops with one line.
+The algorithm fitted: `lightgbm`, `woe` (the WoE model) or `iv` (the IV model) (see [Algorithms](experiment.md#algorithms)). The WoE model and the IV model need the `woe` treatment step as the last of the `treatment` steps; without it the experiment stops with one line. Both treat the features as independent, so when features are correlated their chances of the positive class are too extreme.
 
 ### `treatment`
 
