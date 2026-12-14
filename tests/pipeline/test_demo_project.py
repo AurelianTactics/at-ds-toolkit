@@ -12,6 +12,8 @@ import yaml
 
 from at_ds_toolkit import pipeline
 
+from data.pipeline_evaluation_tables import EVALUATION_FILES
+
 REPO = Path(__file__).parent.parent.parent
 DEMO_PROJECT = REPO / "projects" / "customer_churn"
 PULL_SETTINGS = DEMO_PROJECT / "pull.yaml"
@@ -115,7 +117,7 @@ def test_the_demo_project_runs_from_the_demo_csv_through_its_pull_features_and_e
 
     assert set(DEMO_FEATURES) <= set(settings["features"])
     files = ["log.txt", "metrics.csv", "model.pkl", "run_facts.yaml", "settings.yaml", "treatment.json"]
-    assert sorted(path.name for path in demo_record.iterdir()) == files
+    assert sorted(path.name for path in demo_record.iterdir()) == sorted(files + EVALUATION_FILES)
     assert pipeline.read_settings(demo_record / "settings.yaml") == settings
     all_rows = metrics[metrics["segment"] == "(all rows)"]
     assert all_rows.drop_duplicates("row_set")["n"].sum() == len(demo_table) == 4_978
@@ -326,7 +328,7 @@ def test_the_demo_woe_and_iv_experiments_run_on_the_demo_csv_and_save_their_mode
     metrics = pipeline.run_experiment(settings, demo_table, tmp_path / name)
 
     files = ["log.txt", "metrics.csv", "model.json", "run_facts.yaml", "settings.yaml", "treatment.json"]
-    assert sorted(path.name for path in (tmp_path / name).iterdir()) == files
+    assert sorted(path.name for path in (tmp_path / name).iterdir()) == sorted(files + EVALUATION_FILES)
     assert settings["algorithm"] == name
     all_rows = metrics[metrics["segment"] == "(all rows)"]
     # Precision is missing at a threshold no chance reaches: the IV model's chances stay below 0.5.

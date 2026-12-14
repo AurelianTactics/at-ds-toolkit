@@ -12,11 +12,14 @@ import yaml
 
 from at_ds_toolkit import pipeline
 
+from data.pipeline_evaluation_tables import EVALUATION_FILES
 from data.pipeline_experiment import DATED_EXPERIMENT_SPLIT, dated_experiment_rows, experiment_rows
 from data.pipeline_settings import EXPERIMENT
 
 # The files of a record folder.
-RECORD_FILES = ["log.txt", "metrics.csv", "model.pkl", "run_facts.yaml", "settings.yaml", "treatment.json"]
+RECORD_FILES = sorted(
+    ["log.txt", "metrics.csv", "model.pkl", "run_facts.yaml", "settings.yaml", "treatment.json", *EVALUATION_FILES]
+)
 
 
 def run(tmp_path, df=None, settings=None, name="record") -> pd.DataFrame:
@@ -218,7 +221,9 @@ def test_run_experiment_says_in_the_run_facts_when_no_git_commit_was_passed(tmp_
 # --- the woe step and the WoE and IV models ----------------------------------
 
 # The files of the record folder of a WoE or IV model, saved as its readable tables.
-WOE_RECORD_FILES = ["log.txt", "metrics.csv", "model.json", "run_facts.yaml", "settings.yaml", "treatment.json"]
+WOE_RECORD_FILES = sorted(
+    ["log.txt", "metrics.csv", "model.json", "run_facts.yaml", "settings.yaml", "treatment.json", *EVALUATION_FILES]
+)
 
 
 def woe_settings(algorithm: str = "woe", **woe) -> dict:

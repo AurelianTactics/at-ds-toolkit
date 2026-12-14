@@ -1,0 +1,119 @@
+"""The six plots of an experiment are drawn with no display, each showing the row sets where that applies."""
+
+import matplotlib.pyplot as plt
+import pandas as pd
+import pytest
+from matplotlib.figure import Figure
+
+from at_ds_toolkit import pipeline
+from at_ds_toolkit.pipeline import plots
+
+from data.pipeline_evaluation_tables import SCORED_DECILES, importance_rows, score_by_signal
+
+ROW_SETS = ["training", "validation", "test"]
+
+
+def scored() -> pd.DataFrame:
+    """The scored rows of SCORED_DECILES."""
+    return pd.DataFrame(SCORED_DECILES)
+
+
+def legend_texts(figure: Figure) -> list[str]:
+    """The legend texts of every panel of the figure, in order."""
+    return [text.get_text() for ax in figure.axes if ax.get_legend() for text in ax.get_legend().get_texts()]
+
+
+def test_the_roc_plot_draws_a_curve_for_each_row_set_with_its_auc():
+    rows = scored()
+
+    figure = plots.roc_plot(rows["row_set"], rows["target"], rows["prediction"])
+
+    assert legend_texts(figure) == [
+        # Training: the positive rows at places 5, 8 and 12 have 1, 3 and 6 other rows above them, so 10 of the
+        # 6 * 14 (positive, other) pairs are the wrong way round: 74 / 84.
+        "training (AUC 0.881)",
+        # Validation: the positive rows 0.9 and 0.5 are above 3 and 2 of the 3 other rows: 5 / 6.
+        "validation (AUC 0.833)",
+        # Test: every prediction is the same, so every pair is a tie, counting half.
+        "test (AUC 0.500)",
+    ]
+
+
+def test_the_precision_recall_plot_draws_a_curve_for_each_row_set_with_its_baseline():
+    rows = scored()
+
+    figure = plots.precision_recall_plot(rows["row_set"], rows["target"], rows["prediction"])
+
+    assert legend_texts(figure) == [
+        "training (baseline 0.300)",
+        "validation (baseline 0.400)",
+        "test (baseline 0.200)",
+    ]
+
+
+def test_the_calibration_plot_draws_each_row_sets_deciles_against_the_line_of_perfect_calibration():
+    rows = scored()
+    calibration = pipeline.calibration_table(rows["row_set"], rows["target"], rows["prediction"])
+
+    figure = plots.calibration_plot(calibration)
+
+    lines = {line.get_label(): line for line in figure.axes[0].get_lines()}
+    assert list(lines) == [*ROW_SETS, "perfect calibration"]
+    assert list(lines["validation"].get_xdata()) == [0.9, 0.7, 0.5, 0.3, 0.1]
+    assert list(lines["validation"].get_ydata()) == [1.0, 0.0, 1.0, 0.0, 0.0]
+
+
+def test_the_class_predictions_plot_draws_a_panel_for_each_row_set_with_both_classes():
+    rows = scored()
+
+    figure = plots.class_predictions_plot(rows["row_set"], rows["target"], rows["prediction"])
+
+    assert [ax.get_title() for ax in figure.axes] == ROW_SETS
+    assert legend_texts(figure) == ["target 0", "target 1"] * 3
+
+
+def test_the_curves_and_histograms_leave_out_a_row_set_or_class_with_no_rows():
+    rows = scored()
+    rows.loc[rows["row_set"] == "test", "target"] = 0
+
+    roc = plots.roc_plot(rows["row_set"], rows["target"], rows["prediction"])
+    class_predictions = plots.class_predictions_plot(rows["row_set"], rows["target"], rows["prediction"])
+
+    assert [text.split(" ")[0] for text in legend_texts(roc)] == ["training", "validation"]
+    assert legend_texts(class_predictions) == ["target 0", "target 1"] * 2 + ["target 0"]
+
+
+def test_the_lift_plot_draws_each_row_sets_lift_by_decile():
+    rows = scored()
+    lift = pipeline.lift_table(rows["row_set"], rows["target"], rows["prediction"])
+
+    figure = plots.lift_plot(lift)
+
+    lines = {line.get_label(): line for line in figure.axes[0].get_lines()}
+    assert list(lines) == [*ROW_SETS, "no lift"]
+    assert list(lines["validation"].get_xdata()) == [1, 3, 5, 7, 9]
+    assert list(lines["validation"].get_ydata()) == pytest.approx([2.5, 0, 2.5, 0, 0])
+
+
+def test_the_importance_plot_draws_a_bar_for_each_feature_the_largest_at_the_top():
+    rows = importance_rows()
+    features = ["ignored", "signal", "constant"]
+    importance = pipeline.importance_table(score_by_signal, rows[features], rows["churned"], seed=0)
+
+    figure = plots.importance_plot(importance)
+
+    ax = figure.axes[0]
+    labels_top_to_bottom = [label.get_text() for label in ax.get_yticklabels()][::-1]
+    assert labels_top_to_bottom == ["signal", "ignored", "constant"]
+
+
+def test_the_plots_open_no_pyplot_figure_so_nothing_is_displayed(shown_figures):
+    rows = scored()
+    calibration = pipeline.calibration_table(rows["row_set"], rows["target"], rows["prediction"])
+
+    plots.roc_plot(rows["row_set"], rows["target"], rows["prediction"])
+    plots.calibration_plot(calibration)
+    plt.show()
+
+    assert plt.get_fignums() == []
+    assert shown_figures == []

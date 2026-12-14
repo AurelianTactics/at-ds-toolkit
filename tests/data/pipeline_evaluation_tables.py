@@ -8,6 +8,19 @@ their order in the table.
 
 import pandas as pd
 
+# The plots of every record, and the first bytes of every PNG file.
+PLOT_FILES = [
+    "roc.png",
+    "precision_recall.png",
+    "calibration_by_decile.png",
+    "class_predictions.png",
+    "lift_by_decile.png",
+    "importance.png",
+]
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+# The evaluation tables and plots that every record holds beside its metrics, in name order.
+EVALUATION_FILES = sorted(["lift_by_decile.csv", "calibration_by_decile.csv", "importance.csv", *PLOT_FILES])
+
 # Training rows: 20 predictions from 1.00 down to 0.05, so each decile holds 2 rows. Of the 6 positive rows, two are
 # in decile 1 (1.00, 0.95) and one each in deciles 2 (0.90), 3 (0.80), 4 (0.65) and 6 (0.45). Baseline 6 / 20 = 0.3.
 TRAINING_PREDICTIONS = [round(1.0 - 0.05 * place, 2) for place in range(20)]
