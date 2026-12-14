@@ -1,0 +1,177 @@
+"""The experiment batch runs every experiment settings file of a folder, one at a time, and a failure stops none of the others."""
+
+from pathlib import Path
+
+import pandas as pd
+import pytest
+import yaml
+
+from at_ds_toolkit import pipeline
+
+from data.pipeline_experiment import experiment_rows
+from data.pipeline_settings import EXPERIMENT_YAML
+
+# An ablation of base.yaml that runs: smaller trees.
+FEWER_TREES_YAML = "base: base.yaml\nhypothesis: Ten trees do as well as twenty.\nhyperparameters: {n_estimators: 10}\n"
+
+
+# An ablation of base.yaml that fails the check of settings, a seed written as text. Its name sorts it first.
+BAD_SEED_YAML = 'base: base.yaml\nseed: "7"\n'
+
+# An ablation of base.yaml whose experiment raises when it reads the table: it lists a feature the table lacks.
+MISSING_FEATURE_YAML = "base: base.yaml\nadd_features: [monthly_charge]\n"
+
+
+def write_settings_files(folder: Path, files: dict[str, str]) -> Path:
+    """Write each settings file's text into folder, by its file name, and return the folder."""
+    folder.mkdir(parents=True, exist_ok=True)
+    for name, text in files.items():
+        (folder / name).write_text(text, encoding="utf-8")
+    return folder
+
+
+def test_run_batch_runs_every_settings_file_of_a_folder_the_base_file_among_them_each_into_a_folder_named_for_it(
+    tmp_path,
+):
+    experiments = write_settings_files(
+        tmp_path / "experiments", {"base.yaml": EXPERIMENT_YAML, "fewer_trees.yaml": FEWER_TREES_YAML}
+    )
+
+    pipeline.run_batch(experiments, experiment_rows(), tmp_path / "records")
+
+    records = tmp_path / "records"
+    assert (records / "base" / "metrics.csv").is_file()
+    assert (records / "fewer_trees" / "metrics.csv").is_file()
+    assert pipeline.read_settings(records / "fewer_trees" / "settings.yaml")["hyperparameters"]["n_estimators"] == 10
+
+
+def test_run_batch_given_one_settings_file_runs_that_experiment_only(tmp_path):
+    experiments = write_settings_files(
+        tmp_path / "experiments", {"base.yaml": EXPERIMENT_YAML, "fewer_trees.yaml": FEWER_TREES_YAML}
+    )
+
+    pipeline.run_batch(experiments / "fewer_trees.yaml", experiment_rows(), tmp_path / "records")
+
+    assert [path.name for path in (tmp_path / "records").iterdir() if path.is_dir()] == ["fewer_trees"]
+    assert (tmp_path / "records" / "fewer_trees" / "metrics.csv").is_file()
+
+
+def test_run_batch_passes_the_git_commit_to_each_experiment(tmp_path):
+    experiments = write_settings_files(
+        tmp_path / "experiments", {"base.yaml": EXPERIMENT_YAML, "fewer_trees.yaml": FEWER_TREES_YAML}
+    )
+
+    pipeline.run_batch(experiments, experiment_rows(), tmp_path / "records", git_commit="0123abc")
+
+    for name in ["base", "fewer_trees"]:
+        facts = yaml.safe_load((tmp_path / "records" / name / "run_facts.yaml").read_text(encoding="utf-8"))
+        assert facts["git_commit"] == "0123abc"
+
+
+def test_run_batch_stops_before_any_experiment_when_the_records_folder_already_holds_files(tmp_path):
+    experiments = write_settings_files(tmp_path / "experiments", {"base.yaml": EXPERIMENT_YAML})
+    records = write_settings_files(tmp_path / "records", {"batch.csv": "an earlier batch's table\n"})
+    message = "Records folder .*records already holds files: give each batch a new one."
+
+    with pytest.raises(ValueError, match=message):
+        pipeline.run_batch(experiments, experiment_rows(), records)
+
+    assert [path.name for path in records.iterdir()] == ["batch.csv"]
+
+
+def test_run_batch_stops_when_the_folder_holds_no_experiment_settings_file(tmp_path):
+    experiments = write_settings_files(tmp_path / "experiments", {"notes.txt": "not a settings file\n"})
+
+    with pytest.raises(ValueError, match="Folder .*experiments holds no experiment settings file"):
+        pipeline.run_batch(experiments, experiment_rows(), tmp_path / "records")
+
+    assert not (tmp_path / "records").exists()
+
+
+def test_run_batch_stops_when_there_is_no_settings_file_or_folder_at_the_path(tmp_path):
+    with pytest.raises(ValueError, match="No settings file or folder at .*base.yaml."):
+        pipeline.run_batch(tmp_path / "base.yaml", experiment_rows(), tmp_path / "records")
+
+
+def test_run_batch_records_a_settings_file_that_fails_the_check_as_failed_and_runs_the_ones_after_it(tmp_path):
+    experiments = write_settings_files(
+        tmp_path / "experiments",
+        {"a_bad_seed.yaml": BAD_SEED_YAML, "base.yaml": EXPERIMENT_YAML, "fewer_trees.yaml": FEWER_TREES_YAML},
+    )
+
+    pipeline.run_batch(experiments, experiment_rows(), tmp_path / "records")
+
+    records = tmp_path / "records"
+    traceback = (records / "a_bad_seed" / "traceback.txt").read_text(encoding="utf-8")
+    assert traceback.startswith("Traceback (most recent call last):")
+    assert traceback.rstrip().endswith("TypeError: Setting 'seed' must be a whole number, not '7'.")
+    assert (records / "base" / "metrics.csv").is_file()
+    assert (records / "fewer_trees" / "metrics.csv").is_file()
+
+
+def test_run_batch_records_an_experiment_that_raises_with_its_traceback_beside_its_log(tmp_path):
+    experiments = write_settings_files(
+        tmp_path / "experiments", {"base.yaml": EXPERIMENT_YAML, "missing_feature.yaml": MISSING_FEATURE_YAML}
+    )
+
+    pipeline.run_batch(experiments, experiment_rows(), tmp_path / "records")
+
+    record = tmp_path / "records" / "missing_feature"
+    assert sorted(path.name for path in record.iterdir()) == ["log.txt", "traceback.txt"]
+    traceback = (record / "traceback.txt").read_text(encoding="utf-8")
+    assert traceback.rstrip().endswith("ValueError: Features not in the DataFrame: 'monthly_charge'.")
+    log = (record / "log.txt").read_text(encoding="utf-8")
+    assert log == "The experiment failed: ValueError: Features not in the DataFrame: 'monthly_charge'.\n"
+
+
+# --- the closing table -------------------------------------------------------
+
+
+def validation_auc(record: Path) -> float:
+    """The AUC on the validation rows, read back from a record's metrics.csv."""
+    metrics = pd.read_csv(record / "metrics.csv")
+    return metrics.loc[(metrics["row_set"] == "validation") & (metrics["metric"] == "auc"), "value"].item()
+
+
+def test_run_batch_ends_with_a_table_of_each_experiment_in_name_order_that_shows_the_failure(tmp_path, capsys):
+    experiments = write_settings_files(
+        tmp_path / "experiments",
+        {"fewer_trees.yaml": FEWER_TREES_YAML, "base.yaml": EXPERIMENT_YAML, "a_bad_seed.yaml": BAD_SEED_YAML},
+    )
+
+    table = pipeline.run_batch(experiments, experiment_rows(), tmp_path / "records")
+
+    records = tmp_path / "records"
+    expected = pd.DataFrame(
+        {
+            "settings_file": ["a_bad_seed.yaml", "base.yaml", "fewer_trees.yaml"],
+            "status": ["failed", "finished", "finished"],
+            "main_metric": [None, "auc", "auc"],
+            "validation_value": [
+                float("nan"),
+                validation_auc(records / "base"),
+                validation_auc(records / "fewer_trees"),
+            ],
+            "error": ["TypeError: Setting 'seed' must be a whole number, not '7'.", None, None],
+        }
+    )
+    pd.testing.assert_frame_equal(table.drop(columns="run_time_seconds"), expected)
+    # A check of settings that fails takes far less than the tenth of a second the run time is rounded to.
+    assert table["run_time_seconds"].dtype == "float64"
+    assert (table["run_time_seconds"] >= 0).all()
+    assert table.columns.tolist().index("run_time_seconds") == 4
+
+
+def test_run_batch_prints_its_closing_table_and_saves_it_as_batch_csv_in_the_records_folder(tmp_path, capsys):
+    experiments = write_settings_files(
+        tmp_path / "experiments", {"a_bad_seed.yaml": BAD_SEED_YAML, "base.yaml": EXPERIMENT_YAML}
+    )
+
+    table = pipeline.run_batch(experiments, experiment_rows(), tmp_path / "records")
+
+    printed = capsys.readouterr().out
+    assert printed.endswith(table.to_string(index=False) + "\n")
+    saved = pd.read_csv(tmp_path / "records" / "batch.csv")
+    # The csv reads a missing value back as NaN, where the table holds None in its text columns.
+    expected = table.astype(object).where(table.notna(), float("nan"))
+    pd.testing.assert_frame_equal(saved, expected, check_dtype=False)

@@ -1,43 +1,10 @@
-# The demo project's base experiment with early stopping: gradient boosting stops adding trees once the validation
-# rows' log loss has not improved for 50 trees, so the number of trees is found and not guessed. A whole settings file
-# for now; every other setting is as in base.yaml. Every setting is described on docs/pipeline/settings.md.
+# An ablation of base.yaml: gradient boosting with early stopping. It stops adding trees once the validation rows'
+# log loss has not improved for 50 trees, so the number of trees is found and not guessed. The mapping of
+# hyperparameters is merged with the base's key by key, so this raises n_estimators to the most trees and keeps every
+# other hyperparameter of the base. Base files and overrides are described on docs/pipeline/settings.md.
 
-table: CUSTOMER_CHURN
-target: churned
-key: customer_id
-# Left out: the PII columns, support_note (text), the dates, country and data_version (constant),
-# exit_survey_score (known only for churners, so it leaks the target), tenure_years (a near copy of
-# tenure_months), job_title (787 levels) and is_test.
-features:
-  - plan
-  - autopay
-  - tenure_months
-  - income
-  - referral_source
-  - device_os
-  - app_version
-  - channel
-  - offer
-
-seed: 7
-split:
-  method: random
-  seed: 11
-  test_rate: 0.2          # share of all rows
-  validation_rate: 0.25   # share of the rows that are not test rows
-
-algorithm: lightgbm
-treatment: [categories]
-# Handed to LightGBM unchanged. One thread and deterministic mode make the same data and settings give the
-# same model; verbose -1 keeps LightGBM's own messages out of the log.
+base: base.yaml
+hypothesis: Early stopping on the validation rows keeps as many trees as rank them best.
 hyperparameters:
-  boosting_type: gbdt
   n_estimators: 2000      # the most trees; early stopping finds how many to keep
-  learning_rate: 0.05
-  num_leaves: 15
-  n_jobs: 1
-  deterministic: true
-  force_row_wise: true
-  verbose: -1
 early_stopping_rounds: 50
-main_metric: auc
