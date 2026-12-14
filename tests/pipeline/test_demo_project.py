@@ -18,15 +18,17 @@ def test_the_demo_experiment_settings_file_passes_the_check():
 
 def test_the_demo_experiment_runs_on_the_demo_csv_and_writes_its_record(tmp_path, churn_pd):
     settings = pipeline.read_settings(BASE_SETTINGS)
+    # The demo data's key has 16 duplicate keys, which stop an experiment before fitting, so their rows are left out.
+    df = churn_pd.drop_duplicates("customer_id", keep=False)
 
-    metrics = pipeline.run_experiment(settings, churn_pd, tmp_path / "base")
+    metrics = pipeline.run_experiment(settings, df, tmp_path / "base")
 
     record = tmp_path / "base"
     files = ["log.txt", "metrics.csv", "model.pkl", "settings.yaml", "treatment.json"]
     assert sorted(path.name for path in record.iterdir()) == files
     assert pipeline.read_settings(record / "settings.yaml") == settings
     pd.testing.assert_frame_equal(pd.read_csv(record / "metrics.csv"), metrics)
-    assert metrics["n"].iloc[::2].sum() == len(churn_pd)
+    assert metrics["n"].iloc[::2].sum() == len(df)
     assert metrics["value"].notna().all()
     # The demo data's churn follows its features, so the model ranks the test rows well above chance.
     test_auc = metrics.loc[(metrics["row_set"] == "test") & (metrics["metric"] == "auc"), "value"].item()
@@ -41,7 +43,9 @@ def test_the_demo_lightgbm_experiment_settings_files_pass_the_check(name):
 def test_the_demo_early_stopping_experiment_keeps_fewer_trees_than_its_most(tmp_path, churn_pd):
     settings = pipeline.read_settings(DEMO_PROJECT / "experiments" / "early_stopping.yaml")
 
-    metrics = pipeline.run_experiment(settings, churn_pd, tmp_path / "early_stopping")
+    df = churn_pd.drop_duplicates("customer_id", keep=False)
+
+    metrics = pipeline.run_experiment(settings, df, tmp_path / "early_stopping")
 
     with open(tmp_path / "early_stopping" / "model.pkl", "rb") as file:
         kept = pickle.load(file).booster_.num_trees()
@@ -54,7 +58,9 @@ def test_the_demo_early_stopping_experiment_keeps_fewer_trees_than_its_most(tmp_
 def test_the_demo_random_forest_experiment_fits_every_tree_of_a_random_forest(tmp_path, churn_pd):
     settings = pipeline.read_settings(DEMO_PROJECT / "experiments" / "random_forest.yaml")
 
-    metrics = pipeline.run_experiment(settings, churn_pd, tmp_path / "random_forest")
+    df = churn_pd.drop_duplicates("customer_id", keep=False)
+
+    metrics = pipeline.run_experiment(settings, df, tmp_path / "random_forest")
 
     with open(tmp_path / "random_forest" / "model.pkl", "rb") as file:
         model = pickle.load(file)

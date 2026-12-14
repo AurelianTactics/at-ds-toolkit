@@ -4,9 +4,9 @@ from pathlib import Path
 
 import pandas as pd
 
-from ..eda.pandas_eda._helpers import _check_columns_exist, _check_target
 from . import lightgbm_model
 from .algorithms import fit_model, predict
+from .checks import check_row_sets, check_table
 from .evaluation import metrics_table
 from .record import log_line, start_record, write_metrics, write_model, write_treatment
 from .row_sets import ROW_SETS, assign_row_sets
@@ -18,33 +18,38 @@ def run_experiment(settings: dict, df: pd.DataFrame, record_folder: str | Path) 
     """Run one experiment on the rows of ``df``, write its record into ``record_folder``, and return its metrics table.
 
     ``settings`` is the experiment's resolved settings, checked first by
-    ``check_experiment_settings``; a fault stops the experiment before any
-    file is written. Then, in order:
+    ``check_experiment_settings``, and the table next by ``check_table``
+    (the target, the key, the listed features); a fault stops the
+    experiment before any file is written. Then, in order:
 
     1. the record folder is made and the settings written into it;
     2. each row is assigned to the training, validation or test rows
-       (``assign_row_sets``);
+       (``assign_row_sets``), and ``check_row_sets`` stops the experiment
+       on a row set that is empty or holds a single class, or a feature
+       that is a constant column in the training rows;
     3. the treatment steps learn their values from the training rows'
        features only, and are applied to every row;
     4. the algorithm is fitted on the training rows, with the
-       hyperparameters handed over unchanged plus the seed;
+       hyperparameters handed over unchanged plus the seed, and for
+       LightGBM the monotonic directions and early stopping on the
+       validation rows;
     5. every row is scored, and the metrics table (``metrics_table``) is
        worked out for each row set.
 
     The record folder then holds ``settings.yaml``, ``treatment.json``,
     ``model.pkl``, ``metrics.csv`` and ``log.txt``, whose lines are printed
-    as they are written. A target that is not 0/1, or a target, key or
-    feature that is not in ``df``, raises a ValueError.
+    as they are written. Each check before fitting raises a ValueError
+    with one line that names the column or the row set at fault.
     """
     check_experiment_settings(settings)
     target, features, algorithm = settings["target"], settings["features"], settings["algorithm"]
-    _check_target(df, target)
-    _check_columns_exist(df, features)
+    check_table(df, settings)
     folder = start_record(record_folder, settings)
     y = df[target].astype("int64")
 
     row_sets = assign_row_sets(df, settings["split"], settings["key"])
     log_line(folder, _row_sets_line(row_sets, y, settings["split"].get("by", settings["key"])))
+    check_row_sets(df, settings, row_sets)
     training = row_sets == "training"
 
     learned_steps = learn_treatment(df.loc[training, features], settings["treatment"])
