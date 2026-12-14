@@ -10,7 +10,7 @@ import yaml
 
 from at_ds_toolkit import pipeline
 
-from data.pipeline_experiment import experiment_rows
+from data.pipeline_experiment import DATED_EXPERIMENT_SPLIT, dated_experiment_rows, experiment_rows
 from data.pipeline_settings import EXPERIMENT
 
 # The files of a record folder.
@@ -162,3 +162,58 @@ def test_run_experiment_says_the_record_folder_already_holds_files(tmp_path):
 def test_run_experiment_says_a_feature_is_not_in_the_dataframe(tmp_path):
     with pytest.raises(ValueError, match=r"^Column 'contract_type' is not in the DataFrame\.$"):
         run(tmp_path, df=experiment_rows().drop(columns="contract_type"))
+
+
+# --- the split by dates -----------------------------------------------------------------------------------------------
+
+
+def dates_experiment(**split) -> dict:
+    """A deep copy of EXPERIMENT split by the dates of signup_date, with DATED_EXPERIMENT_SPLIT changed by split."""
+    settings = copy.deepcopy(EXPERIMENT)
+    settings["date"] = "signup_date"
+    settings["split"] = copy.deepcopy(DATED_EXPERIMENT_SPLIT) | split
+    return settings
+
+
+def test_run_experiment_by_dates_scores_the_rows_of_each_range_and_leaves_out_the_others(tmp_path):
+    metrics = run(tmp_path, dated_experiment_rows(), dates_experiment())
+
+    # 238 training, 61 validation and 61 test rows; the 5 rows with a missing date and the 35 in 2024 are left out.
+    assert metrics["n"].tolist() == [238, 238, 61, 61, 61, 61]
+
+
+def test_run_experiment_by_dates_logs_the_rows_of_each_range_and_the_rows_left_out(tmp_path):
+    metrics = run(tmp_path, dated_experiment_rows(), dates_experiment())
+
+    log = (tmp_path / "record" / "log.txt").read_text(encoding="utf-8")
+    assert "Row sets by the dates in 'signup_date': 238 training rows (target rate" in log
+    assert "61 validation rows" in log
+    assert "61 test rows" in log
+    assert "Rows left out of every row set: 35 outside every date range and 5 with a missing date." in log
+    assert metrics["value"].notna().all()
+
+
+def test_run_experiment_by_dates_samples_the_validation_rows_from_the_training_range(tmp_path):
+    df = dated_experiment_rows()
+    settings = dates_experiment(validation="sample", seed=11, validation_rate=0.25)
+    row_sets = pipeline.assign_row_sets(df, settings["split"], "customer_id", "signup_date")
+
+    metrics = run(tmp_path, df, settings)
+
+    n_validation = (row_sets == "validation").sum()
+    # The 238 rows of the training range are shared between the training and the validation rows.
+    assert metrics["n"].tolist() == [238 - n_validation] * 2 + [n_validation] * 2 + [61, 61]
+    log = (tmp_path / "record" / "log.txt").read_text(encoding="utf-8")
+    assert "The validation rows are a sample of the training range, by the hash of 'customer_id'." in log
+
+
+def test_run_experiment_by_dates_learns_nothing_from_the_rows_left_out(tmp_path):
+    df = dated_experiment_rows()
+    changed = df.copy()
+    changed.loc[365:, "contract_type"] = "weekly"
+
+    run(tmp_path, df, dates_experiment(), name="first")
+    run(tmp_path, changed, dates_experiment(), name="changed")
+
+    first = (tmp_path / "first" / "treatment.json").read_text(encoding="utf-8")
+    assert (tmp_path / "changed" / "treatment.json").read_text(encoding="utf-8") == first
