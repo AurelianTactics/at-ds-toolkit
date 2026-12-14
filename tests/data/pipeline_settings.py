@@ -20,7 +20,8 @@ split:
 
 algorithm: lightgbm
 treatment: [categories]
-hyperparameters: {n_estimators: 20, learning_rate: 0.1}
+# One thread and LightGBM's deterministic mode, so the same data and settings give the same model, printing nothing.
+hyperparameters: {n_estimators: 20, learning_rate: 0.1, n_jobs: 1, deterministic: true, force_row_wise: true, verbose: -1}
 main_metric: auc
 """
 
@@ -33,6 +34,13 @@ EXPERIMENT = {
     "split": {"method": "random", "seed": 11, "test_rate": 0.2, "validation_rate": 0.25},
     "algorithm": "lightgbm",
     "treatment": ["categories"],
-    "hyperparameters": {"n_estimators": 20, "learning_rate": 0.1},
+    "hyperparameters": {
+        "n_estimators": 20,
+        "learning_rate": 0.1,
+        "n_jobs": 1,
+        "deterministic": True,
+        "force_row_wise": True,
+        "verbose": -1,
+    },
     "main_metric": "auc",
 }
