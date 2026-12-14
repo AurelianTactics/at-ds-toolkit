@@ -7,6 +7,7 @@ The training pipeline turns a table into a model to keep: it fits and evaluates 
 The whole design is spec #133 (a GitHub issue), with its decisions in ADRs [0004](../adr/0004-rows-are-assigned-to-row-sets-by-a-hash.md), [0005](../adr/0005-every-snowflake-call-sits-in-one-module.md) and [0006](../adr/0006-fitted-treatment-is-plain-functions-inside-an-experiment.md), and its vocabulary in the "Training pipeline" section of [`GLOSSARY.md`](../../GLOSSARY.md). This area is built a ticket at a time; these pages describe what is built so far.
 
 - [The experiment stage](experiment.md): what an experiment does, from its settings to its record.
+- [The experiment batch](batch.md): every experiment settings file of a folder run one after another, a failure stopping none, ending with one table.
 - [Settings](settings.md): every setting of a settings file, what it does and the values it allows.
 - [The proving job](proving-job.md): the job that settles, in the owner's Snowflake account, the five facts about Snowflake ML Jobs the pipeline is built on; what to set up, the one command that submits it, and how to read its result.
 
@@ -36,7 +37,7 @@ Use the vocabulary in [`GLOSSARY.md`](../../GLOSSARY.md). Keep each function sho
 
 Everything that belongs to one model being built is a project: a folder with its settings files (and, once the pull and features stages are built, its SQL and its Python functions). A real project lives in a folder of its own, outside this repo.
 
-The demo project, `projects/customer_churn/`, runs on the customer-churn demo data, `data/customer_churn.csv` (see [the EDA index](../eda/index.md#demo-data)). Its experiment settings files are in `experiments/`. The base file, `base.yaml`, is LightGBM gradient boosting on nine features, with the `categories` treatment step. Two ablations of it hold only their hypothesis and what differs from the base (see [Base files and overrides](settings.md#base-files-and-overrides)): `drop_income.yaml` drops a feature, and `fewer_leaves.yaml` changes one hyperparameter. Two more experiments, whole settings files, change it: `early_stopping.yaml` stops adding trees by the validation rows, and `random_forest.yaml` fits a LightGBM random forest. Tests read them, run them on the demo csv and check the records' files. The demo data's key, `customer_id`, has 16 duplicate keys, which [stop an experiment](experiment.md#checks-before-fitting), so their rows are left out first. To run one in a notebook:
+The demo project, `projects/customer_churn/`, runs on the customer-churn demo data, `data/customer_churn.csv` (see [the EDA index](../eda/index.md#demo-data)). Its experiment settings files are in `experiments/`. The base file, `base.yaml`, is LightGBM gradient boosting on nine features, with the `categories` treatment step. Four ablations of it hold only their hypothesis and what differs from the base (see [Base files and overrides](settings.md#base-files-and-overrides)): `drop_income.yaml` drops a feature, `fewer_leaves.yaml` changes one hyperparameter, `early_stopping.yaml` stops adding trees by the validation rows, and `random_forest.yaml` fits a LightGBM random forest. Tests read them, run them on the demo csv, one at a time and as one [experiment batch](batch.md), and check the records' files. The demo data's key, `customer_id`, has 16 duplicate keys, which [stop an experiment](experiment.md#checks-before-fitting), so their rows are left out first. To run one in a notebook:
 
 ```python
 import pandas as pd
@@ -62,17 +63,18 @@ src/at_ds_toolkit/pipeline/             training pipeline package, pandas only
     evaluation.py                       the long metrics table
     record.py                           writes the files of the record folder
     experiment.py                       the experiment stage function, run_experiment
+    batch.py                            the experiment batch, run_batch: every settings file of a folder, one at a time
 
 projects/customer_churn/                the demo project, on the customer-churn demo data
     experiments/base.yaml               its base file, a whole experiment
     experiments/drop_income.yaml        an ablation of the base: without income
     experiments/fewer_leaves.yaml       an ablation of the base: smaller trees
-    experiments/early_stopping.yaml     the base experiment with early stopping, a whole settings file
-    experiments/random_forest.yaml      the base experiment as a random forest, a whole settings file
+    experiments/early_stopping.yaml     an ablation of the base: early stopping on the validation rows
+    experiments/random_forest.yaml      an ablation of the base: a random forest
 
 tests/pipeline/test_<module>.py         tests, one file per module
 tests/pipeline/test_resolve_settings.py resolving a base file: each merge rule gives the resolved settings expected
-tests/pipeline/test_demo_project.py     runs the demo project's experiments on the demo csv
+tests/pipeline/test_demo_project.py     runs the demo project's experiments on the demo csv, one at a time and as one batch
 tests/pipeline/test_lightgbm_model.py   early stopping, monotonic directions and random forest, through the experiment stage
 tests/pipeline/test_public_functions.py __all__ lists every public function; only the Snowflake module imports Snowflake
 tests/data/pipeline_<module>.py         hand-built test data with hand-worked expectations
@@ -80,6 +82,7 @@ tests/test_docs.py                      the settings page has an entry for every
 
 docs/pipeline/index.md                  this page
 docs/pipeline/experiment.md             the experiment stage
+docs/pipeline/batch.md                  the experiment batch
 docs/pipeline/settings.md               every setting of a settings file
 docs/pipeline/proving-job.md            the proving job, which settles five facts about Snowflake ML Jobs
 ```

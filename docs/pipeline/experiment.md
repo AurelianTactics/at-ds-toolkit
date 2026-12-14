@@ -104,6 +104,8 @@ The record is one folder holding everything the experiment writes about itself:
 | `log.txt` | the log: each row set's row count and target rate, the treatment steps, the fit (with the monotonic directions enforced, the number of trees early stopping kept, and any setting not used), and the main metric on the validation rows |
 | `run_facts.yaml` | the run facts: what is needed to repeat the experiment and to know what it ran on (see [The run facts](#the-run-facts)) |
 
+An experiment run in an [experiment batch](batch.md) that fails keeps what it wrote before it failed, and adds `traceback.txt`, the traceback of its error, with a last line of `log.txt` naming it (see [A failed experiment](batch.md#a-failed-experiment)).
+
 ### The run facts
 
 `run_facts.yaml` is written when the experiment ends, and holds, in this order:
