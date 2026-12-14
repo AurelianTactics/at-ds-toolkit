@@ -63,7 +63,7 @@ src/at_ds_toolkit/pipeline/             training pipeline package, pandas only
     checks.py                           the checks before fitting, of the table and of the row sets
     treatment.py                        the treatment steps: a learn and an apply function for each
     algorithms.py                       fits and predicts with the algorithm named, picked by name
-    lightgbm_model.py                   the LightGBM algorithm: fit, with early stopping and monotonic directions, and predict
+    lightgbm_model.py                   the LightGBM algorithm: fit, with early stopping and monotonic directions, predict, and its log lines
     logistic_model.py                   the logistic regression algorithm: check the features, fit, predict, coefficients
     woe_model.py                        the WoE model: fit and predict
     iv_model.py                         the IV model: fit and predict
@@ -106,6 +106,7 @@ tests/pipeline/test_evaluation_tables.py  the lift, calibration and importance t
 tests/pipeline/test_experiment_evaluation.py  the evaluation tables and plots in the record, through the experiment stage
 tests/pipeline/test_public_functions.py __all__ lists every public function; only the Snowflake module imports Snowflake
 tests/data/pipeline_<module>.py         hand-built test data with hand-worked expectations
+tests/data/pipeline_runs.py             the tests' shared helpers: run an experiment, read a record's JSON and model back
 tests/test_docs.py                      the settings page has an entry for every setting each check accepts
 
 docs/pipeline/index.md                  this page
