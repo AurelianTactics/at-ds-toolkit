@@ -7,7 +7,7 @@ Each algorithm is a small module of its own, with a ``fit`` and a
 import numpy as np
 import pandas as pd
 
-from . import lightgbm_model
+from . import iv_model, lightgbm_model, woe_model
 
 
 def fit_model(
@@ -20,18 +20,25 @@ def fit_model(
     early_stopping_rounds: int | None = None,
     x_validation: pd.DataFrame | None = None,
     y_validation: pd.Series | None = None,
+    learned_steps: list[dict] | None = None,
 ):
     """Fit the algorithm named on the features ``x`` and the 0/1 target ``y``, and return the fitted model.
 
     Only ``lightgbm`` uses the monotonic directions, the early stopping
     rounds and the validation rows (``x_validation`` and ``y_validation``),
     which early stopping scores; every other algorithm leaves them unused.
-    An unknown algorithm raises a ValueError.
+    ``learned_steps`` are the treatment steps' learned values, as
+    ``learn_treatment`` returns them: the WoE model and the IV model are
+    built from the woe step's. An unknown algorithm raises a ValueError.
     """
     if algorithm == "lightgbm":
         return lightgbm_model.fit(
             x, y, hyperparameters, seed, monotonic, early_stopping_rounds, x_validation, y_validation
         )
+    if algorithm == "woe":
+        return woe_model.fit(x, y, _woe_learned(learned_steps))
+    if algorithm == "iv":
+        return iv_model.fit(x, y, _woe_learned(learned_steps))
     raise ValueError(f"Unknown algorithm {algorithm!r}.")
 
 
@@ -42,4 +49,13 @@ def predict(algorithm: str, model, x: pd.DataFrame) -> np.ndarray:
     """
     if algorithm == "lightgbm":
         return lightgbm_model.predict(model, x)
+    if algorithm == "woe":
+        return woe_model.predict(model, x)
+    if algorithm == "iv":
+        return iv_model.predict(model, x)
     raise ValueError(f"Unknown algorithm {algorithm!r}.")
+
+
+def _woe_learned(learned_steps: list[dict]) -> dict:
+    """The learned values of the woe step among the learned treatment steps; the settings check makes sure there is one."""
+    return next(learned_step["learned"] for learned_step in learned_steps if learned_step["step"] == "woe")

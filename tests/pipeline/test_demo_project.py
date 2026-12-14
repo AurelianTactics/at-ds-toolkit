@@ -1,4 +1,4 @@
-"""The demo project's experiment runs on the customer-churn demo data and writes its record."""
+"""The demo project's experiments run on the customer-churn demo data and write their records."""
 
 import pickle
 import platform
@@ -231,6 +231,29 @@ def test_the_demo_random_forest_experiment_fits_every_tree_of_a_random_forest(tm
 def auc_on_the_test_rows(metrics: pd.DataFrame) -> float:
     """The AUC on the test rows of a metrics table."""
     return metrics.loc[(metrics["row_set"] == "test") & (metrics["metric"] == "auc"), "value"].item()
+
+
+# --- the demo project's WoE model and IV model -------------------------------
+
+
+@pytest.mark.parametrize("name", ["woe", "iv"])
+def test_the_demo_woe_and_iv_experiment_settings_files_pass_the_check(name):
+    pipeline.check_experiment_settings(pipeline.read_settings(DEMO_PROJECT / "experiments" / f"{name}.yaml"))
+
+
+@pytest.mark.parametrize("name", ["woe", "iv"])
+def test_the_demo_woe_and_iv_experiments_run_on_the_demo_csv_and_save_their_model_as_tables(tmp_path, churn_pd, name):
+    settings = pipeline.read_settings(DEMO_PROJECT / "experiments" / f"{name}.yaml")
+    df = churn_pd.drop_duplicates("customer_id", keep=False)
+
+    metrics = pipeline.run_experiment(settings, df, tmp_path / name)
+
+    files = ["log.txt", "metrics.csv", "model.json", "run_facts.yaml", "settings.yaml", "treatment.json"]
+    assert sorted(path.name for path in (tmp_path / name).iterdir()) == files
+    assert settings["algorithm"] == name
+    assert metrics["value"].notna().all()
+    # Even with the features taken as independent, the WoE tables rank the test rows above chance.
+    assert auc_on_the_test_rows(metrics) > 0.65
 
 
 # --- the demo project's tuned experiment ---------------------------------------

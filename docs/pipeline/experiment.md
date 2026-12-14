@@ -14,7 +14,7 @@ metrics = pipeline.run_experiment(settings, data_df, "records/base")
 1. **Checks the settings** with `check_experiment_settings`. An unknown setting, a missing setting or a value a setting does not allow stops the experiment with one line that names it, before any file is written: a ValueError, or a TypeError for a value of the wrong type, such as a seed written `"7"`. It then checks the table: the target, the key and the listed features (see [Checks before fitting](#checks-before-fitting)).
 2. **Makes the record folder** and writes the settings into it. The folder may exist, but only empty: a folder that already holds files stops the experiment, so two records never mix.
 3. **Assigns each row to its row set** with `assign_row_sets` (see [Row sets](#row-sets)), and logs each row set's row count. With a split by dates, the rows in no date range and the rows with a missing date are left out of everything after, and counted in the log. It then checks the row sets and the training rows' features (see [Checks before fitting](#checks-before-fitting)).
-4. **Learns the treatment steps** from the training rows' features only, in the order the `treatment` setting lists them, each step learning from the rows as the steps before it left them, and applies them to every row (see [Treatment steps](#treatment-steps)).
+4. **Learns the treatment steps** from the training rows only (their features, and for the `woe` step their target too), in the order the `treatment` setting lists them, each step learning from the rows as the steps before it left them, and applies them to every row (see [Treatment steps](#treatment-steps)).
 5. **Tunes the hyperparameters**, when the settings have a `tune` section: runs the trials on the training and validation rows (see [Tuning](#tuning)).
 6. **Fits the algorithm** on the training rows (see [Algorithms](#algorithms)), with the best trial's hyperparameters when it was tuned.
 7. **Scores every row** and works out the metrics table for each row set (see [Metrics](#metrics)).
@@ -71,17 +71,38 @@ With `method: dates`, a model is tested on a later period: each row is assigned 
 
 A treatment step is two plain functions: one learns its values from the training rows and returns them as a plain dict, and one applies them to any rows ([ADR 0006](../adr/0006-fitted-treatment-is-plain-functions-inside-an-experiment.md)). Which features a step treats follows their dtype. Changing only the validation and test rows leaves every learned value unchanged; a test holds this.
 
-So far there is one step:
+So far there are two steps:
 
 - **`categories`** (`learn_categories`, `apply_categories`): learns each categorical feature's levels (string, category and boolean columns) from the training rows, every value they hold, most frequent first, and makes the feature a pandas category of exactly those levels, so a level means the same to LightGBM in every row set. A level the training rows never had becomes missing and raises nothing, as does a missing value; LightGBM sends missing values down a branch of their own. Numeric features are left as they are.
+- **`woe`** (`learn_woe`, `apply_woe`): replaces every feature with the weight of evidence (WoE) of the row's level, so a model is fitted on the same WoE that `woe_table` shows. It learns from the training rows' target as well as their features.
+  - **Levels** follow the EDA level rules, learned from the training rows: a numeric feature's equal-frequency buckets, or each of its values when it has no more distinct values than buckets; any other feature's top levels; then `(other)` and `(missing)` when the training rows have them. `treatment_settings.woe` may set `n_buckets` and `top_n` (10 each when not given) and give a numeric feature's bucket edges, used in place of the learned ones, so that the owner can make its WoE monotonic.
+  - **WoE** is worked out as `woe_table` works it out, the half-row rule included: a level where one class has no rows gets half a row added to both its counts. A test holds the learned WoE equal to `woe_table` on the training rows. WoE above 0 leans towards the positive class.
+  - **Rows** are given their level by the same rules: a value that is not a learned top level or value is `(other)`, a missing value `(missing)`, and a number outside the bucket edges goes to the nearest end bucket. A level the training rows never had gets the WoE of `(other)` when the feature has that level, and 0, no evidence, when it has not; so does an empty bucket, which has no WoE.
+  - **Learned values** hold, for each feature, its levels as the level rules hold them, the WoE of each level by its text, and the feature's information value (IV), the sum of its levels' IV parts.
+
+```json
+{"step": "woe", "learned": {
+  "tenure_months": {
+    "levels": {"kind": "buckets", "edges": [0.0, 6.0, 12.0, 24.0, 48.0, 72.0]},
+    "woe": {"(-0.001, 6.0]": 0.393, "(6.0, 12.0]": 0.212, "(12.0, 24.0]": -0.126, "(24.0, 48.0]": -0.588, "(48.0, 72.0]": -1.935},
+    "iv": 0.253
+  }
+}}
+```
 
 The learned values of every step are saved, in order, as one readable `treatment.json` in the record.
 
 ## Algorithms
 
-So far there is one algorithm:
+So far there are three algorithms:
 
 - **`lightgbm`**: a LightGBM classifier (`LGBMClassifier`) fitted on the training rows. The `hyperparameters` setting is handed over unchanged, so it reads against LightGBM's own documentation and a new hyperparameter needs no code change; the pipeline adds only the seed, as `random_state`. LightGBM gives the same model for the same data and seed only on one thread in its deterministic mode, so give `n_jobs: 1` and `deterministic: true` (with `force_row_wise: true`) among the hyperparameters, as the demo project does, when the same settings must give the same metrics. `verbose: -1` keeps LightGBM's own messages out of the log.
+- **`woe`**, the WoE model: a row's score is the log odds of the baseline, ln(baseline / (1 - baseline)) with the baseline the target rate of the training rows, plus the sum of the row's WoE over the features. WoE above 0 leans towards the positive class, so the score is the log odds of the positive class, and the row's chance of the positive class is 1 / (1 + e^-score). Nothing is fitted beyond the `woe` step's tables, so a score can be checked by hand; a test does so for one row.
+- **`iv`**, the IV model: the same sum, with each feature's WoE multiplied by that feature's share of the total IV (its IV over the sum of every feature's IV), so the features that separate the classes better count for more. When no feature has any IV, every WoE is 0 too, and every weight is 0.
+
+Both the WoE model and the IV model need the `woe` treatment step, as the last of the `treatment` steps, so that the features they sum are the WoE that step gives; without it, the experiment stops with one line before any file is written. They take no hyperparameters: give `hyperparameters: {}`, or the log says that the ones given were not used.
+
+**Both treat the features as independent.** Each feature's WoE is the evidence it gives alone, and the two models add the evidence up as if no feature told anything another one already told. When features are correlated, as `device_os` and `app_version` are in the demo data (they are missing together), the same evidence is counted more than once, so the chances are too extreme: too near 0 or 1, though the ranking of the rows can still be good. Read their log loss with that in mind, and use them as baselines that can be checked by hand, not as calibrated models.
 
 LightGBM has three more things the settings can ask of it:
 
@@ -125,7 +146,8 @@ The record is one folder holding everything the experiment writes about itself:
 | --- | --- |
 | `settings.yaml` | the resolved settings, the `hypothesis` among them, with no `base` left in them, so the record stays exact after the base file is edited |
 | `metrics.csv` | the metrics table |
-| `model.pkl` | the fitted model, as one file written with Python's pickle |
+| `model.pkl` | the fitted LightGBM model, as one file written with Python's pickle |
+| `model.json` | in place of `model.pkl`, the WoE model or the IV model as its readable tables: `baseline`, its `log_odds`, and for each feature its `weight` (1 in the WoE model, its share of the total IV in the IV model), its `iv` and its `woe` table |
 | `treatment.json` | the learned values of every treatment step, in order: a list of `{"step": name, "learned": values}` |
 | `trials.csv` | with a `tune` section only: the table of trials, a row per trial with its number (`trial`), the value of each tuned hyperparameter, and its `score` on the validation rows |
 | `log.txt` | the log: each row set's row count and target rate, the rows a split by dates left out, the treatment steps, the tuning (the number of trials, the best score and the best hyperparameters), the fit (with the monotonic directions enforced, the number of trees early stopping kept, and any setting not used), and the main metric on the validation rows |
@@ -158,4 +180,16 @@ import json, pickle
 learned = json.load(open("records/base/treatment.json"))[0]["learned"]
 model = pickle.load(open("records/base/model.pkl", "rb"))
 predictions = model.predict_proba(pipeline.apply_categories(new_df[settings["features"]], learned))[:, 1]
+```
+
+For the WoE model or the IV model, apply the `woe` step and add up the weighted WoE by hand:
+
+```python
+import numpy as np
+
+learned = json.load(open("records/woe/treatment.json"))[-1]["learned"]
+model = json.load(open("records/woe/model.json"))
+x = pipeline.apply_woe(new_df[settings["features"]], learned)
+score = model["log_odds"] + sum(feature["weight"] * x[name] for name, feature in model["features"].items())
+predictions = 1 / (1 + np.exp(-score))
 ```

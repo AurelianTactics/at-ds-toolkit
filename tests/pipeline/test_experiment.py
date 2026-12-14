@@ -5,6 +5,7 @@ import json
 import pickle
 from datetime import date
 
+import numpy as np
 import pandas as pd
 import pytest
 import yaml
@@ -170,6 +171,119 @@ def test_run_experiment_says_in_the_run_facts_when_no_git_commit_was_passed(tmp_
 
     facts = yaml.safe_load((tmp_path / "record" / "run_facts.yaml").read_text(encoding="utf-8"))
     assert facts["git_commit"] == "(none passed)"
+
+
+# --- the woe step and the WoE and IV models ----------------------------------
+
+# The files of the record folder of a WoE or IV model, saved as its readable tables.
+WOE_RECORD_FILES = ["log.txt", "metrics.csv", "model.json", "run_facts.yaml", "settings.yaml", "treatment.json"]
+
+
+def woe_settings(algorithm: str = "woe", **woe) -> dict:
+    """A deep copy of EXPERIMENT for the algorithm named, after the woe step with the step's settings given."""
+    settings = copy.deepcopy(EXPERIMENT)
+    settings.update(algorithm=algorithm, treatment=["woe"], hyperparameters={})
+    settings["treatment_settings"] = {"woe": {"n_buckets": 4} | woe}
+    return settings
+
+
+def read_json(path):
+    """The JSON file at path, read back."""
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("algorithm", ["woe", "iv"])
+def test_run_experiment_saves_the_woe_and_iv_models_as_their_tables_in_model_json(tmp_path, algorithm):
+    run(tmp_path, settings=woe_settings(algorithm))
+
+    record = tmp_path / "record"
+    assert sorted(path.name for path in record.iterdir()) == WOE_RECORD_FILES
+    model = read_json(record / "model.json")
+    learned = read_json(record / "treatment.json")[0]["learned"]
+    assert list(model["features"]) == ["tenure_months", "contract_type"]
+    for name, feature in model["features"].items():
+        assert feature["woe"] == learned[name]["woe"]
+        assert feature["iv"] == learned[name]["iv"]
+
+
+def test_run_experiment_learns_the_woe_step_from_the_training_rows_with_its_settings(tmp_path):
+    df = experiment_rows()
+    training = pipeline.assign_row_sets(df, EXPERIMENT["split"], "customer_id") == "training"
+
+    run(tmp_path, df, settings=woe_settings(edges={"tenure_months": [1, 12, 72]}))
+
+    written = read_json(tmp_path / "record" / "treatment.json")
+    learned = pipeline.learn_woe(
+        df.loc[training, EXPERIMENT["features"]], df.loc[training, "churned"], {"edges": {"tenure_months": [1, 12, 72]}}
+    )
+    assert written == [{"step": "woe", "learned": learned}]
+    assert list(learned["tenure_months"]["woe"]) == ["(0.999, 12.0]", "(12.0, 72.0]"]
+
+
+def test_run_experiment_learns_no_woe_from_the_validation_and_test_rows(tmp_path):
+    df = experiment_rows()
+    held_out = pipeline.assign_row_sets(df, EXPERIMENT["split"], "customer_id") != "training"
+    changed = df.copy()
+    changed.loc[held_out, "contract_type"] = "a level only the held-out rows have"
+    changed.loc[held_out, "churned"] = 1 - changed.loc[held_out, "churned"]
+
+    run(tmp_path, df, settings=woe_settings(), name="first")
+    run(tmp_path, changed, settings=woe_settings(), name="changed")
+
+    for name in ["treatment.json", "model.json"]:
+        first = (tmp_path / "first" / name).read_text(encoding="utf-8")
+        assert (tmp_path / "changed" / name).read_text(encoding="utf-8") == first
+
+
+def test_run_experiment_saves_the_woe_model_that_gave_the_metrics(tmp_path):
+    df = experiment_rows()
+    test_rows = pipeline.assign_row_sets(df, EXPERIMENT["split"], "customer_id") == "test"
+
+    metrics = run(tmp_path, df, settings=woe_settings())
+
+    model = read_json(tmp_path / "record" / "model.json")
+    learned = read_json(tmp_path / "record" / "treatment.json")[0]["learned"]
+    x_test = pipeline.apply_woe(df.loc[test_rows, EXPERIMENT["features"]], learned)
+    score = model["log_odds"] + sum(feature["weight"] * x_test[name] for name, feature in model["features"].items())
+    predictions = 1 / (1 + np.exp(-score))
+    rescored = pipeline.metrics_table(pd.Series("test", index=x_test.index), df.loc[test_rows, "churned"], predictions)
+    assert rescored["value"].iloc[-2:].tolist() == pytest.approx(metrics["value"].iloc[-2:].tolist())
+    # The target follows the features, so the model ranks the test rows better than chance.
+    assert metrics.loc[(metrics["row_set"] == "test") & (metrics["metric"] == "auc"), "value"].item() > 0.6
+
+
+def test_run_experiment_weighs_the_iv_models_features_by_their_share_of_the_iv(tmp_path):
+    run(tmp_path, settings=woe_settings("iv"))
+
+    model = read_json(tmp_path / "record" / "model.json")
+    total = sum(feature["iv"] for feature in model["features"].values())
+    for feature in model["features"].values():
+        assert feature["weight"] == pytest.approx(feature["iv"] / total)
+
+
+@pytest.mark.parametrize("algorithm", ["woe", "iv"])
+def test_run_experiment_stops_the_woe_and_iv_models_without_the_woe_step(tmp_path, algorithm):
+    settings = woe_settings(algorithm) | {"treatment": ["categories"]}
+
+    message = rf"^Algorithm '{algorithm}' needs the woe treatment step, as the last step of the setting 'treatment'\.$"
+    with pytest.raises(ValueError, match=message):
+        run(tmp_path, settings=settings)
+    assert not (tmp_path / "record").exists()
+
+
+def test_run_experiment_logs_that_the_woe_model_did_not_use_the_hyperparameters_given(tmp_path):
+    settings = woe_settings() | {"hyperparameters": {"n_estimators": 20}}
+
+    run(tmp_path, settings=settings)
+
+    log = (tmp_path / "record" / "log.txt").read_text(encoding="utf-8")
+    assert "The woe model takes no hyperparameters: n_estimators not used." in log
+
+
+def test_run_experiment_logs_nothing_of_hyperparameters_when_the_woe_model_is_given_none(tmp_path):
+    run(tmp_path, settings=woe_settings())
+
+    assert "hyperparameters" not in (tmp_path / "record" / "log.txt").read_text(encoding="utf-8")
 
 
 # --- the split by dates -----------------------------------------------------------------------------------------------

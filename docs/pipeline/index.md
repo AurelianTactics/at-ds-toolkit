@@ -36,7 +36,7 @@ Use the vocabulary in [`GLOSSARY.md`](../../GLOSSARY.md). Keep each function sho
 
 Everything that belongs to one model being built is a project: a folder with its settings files (and, once the pull and features stages are built, its SQL and its Python functions). A real project lives in a folder of its own, outside this repo.
 
-The demo project, `projects/customer_churn/`, runs on the customer-churn demo data, `data/customer_churn.csv` (see [the EDA index](../eda/index.md#demo-data)). Its experiment settings files are in `experiments/`. The base file, `base.yaml`, is LightGBM gradient boosting on nine features, with the `categories` treatment step. Two ablations of it hold only their hypothesis and what differs from the base (see [Base files and overrides](settings.md#base-files-and-overrides)): `drop_income.yaml` drops a feature, and `fewer_leaves.yaml` changes one hyperparameter. A third ablation, `tuned.yaml`, tunes `num_leaves` and `learning_rate` with 20 trials. Two more experiments, whole settings files, change it: `early_stopping.yaml` stops adding trees by the validation rows, and `random_forest.yaml` fits a LightGBM random forest. Tests read them, run them on the demo csv and check the records' files. The demo data's key, `customer_id`, has 16 duplicate keys, which [stop an experiment](experiment.md#checks-before-fitting), so their rows are left out first. To run one in a notebook:
+The demo project, `projects/customer_churn/`, runs on the customer-churn demo data, `data/customer_churn.csv` (see [the EDA index](../eda/index.md#demo-data)). Its experiment settings files are in `experiments/`. The base file, `base.yaml`, is LightGBM gradient boosting on nine features, with the `categories` treatment step. Two ablations of it hold only their hypothesis and what differs from the base (see [Base files and overrides](settings.md#base-files-and-overrides)): `drop_income.yaml` drops a feature, and `fewer_leaves.yaml` changes one hyperparameter. A third ablation, `tuned.yaml`, tunes `num_leaves` and `learning_rate` with 20 trials. Two more experiments, whole settings files, change it: `early_stopping.yaml` stops adding trees by the validation rows, and `random_forest.yaml` fits a LightGBM random forest. `woe.yaml` and `iv.yaml`, whole settings files too, are the WoE model and the IV model on the same features, with the `woe` treatment step and the owner's tenure buckets. Tests read them, run them on the demo csv and check the records' files. The demo data's key, `customer_id`, has 16 duplicate keys, which [stop an experiment](experiment.md#checks-before-fitting), so their rows are left out first. To run one in a notebook:
 
 ```python
 import pandas as pd
@@ -59,6 +59,8 @@ src/at_ds_toolkit/pipeline/             training pipeline package, pandas only
     treatment.py                        the treatment steps: a learn and an apply function for each
     algorithms.py                       fits and predicts with the algorithm named, picked by name
     lightgbm_model.py                   the LightGBM algorithm: fit, with early stopping and monotonic directions, and predict
+    woe_model.py                        the WoE model: fit and predict
+    iv_model.py                         the IV model: fit and predict
     tuning.py                           the plain random search, the tuner outside Snowflake
     evaluation.py                       the long metrics table
     record.py                           writes the files of the record folder
@@ -71,8 +73,10 @@ projects/customer_churn/                the demo project, on the customer-churn 
     experiments/tuned.yaml              an ablation of the base: tuned
     experiments/early_stopping.yaml     the base experiment with early stopping, a whole settings file
     experiments/random_forest.yaml      the base experiment as a random forest, a whole settings file
+    experiments/woe.yaml                the WoE model, after the woe step, a whole settings file
+    experiments/iv.yaml                 the IV model, after the woe step, a whole settings file
 
-tests/pipeline/test_<module>.py         tests, one file per module
+tests/pipeline/test_<module>.py         tests, one file per module (test_woe_model.py covers iv_model.py too)
 tests/pipeline/test_resolve_settings.py resolving a base file: each merge rule gives the resolved settings expected
 tests/pipeline/test_demo_project.py     runs the demo project's experiments on the demo csv
 tests/pipeline/test_lightgbm_model.py   early stopping, monotonic directions and random forest, through the experiment stage

@@ -22,7 +22,7 @@ from .record import (
     write_trials,
 )
 from .row_sets import ROW_SETS, assign_row_sets
-from .settings import check_experiment_settings
+from .settings import WOE_ALGORITHMS, check_experiment_settings
 from .treatment import apply_treatment, learn_treatment
 from .tuning import random_search
 
@@ -51,8 +51,9 @@ def run_experiment(
        the log. Then ``check_row_sets`` stops the experiment on a row set
        that is empty or holds a single class, or a feature that is a
        constant column in the training rows;
-    3. the treatment steps learn their values from the training rows'
-       features only, and are applied to every row;
+    3. the treatment steps learn their values from the training rows only
+       (the ``woe`` step from their target too), with their own settings
+       under ``treatment_settings``, and are applied to every row;
     4. with a ``tune`` section, ``tuner`` runs the trials: each is a fit
        on the training rows with the trial's hyperparameters in place of
        the tuned ones, scored by the tune metric on the validation rows,
@@ -60,13 +61,15 @@ def run_experiment(
     5. the algorithm is fitted on the training rows, with the
        hyperparameters handed over unchanged plus the seed, and for
        LightGBM the monotonic directions and early stopping on the
-       validation rows;
+       validation rows (the WoE model and the IV model take no
+       hyperparameters, and the log says so when some are given);
     6. every row is scored, and the metrics table (``metrics_table``) is
        worked out for each row set.
 
     The record folder then holds ``settings.yaml``, ``treatment.json``,
-    ``model.pkl``, ``metrics.csv``, ``log.txt``, whose lines are printed as
-    they are written, ``run_facts.yaml``: what is needed to repeat the
+    the model (``model.pkl``, or for the WoE model and the IV model their
+    readable tables, ``model.json``), ``metrics.csv``, ``log.txt``, whose
+    lines are printed as they are written, ``run_facts.yaml``: what is needed to repeat the
     experiment (both seeds, the git commit, the versions of Python and of the
     pinned runtime packages, the table and its row count, the features the
     model was fitted on, each row set's row count and target rate, and the
@@ -96,7 +99,8 @@ def run_experiment(
     check_row_sets(df, settings, row_sets)
     training = row_sets == "training"
 
-    learned_steps = learn_treatment(df.loc[training, features], settings["treatment"])
+    treatment_settings = settings.get("treatment_settings", {})
+    learned_steps = learn_treatment(df.loc[training, features], settings["treatment"], y[training], treatment_settings)
     write_treatment(folder, learned_steps)
     x = apply_treatment(df[features], learned_steps)
     steps = ", ".join(settings["treatment"]) or "none"
@@ -105,8 +109,8 @@ def run_experiment(
     validation = row_sets == "validation"
     hyperparameters = settings["hyperparameters"]
     if "tune" in settings:
-        hyperparameters = _tune(settings, x, y, training, validation, tuner, folder)
-    model = _fit(settings, hyperparameters, x, y, training, validation)
+        hyperparameters = _tune(settings, x, y, training, validation, learned_steps, tuner, folder)
+    model = _fit(settings, hyperparameters, x, y, training, validation, learned_steps)
     write_model(folder, model)
     log_line(folder, f"Fitted {algorithm} on {training.sum():,} training rows with seed {settings['seed']}.")
     for line in _fit_lines(settings, model):
@@ -121,12 +125,20 @@ def run_experiment(
 
 
 def _fit(
-    settings: dict, hyperparameters: dict, x: pd.DataFrame, y: pd.Series, training: pd.Series, validation: pd.Series
+    settings: dict,
+    hyperparameters: dict,
+    x: pd.DataFrame,
+    y: pd.Series,
+    training: pd.Series,
+    validation: pd.Series,
+    learned_steps: list[dict],
 ):
     """Fit the experiment's algorithm with these hyperparameters on the training rows, and return the model.
 
     For LightGBM, the fit takes the monotonic directions, and early stopping
-    on the validation rows when ``early_stopping_rounds`` applies.
+    on the validation rows when ``early_stopping_rounds`` applies. The WoE
+    model and the IV model are built from the woe step's learned values in
+    ``learned_steps``.
     """
     return fit_model(
         settings["algorithm"],
@@ -138,6 +150,7 @@ def _fit(
         settings.get("early_stopping_rounds"),
         x[validation],
         y[validation],
+        learned_steps,
     )
 
 
@@ -147,6 +160,7 @@ def _tune(
     y: pd.Series,
     training: pd.Series,
     validation: pd.Series,
+    learned_steps: list[dict],
     tuner: Callable,
     folder: Path,
 ) -> dict:
@@ -161,7 +175,7 @@ def _tune(
     tune = settings["tune"]
 
     def score(trial: dict) -> float:
-        model = _fit(settings, settings["hyperparameters"] | trial, x, y, training, validation)
+        model = _fit(settings, settings["hyperparameters"] | trial, x, y, training, validation, learned_steps)
         predictions = pd.Series(predict(settings["algorithm"], model, x[validation]), index=x.index[validation])
         return _metric(tune["metric"], y[validation], predictions)
 
@@ -248,15 +262,20 @@ def _run_facts(
 
 
 def _fit_lines(settings: dict, model) -> list[str]:
-    """The log lines on the fit's monotonic directions and early stopping: what was used, and what was not.
+    """The log lines on what the fit used and did not: hyperparameters, monotonic directions and early stopping.
 
-    Only LightGBM uses the ``monotonic`` and ``early_stopping_rounds``
-    settings, and early stopping only for gradient boosting, so a setting
-    given to another algorithm, or early stopping given to a random forest,
-    gets a line saying it was not used.
+    The WoE model and the IV model take no hyperparameters, so any given
+    them get a line saying they were not used. Only LightGBM uses the
+    ``monotonic`` and ``early_stopping_rounds`` settings, and early stopping
+    only for gradient boosting, so a setting given to another algorithm, or
+    early stopping given to a random forest, gets a line saying it was not
+    used.
     """
     algorithm, rounds = settings["algorithm"], settings.get("early_stopping_rounds")
     lines = []
+    if algorithm in WOE_ALGORITHMS and settings["hyperparameters"]:
+        unused = ", ".join(settings["hyperparameters"])
+        lines.append(f"The {algorithm} model takes no hyperparameters: {unused} not used.")
     if "monotonic" in settings:
         if algorithm == "lightgbm":
             directions = ", ".join(f"{name} {direction}" for name, direction in settings["monotonic"].items())
