@@ -139,3 +139,45 @@ def test_the_demo_run_facts_hold_the_start_time_the_end_time_and_the_run_time(de
     assert before - timedelta(seconds=1) <= started <= ended <= after
     assert abs(facts["run_time_seconds"] - (ended - started).total_seconds()) <= 1
     assert 0 < facts["run_time_seconds"] <= (after - before).total_seconds() + 0.1
+
+
+# --- the demo project's other LightGBM experiments ---------------------------
+
+
+@pytest.mark.parametrize("name", ["early_stopping.yaml", "random_forest.yaml"])
+def test_the_demo_lightgbm_experiment_settings_files_pass_the_check(name):
+    pipeline.check_experiment_settings(pipeline.read_settings(DEMO_PROJECT / "experiments" / name))
+
+
+def test_the_demo_early_stopping_experiment_keeps_fewer_trees_than_its_most(tmp_path, churn_pd):
+    settings = pipeline.read_settings(DEMO_PROJECT / "experiments" / "early_stopping.yaml")
+
+    df = churn_pd.drop_duplicates("customer_id", keep=False)
+
+    metrics = pipeline.run_experiment(settings, df, tmp_path / "early_stopping")
+
+    with open(tmp_path / "early_stopping" / "model.pkl", "rb") as file:
+        kept = pickle.load(file).booster_.num_trees()
+    assert kept < settings["hyperparameters"]["n_estimators"]
+    log = (tmp_path / "early_stopping" / "log.txt").read_text(encoding="utf-8")
+    assert f"Early stopping kept {kept:,} trees of at most 2,000" in log
+    assert auc_on_the_test_rows(metrics) > 0.7
+
+
+def test_the_demo_random_forest_experiment_fits_every_tree_of_a_random_forest(tmp_path, churn_pd):
+    settings = pipeline.read_settings(DEMO_PROJECT / "experiments" / "random_forest.yaml")
+
+    df = churn_pd.drop_duplicates("customer_id", keep=False)
+
+    metrics = pipeline.run_experiment(settings, df, tmp_path / "random_forest")
+
+    with open(tmp_path / "random_forest" / "model.pkl", "rb") as file:
+        model = pickle.load(file)
+    assert model.get_params()["boosting_type"] == "rf"
+    assert model.booster_.num_trees() == settings["hyperparameters"]["n_estimators"]
+    assert auc_on_the_test_rows(metrics) > 0.7
+
+
+def auc_on_the_test_rows(metrics: pd.DataFrame) -> float:
+    """The AUC on the test rows of a metrics table."""
+    return metrics.loc[(metrics["row_set"] == "test") & (metrics["metric"] == "auc"), "value"].item()

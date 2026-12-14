@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from . import lightgbm_model
 from .algorithms import fit_model, predict
 from .checks import check_row_sets, check_table
 from .evaluation import metrics_table
@@ -44,7 +45,9 @@ def run_experiment(
     3. the treatment steps learn their values from the training rows'
        features only, and are applied to every row;
     4. the algorithm is fitted on the training rows, with the
-       hyperparameters handed over unchanged plus the seed;
+       hyperparameters handed over unchanged plus the seed, and for
+       LightGBM the monotonic directions and early stopping on the
+       validation rows;
     5. every row is scored, and the metrics table (``metrics_table``) is
        worked out for each row set.
 
@@ -77,9 +80,22 @@ def run_experiment(
     steps = ", ".join(settings["treatment"]) or "none"
     log_line(folder, f"Treatment steps learned from the training rows: {steps}.")
 
-    model = fit_model(algorithm, x[training], y[training], settings["hyperparameters"], settings["seed"])
+    validation = row_sets == "validation"
+    model = fit_model(
+        algorithm,
+        x[training],
+        y[training],
+        settings["hyperparameters"],
+        settings["seed"],
+        settings.get("monotonic"),
+        settings.get("early_stopping_rounds"),
+        x[validation],
+        y[validation],
+    )
     write_model(folder, model)
     log_line(folder, f"Fitted {algorithm} on {training.sum():,} training rows with seed {settings['seed']}.")
+    for line in _fit_lines(settings, model):
+        log_line(folder, line)
 
     predictions = pd.Series(predict(algorithm, model, x), index=df.index)
     metrics = metrics_table(row_sets, y, predictions)
@@ -131,6 +147,40 @@ def _run_facts(
         "ended": ended.isoformat(timespec="seconds"),
         "run_time_seconds": round((ended - started).total_seconds(), 1),
     }
+
+
+def _fit_lines(settings: dict, model) -> list[str]:
+    """The log lines on the fit's monotonic directions and early stopping: what was used, and what was not.
+
+    Only LightGBM uses the ``monotonic`` and ``early_stopping_rounds``
+    settings, and early stopping only for gradient boosting, so a setting
+    given to another algorithm, or early stopping given to a random forest,
+    gets a line saying it was not used.
+    """
+    algorithm, rounds = settings["algorithm"], settings.get("early_stopping_rounds")
+    lines = []
+    if "monotonic" in settings:
+        if algorithm == "lightgbm":
+            directions = ", ".join(f"{name} {direction}" for name, direction in settings["monotonic"].items())
+            lines.append(f"Monotonic directions enforced by LightGBM: {directions or 'none'}.")
+        else:
+            lines.append(
+                f"The setting 'monotonic' was not used: only lightgbm takes monotonic directions, not {algorithm}."
+            )
+    if rounds is not None:
+        boosting_type = settings["hyperparameters"].get("boosting_type", "gbdt")
+        if algorithm != "lightgbm":
+            lines.append(
+                f"The setting 'early_stopping_rounds' was not used: only lightgbm stops early, not {algorithm}."
+            )
+        elif not lightgbm_model.uses_early_stopping(settings["hyperparameters"]):
+            lines.append(
+                "The setting 'early_stopping_rounds' was not used: early stopping is for gradient boosting "
+                f"(boosting_type gbdt), not boosting_type {boosting_type!r}; every tree was fitted."
+            )
+        else:
+            lines.append(lightgbm_model.early_stopping_line(model, rounds))
+    return lines
 
 
 def _main_metric_line(metrics: pd.DataFrame, main_metric: str) -> str:
