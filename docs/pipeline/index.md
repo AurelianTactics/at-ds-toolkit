@@ -36,7 +36,7 @@ Use the vocabulary in [`GLOSSARY.md`](../../GLOSSARY.md). Keep each function sho
 
 Everything that belongs to one model being built is a project: a folder with its settings files (and, once the pull and features stages are built, its SQL and its Python functions). A real project lives in a folder of its own, outside this repo.
 
-The demo project, `projects/customer_churn/`, runs on the customer-churn demo data, `data/customer_churn.csv` (see [the EDA index](../eda/index.md#demo-data)). Its experiment settings files are in `experiments/`: the base file, `base.yaml`, LightGBM on nine features with the `categories` treatment step, and two ablations of it, each holding only its hypothesis and what differs from the base (see [Base files and overrides](settings.md#base-files-and-overrides)): `drop_income.yaml` drops a feature, and `fewer_leaves.yaml` changes one hyperparameter. A test reads each, runs the base and one ablation on the demo csv and checks the records' files. The demo data's key, `customer_id`, has 16 duplicate keys, which [stop an experiment](experiment.md#checks-before-fitting), so their rows are left out first. To run one in a notebook:
+The demo project, `projects/customer_churn/`, runs on the customer-churn demo data, `data/customer_churn.csv` (see [the EDA index](../eda/index.md#demo-data)). Its experiment settings files are in `experiments/`. The base file, `base.yaml`, is LightGBM gradient boosting on nine features, with the `categories` treatment step. Two ablations of it hold only their hypothesis and what differs from the base (see [Base files and overrides](settings.md#base-files-and-overrides)): `drop_income.yaml` drops a feature, and `fewer_leaves.yaml` changes one hyperparameter. Two more experiments, whole settings files, change it: `early_stopping.yaml` stops adding trees by the validation rows, and `random_forest.yaml` fits a LightGBM random forest. Tests read them, run them on the demo csv and check the records' files. The demo data's key, `customer_id`, has 16 duplicate keys, which [stop an experiment](experiment.md#checks-before-fitting), so their rows are left out first. To run one in a notebook:
 
 ```python
 import pandas as pd
@@ -58,7 +58,7 @@ src/at_ds_toolkit/pipeline/             training pipeline package, pandas only
     checks.py                           the checks before fitting, of the table and of the row sets
     treatment.py                        the treatment steps: a learn and an apply function for each
     algorithms.py                       fits and predicts with the algorithm named, picked by name
-    lightgbm_model.py                   the LightGBM algorithm: fit and predict
+    lightgbm_model.py                   the LightGBM algorithm: fit, with early stopping and monotonic directions, and predict
     evaluation.py                       the long metrics table
     record.py                           writes the files of the record folder
     experiment.py                       the experiment stage function, run_experiment
@@ -67,10 +67,13 @@ projects/customer_churn/                the demo project, on the customer-churn 
     experiments/base.yaml               its base file, a whole experiment
     experiments/drop_income.yaml        an ablation of the base: without income
     experiments/fewer_leaves.yaml       an ablation of the base: smaller trees
+    experiments/early_stopping.yaml     the base experiment with early stopping, a whole settings file
+    experiments/random_forest.yaml      the base experiment as a random forest, a whole settings file
 
 tests/pipeline/test_<module>.py         tests, one file per module
 tests/pipeline/test_resolve_settings.py resolving a base file: each merge rule gives the resolved settings expected
 tests/pipeline/test_demo_project.py     runs the demo project's experiments on the demo csv
+tests/pipeline/test_lightgbm_model.py   early stopping, monotonic directions and random forest, through the experiment stage
 tests/pipeline/test_public_functions.py __all__ lists every public function; only the Snowflake module imports Snowflake
 tests/data/pipeline_<module>.py         hand-built test data with hand-worked expectations
 tests/test_docs.py                      the settings page has an entry for every setting the check accepts

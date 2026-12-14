@@ -18,6 +18,8 @@ EXPERIMENT_SETTINGS = {
     "treatment": True,
     "hyperparameters": True,
     "main_metric": True,
+    "early_stopping_rounds": False,
+    "monotonic": False,
     "hypothesis": False,
 }
 
@@ -163,6 +165,10 @@ def check_experiment_settings(settings: dict) -> None:
     _check_rate(split["test_rate"], "split.test_rate")
     _check_rate(split["validation_rate"], "split.validation_rate")
     _check_hyperparameters(settings["hyperparameters"])
+    if "early_stopping_rounds" in settings:
+        _check_early_stopping_rounds(settings["early_stopping_rounds"])
+    if "monotonic" in settings:
+        _check_monotonic(settings["monotonic"], settings["features"])
     if "hypothesis" in settings:
         _check_text(settings["hypothesis"], "hypothesis")
 
@@ -243,3 +249,25 @@ def _check_hyperparameters(hyperparameters) -> None:
     for name in SEED_HYPERPARAMETERS:
         if name in hyperparameters:
             raise ValueError(f"Hyperparameter {name!r} must not be given: the seed comes from the setting 'seed'.")
+
+
+def _check_early_stopping_rounds(rounds) -> None:
+    """Raise a TypeError unless the early stopping rounds are a whole number, and a ValueError unless it is 1 or more."""
+    _check_whole_number(rounds, "early_stopping_rounds")
+    if rounds < 1:
+        raise ValueError(f"Setting 'early_stopping_rounds' must be 1 or more, not {rounds!r}.")
+
+
+def _check_monotonic(monotonic, features: list[str]) -> None:
+    """Raise an error unless monotonic maps listed features to the direction 1 or -1.
+
+    A TypeError when monotonic is not a mapping; a ValueError naming the
+    first feature that is not listed in features, or whose direction is
+    not 1 or -1 (True is not 1).
+    """
+    _check_mapping(monotonic, "monotonic")
+    for feature, direction in monotonic.items():
+        if feature not in features:
+            raise ValueError(f"Feature {feature!r} of the setting 'monotonic' is not a listed feature.")
+        if direction not in (1, -1) or isinstance(direction, bool):
+            raise ValueError(f"Setting 'monotonic.{feature}' must be 1 or -1, not {direction!r}.")

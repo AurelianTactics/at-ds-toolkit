@@ -1,8 +1,10 @@
 """The demo project's experiment runs on the customer-churn demo data and writes its record."""
 
+import pickle
 from pathlib import Path
 
 import pandas as pd
+import pytest
 
 from at_ds_toolkit import pipeline
 
@@ -81,3 +83,45 @@ def test_a_demo_ablation_writes_its_resolved_settings_and_hypothesis_into_its_re
     assert recorded["hypothesis"] == "Income adds nothing once tenure, plan and the other features are known."
     assert "base" not in recorded
     assert "income" not in recorded["features"]
+
+
+# --- the LightGBM experiments, whole settings files ---------------------------------
+
+
+@pytest.mark.parametrize("name", ["early_stopping.yaml", "random_forest.yaml"])
+def test_the_demo_lightgbm_experiment_settings_files_pass_the_check(name):
+    pipeline.check_experiment_settings(pipeline.read_settings(DEMO_PROJECT / "experiments" / name))
+
+
+def test_the_demo_early_stopping_experiment_keeps_fewer_trees_than_its_most(tmp_path, churn_pd):
+    settings = pipeline.read_settings(DEMO_PROJECT / "experiments" / "early_stopping.yaml")
+
+    df = churn_pd.drop_duplicates("customer_id", keep=False)
+
+    metrics = pipeline.run_experiment(settings, df, tmp_path / "early_stopping")
+
+    with open(tmp_path / "early_stopping" / "model.pkl", "rb") as file:
+        kept = pickle.load(file).booster_.num_trees()
+    assert kept < settings["hyperparameters"]["n_estimators"]
+    log = (tmp_path / "early_stopping" / "log.txt").read_text(encoding="utf-8")
+    assert f"Early stopping kept {kept:,} trees of at most 2,000" in log
+    assert auc_on_the_test_rows(metrics) > 0.7
+
+
+def test_the_demo_random_forest_experiment_fits_every_tree_of_a_random_forest(tmp_path, churn_pd):
+    settings = pipeline.read_settings(DEMO_PROJECT / "experiments" / "random_forest.yaml")
+
+    df = churn_pd.drop_duplicates("customer_id", keep=False)
+
+    metrics = pipeline.run_experiment(settings, df, tmp_path / "random_forest")
+
+    with open(tmp_path / "random_forest" / "model.pkl", "rb") as file:
+        model = pickle.load(file)
+    assert model.get_params()["boosting_type"] == "rf"
+    assert model.booster_.num_trees() == settings["hyperparameters"]["n_estimators"]
+    assert auc_on_the_test_rows(metrics) > 0.7
+
+
+def auc_on_the_test_rows(metrics: pd.DataFrame) -> float:
+    """The AUC on the test rows of a metrics table."""
+    return metrics.loc[(metrics["row_set"] == "test") & (metrics["metric"] == "auc"), "value"].item()
