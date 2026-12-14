@@ -142,7 +142,7 @@ def resolve_experiment_settings(path: str | Path) -> dict:
     settings = read_settings(path)
     changes = [name for name in FEATURE_CHANGES if name in settings]
     for name in changes:
-        _check_column_names(settings[name], name)
+        _check_list_of_names(settings[name], name, "column")
         if "base" not in settings:
             raise ValueError(f"Setting {name!r} changes the base file's features, so it needs a base.")
         if "features" in settings:
@@ -216,39 +216,74 @@ def check_experiment_settings(settings: dict) -> None:
     the pipeline docs.
     """
     _check_names(settings, EXPERIMENT_SETTINGS, "")
-    split = settings["split"]
+    _check_split_names(settings["split"])
+    _check_one_of(settings["algorithm"], ALGORITHMS, "algorithm")
+    _check_evaluation(settings)
+    _check_features(settings["features"])
+    _check_treatment_and_its_settings(settings)
+    _check_scorecard_section(settings)
+    _check_whole_number(settings["seed"], "seed")
+    _check_split(settings)
+    _check_fit(settings)
+    if "hypothesis" in settings:
+        _check_text(settings["hypothesis"], "hypothesis")
+    if "tune" in settings:
+        _check_tune(settings["tune"], settings["algorithm"])
+    _check_calibration(settings)
+
+
+def _check_split_names(split) -> None:
+    """Raise an error unless the split section is a mapping whose settings are those its method knows, none missing."""
     _check_mapping(split, "split")
     _check_names(split, _split_settings(split), "split.")
-    _check_one_of(settings["algorithm"], ALGORITHMS, "algorithm")
+
+
+def _check_evaluation(settings: dict) -> None:
+    """Raise an error at the first fault of the thresholds, the main metric, the segments or the min segment rows."""
     thresholds = settings.get("thresholds", [])
     _check_thresholds(thresholds)
     _check_one_of(settings["main_metric"], metric_names(thresholds), "main_metric")
-    _check_column_names(settings.get("segments", []), "segments")
-    _check_min_segment_rows(settings.get("min_segment_rows", MIN_SEGMENT_ROWS))
-    _check_features(settings["features"])
+    _check_list_of_names(settings.get("segments", []), "segments", "column")
+    _check_count(settings.get("min_segment_rows", MIN_SEGMENT_ROWS), "min_segment_rows")
+
+
+def _check_treatment_and_its_settings(settings: dict) -> None:
+    """Raise an error at the first fault of the treatment steps, their settings, or the steps the algorithm needs."""
     _check_treatment(settings["treatment"])
     _check_treatment_settings(settings.get("treatment_settings", {}))
     _check_algorithm_treatment(settings["algorithm"], settings["treatment"])
+
+
+def _check_scorecard_section(settings: dict) -> None:
+    """Raise an error when the scorecard algorithm has no scorecard section, or at the section's first fault."""
     if settings["algorithm"] == "scorecard" and "scorecard" not in settings:
         raise ValueError("Missing experiment setting 'scorecard': algorithm 'scorecard' reads it.")
     if "scorecard" in settings:
         _check_scorecard(settings["scorecard"])
-    _check_whole_number(settings["seed"], "seed")
+
+
+def _check_split(settings: dict) -> None:
+    """Raise an error at the first fault of the split's values: a split by dates, or the random split's seed and rates."""
+    split = settings["split"]
     if split["method"] == "dates":
         _check_split_by_dates(settings)
     else:
         _check_whole_number(split["seed"], "split.seed")
         _check_rate(split["test_rate"], "split.test_rate")
         _check_rate(split["validation_rate"], "split.validation_rate")
+
+
+def _check_fit(settings: dict) -> None:
+    """Raise an error at the first fault of the hyperparameters, the early stopping rounds or the monotonic directions."""
     _check_hyperparameters(settings["hyperparameters"])
     if "early_stopping_rounds" in settings:
-        _check_early_stopping_rounds(settings["early_stopping_rounds"])
+        _check_count(settings["early_stopping_rounds"], "early_stopping_rounds")
     if "monotonic" in settings:
         _check_monotonic(settings["monotonic"], settings["features"])
-    if "hypothesis" in settings:
-        _check_text(settings["hypothesis"], "hypothesis")
-    if "tune" in settings:
-        _check_tune(settings["tune"], settings["algorithm"])
+
+
+def _check_calibration(settings: dict) -> None:
+    """Raise an error unless calibrate is true or false and the calibration method is a known one."""
     _check_true_or_false(settings.get("calibrate", False), "calibrate")
     _check_one_of(
         settings.get("calibration_method", DEFAULT_CALIBRATION_METHOD), CALIBRATION_METHODS, "calibration_method"
@@ -347,7 +382,7 @@ def _check_one_of(value, allowed: list[str], name: str) -> None:
 
 def _check_features(features) -> None:
     """Raise a TypeError unless features is a list of column names, and a ValueError when it is empty."""
-    _check_column_names(features, "features")
+    _check_list_of_names(features, "features", "column")
     if not features:
         raise ValueError("Setting 'features' must list one or more column names, not none.")
 
@@ -363,13 +398,6 @@ def _check_thresholds(thresholds) -> None:
             raise ValueError(f"Setting 'thresholds' names {threshold!r} twice.")
 
 
-def _check_min_segment_rows(value) -> None:
-    """Raise a TypeError unless min_segment_rows is a whole number, and a ValueError unless it is 1 or more."""
-    _check_whole_number(value, "min_segment_rows")
-    if value < 1:
-        raise ValueError(f"Setting 'min_segment_rows' must be 1 or more, not {value!r}.")
-
-
 def _is_number(value) -> bool:
     """Whether value is an integer or a float (True and False are not)."""
     return isinstance(value, (int, float)) and not isinstance(value, bool)
@@ -381,10 +409,14 @@ def _check_text(value, name: str) -> None:
         raise TypeError(f"Setting {name!r} must be text, not {value!r}.")
 
 
-def _check_column_names(value, name: str) -> None:
-    """Raise a TypeError naming the setting unless its value is a list of column names."""
-    if not isinstance(value, list) or not all(isinstance(column, str) for column in value):
-        raise TypeError(f"Setting {name!r} must be a list of column names, not {value!r}.")
+def _check_list_of_names(value, name: str, kind: str) -> None:
+    """Raise a TypeError naming the setting unless its value is a list of names, which may be empty.
+
+    kind says what the names name, ``"column"`` or ``"function"``, as in
+    "must be a list of column names".
+    """
+    if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+        raise TypeError(f"Setting {name!r} must be a list of {kind} names, not {value!r}.")
 
 
 def _check_treatment(steps) -> None:
@@ -417,9 +449,7 @@ def _check_one_hot_settings(one_hot: dict) -> None:
     _check_mapping(one_hot, "treatment_settings.one_hot")
     _check_names(one_hot, TREATMENT_STEP_SETTINGS["one_hot"], "treatment_settings.one_hot.")
     if "top_n" in one_hot:
-        _check_whole_number(one_hot["top_n"], "treatment_settings.one_hot.top_n")
-        if one_hot["top_n"] < 1:
-            raise ValueError(f"Setting 'treatment_settings.one_hot.top_n' must be 1 or more, not {one_hot['top_n']!r}.")
+        _check_count(one_hot["top_n"], "treatment_settings.one_hot.top_n")
 
 
 def _check_woe_settings(woe: dict) -> None:
@@ -428,9 +458,7 @@ def _check_woe_settings(woe: dict) -> None:
     _check_names(woe, TREATMENT_STEP_SETTINGS["woe"], "treatment_settings.woe.")
     for name in ["n_buckets", "top_n"]:
         if name in woe:
-            _check_whole_number(woe[name], f"treatment_settings.woe.{name}")
-            if woe[name] < 1:
-                raise ValueError(f"Setting 'treatment_settings.woe.{name}' must be 1 or more, not {woe[name]!r}.")
+            _check_count(woe[name], f"treatment_settings.woe.{name}")
     edges = woe.get("edges", {})
     _check_mapping(edges, "treatment_settings.woe.edges")
     for feature, feature_edges in edges.items():
@@ -440,10 +468,7 @@ def _check_woe_settings(woe: dict) -> None:
 def _check_edges(feature: str, edges) -> None:
     """Raise an error unless edges, the bucket edges given for a feature, are two or more numbers, each above the last."""
     name = "treatment_settings.woe.edges"
-    is_number = isinstance(edges, list) and all(
-        isinstance(edge, (int, float)) and not isinstance(edge, bool) for edge in edges
-    )
-    if not is_number:
+    if not isinstance(edges, list) or not all(_is_number(edge) for edge in edges):
         raise TypeError(f"Setting {name!r} must give {feature!r} a list of numbers, not {edges!r}.")
     if len(edges) < 2 or any(low >= high for low, high in itertools.pairwise(edges)):
         raise ValueError(
@@ -483,9 +508,16 @@ def _check_whole_number(value, name: str) -> None:
         raise TypeError(f"Setting {name!r} must be a whole number, not {value!r}.")
 
 
+def _check_count(value, name: str) -> None:
+    """Raise a TypeError naming the setting unless its value is a whole number, and a ValueError unless it is 1 or more."""
+    _check_whole_number(value, name)
+    if value < 1:
+        raise ValueError(f"Setting {name!r} must be 1 or more, not {value!r}.")
+
+
 def _check_rate(value, name: str) -> None:
     """Raise a TypeError naming the setting unless its value is a number, and a ValueError unless it is above 0 and below 1."""
-    if not isinstance(value, (int, float)) or isinstance(value, bool):
+    if not _is_number(value):
         raise TypeError(f"Setting {name!r} must be a number, not {value!r}.")
     if not 0 < value < 1:
         raise ValueError(f"Setting {name!r} must be above 0 and below 1, not {value!r}.")
@@ -497,13 +529,6 @@ def _check_hyperparameters(hyperparameters) -> None:
     for name in SEED_HYPERPARAMETERS:
         if name in hyperparameters:
             raise ValueError(f"Hyperparameter {name!r} must not be given: the seed comes from the setting 'seed'.")
-
-
-def _check_early_stopping_rounds(rounds) -> None:
-    """Raise a TypeError unless the early stopping rounds are a whole number, and a ValueError unless it is 1 or more."""
-    _check_whole_number(rounds, "early_stopping_rounds")
-    if rounds < 1:
-        raise ValueError(f"Setting 'early_stopping_rounds' must be 1 or more, not {rounds!r}.")
 
 
 def _check_monotonic(monotonic, features: list[str]) -> None:
@@ -534,9 +559,7 @@ def _check_tune(tune, algorithm: str) -> None:
         raise ValueError(f"Algorithm {algorithm!r} has nothing to tune: leave out the setting 'tune'.")
     _check_one_of(tune["metric"], list(HIGHER_IS_BETTER), "tune.metric")
     _check_one_of(tune["search"], SEARCHES, "tune.search")
-    _check_whole_number(tune["trials"], "tune.trials")
-    if tune["trials"] < 1:
-        raise ValueError(f"Setting 'tune.trials' must be 1 or more, not {tune['trials']!r}.")
+    _check_count(tune["trials"], "tune.trials")
     _check_ranges(tune["ranges"])
 
 
@@ -564,7 +587,7 @@ def _is_range(bounds) -> bool:
     """Whether bounds is a list of two numbers, a low and a high; True and False are not numbers."""
     if not isinstance(bounds, list) or len(bounds) != 2:
         return False
-    return all(isinstance(bound, (int, float)) and not isinstance(bound, bool) for bound in bounds)
+    return all(_is_number(bound) for bound in bounds)
 
 
 # The pull settings, each with whether it must be given.
@@ -586,7 +609,7 @@ def check_pull_settings(settings: dict) -> None:
     """
     _check_names(settings, PULL_SETTINGS, "", "pull")
     _check_name(settings["sql"], "sql", "a file name")
-    _check_function_names(settings["treatment_functions"], "treatment_functions")
+    _check_list_of_names(settings["treatment_functions"], "treatment_functions", "function")
     _check_name(settings["write_table"], "write_table", "a table name")
     _check_true_or_false(settings["overwrite"], "overwrite")
 
@@ -610,7 +633,7 @@ def check_features_settings(settings: dict) -> None:
     """
     _check_names(settings, FEATURES_SETTINGS, "", "features")
     _check_name(settings["read_table"], "read_table", "a table name")
-    _check_function_names(settings["feature_functions"], "feature_functions")
+    _check_list_of_names(settings["feature_functions"], "feature_functions", "function")
     _check_name(settings["write_table"], "write_table", "a table name")
     _check_true_or_false(settings["overwrite"], "overwrite")
 
@@ -619,12 +642,6 @@ def _check_name(value, name: str, kind: str) -> None:
     """Raise a TypeError naming the setting unless its value is a name: text that is not empty; kind says what it names."""
     if not isinstance(value, str) or not value:
         raise TypeError(f"Setting {name!r} must be {kind}, not {value!r}.")
-
-
-def _check_function_names(value, name: str) -> None:
-    """Raise a TypeError naming the setting unless its value is a list of function names, which may be empty."""
-    if not isinstance(value, list) or not all(isinstance(function, str) for function in value):
-        raise TypeError(f"Setting {name!r} must be a list of function names, not {value!r}.")
 
 
 def _check_true_or_false(value, name: str) -> None:
