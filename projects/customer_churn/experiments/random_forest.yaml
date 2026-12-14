@@ -1,0 +1,44 @@
+# The demo project's base experiment as a LightGBM random forest in place of gradient boosting. A whole settings
+# file for now; every other setting is as in base.yaml. Every setting is described on docs/pipeline/settings.md.
+
+table: CUSTOMER_CHURN
+target: churned
+key: customer_id
+# Left out: the PII columns, support_note (text), the dates, country and data_version (constant),
+# exit_survey_score (known only for churners, so it leaks the target), tenure_years (a near copy of
+# tenure_months), job_title (787 levels) and is_test.
+features:
+  - plan
+  - autopay
+  - tenure_months
+  - income
+  - referral_source
+  - device_os
+  - app_version
+  - channel
+  - offer
+
+seed: 7
+split:
+  method: random
+  seed: 11
+  test_rate: 0.2          # share of all rows
+  validation_rate: 0.25   # share of the rows that are not test rows
+
+algorithm: lightgbm
+treatment: [categories]
+# Handed to LightGBM unchanged. LightGBM fits a random forest only with rows or features sampled for each tree, so
+# subsample and subsample_freq sample the rows and colsample_bytree the features. One thread and deterministic mode
+# make the same data and settings give the same model; verbose -1 keeps LightGBM's own messages out of the log.
+hyperparameters:
+  boosting_type: rf
+  n_estimators: 300
+  num_leaves: 63
+  subsample: 0.632
+  subsample_freq: 1
+  colsample_bytree: 0.6
+  n_jobs: 1
+  deterministic: true
+  force_row_wise: true
+  verbose: -1
+main_metric: auc
