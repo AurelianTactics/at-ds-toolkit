@@ -10,13 +10,28 @@ from .evaluation import metrics_table
 from .experiment import run_experiment
 from .row_sets import assign_row_sets
 from .settings import check_experiment_settings, read_settings
-from .treatment import apply_categories, learn_categories
+from .treatment import (
+    apply_categories,
+    apply_impute,
+    apply_one_hot,
+    apply_scale,
+    learn_categories,
+    learn_impute,
+    learn_one_hot,
+    learn_scale,
+)
 
 __all__ = [
     "apply_categories",
+    "apply_impute",
+    "apply_one_hot",
+    "apply_scale",
     "assign_row_sets",
     "check_experiment_settings",
     "learn_categories",
+    "learn_impute",
+    "learn_one_hot",
+    "learn_scale",
     "metrics_table",
     "read_settings",
     "run_experiment",
