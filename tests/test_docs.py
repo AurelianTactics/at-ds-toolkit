@@ -44,11 +44,16 @@ own heading.
 No page names a command the notebook script no longer has, such as
 ``run --check``. No page, and no module of the package, names a frame or a
 setting the notebooks no longer have, ``no_text_df`` or ``date_column``.
+
+No text file git tracks holds a merge-conflict marker line, which a merge
+can leave in a page unnoticed: ``<<<<<<<`` or ``>>>>>>>`` and a space at the
+start of a line, or ``=======`` alone on one.
 """
 
 import ast
 import inspect
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -156,6 +161,28 @@ PAGES_THAT_NAME_FRAMES = [
     *sorted(DOCS_DIR.rglob("*.md")),
     *sorted((DOCS_DIR.parent / "src").rglob("*.py")),
 ]
+
+REPO_DIR = DOCS_DIR.parent
+
+# The lines git writes around a merge conflict: the start of ours and of theirs, and the line between the two.
+CONFLICT_MARKER_STARTS = ("<" * 7 + " ", ">" * 7 + " ")
+CONFLICT_MARKER_MIDDLE = "=" * 7
+
+
+def tracked_text_files() -> list[Path]:
+    """Every file git tracks in the repo, as ``git ls-files`` lists them, but those that hold a NUL byte (binary)."""
+    listed = subprocess.run(["git", "ls-files", "-z"], cwd=REPO_DIR, capture_output=True, check=True).stdout
+    paths = [REPO_DIR / name for name in listed.decode("utf-8").split("\0") if name]
+    return [path for path in paths if path.is_file() and b"\0" not in path.read_bytes()]
+
+
+def conflict_marker_lines(text: str) -> list[int]:
+    """The numbers, from 1, of the lines of text that are merge-conflict markers, as git writes them."""
+    return [
+        number
+        for number, line in enumerate(text.splitlines(), start=1)
+        if line.startswith(CONFLICT_MARKER_STARTS) or line == CONFLICT_MARKER_MIDDLE
+    ]
 
 
 def topic_module(area: str, function_name: str) -> str:
@@ -461,6 +488,16 @@ def test_relative_links_point_at_files_that_exist(page):
     broken = [link for link in relative_links(page) if not (page.parent / link).exists()]
 
     assert broken == [], f"{page.name}: links to files that do not exist"
+
+
+def test_no_tracked_text_file_holds_a_merge_conflict_marker():
+    held = {
+        path: lines
+        for path in tracked_text_files()
+        if (lines := conflict_marker_lines(path.read_text(encoding="utf-8", errors="replace")))
+    }
+
+    assert held == {}, "merge-conflict markers left in by a merge, by file and line number"
 
 
 def test_ci_workflow_runs_the_guardrail_commands():
