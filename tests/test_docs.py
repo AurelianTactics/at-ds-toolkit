@@ -32,7 +32,8 @@ also lists every command the hook runs, ``clear --check`` among them. The
 workflow and the hook are read as text, never run.
 
 The pipeline's settings page has an entry for every setting the check of
-an experiment's settings accepts, and none for a setting it does not: under
+an experiment's settings accepts, or that resolving a base file uses up
+(``base``, ``drop_features``, ``add_features``), and none for another: under
 its experiment settings heading, an entry starts at a third-level heading
 that is the setting's name in backticks, a split setting with its section,
 such as ``### `split.seed```.
@@ -320,9 +321,10 @@ def settings_page_entries(heading: str) -> list[str]:
 
 
 def accepted_experiment_settings() -> list[str]:
-    """Every setting the check of an experiment's settings accepts, a setting in a section with its section's name.
+    """Every setting an experiment settings file may give: those the check accepts, then those resolving a base uses up.
 
-    As in ``split.seed``, and ``treatment_settings.woe.n_buckets`` for a treatment step's own setting.
+    A setting in a section is named with its section's name, as in ``split.seed``, and
+    ``treatment_settings.woe.n_buckets`` for a treatment step's own setting.
     """
     split = [f"split.{name}" for name in pipeline_settings.SPLIT_SETTINGS]
     steps = [
@@ -330,7 +332,7 @@ def accepted_experiment_settings() -> list[str]:
         for step, names in pipeline_settings.TREATMENT_STEP_SETTINGS.items()
         for name in names
     ]
-    return [*pipeline_settings.EXPERIMENT_SETTINGS, *split, *steps]
+    return [*pipeline_settings.EXPERIMENT_SETTINGS, *split, *steps, "base", *pipeline_settings.FEATURE_CHANGES]
 
 
 def guardrail_commands() -> list[str]:

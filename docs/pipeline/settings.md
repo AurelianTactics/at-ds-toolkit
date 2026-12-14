@@ -6,7 +6,9 @@ PyYAML reads yaml 1.1: `yes`, `no`, `on` and `off` are booleans, a date such as 
 
 ## Experiment settings
 
-`check_experiment_settings(settings)` checks an experiment's resolved settings; [the experiment stage](experiment.md) runs it first. Every setting below must be given, but for `split.by`, `treatment_settings` with the settings under it, `early_stopping_rounds` and `monotonic`. A setting of the wrong type, such as a seed written `"7"`, raises a TypeError; any other fault a ValueError. The demo project's settings file, `projects/customer_churn/experiments/base.yaml`, gives them all.
+`resolve_experiment_settings(path)` reads an experiment settings file and returns its resolved settings: the file's own settings, laid over those of its base file when it names one (see [Base files and overrides](#base-files-and-overrides)). `check_experiment_settings(settings)` checks the resolved settings; [the experiment stage](experiment.md) runs it first. So an ablation is checked as the whole experiment it resolves to: a typo in it is named, and a setting neither it nor its base gives is missing.
+
+Every setting below must be given, in the file or its base, but for `split.by`, `treatment_settings` with the settings under it, `early_stopping_rounds`, `monotonic`, `hypothesis` and the three settings that only an ablation gives (`base`, `drop_features` and `add_features`). A setting of the wrong type, such as a seed written `"7"`, raises a TypeError; any other fault a ValueError. The demo project's base file, `projects/customer_churn/experiments/base.yaml`, gives every setting that must be given.
 
 ```yaml
 table: CUSTOMER_CHURN
@@ -119,3 +121,36 @@ Optional, for `lightgbm`: a mapping of feature to direction, 1 or -1, such as `{
 ### `main_metric`
 
 The metric the log reports on the validation rows: `auc` or `log_loss`.
+
+### `hypothesis`
+
+One line of text that says what the experiment is for, such as `Income adds nothing once tenure and plan are known.` Optional. It is kept in the record's resolved settings. An ablation never takes its base file's hypothesis: without a `hypothesis` of its own, it has none.
+
+### `base`
+
+The path of the base file, relative to the settings file that names it, such as `base.yaml` or `../base.yaml`. Optional. The settings file then holds only the settings that differ from the base (see [Base files and overrides](#base-files-and-overrides)). The base file must not name a base of its own. There is no `base` in the resolved settings.
+
+### `drop_features`
+
+A list of features to remove from the base file's `features`, in a file that names a `base`. Each must be in the base's list; one that is not stops the experiment with one line that names it. It may not be given with `features`. There is no `drop_features` in the resolved settings.
+
+### `add_features`
+
+A list of features to add at the end of the base file's `features`, in the order given, in a file that names a `base`. None may be in the base's list already; one that is stops the experiment with one line that names it. It may not be given with `features`, but may be with `drop_features`, which is applied first. There is no `add_features` in the resolved settings.
+
+## Base files and overrides
+
+An experiment settings file may name one base file and hold only the settings that differ from it, so that an ablation reads as its hypothesis:
+
+```yaml
+base: base.yaml
+hypothesis: Income adds nothing once tenure and plan are known.
+drop_features: [income]
+```
+
+- **One level of base.** A base file is a whole experiment by itself and runs as one. A base file that names a base of its own stops the experiment with one line, so the settings that ran are never at the end of a chain.
+- **A mapping merges key by key, at any depth.** `hyperparameters: {num_leaves: 7}` changes `num_leaves` and keeps every other hyperparameter of the base, and `split: {seed: 12}` changes the split's seed and keeps its rates.
+- **A list replaces the base's list whole.** `treatment: []` leaves no treatment step, and `features: [plan, tenure_months]` fits on those two features only, so the result is never a mix the owner did not write. Any other value, such as `seed: 8`, replaces the base's value.
+- **`drop_features` and `add_features` change the base's features** without repeating the whole list: the dropped features are removed, then the added ones put at the end.
+
+The resolved settings, with no `base`, `drop_features` or `add_features` left in them, are what the check sees and what the record holds, so the record stays exact after the base file is edited. The demo project's `experiments/` folder holds its base file and two ablations of it.
