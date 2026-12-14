@@ -1,16 +1,19 @@
 """Settings files: read a yaml file into a plain dict, resolve an experiment's base file, and check its settings."""
 
+import itertools
+from datetime import date, datetime
 from pathlib import Path
 
 import yaml
 
 from .evaluation import METRICS
 
-# The experiment settings known so far, each with whether it must be given.
+# The experiment settings known so far, each with whether it must be given. A split by dates needs the date.
 EXPERIMENT_SETTINGS = {
     "table": True,
     "target": True,
     "key": True,
+    "date": False,
     "features": True,
     "seed": True,
     "split": True,
@@ -21,10 +24,12 @@ EXPERIMENT_SETTINGS = {
     "early_stopping_rounds": False,
     "monotonic": False,
     "hypothesis": False,
+    "tune": False,
 }
 
-# The settings of the split section, each with whether it must be given. Without by, the split hashes the key.
-SPLIT_SETTINGS = {
+# The settings of the split section with method random, each with whether it must be given. Without by, the split
+# hashes the key.
+RANDOM_SPLIT_SETTINGS = {
     "method": True,
     "seed": True,
     "by": False,
@@ -32,10 +37,38 @@ SPLIT_SETTINGS = {
     "validation_rate": True,
 }
 
+# The settings of the split section with method dates: three date ranges, or two and validation: sample.
+DATE_SPLIT_SETTINGS = {
+    "method": True,
+    "train": True,
+    "test": True,
+    "validation": True,
+}
+
+# The split settings that the split by dates also takes when validation is sample, to hash the rows of the training
+# range as the random split does.
+SAMPLE_SPLIT_SETTINGS = {
+    "seed": True,
+    "by": False,
+    "validation_rate": True,
+}
+
+# The settings of the tune section, each with whether it must be given.
+TUNE_SETTINGS = {
+    "metric": True,
+    "trials": True,
+    "search": True,
+    "ranges": True,
+}
+
 # The values some settings may take, so far; main_metric takes one of the metrics table's METRICS.
 ALGORITHMS = ["lightgbm"]
 TREATMENT_STEPS = ["categories"]
-SPLIT_METHODS = ["random"]
+SPLIT_METHODS = ["random", "dates"]
+SEARCHES = ["random", "bayes"]
+
+# The algorithms with no hyperparameters, so nothing to tune: an experiment of one of them takes no tune section.
+NOTHING_TO_TUNE = ["woe", "iv"]
 
 # The settings of an experiment settings file that change its base file's features. Resolving the base uses them up,
 # so they are never among the resolved settings.
@@ -147,23 +180,27 @@ def check_experiment_settings(settings: dict) -> None:
     The error is one line that names the setting: a ValueError for an
     unknown setting, a missing setting or a value the setting does not
     allow, and a TypeError for a value of the wrong type. A split
-    setting is named with its section, as in ``'split.seed'``. Every
+    setting is named with its section, as in ``'split.seed'``. The split
+    settings known hang on ``split.method``, so a setting of the other
+    method, such as ``test_rate`` with ``dates``, is unknown. Every
     setting is listed, with the values it allows, on the settings page of
     the pipeline docs.
     """
     _check_names(settings, EXPERIMENT_SETTINGS, "")
     split = settings["split"]
     _check_mapping(split, "split")
-    _check_names(split, SPLIT_SETTINGS, "split.")
+    _check_names(split, _split_settings(split), "split.")
     _check_one_of(settings["algorithm"], ALGORITHMS, "algorithm")
     _check_one_of(settings["main_metric"], METRICS, "main_metric")
-    _check_one_of(split["method"], SPLIT_METHODS, "split.method")
     _check_features(settings["features"])
     _check_treatment(settings["treatment"])
     _check_whole_number(settings["seed"], "seed")
-    _check_whole_number(split["seed"], "split.seed")
-    _check_rate(split["test_rate"], "split.test_rate")
-    _check_rate(split["validation_rate"], "split.validation_rate")
+    if split["method"] == "dates":
+        _check_split_by_dates(settings)
+    else:
+        _check_whole_number(split["seed"], "split.seed")
+        _check_rate(split["test_rate"], "split.test_rate")
+        _check_rate(split["validation_rate"], "split.validation_rate")
     _check_hyperparameters(settings["hyperparameters"])
     if "early_stopping_rounds" in settings:
         _check_early_stopping_rounds(settings["early_stopping_rounds"])
@@ -171,6 +208,8 @@ def check_experiment_settings(settings: dict) -> None:
         _check_monotonic(settings["monotonic"], settings["features"])
     if "hypothesis" in settings:
         _check_text(settings["hypothesis"], "hypothesis")
+    if "tune" in settings:
+        _check_tune(settings["tune"], settings["algorithm"])
 
 
 def _check_names(settings: dict, known: dict, prefix: str) -> None:
@@ -185,6 +224,69 @@ def _check_names(settings: dict, known: dict, prefix: str) -> None:
     for name, required in known.items():
         if required and name not in settings:
             raise ValueError(f"Missing experiment setting {prefix + name!r}.")
+
+
+def _split_settings(split: dict) -> dict:
+    """The known settings of the split section, which hang on its method and, with dates, on its validation.
+
+    A missing method, or one not in SPLIT_METHODS, raises a ValueError.
+    """
+    if "method" not in split:
+        raise ValueError("Missing experiment setting 'split.method'.")
+    _check_one_of(split["method"], SPLIT_METHODS, "split.method")
+    if split["method"] == "random":
+        return RANDOM_SPLIT_SETTINGS
+    if split.get("validation") == "sample":
+        return DATE_SPLIT_SETTINGS | SAMPLE_SPLIT_SETTINGS
+    return DATE_SPLIT_SETTINGS
+
+
+def _check_split_by_dates(settings: dict) -> None:
+    """Raise an error at the first fault of a split by dates: no date setting, a bad range, or two ranges that overlap.
+
+    With validation sample, the split seed and the validation rate are
+    checked as the random split's are; otherwise validation is a third range.
+    """
+    if "date" not in settings:
+        raise ValueError("Missing experiment setting 'date': split.method 'dates' reads it.")
+    split = settings["split"]
+    ranges = {"split.train": split["train"], "split.test": split["test"]}
+    if split["validation"] == "sample":
+        _check_whole_number(split["seed"], "split.seed")
+        _check_rate(split["validation_rate"], "split.validation_rate")
+    elif isinstance(split["validation"], str):
+        raise ValueError(
+            f"Setting 'split.validation' must be a list of two dates or 'sample', not {split['validation']!r}."
+        )
+    else:
+        ranges["split.validation"] = split["validation"]
+    for name, days in ranges.items():
+        _check_date_range(days, name)
+    for first_name, second_name in itertools.combinations(ranges, 2):
+        _check_no_overlap(ranges[first_name], first_name, ranges[second_name], second_name)
+
+
+def _check_date_range(days, name: str) -> None:
+    """Raise a TypeError naming the setting unless it is a list of two dates, and a ValueError when the last comes first.
+
+    A date is a day with no time, as PyYAML reads ``2023-01-01``; a
+    datetime is not one.
+    """
+    two_days = isinstance(days, list) and len(days) == 2
+    if not two_days or not all(isinstance(day, date) and not isinstance(day, datetime) for day in days):
+        raise TypeError(f"Setting {name!r} must be a list of two dates, its first and last day, not {days!r}.")
+    first, last = days
+    if last < first:
+        raise ValueError(f"Setting {name!r} must end on or after its first day, not run from {first} to {last}.")
+
+
+def _check_no_overlap(first_range: list, first_name: str, second_range: list, second_name: str) -> None:
+    """Raise a ValueError naming both settings when two date ranges share a day, as a range includes both its ends."""
+    if first_range[0] <= second_range[1] and second_range[0] <= first_range[1]:
+        raise ValueError(
+            f"Date ranges {first_name!r} ({first_range[0]} to {first_range[1]}) and "
+            f"{second_name!r} ({second_range[0]} to {second_range[1]}) overlap."
+        )
 
 
 def _check_mapping(value, name: str) -> None:
@@ -271,3 +373,49 @@ def _check_monotonic(monotonic, features: list[str]) -> None:
             raise ValueError(f"Feature {feature!r} of the setting 'monotonic' is not a listed feature.")
         if direction not in (1, -1) or isinstance(direction, bool):
             raise ValueError(f"Setting 'monotonic.{feature}' must be 1 or -1, not {direction!r}.")
+
+
+def _check_tune(tune, algorithm: str) -> None:
+    """Raise an error naming the first fault of the tune section, or saying the algorithm has nothing to tune.
+
+    A TypeError when the section, its ``trials`` or its ``ranges`` is of
+    the wrong type; a ValueError for an unknown or missing tune setting, a
+    value the setting does not allow, or an algorithm of NOTHING_TO_TUNE.
+    """
+    _check_mapping(tune, "tune")
+    _check_names(tune, TUNE_SETTINGS, "tune.")
+    if algorithm in NOTHING_TO_TUNE:
+        raise ValueError(f"Algorithm {algorithm!r} has nothing to tune: leave out the setting 'tune'.")
+    _check_one_of(tune["metric"], METRICS, "tune.metric")
+    _check_one_of(tune["search"], SEARCHES, "tune.search")
+    _check_whole_number(tune["trials"], "tune.trials")
+    if tune["trials"] < 1:
+        raise ValueError(f"Setting 'tune.trials' must be 1 or more, not {tune['trials']!r}.")
+    _check_ranges(tune["ranges"])
+
+
+def _check_ranges(ranges) -> None:
+    """Raise an error unless ranges maps one or more hyperparameters, none of them a seed, to a low and a high.
+
+    A TypeError when ranges is not a mapping or a range is not a list of
+    two numbers (True and False are not numbers); a ValueError when ranges
+    is empty, names a seed hyperparameter, or a range's low is above its
+    high.
+    """
+    _check_mapping(ranges, "tune.ranges")
+    if not ranges:
+        raise ValueError("Setting 'tune.ranges' must give a range for one or more hyperparameters, not none.")
+    for name, bounds in ranges.items():
+        if name in SEED_HYPERPARAMETERS:
+            raise ValueError(f"Hyperparameter {name!r} must not be tuned: the seed comes from the setting 'seed'.")
+        if not _is_range(bounds):
+            raise TypeError(f"Setting 'tune.ranges.{name}' must be a low and a high, two numbers, not {bounds!r}.")
+        if bounds[0] > bounds[1]:
+            raise ValueError(f"Setting 'tune.ranges.{name}' must have its low no higher than its high, not {bounds!r}.")
+
+
+def _is_range(bounds) -> bool:
+    """Whether bounds is a list of two numbers, a low and a high; True and False are not numbers."""
+    if not isinstance(bounds, list) or len(bounds) != 2:
+        return False
+    return all(isinstance(bound, (int, float)) and not isinstance(bound, bool) for bound in bounds)

@@ -12,6 +12,7 @@ from .experiment import run_experiment
 from .row_sets import assign_row_sets
 from .settings import check_experiment_settings, read_settings, resolve_experiment_settings
 from .treatment import apply_categories, learn_categories
+from .tuning import random_search
 
 __all__ = [
     "apply_categories",
@@ -19,6 +20,7 @@ __all__ = [
     "check_experiment_settings",
     "learn_categories",
     "metrics_table",
+    "random_search",
     "read_settings",
     "resolve_experiment_settings",
     "run_batch",

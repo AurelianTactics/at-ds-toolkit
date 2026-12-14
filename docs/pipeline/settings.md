@@ -8,7 +8,7 @@ PyYAML reads yaml 1.1: `yes`, `no`, `on` and `off` are booleans, a date such as 
 
 `resolve_experiment_settings(path)` reads an experiment settings file and returns its resolved settings: the file's own settings, laid over those of its base file when it names one (see [Base files and overrides](#base-files-and-overrides)). `check_experiment_settings(settings)` checks the resolved settings; [the experiment stage](experiment.md) runs it first. So an ablation is checked as the whole experiment it resolves to: a typo in it is named, and a setting neither it nor its base gives is missing.
 
-Every setting below must be given, in the file or its base, but for `split.by`, `early_stopping_rounds`, `monotonic`, `hypothesis` and the three settings that only an ablation gives (`base`, `drop_features` and `add_features`). A setting of the wrong type, such as a seed written `"7"`, raises a TypeError; any other fault a ValueError. The demo project's base file, `projects/customer_churn/experiments/base.yaml`, gives every setting that must be given.
+Every setting below must be given, in the file or its base, but for `date`, `split.by`, `early_stopping_rounds`, `monotonic`, `hypothesis`, `tune` (whose own settings must be given when it is) and the three settings that only an ablation gives (`base`, `drop_features` and `add_features`). The settings of the `split` section hang on its `method`: each entry says which method takes it, and a setting of the other method, such as `test_rate` with `method: dates`, stops the experiment as an unknown setting does. A setting of the wrong type, such as a seed written `"7"`, raises a TypeError; any other fault a ValueError. The demo project's base file, `projects/customer_churn/experiments/base.yaml`, gives every setting that must be given.
 
 ```yaml
 table: CUSTOMER_CHURN
@@ -41,6 +41,10 @@ The column that holds the binary target: 0/1 integers or True/False, the positiv
 
 The column that identifies a row. Without `split.by`, it is the column the split hashes.
 
+### `date`
+
+The column that holds each row's date: a datetime64 column, with or without a time of day. A split by dates (`split.method: dates`) reads it and must be given it; otherwise it may be left out.
+
 ### `features`
 
 The columns the model is fitted on, as a list of one or more column names. Each must be a column of the table.
@@ -53,25 +57,48 @@ The experiment's seed, a whole number, handed to the algorithm (LightGBM's `rand
 
 The section that says how the rows are assigned to the training, validation and test rows (see [Row sets](experiment.md#row-sets)). A mapping of the settings below.
 
+A split by dates gives a date range for the training rows and one for the test rows, and the validation rows either their own range or, with `validation: sample`, a share of the rows of the training range:
+
+```yaml
+date: signup_date
+split:
+  method: dates
+  train: [2023-01-01, 2023-06-30]
+  test: [2023-08-01, 2023-08-31]
+  validation: [2023-07-01, 2023-07-31]   # or: sample, with seed and validation_rate
+```
+
 ### `split.method`
 
-How the rows are split. So far only `random`: each row by a hash of one column's value.
+How the rows are split: `random`, each row by a hash of one column's value, or `dates`, each row by its date in the `date` column (see [Row sets](experiment.md#row-sets)).
 
 ### `split.seed`
 
-The split's seed, a whole number, hashed with each value. Changing it changes every row set.
+The split's seed, a whole number, hashed with each value. Changing it changes every row set. With `method: random`; with `method: dates` only when `validation` is `sample`, as the hash samples the validation rows then.
 
 ### `split.by`
 
-The column whose value is hashed, such as a customer, so that all the rows of one customer land in the same row set. Optional: without it, the `key` is hashed. A missing value in it stops the experiment.
+The column whose value is hashed, such as a customer, so that all the rows of one customer land in the same row set. Optional: without it, the `key` is hashed. A missing value in it stops the experiment. With `method: random`, or with `method: dates` when `validation` is `sample`.
 
 ### `split.test_rate`
 
-The share of all rows that are test rows: a number above 0 and below 1. The share is near it, not exactly it.
+With `method: random`: the share of all rows that are test rows, a number above 0 and below 1. The share is near it, not exactly it.
 
 ### `split.validation_rate`
 
-The share of the rows that are not test rows that are validation rows: a number above 0 and below 1. With `test_rate: 0.2` and `validation_rate: 0.25`, about 20% of the rows are test rows, 20% validation rows and 60% training rows.
+A number above 0 and below 1. With `method: random`, the share of the rows that are not test rows that are validation rows: with `test_rate: 0.2` and `validation_rate: 0.25`, about 20% of the rows are test rows, 20% validation rows and 60% training rows. With `method: dates` and `validation: sample`, the share of the rows of the training range that are validation rows. Either way the share is near it, not exactly it.
+
+### `split.train`
+
+With `method: dates`: the date range of the training rows, a list of its first and last day, such as `[2023-01-01, 2023-06-30]`. A range includes both of its ends, whatever the time of day of a row's date. The days are written as dates, unquoted, so that PyYAML reads them as dates; the last may not come before the first.
+
+### `split.test`
+
+With `method: dates`: the date range of the test rows, written as `split.train` is. It may not share a day with another range.
+
+### `split.validation`
+
+With `method: dates`: the date range of the validation rows, written as `split.train` is, or the word `sample`. With `sample`, the rows of the training range are hashed as the random split hashes rows, by `split.by` or the key with `split.seed`, and `validation_rate` of them become validation rows; `seed` and `validation_rate` must then be given. Ranges that share a day stop the experiment with one line that names them, so a row is never in two row sets.
 
 ### `algorithm`
 
@@ -92,6 +119,36 @@ Optional, for `lightgbm` gradient boosting: a whole number, 1 or more. Fitting s
 ### `monotonic`
 
 Optional, for `lightgbm`: a mapping of feature to direction, 1 or -1, such as `{tenure_months: -1}`. LightGBM enforces it, so the predictions move only in that direction as the feature rises, other features held fixed. Each feature must be a listed feature, and a numeric one: a categorical feature cannot be held to a direction. Another algorithm does not use it, and the log says so, so a base file that carries it still works when an ablation changes the algorithm.
+
+### `tune`
+
+Optional: the section that asks for tuning, a mapping of the four settings below. Without it, the experiment just fits, with the `hyperparameters` as given. With it, each trial draws the hyperparameters of `tune.ranges`, is fitted on the training rows, with early stopping when `early_stopping_rounds` applies, and is scored on the validation rows by `tune.metric`; the trial with the best score gives its hyperparameters, and the model is one more fit with them (see [Tuning](experiment.md#tuning)). A hyperparameter that is not tuned keeps its value from `hyperparameters`, and a tuned one replaces it. The record holds the table of trials as `trials.csv`.
+
+```yaml
+tune:
+  metric: auc
+  trials: 30
+  search: random
+  ranges: {num_leaves: [15, 255], learning_rate: [0.01, 0.2]}
+```
+
+The WoE model and the IV model have nothing to tune: a `tune` section with `algorithm: woe` or `iv` stops the experiment with one line.
+
+### `tune.metric`
+
+The metric that scores each trial on the validation rows: `auc`, where higher is better, or `log_loss`, where lower is better. It may differ from `main_metric`.
+
+### `tune.trials`
+
+The number of trials, a whole number, 1 or more. Each trial is one fit, so the experiment takes about that many times as long as one fit.
+
+### `tune.search`
+
+How the trials' hyperparameters are drawn: `random` or `bayes`. With `random`, each trial draws each hyperparameter at random from its range, apart from the other trials, from the experiment's `seed`, so the same settings and seed give the same trials. `bayes` is Snowflake's Bayesian search, which picks each trial from the scores of those before it; it runs only on Snowflake, and the plain random search that tunes outside Snowflake stops with one line when asked for it.
+
+### `tune.ranges`
+
+A mapping of hyperparameter to range, for one or more hyperparameters: each range is a list of two numbers, a low and a high, the low no higher than the high, such as `num_leaves: [15, 255]`. Two integers give integers, low and high included; any other range gives numbers drawn evenly between the two, so write `[1, 10]` for a whole number from 1 to 10 and `[1.0, 10.0]` for any number between. A tuned hyperparameter need not be in `hyperparameters`, and may not be the seed (`random_state`, `seed` or `random_seed`).
 
 ### `main_metric`
 

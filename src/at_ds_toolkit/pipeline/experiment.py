@@ -1,6 +1,7 @@
 """The experiment stage: one fit and evaluation of a model, from resolved settings and a DataFrame to a record."""
 
 import platform
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -9,7 +10,7 @@ import pandas as pd
 from . import lightgbm_model
 from .algorithms import fit_model, predict
 from .checks import check_row_sets, check_table
-from .evaluation import metrics_table
+from .evaluation import HIGHER_IS_BETTER, _metric, metrics_table
 from .record import (
     log_line,
     package_versions,
@@ -18,17 +19,23 @@ from .record import (
     write_model,
     write_run_facts,
     write_treatment,
+    write_trials,
 )
 from .row_sets import ROW_SETS, assign_row_sets
 from .settings import check_experiment_settings
 from .treatment import apply_treatment, learn_treatment
+from .tuning import random_search
 
 # What the run facts give as the git commit when none was passed in.
 NO_GIT_COMMIT = "(none passed)"
 
 
 def run_experiment(
-    settings: dict, df: pd.DataFrame, record_folder: str | Path, git_commit: str | None = None
+    settings: dict,
+    df: pd.DataFrame,
+    record_folder: str | Path,
+    git_commit: str | None = None,
+    tuner: Callable = random_search,
 ) -> pd.DataFrame:
     """Run one experiment on the rows of ``df``, write its record into ``record_folder``, and return its metrics table.
 
@@ -39,38 +46,53 @@ def run_experiment(
 
     1. the record folder is made and the settings written into it;
     2. each row is assigned to the training, validation or test rows
-       (``assign_row_sets``), and ``check_row_sets`` stops the experiment
-       on a row set that is empty or holds a single class, or a feature
-       that is a constant column in the training rows;
+       (``assign_row_sets``); with a split by dates, the rows in no date
+       range and the rows with a missing date are left out, and counted in
+       the log. Then ``check_row_sets`` stops the experiment on a row set
+       that is empty or holds a single class, or a feature that is a
+       constant column in the training rows;
     3. the treatment steps learn their values from the training rows'
        features only, and are applied to every row;
-    4. the algorithm is fitted on the training rows, with the
+    4. with a ``tune`` section, ``tuner`` runs the trials: each is a fit
+       on the training rows with the trial's hyperparameters in place of
+       the tuned ones, scored by the tune metric on the validation rows,
+       and the best trial's hyperparameters replace the tuned ones;
+    5. the algorithm is fitted on the training rows, with the
        hyperparameters handed over unchanged plus the seed, and for
        LightGBM the monotonic directions and early stopping on the
        validation rows;
-    5. every row is scored, and the metrics table (``metrics_table``) is
+    6. every row is scored, and the metrics table (``metrics_table``) is
        worked out for each row set.
 
     The record folder then holds ``settings.yaml``, ``treatment.json``,
     ``model.pkl``, ``metrics.csv``, ``log.txt``, whose lines are printed as
-    they are written, and ``run_facts.yaml``: what is needed to repeat the
+    they are written, ``run_facts.yaml``: what is needed to repeat the
     experiment (both seeds, the git commit, the versions of Python and of the
     pinned runtime packages, the table and its row count, the features the
     model was fitted on, each row set's row count and target rate, and the
-    start time, end time and run time). ``git_commit`` is passed in, because
-    a job has no git repository; when it is None, the run facts say so. Each
-    check before fitting raises a ValueError with one line that names the
-    column or the row set at fault.
+    start time, end time and run time), and with a ``tune`` section the
+    table of trials, ``trials.csv``. ``git_commit`` is passed in, because a
+    job has no git repository; when it is None, the run facts say so.
+    ``tuner`` is the plain random search (``random_search``) unless another
+    function with the same arguments and return is given, such as
+    Snowflake's tuner. Each check before fitting raises a ValueError with one
+    line that names the column or the row set at fault, and so does a date
+    column of a split by dates that is not in ``df``.
     """
     started = datetime.now(UTC)
     check_experiment_settings(settings)
     target, features, algorithm = settings["target"], settings["features"], settings["algorithm"]
     check_table(df, settings)
     folder = start_record(record_folder, settings)
-    y = df[target].astype("int64")
+    table_rows = len(df)
 
-    row_sets = assign_row_sets(df, settings["split"], settings["key"])
-    log_line(folder, _row_sets_line(row_sets, y, settings["split"].get("by", settings["key"])))
+    row_sets = assign_row_sets(df, settings["split"], settings["key"], settings.get("date"))
+    kept = row_sets.notna()
+    y = df.loc[kept, target].astype("int64")
+    log_line(folder, _row_sets_line(row_sets[kept], y, settings))
+    if settings["split"]["method"] == "dates":
+        log_line(folder, _left_out_line(df[settings["date"]], kept))
+    df, row_sets = df[kept], row_sets[kept]
     check_row_sets(df, settings, row_sets)
     training = row_sets == "training"
 
@@ -81,17 +103,10 @@ def run_experiment(
     log_line(folder, f"Treatment steps learned from the training rows: {steps}.")
 
     validation = row_sets == "validation"
-    model = fit_model(
-        algorithm,
-        x[training],
-        y[training],
-        settings["hyperparameters"],
-        settings["seed"],
-        settings.get("monotonic"),
-        settings.get("early_stopping_rounds"),
-        x[validation],
-        y[validation],
-    )
+    hyperparameters = settings["hyperparameters"]
+    if "tune" in settings:
+        hyperparameters = _tune(settings, x, y, training, validation, tuner, folder)
+    model = _fit(settings, hyperparameters, x, y, training, validation)
     write_model(folder, model)
     log_line(folder, f"Fitted {algorithm} on {training.sum():,} training rows with seed {settings['seed']}.")
     for line in _fit_lines(settings, model):
@@ -101,18 +116,97 @@ def run_experiment(
     metrics = metrics_table(row_sets, y, predictions)
     write_metrics(folder, metrics)
     log_line(folder, _main_metric_line(metrics, settings["main_metric"]))
-    write_run_facts(folder, _run_facts(settings, git_commit, len(df), list(x.columns), row_sets, y, started))
+    write_run_facts(folder, _run_facts(settings, git_commit, table_rows, list(x.columns), row_sets, y, started))
     return metrics
 
 
-def _row_sets_line(row_sets: pd.Series, y: pd.Series, by: str) -> str:
-    """The log line that gives each row set's row count and target rate, and the column the split hashed."""
+def _fit(
+    settings: dict, hyperparameters: dict, x: pd.DataFrame, y: pd.Series, training: pd.Series, validation: pd.Series
+):
+    """Fit the experiment's algorithm with these hyperparameters on the training rows, and return the model.
+
+    For LightGBM, the fit takes the monotonic directions, and early stopping
+    on the validation rows when ``early_stopping_rounds`` applies.
+    """
+    return fit_model(
+        settings["algorithm"],
+        x[training],
+        y[training],
+        hyperparameters,
+        settings["seed"],
+        settings.get("monotonic"),
+        settings.get("early_stopping_rounds"),
+        x[validation],
+        y[validation],
+    )
+
+
+def _tune(
+    settings: dict,
+    x: pd.DataFrame,
+    y: pd.Series,
+    training: pd.Series,
+    validation: pd.Series,
+    tuner: Callable,
+    folder: Path,
+) -> dict:
+    """Run the tuner's trials, write the table of trials and its log line, and return the hyperparameters to fit with.
+
+    Each trial is a fit on the training rows (``_fit``) with the trial's
+    hyperparameters in place of those of the ``hyperparameters`` setting,
+    scored by the tune metric on the validation rows. The hyperparameters
+    returned are those of the setting, with the best trial's in place of
+    the tuned ones.
+    """
+    tune = settings["tune"]
+
+    def score(trial: dict) -> float:
+        model = _fit(settings, settings["hyperparameters"] | trial, x, y, training, validation)
+        predictions = pd.Series(predict(settings["algorithm"], model, x[validation]), index=x.index[validation])
+        return _metric(tune["metric"], y[validation], predictions)
+
+    higher_is_better = HIGHER_IS_BETTER[tune["metric"]]
+    best, trials = tuner(score, tune["ranges"], tune["trials"], tune["search"], settings["seed"], higher_is_better)
+    write_trials(folder, trials)
+    best_score = trials["score"].max() if higher_is_better else trials["score"].min()
+    values = ", ".join(f"{name} {_value_text(value)}" for name, value in best.items())
+    log_line(
+        folder,
+        f"Tuned with {len(trials):,} trials of {tune['search']} search, each scored by {tune['metric']} on the "
+        f"validation rows: the best scored {best_score:.4f}, with {values}.",
+    )
+    return settings["hyperparameters"] | best
+
+
+def _value_text(value) -> str:
+    """A hyperparameter's value as the log writes it: an integer whole, any other number to 4 significant digits."""
+    return f"{value:.4g}" if isinstance(value, float) else str(value)
+
+
+def _left_out_line(dates: pd.Series, kept: pd.Series) -> str:
+    """The log line of a split by dates that counts the rows left out: outside every date range, or with a missing date."""
+    n_missing = int(dates.isna().sum())
+    return (
+        f"Rows left out of every row set: {(~kept).sum() - n_missing:,} outside every date range "
+        f"and {n_missing:,} with a missing date."
+    )
+
+
+def _row_sets_line(row_sets: pd.Series, y: pd.Series, settings: dict) -> str:
+    """The log line that gives each row set's row count and target rate, and how the rows were assigned to them."""
     parts = []
     for row_set in ROW_SETS:
         in_set = row_sets == row_set
         rate = y[in_set].mean() if in_set.any() else float("nan")
         parts.append(f"{in_set.sum():,} {row_set} rows (target rate {rate:.3f})")
-    return f"Row sets by the hash of {by!r}: {', '.join(parts)}."
+    split = settings["split"]
+    by = split.get("by", settings["key"])
+    if split["method"] == "random":
+        return f"Row sets by the hash of {by!r}: {', '.join(parts)}."
+    line = f"Row sets by the dates in {settings['date']!r}: {', '.join(parts)}."
+    if split["validation"] == "sample":
+        line += f" The validation rows are a sample of the training range, by the hash of {by!r}."
+    return line
 
 
 def _run_facts(
@@ -126,13 +220,16 @@ def _run_facts(
 ) -> dict:
     """The run facts of the record: what is needed to repeat the experiment and to know what it ran on.
 
-    The experiment ends now: its end time is taken here, and its run time is
-    the seconds from ``started``. Both times are UTC, to the second.
+    ``row_sets`` holds the rows of the row sets only, so the rows a split by
+    dates left out are the table's other rows. A split by dates with a
+    validation range has no split seed: it is None. The experiment ends now:
+    its end time is taken here, and its run time is the seconds from
+    ``started``. Both times are UTC, to the second.
     """
     ended = datetime.now(UTC)
     return {
         "seed": settings["seed"],
-        "split_seed": settings["split"]["seed"],
+        "split_seed": settings["split"].get("seed"),
         "git_commit": NO_GIT_COMMIT if git_commit is None else git_commit,
         "python": platform.python_version(),
         "packages": package_versions(),
@@ -143,6 +240,7 @@ def _run_facts(
             row_set: {"rows": int((row_sets == row_set).sum()), "target_rate": float(y[row_sets == row_set].mean())}
             for row_set in ROW_SETS
         },
+        "rows_left_out": table_rows - len(row_sets),
         "started": started.isoformat(timespec="seconds"),
         "ended": ended.isoformat(timespec="seconds"),
         "run_time_seconds": round((ended - started).total_seconds(), 1),

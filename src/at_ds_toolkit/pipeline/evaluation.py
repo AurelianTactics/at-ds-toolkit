@@ -11,6 +11,9 @@ from .row_sets import ROW_SETS
 # The metrics of the metrics table, in its order. The main_metric setting names one of them.
 METRICS = ["auc", "log_loss"]
 
+# Whether a higher value of each metric is better, which tuning needs to pick its best trial.
+HIGHER_IS_BETTER = {"auc": True, "log_loss": False}
+
 
 def metrics_table(row_sets: pd.Series, target: pd.Series, predictions: pd.Series) -> pd.DataFrame:
     """Return the long metrics table of the predictions: one row per row set, segment and metric.
