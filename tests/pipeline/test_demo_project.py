@@ -78,7 +78,7 @@ EXPERIMENTS = DEMO_PROJECT / "experiments"
 def test_the_demo_project_has_a_base_file_and_ablations_of_it():
     ablations = [path.name for path in sorted(EXPERIMENTS.glob("*.yaml")) if "base" in pipeline.read_settings(path)]
 
-    assert ablations == ["drop_income.yaml", "fewer_leaves.yaml"]
+    assert ablations == ["drop_income.yaml", "early_stopping.yaml", "fewer_leaves.yaml", "random_forest.yaml"]
 
 
 def test_every_demo_experiment_settings_file_resolves_to_settings_that_pass_the_check():
@@ -194,13 +194,34 @@ def test_the_demo_run_facts_hold_the_start_time_the_end_time_and_the_run_time(de
 # --- the demo project's other LightGBM experiments ---------------------------
 
 
-@pytest.mark.parametrize("name", ["early_stopping.yaml", "random_forest.yaml"])
-def test_the_demo_lightgbm_experiment_settings_files_pass_the_check(name):
-    pipeline.check_experiment_settings(pipeline.read_settings(DEMO_PROJECT / "experiments" / name))
+def test_the_early_stopping_ablation_raises_the_most_trees_and_stops_early():
+    base = pipeline.read_settings(BASE_SETTINGS)
+
+    settings = pipeline.resolve_experiment_settings(EXPERIMENTS / "early_stopping.yaml")
+
+    hyperparameters = {**base["hyperparameters"], "n_estimators": 2000}
+    hypothesis = "Early stopping on the validation rows keeps as many trees as rank them best."
+    assert settings == {
+        **base,
+        "hyperparameters": hyperparameters,
+        "early_stopping_rounds": 50,
+        "hypothesis": hypothesis,
+    }
+
+
+def test_the_random_forest_ablation_changes_the_boosting_type_and_the_sampling_and_keeps_the_other_hyperparameters():
+    base = pipeline.read_settings(BASE_SETTINGS)
+
+    settings = pipeline.resolve_experiment_settings(EXPERIMENTS / "random_forest.yaml")
+
+    forest = {"boosting_type": "rf", "n_estimators": 300, "num_leaves": 63}
+    forest |= {"subsample": 0.632, "subsample_freq": 1, "colsample_bytree": 0.6}
+    hypothesis = "A LightGBM random forest ranks the validation rows as well as gradient boosting."
+    assert settings == {**base, "hyperparameters": {**base["hyperparameters"], **forest}, "hypothesis": hypothesis}
 
 
 def test_the_demo_early_stopping_experiment_keeps_fewer_trees_than_its_most(tmp_path, churn_pd):
-    settings = pipeline.read_settings(DEMO_PROJECT / "experiments" / "early_stopping.yaml")
+    settings = pipeline.resolve_experiment_settings(EXPERIMENTS / "early_stopping.yaml")
 
     df = churn_pd.drop_duplicates("customer_id", keep=False)
 
@@ -215,7 +236,7 @@ def test_the_demo_early_stopping_experiment_keeps_fewer_trees_than_its_most(tmp_
 
 
 def test_the_demo_random_forest_experiment_fits_every_tree_of_a_random_forest(tmp_path, churn_pd):
-    settings = pipeline.read_settings(DEMO_PROJECT / "experiments" / "random_forest.yaml")
+    settings = pipeline.resolve_experiment_settings(EXPERIMENTS / "random_forest.yaml")
 
     df = churn_pd.drop_duplicates("customer_id", keep=False)
 
@@ -231,3 +252,22 @@ def test_the_demo_random_forest_experiment_fits_every_tree_of_a_random_forest(tm
 def auc_on_the_test_rows(metrics: pd.DataFrame) -> float:
     """The AUC on the test rows of a metrics table."""
     return metrics.loc[(metrics["row_set"] == "test") & (metrics["metric"] == "auc"), "value"].item()
+
+
+# --- the demo project's experiments as one batch -----------------------------
+
+
+def test_the_demo_project_s_experiments_run_as_one_batch_the_base_file_among_them(tmp_path, churn_pd):
+    # The demo data's duplicate keys stop an experiment before fitting, so their rows are left out.
+    df = churn_pd.drop_duplicates("customer_id", keep=False)
+
+    table = pipeline.run_batch(EXPERIMENTS, df, tmp_path / "records")
+
+    names = ["base", "drop_income", "early_stopping", "fewer_leaves", "random_forest"]
+    assert table["settings_file"].tolist() == [f"{name}.yaml" for name in names]
+    assert table["status"].tolist() == ["finished"] * 5
+    assert table["error"].isna().all()
+    for name, value in zip(names, table["validation_value"]):
+        metrics = pd.read_csv(tmp_path / "records" / name / "metrics.csv")
+        is_main = (metrics["row_set"] == "validation") & (metrics["metric"] == "auc")
+        assert value == metrics.loc[is_main, "value"].item()
