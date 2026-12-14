@@ -19,6 +19,7 @@ DEMO_PROJECT = REPO / "projects" / "customer_churn"
 PULL_SETTINGS = DEMO_PROJECT / "pull.yaml"
 FEATURES_SETTINGS = DEMO_PROJECT / "features.yaml"
 BASE_SETTINGS = DEMO_PROJECT / "experiments" / "base.yaml"
+LOGISTIC_SETTINGS = DEMO_PROJECT / "experiments" / "logistic.yaml"
 DEMO_CSV = REPO / "data" / "customer_churn.csv"
 
 # A made-up git commit, passed in as the job entry passes the one the submit command read.
@@ -370,15 +371,46 @@ def test_the_demo_tuned_experiment_runs_its_trials_and_fits_its_model_with_the_b
     assert auc_on_the_test_rows(metrics) > 0.7
 
 
+# --- the demo project's logistic regression ----------------------------------
+
+
+def test_the_demo_logistic_regression_settings_file_passes_the_check():
+    pipeline.check_experiment_settings(pipeline.read_settings(LOGISTIC_SETTINGS))
+
+
+def test_the_demo_logistic_regression_runs_on_the_demo_csv_and_writes_its_coefficients(tmp_path, demo_table):
+    settings = pipeline.read_settings(LOGISTIC_SETTINGS)
+
+    metrics = pipeline.run_experiment(settings, demo_table, tmp_path / "logistic")
+
+    files = [
+        "coefficients.csv",
+        "log.txt",
+        "metrics.csv",
+        "model.pkl",
+        "run_facts.yaml",
+        "settings.yaml",
+        "treatment.json",
+    ]
+    assert sorted(path.name for path in (tmp_path / "logistic").iterdir()) == sorted(files + EVALUATION_FILES)
+    coefficients = pd.read_csv(tmp_path / "logistic" / "coefficients.csv")
+    assert coefficients["feature"].iloc[0] == "(intercept)"
+    assert {"tenure_months", "days_to_last_update", "plan=(missing)"} <= set(coefficients["feature"])
+    all_rows = metrics[metrics["segment"] == "(all rows)"]
+    assert all_rows["value"].notna().all()
+    # A sum of one term per feature ranks the test rows less well than LightGBM, but well above chance.
+    assert auc_on_the_test_rows(metrics) > 0.65
+
+
 # --- the demo project's experiments as one batch -----------------------------
 
 
 def test_the_demo_project_s_experiments_run_as_one_batch_the_base_file_among_them(tmp_path, demo_table):
     table = pipeline.run_batch(EXPERIMENTS, demo_table, tmp_path / "records")
 
-    names = ["base", "drop_income", "early_stopping", "fewer_leaves", "iv", "random_forest", "tuned", "woe"]
+    names = ["base", "drop_income", "early_stopping", "fewer_leaves", "iv", "logistic", "random_forest", "tuned", "woe"]
     assert table["settings_file"].tolist() == [f"{name}.yaml" for name in names]
-    assert table["status"].tolist() == ["finished"] * 8
+    assert table["status"].tolist() == ["finished"] * 9
     assert table["error"].isna().all()
     for name, value in zip(names, table["validation_value"]):
         metrics = pd.read_csv(tmp_path / "records" / name / "metrics.csv")

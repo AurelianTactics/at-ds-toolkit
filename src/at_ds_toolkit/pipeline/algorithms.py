@@ -7,7 +7,7 @@ Each algorithm is a small module of its own, with a ``fit`` and a
 import numpy as np
 import pandas as pd
 
-from . import iv_model, lightgbm_model, woe_model
+from . import iv_model, lightgbm_model, logistic_model, woe_model
 
 
 def fit_model(
@@ -35,6 +35,8 @@ def fit_model(
         return lightgbm_model.fit(
             x, y, hyperparameters, seed, monotonic, early_stopping_rounds, x_validation, y_validation
         )
+    if algorithm == "logistic":
+        return logistic_model.fit(x, y, hyperparameters, seed)
     if algorithm == "woe":
         return woe_model.fit(x, y, _woe_learned(learned_steps))
     if algorithm == "iv":
@@ -49,11 +51,23 @@ def predict(algorithm: str, model, x: pd.DataFrame) -> np.ndarray:
     """
     if algorithm == "lightgbm":
         return lightgbm_model.predict(model, x)
+    if algorithm == "logistic":
+        return logistic_model.predict(model, x)
     if algorithm == "woe":
         return woe_model.predict(model, x)
     if algorithm == "iv":
         return iv_model.predict(model, x)
     raise ValueError(f"Unknown algorithm {algorithm!r}.")
+
+
+def check_features(algorithm: str, x: pd.DataFrame) -> None:
+    """Raise a ValueError, in one line, when the algorithm named cannot use the treated features ``x`` of every row.
+
+    Logistic regression needs every feature numeric and none missing
+    (``logistic_model.check_features``); the other algorithms take any features.
+    """
+    if algorithm == "logistic":
+        logistic_model.check_features(x)
 
 
 def _woe_learned(learned_steps: list[dict]) -> dict:

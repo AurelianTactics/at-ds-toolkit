@@ -39,6 +39,7 @@ DEFAULT_CALIBRATION_METHOD = "sigmoid"
 
 # The settings each treatment step takes under treatment_settings, each with whether it must be given.
 TREATMENT_STEP_SETTINGS = {
+    "one_hot": {"top_n": False},
     "woe": {"n_buckets": False, "top_n": False, "edges": False},
 }
 
@@ -80,8 +81,8 @@ TUNE_SETTINGS = {
 }
 
 # The values some settings may take, so far; main_metric takes one of the metrics table's metric_names.
-ALGORITHMS = ["lightgbm", "woe", "iv"]
-TREATMENT_STEPS = ["categories", "woe"]
+ALGORITHMS = ["lightgbm", "logistic", "woe", "iv"]
+TREATMENT_STEPS = ["categories", "impute", "scale", "one_hot", "woe"]
 SPLIT_METHODS = ["random", "dates"]
 SEARCHES = ["random", "bayes"]
 
@@ -198,9 +199,11 @@ def check_experiment_settings(settings: dict) -> None:
     The error is one line that names the setting: a ValueError for an
     unknown setting, a missing setting or a value the setting does not
     allow, and a TypeError for a value of the wrong type. A split
-    setting is named with its section, as in ``'split.seed'``. The split
-    settings known hang on ``split.method``, so a setting of the other
-    method, such as ``test_rate`` with ``dates``, is unknown. Every
+    setting is named with its section, as in ``'split.seed'``, and a treatment
+    step's setting with its section and step, as in
+    ``'treatment_settings.one_hot.top_n'``. The split settings known hang on
+    ``split.method``, so a setting of the other method, such as
+    ``test_rate`` with ``dates``, is unknown. Every
     setting is listed, with the values it allows, on the settings page of
     the pipeline docs.
     """
@@ -391,8 +394,20 @@ def _check_treatment_settings(treatment_settings) -> None:
     """
     _check_mapping(treatment_settings, "treatment_settings")
     _check_names(treatment_settings, {step: False for step in TREATMENT_STEP_SETTINGS}, "treatment_settings.")
+    if "one_hot" in treatment_settings:
+        _check_one_hot_settings(treatment_settings["one_hot"])
     if "woe" in treatment_settings:
         _check_woe_settings(treatment_settings["woe"])
+
+
+def _check_one_hot_settings(one_hot: dict) -> None:
+    """Raise an error naming the first setting of the one_hot step that is not known or not allowed."""
+    _check_mapping(one_hot, "treatment_settings.one_hot")
+    _check_names(one_hot, TREATMENT_STEP_SETTINGS["one_hot"], "treatment_settings.one_hot.")
+    if "top_n" in one_hot:
+        _check_whole_number(one_hot["top_n"], "treatment_settings.one_hot.top_n")
+        if one_hot["top_n"] < 1:
+            raise ValueError(f"Setting 'treatment_settings.one_hot.top_n' must be 1 or more, not {one_hot['top_n']!r}.")
 
 
 def _check_woe_settings(woe: dict) -> None:

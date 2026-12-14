@@ -19,6 +19,7 @@ MODEL_TABLES_FILE = "model.json"
 TREATMENT_FILE = "treatment.json"
 CALIBRATION_FILE = "calibration.json"
 LOG_FILE = "log.txt"
+COEFFICIENTS_FILE = "coefficients.csv"
 RUN_FACTS_FILE = "run_facts.yaml"
 TRIALS_FILE = "trials.csv"
 TRACEBACK_FILE = "traceback.txt"
@@ -101,6 +102,11 @@ def write_calibration(folder: Path, calibration: dict) -> None:
 def write_metrics(folder: Path, metrics: pd.DataFrame) -> None:
     """Write the long metrics table as the record's ``metrics.csv``, without the index."""
     metrics.to_csv(folder / METRICS_FILE, index=False)
+
+
+def write_coefficients(folder: Path, coefficients: pd.DataFrame) -> None:
+    """Write a fitted model's table of coefficients as the record's ``coefficients.csv``, without the index."""
+    coefficients.to_csv(folder / COEFFICIENTS_FILE, index=False)
 
 
 def write_table(folder: Path, file_name: str, table: pd.DataFrame) -> None:

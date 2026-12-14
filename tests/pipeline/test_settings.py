@@ -133,7 +133,10 @@ def test_check_experiment_settings_says_the_hyperparameters_are_a_mapping():
 @pytest.mark.parametrize(
     ("settings", "message"),
     [
-        (changed(algorithm="xgboost"), "Setting 'algorithm' must be one of 'lightgbm', 'woe', 'iv', not 'xgboost'."),
+        (
+            changed(algorithm="xgboost"),
+            "Setting 'algorithm' must be one of 'lightgbm', 'logistic', 'woe', 'iv', not 'xgboost'.",
+        ),
         (
             changed(main_metric="accuracy"),
             (
@@ -153,8 +156,8 @@ def test_check_experiment_settings_says_the_hyperparameters_are_a_mapping():
         (changed(thresholds=[0.5, 0.2, 0.5]), "Setting 'thresholds' names 0.5 twice."),
         (changed(min_segment_rows=0), "Setting 'min_segment_rows' must be 1 or more, not 0."),
         (
-            changed(treatment=["categories", "scale"]),
-            "Setting 'treatment' must list only 'categories', 'woe', not 'scale'.",
+            changed(treatment=["categories", "clip"]),
+            "Setting 'treatment' must list only 'categories', 'impute', 'scale', 'one_hot', 'woe', not 'clip'.",
         ),
         (split_changed(method="weekly"), "Setting 'split.method' must be one of 'random', 'dates', not 'weekly'."),
         (changed(features=[]), "Setting 'features' must list one or more column names, not none."),
@@ -201,6 +204,47 @@ def test_check_experiment_settings_names_a_value_of_the_wrong_type(settings, mes
 
 def test_check_experiment_settings_accepts_no_treatment_steps():
     pipeline.check_experiment_settings(changed(treatment=[]))
+
+
+# --- check_experiment_settings: treatment steps and their settings ----------
+
+
+def test_check_experiment_settings_accepts_logistic_regression_with_impute_scale_and_one_hot():
+    pipeline.check_experiment_settings(changed(algorithm="logistic", treatment=["impute", "scale", "one_hot"]))
+
+
+def test_check_experiment_settings_accepts_a_steps_own_settings_under_its_name_in_treatment_settings():
+    pipeline.check_experiment_settings(changed(treatment_settings={"one_hot": {"top_n": 5}}))
+
+
+def test_check_experiment_settings_accepts_settings_of_a_step_the_treatment_does_not_list():
+    pipeline.check_experiment_settings(changed(treatment=[], treatment_settings={"one_hot": {"top_n": 5}}))
+
+
+@pytest.mark.parametrize(
+    ("treatment_settings", "message"),
+    [
+        ({"scale": {"top_n": 5}}, "Unknown experiment setting 'treatment_settings.scale'."),
+        ({"one_hot": {"top": 5}}, "Unknown experiment setting 'treatment_settings.one_hot.top'."),
+        ({"one_hot": {"top_n": 0}}, "Setting 'treatment_settings.one_hot.top_n' must be 1 or more, not 0."),
+    ],
+)
+def test_check_experiment_settings_names_a_treatment_setting_it_does_not_allow(treatment_settings, message):
+    with pytest.raises(ValueError, match="^" + re.escape(message) + "$"):
+        pipeline.check_experiment_settings(changed(treatment_settings=treatment_settings))
+
+
+@pytest.mark.parametrize(
+    ("treatment_settings", "message"),
+    [
+        (["one_hot"], "Setting 'treatment_settings' must be a mapping, not ['one_hot']."),
+        ({"one_hot": 5}, "Setting 'treatment_settings.one_hot' must be a mapping, not 5."),
+        ({"one_hot": {"top_n": 2.5}}, "Setting 'treatment_settings.one_hot.top_n' must be a whole number, not 2.5."),
+    ],
+)
+def test_check_experiment_settings_names_a_treatment_setting_of_the_wrong_type(treatment_settings, message):
+    with pytest.raises(TypeError, match="^" + re.escape(message) + "$"):
+        pipeline.check_experiment_settings(changed(treatment_settings=treatment_settings))
 
 
 # --- check_experiment_settings: thresholds, segments and the main metric -----

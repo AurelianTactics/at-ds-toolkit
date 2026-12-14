@@ -9,12 +9,13 @@ import numpy as np
 import pandas as pd
 import pytest
 import yaml
+from sklearn.linear_model import LogisticRegression
 
 from at_ds_toolkit import pipeline
 
 from data.pipeline_evaluation_tables import EVALUATION_FILES
 from data.pipeline_experiment import DATED_EXPERIMENT_SPLIT, dated_experiment_rows, experiment_rows
-from data.pipeline_settings import EXPERIMENT
+from data.pipeline_settings import EXPERIMENT, LOGISTIC
 
 # The files of a record folder.
 RECORD_FILES = sorted(
@@ -168,6 +169,63 @@ def test_run_experiment_says_the_record_folder_already_holds_files(tmp_path):
 def test_run_experiment_says_a_feature_is_not_in_the_dataframe(tmp_path):
     with pytest.raises(ValueError, match=r"^Features not in the DataFrame: 'contract_type'\.$"):
         run(tmp_path, df=experiment_rows().drop(columns="contract_type"))
+
+
+# --- logistic regression with impute, scale and one_hot ---------------------
+
+
+def rows_with_missing_tenure() -> pd.DataFrame:
+    """experiment_rows() with tenure_months missing in every tenth row, of every row set."""
+    df = experiment_rows()
+    df["tenure_months"] = df["tenure_months"].astype("float64")
+    df.loc[df.index % 10 == 0, "tenure_months"] = np.nan
+    return df
+
+
+def logistic_record(tmp_path, name="record") -> dict:
+    """Run LOGISTIC on rows_with_missing_tenure() into tmp_path / name, and return the metrics and the record's files."""
+    metrics = run(tmp_path, rows_with_missing_tenure(), copy.deepcopy(LOGISTIC), name)
+    folder = tmp_path / name
+    with open(folder / "model.pkl", "rb") as file:
+        model = pickle.load(file)
+    return {
+        "metrics": metrics,
+        "model": model,
+        "treatment": json.loads((folder / "treatment.json").read_text(encoding="utf-8")),
+        "coefficients": pd.read_csv(folder / "coefficients.csv"),
+    }
+
+
+def test_run_experiment_learns_the_treatment_steps_in_the_order_the_settings_list_them(tmp_path):
+    df = rows_with_missing_tenure()
+    training = df.loc[pipeline.assign_row_sets(df, LOGISTIC["split"], "customer_id") == "training"]
+
+    treatment = logistic_record(tmp_path)["treatment"]
+
+    assert [step["step"] for step in treatment] == ["impute", "scale", "one_hot"]
+    median = training["tenure_months"].median()
+    assert treatment[0]["learned"] == {"tenure_months": median}
+    # scale learns from the rows impute left: the missing values filled with the median.
+    imputed = training["tenure_months"].fillna(median)
+    assert treatment[1]["learned"] == {"tenure_months": {"mean": imputed.mean(), "std": imputed.std(ddof=0)}}
+    # one_hot keeps the top 2 of treatment_settings: monthly (half the rows) and yearly (three in ten).
+    assert treatment[2]["learned"] == {"contract_type": ["monthly", "yearly"]}
+
+
+def test_run_experiment_learns_no_treatment_value_from_the_validation_and_test_rows(tmp_path):
+    df = rows_with_missing_tenure()
+    held_out = pipeline.assign_row_sets(df, LOGISTIC["split"], "customer_id") != "training"
+    changed = df.copy()
+    changed.loc[held_out, "contract_type"] = "a level only the held-out rows have"
+    changed.loc[held_out, "tenure_months"] = 999.0
+    changed.loc[held_out & (df.index % 3 == 0), "tenure_months"] = np.nan
+    changed.loc[held_out, "churned"] = 1 - changed.loc[held_out, "churned"]
+
+    run(tmp_path, df, copy.deepcopy(LOGISTIC), name="first")
+    run(tmp_path, changed, copy.deepcopy(LOGISTIC), name="changed")
+
+    first = (tmp_path / "first" / "treatment.json").read_text(encoding="utf-8")
+    assert (tmp_path / "changed" / "treatment.json").read_text(encoding="utf-8") == first
 
 
 def test_run_experiment_repeats_the_metrics_for_each_level_of_each_segment_and_adds_the_thresholds(tmp_path):
@@ -417,3 +475,78 @@ def test_run_experiment_by_a_random_split_leaves_no_rows_out(tmp_path):
 
     facts = yaml.safe_load((tmp_path / "record" / "run_facts.yaml").read_text(encoding="utf-8"))
     assert facts["rows_left_out"] == 0
+
+
+def test_run_experiment_fits_logistic_regression_with_the_hyperparameters_unchanged_plus_the_seed(tmp_path):
+    model = logistic_record(tmp_path)["model"]
+
+    assert isinstance(model, LogisticRegression)
+    params = model.get_params()
+    assert {name: params[name] for name in LOGISTIC["hyperparameters"]} == LOGISTIC["hyperparameters"]
+    assert params["random_state"] == 7
+    assert list(model.feature_names_in_) == [
+        "tenure_months",
+        "contract_type=monthly",
+        "contract_type=yearly",
+        "contract_type=(other)",
+        "contract_type=(missing)",
+    ]
+
+
+def test_run_experiment_scores_logistic_regression_better_than_chance(tmp_path):
+    metrics = logistic_record(tmp_path)["metrics"]
+
+    all_rows = metrics[(metrics["segment"] == "(all rows)") & (metrics["calibration"] == "before")]
+    assert all_rows["value"].notna().all()
+    assert all_rows.loc[(all_rows["row_set"] == "test") & (all_rows["metric"] == "auc"), "value"].item() > 0.6
+
+
+def test_run_experiment_says_logistic_regression_used_neither_monotonic_nor_early_stopping_rounds(tmp_path):
+    settings = copy.deepcopy(LOGISTIC) | {"monotonic": {"tenure_months": -1}, "early_stopping_rounds": 5}
+
+    run(tmp_path, rows_with_missing_tenure(), settings)
+
+    log = (tmp_path / "record" / "log.txt").read_text(encoding="utf-8").splitlines()
+    assert "The setting 'monotonic' was not used: only lightgbm takes monotonic directions, not logistic." in log
+    assert "The setting 'early_stopping_rounds' was not used: only lightgbm stops early, not logistic." in log
+
+
+def test_run_experiment_writes_the_coefficients_of_logistic_regression_as_csv(tmp_path):
+    record = logistic_record(tmp_path)
+
+    model, coefficients = record["model"], record["coefficients"]
+    assert coefficients.columns.tolist() == ["feature", "coefficient"]
+    assert coefficients["feature"].tolist() == ["(intercept)", *model.feature_names_in_]
+    assert coefficients["coefficient"].tolist() == pytest.approx([model.intercept_[0], *model.coef_[0]])
+    # Shorter tenure and the monthly contract both make churn more likely.
+    by_feature = coefficients.set_index("feature")["coefficient"]
+    assert by_feature["tenure_months"] < 0
+    assert by_feature["contract_type=monthly"] > 0
+
+
+def test_run_experiment_writes_no_coefficients_for_lightgbm(tmp_path):
+    run(tmp_path)
+
+    assert not (tmp_path / "record" / "coefficients.csv").exists()
+
+
+def test_run_experiment_says_logistic_regression_needs_numeric_features_after_the_treatment_steps(tmp_path):
+    settings = copy.deepcopy(LOGISTIC) | {"treatment": ["impute", "scale"]}
+    message = (
+        r"^Logistic regression needs every feature numeric after the treatment steps, but 'contract_type' is not: "
+        r"list one_hot in the treatment\.$"
+    )
+
+    with pytest.raises(ValueError, match=message):
+        run(tmp_path, rows_with_missing_tenure(), settings)
+
+
+def test_run_experiment_says_logistic_regression_cannot_use_missing_values_left_after_the_treatment_steps(tmp_path):
+    settings = copy.deepcopy(LOGISTIC) | {"treatment": ["scale", "one_hot"]}
+    message = (
+        r"^Logistic regression cannot use missing values, but 'tenure_months' has 40 after the treatment steps: "
+        r"list impute in the treatment\.$"
+    )
+
+    with pytest.raises(ValueError, match=message):
+        run(tmp_path, rows_with_missing_tenure(), settings)

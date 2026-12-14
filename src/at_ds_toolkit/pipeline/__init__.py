@@ -20,12 +20,26 @@ from .settings import (
     read_settings,
     resolve_experiment_settings,
 )
-from .treatment import apply_categories, apply_woe, learn_categories, learn_woe
+from .treatment import (
+    apply_categories,
+    apply_impute,
+    apply_one_hot,
+    apply_scale,
+    apply_woe,
+    learn_categories,
+    learn_impute,
+    learn_one_hot,
+    learn_scale,
+    learn_woe,
+)
 from .tuning import random_search
 
 __all__ = [
     "apply_calibration",
     "apply_categories",
+    "apply_impute",
+    "apply_one_hot",
+    "apply_scale",
     "apply_woe",
     "assign_row_sets",
     "calibration_table",
@@ -35,6 +49,9 @@ __all__ = [
     "fit_calibration",
     "importance_table",
     "learn_categories",
+    "learn_impute",
+    "learn_one_hot",
+    "learn_scale",
     "learn_woe",
     "lift_table",
     "metrics_table",

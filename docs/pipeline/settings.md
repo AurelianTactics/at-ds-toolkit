@@ -53,7 +53,7 @@ The columns the model is fitted on, as a list of one or more column names. Each 
 
 ### `seed`
 
-The experiment's seed, a whole number, handed to the algorithm (LightGBM's `random_state`). It is apart from `split.seed`, so changing it changes the fit and keeps the row sets.
+The experiment's seed, a whole number, handed to the algorithm (the `random_state` of LightGBM and of logistic regression). It is apart from `split.seed`, so changing it changes the fit and keeps the row sets.
 
 ### `split`
 
@@ -104,15 +104,15 @@ With `method: dates`: the date range of the validation rows, written as `split.t
 
 ### `algorithm`
 
-The algorithm fitted: `lightgbm`, `woe` (the WoE model) or `iv` (the IV model) (see [Algorithms](experiment.md#algorithms)). The WoE model and the IV model need the `woe` treatment step as the last of the `treatment` steps; without it the experiment stops with one line. Both treat the features as independent, so when features are correlated their chances of the positive class are too extreme.
+The algorithm fitted: `lightgbm`, `logistic` (logistic regression), `woe` (the WoE model) or `iv` (the IV model) (see [Algorithms](experiment.md#algorithms)). Logistic regression needs every feature numeric and none missing after the treatment steps, so its treatment usually lists `impute`, `scale` and `one_hot`; a feature that is not numeric, or a missing value, left after them stops the experiment with one line. The WoE model and the IV model need the `woe` treatment step as the last of the `treatment` steps; without it the experiment stops with one line. Both treat the features as independent, so when features are correlated their chances of the positive class are too extreme.
 
 ### `treatment`
 
-The treatment steps, by name, in the order they are learned and applied: a list, which may be empty. So far `categories` and `woe` (see [Treatment steps](experiment.md#treatment-steps)).
+The treatment steps, by name, in the order they are learned and applied: a list, which may be empty, of `categories`, `impute`, `scale`, `one_hot` and `woe` (see [Treatment steps](experiment.md#treatment-steps)). The order matters: `scale` standardises every numeric column it is given, so list `one_hot` after it, or its 0/1 columns are standardised too.
 
 ### `treatment_settings`
 
-Optional: a mapping of a treatment step's name to that step's own settings, below. Only `woe` has settings so far. A step's settings are used only when `treatment` lists the step, and are left alone when it does not.
+Optional: a mapping of a treatment step's name to that step's own settings, below. Only `one_hot` and `woe` have settings so far; a step not given here takes its defaults. A step's settings are used only when `treatment` lists the step, and are left alone when it does not.
 
 ```yaml
 treatment: [woe]
@@ -122,6 +122,10 @@ treatment_settings:
     top_n: 8
     edges: {tenure_months: [0, 6, 12, 24, 72]}
 ```
+
+### `treatment_settings.one_hot.top_n`
+
+Optional, 10 when not given: the number of top levels of each categorical feature that the `one_hot` step gives a 0/1 column of its own, a whole number of 1 or more. Every other level shares the `(other)` column.
 
 ### `treatment_settings.woe.n_buckets`
 
@@ -137,7 +141,7 @@ Optional: a mapping of a numeric feature to its bucket edges, two or more number
 
 ### `hyperparameters`
 
-A mapping handed to the algorithm unchanged, read against the algorithm's own documentation (for `lightgbm`, the arguments of `LGBMClassifier`). It may not give a seed (`random_state`, `seed` or `random_seed`): the `seed` setting gives it. The WoE model and the IV model take no hyperparameters: give `{}`, or the log says that the ones given were not used. For `lightgbm`, `boosting_type: gbdt`, the default, is gradient boosting and `boosting_type: rf` is random forest, which needs rows or features sampled for each tree (`subsample` below 1 with `subsample_freq` above 0, or `colsample_bytree` below 1).
+A mapping handed to the algorithm unchanged, read against the algorithm's own documentation (for `lightgbm`, the arguments of `LGBMClassifier`; for `logistic`, those of scikit-learn's `LogisticRegression`). It may not give a seed (`random_state`, `seed` or `random_seed`): the `seed` setting gives it. For `logistic`, scikit-learn 1.9 warns that `penalty` is going: give `l1_ratio` (0 for L2, 1 for L1) and `C` instead. The WoE model and the IV model take no hyperparameters: give `{}`, or the log says that the ones given were not used. For `lightgbm`, `boosting_type: gbdt`, the default, is gradient boosting and `boosting_type: rf` is random forest, which needs rows or features sampled for each tree (`subsample` below 1 with `subsample_freq` above 0, or `colsample_bytree` below 1).
 
 ### `early_stopping_rounds`
 

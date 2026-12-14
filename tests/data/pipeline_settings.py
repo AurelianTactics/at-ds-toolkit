@@ -64,3 +64,10 @@ split:
   validation: [2023-07-01, 2023-07-31]
   test: [2023-08-01, 2023-08-31]
 """
+# A logistic regression experiment: EXPERIMENT with the algorithm, its treatment steps and its hyperparameters changed.
+LOGISTIC = EXPERIMENT | {
+    "algorithm": "logistic",
+    "treatment": ["impute", "scale", "one_hot"],
+    "treatment_settings": {"one_hot": {"top_n": 2}},
+    "hyperparameters": {"C": 0.5, "max_iter": 1000},
+}

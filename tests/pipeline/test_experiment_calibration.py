@@ -12,7 +12,7 @@ from at_ds_toolkit.pipeline import settings as pipeline_settings
 
 from data.pipeline_evaluation_tables import EVALUATION_FILES
 from data.pipeline_experiment import experiment_rows
-from data.pipeline_settings import EXPERIMENT
+from data.pipeline_settings import EXPERIMENT, LOGISTIC
 
 # The files of the record folder of a calibrated LightGBM experiment.
 CALIBRATED_RECORD_FILES = sorted(
@@ -43,6 +43,7 @@ def woe_experiment(algorithm: str) -> dict:
 # so an algorithm added later is calibrated here too.
 EXPERIMENT_OF = {
     "lightgbm": lambda: copy.deepcopy(EXPERIMENT),
+    "logistic": lambda: copy.deepcopy(LOGISTIC),
     "woe": lambda: woe_experiment("woe"),
     "iv": lambda: woe_experiment("iv"),
 }

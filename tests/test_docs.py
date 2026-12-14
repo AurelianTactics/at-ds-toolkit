@@ -36,8 +36,10 @@ an experiment's settings accepts, or that resolving a base file uses up
 (``base``, ``drop_features``, ``add_features``), and none for another: under
 its experiment settings heading, an entry starts at a third-level heading
 that is the setting's name in backticks, a split setting with its section,
-such as ``### `split.seed```. The same holds for the pull settings and
-the features settings, each under its own heading.
+such as ``### `split.seed```, and a treatment step's own setting with its
+section and step, such as ``### `treatment_settings.one_hot.top_n```. The
+same holds for the pull settings and the features settings, each under its
+own heading.
 
 No page names a command the notebook script no longer has, such as
 ``run --check``. No page, and no module of the package, names a frame or a

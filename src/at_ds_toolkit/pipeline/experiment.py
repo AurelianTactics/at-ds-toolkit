@@ -8,8 +8,8 @@ from pathlib import Path
 import pandas as pd
 
 from ..eda.pandas_eda._helpers import ALL_ROWS, _check_columns_exist
-from . import lightgbm_model, plots
-from .algorithms import fit_model, predict
+from . import lightgbm_model, logistic_model, plots
+from .algorithms import check_features, fit_model, predict
 from .calibration import apply_calibration, fit_calibration
 from .checks import check_row_sets, check_table
 from .evaluation import (
@@ -36,6 +36,7 @@ from .record import (
     package_versions,
     start_record,
     write_calibration,
+    write_coefficients,
     write_metrics,
     write_model,
     write_plot,
@@ -76,7 +77,9 @@ def run_experiment(
        constant column in the training rows;
     3. the treatment steps learn their values from the training rows only
        (the ``woe`` step from their target too), with their own settings
-       under ``treatment_settings``, and are applied to every row;
+       under ``treatment_settings``, and are applied to every row. Then
+       the experiment stops when the algorithm cannot use the treated
+       features, such as logistic regression with a missing value left;
     4. with a ``tune`` section, ``tuner`` runs the trials: each is a fit
        on the training rows with the trial's hyperparameters in place of
        the tuned ones, scored by the tune metric on the validation rows,
@@ -102,7 +105,8 @@ def run_experiment(
 
     The record folder then holds ``settings.yaml``, ``treatment.json``,
     the model (``model.pkl``, or for the WoE model and the IV model their
-    readable tables, ``model.json``), with calibration on the calibration
+    readable tables, ``model.json``), for logistic regression its
+    coefficients (``coefficients.csv``), with calibration on the calibration
     beside it (``calibration.json``), ``metrics.csv``,
     ``lift_by_decile.csv``, ``calibration_by_decile.csv``,
     ``importance.csv``, the plots ``roc.png``, ``precision_recall.png``,
@@ -146,6 +150,7 @@ def run_experiment(
     x = apply_treatment(df[features], learned_steps)
     steps = ", ".join(settings["treatment"]) or "none"
     log_line(folder, f"Treatment steps learned from the training rows: {steps}.")
+    check_features(algorithm, x)
 
     validation = row_sets == "validation"
     hyperparameters = settings["hyperparameters"]
@@ -154,6 +159,8 @@ def run_experiment(
     model = _fit(settings, hyperparameters, x, y, training, validation, learned_steps)
     write_model(folder, model)
     log_line(folder, f"Fitted {algorithm} on {training.sum():,} training rows with seed {settings['seed']}.")
+    if algorithm == "logistic":
+        write_coefficients(folder, logistic_model.coefficients(model))
     for line in _fit_lines(settings, model):
         log_line(folder, line)
 

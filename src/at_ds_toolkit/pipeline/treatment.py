@@ -8,9 +8,12 @@ import numpy as np
 import pandas as pd
 
 from ..eda.pandas_eda._helpers import (
+    MISSING,
     OTHER,
+    _assign_categorical_levels,
     _assign_levels,
     _categorical_columns,
+    _learn_categorical_levels,
     _learn_levels,
     _level_counts,
     _numeric_columns,
@@ -26,15 +29,23 @@ def learn_treatment(
 
     ``training`` holds the training rows' features and ``target`` their 0/1
     target, which the ``woe`` step learns from. ``treatment_settings`` maps
-    a step's name to its own settings. Each step learns from the training
-    rows as the steps before it left them. Returns one dict per step, in
-    order: ``{"step": name, "learned": learned values}``, as
-    ``treatment.json`` holds them. An unknown step raises a ValueError.
+    a step's name to its own settings, as the experiment setting
+    ``treatment_settings`` gives them; a step not in it takes its defaults.
+    Each step learns from the training rows as the steps before it left
+    them. Returns one dict per step, in order,
+    ``{"step": name, "learned": learned values}``, as ``treatment.json``
+    holds them. An unknown step raises a ValueError.
     """
     learned_steps = []
     for step in steps:
         if step == "categories":
             learned = learn_categories(training)
+        elif step == "impute":
+            learned = learn_impute(training)
+        elif step == "scale":
+            learned = learn_scale(training)
+        elif step == "one_hot":
+            learned = learn_one_hot(training, **treatment_settings.get("one_hot", {}))
         elif step == "woe":
             learned = learn_woe(training, target, treatment_settings.get("woe", {}))
         else:
@@ -58,6 +69,12 @@ def _apply_step(rows: pd.DataFrame, step: str, learned: dict) -> pd.DataFrame:
     """Return the rows with one treatment step's learned values applied. An unknown step raises a ValueError."""
     if step == "categories":
         return apply_categories(rows, learned)
+    if step == "impute":
+        return apply_impute(rows, learned)
+    if step == "scale":
+        return apply_scale(rows, learned)
+    if step == "one_hot":
+        return apply_one_hot(rows, learned)
     if step == "woe":
         return apply_woe(rows, learned)
     raise ValueError(f"Unknown treatment step {step!r}.")
@@ -179,3 +196,123 @@ def _plain(value):
     if isinstance(value, np.generic):
         return value.item()
     return value
+
+
+# --- impute ------------------------------------------------------------------
+
+
+def learn_impute(training: pd.DataFrame) -> dict:
+    """Learn each numeric feature's median in the training rows and return them as ``{feature: median}``.
+
+    The numeric features are the integer and float columns of
+    ``training``; the string, category and boolean ones are left out. A
+    median skips the missing values. The medians are plain Python floats,
+    so the dict can be written as JSON.
+    """
+    return {name: float(training[name].median()) for name in _numeric_columns(training)}
+
+
+def apply_impute(rows: pd.DataFrame, learned: dict) -> pd.DataFrame:
+    """Return a copy of any rows in which each learned feature's missing values are filled with its learned median.
+
+    ``learned`` is what ``learn_impute`` returned. Other columns, and the
+    values that are not missing, are left as they were.
+    """
+    treated = rows.copy()
+    for name, median in learned.items():
+        treated[name] = rows[name].fillna(median)
+    return treated
+
+
+# --- scale -------------------------------------------------------------------
+
+
+def learn_scale(training: pd.DataFrame) -> dict:
+    """Learn each numeric feature's mean and standard deviation in the training rows: ``{feature: {"mean", "std"}}``.
+
+    The numeric features are the integer and float columns of
+    ``training``; the string, category and boolean ones are left out. Both
+    skip the missing values, and the standard deviation is the one of the
+    rows themselves (dividing by their count, not by one less), as
+    scikit-learn's ``StandardScaler`` has it. The values are plain Python
+    floats, so the dict can be written as JSON. A feature with one value in
+    the training rows, or none, has no spread to standardise by, and raises
+    a ValueError naming it.
+    """
+    learned = {}
+    for name in _numeric_columns(training):
+        std = float(training[name].std(ddof=0))
+        if not std > 0:
+            raise ValueError(
+                f"Feature {name!r} has one value in the training rows, or none, so the scale step cannot standardise it."
+            )
+        learned[name] = {"mean": float(training[name].mean()), "std": std}
+    return learned
+
+
+def apply_scale(rows: pd.DataFrame, learned: dict) -> pd.DataFrame:
+    """Return a copy of any rows in which each learned feature is standardised: (value - mean) / std.
+
+    ``learned`` is what ``learn_scale`` returned, so a value's distance
+    from the training rows' mean is counted in their standard deviations.
+    A missing value stays missing. Other columns are left as they were.
+    """
+    treated = rows.copy()
+    for name, values in learned.items():
+        treated[name] = (rows[name] - values["mean"]) / values["std"]
+    return treated
+
+
+# --- one_hot -----------------------------------------------------------------
+
+
+def learn_one_hot(training: pd.DataFrame, top_n: int = 10) -> dict:
+    """Learn each categorical feature's top levels in the training rows and return them as ``{feature: [level, ...]}``.
+
+    The categorical features are the string, category and boolean columns
+    of ``training``; the numeric ones are left out. A feature's top levels
+    are its ``top_n`` most frequent values in the training rows, most
+    frequent first, equal counts going to the value whose text sorts
+    first, by the EDA level rules; a missing value is not one. They are
+    plain Python values, so the dict can be written as JSON. Two top levels
+    of one feature whose text is the same, such as the number 1 and the
+    text "1", would name the same column, and raise a ValueError naming the
+    feature, as does a value that is one of the labels ``(other)`` and
+    ``(missing)``.
+    """
+    learned = {}
+    for name in _categorical_columns(training):
+        top = _learn_categorical_levels(training[name], top_n)["top"]
+        texts = [str(level) for level in top]
+        for text in texts:
+            if texts.count(text) > 1:
+                raise ValueError(
+                    f"Feature {name!r} has two top levels whose text is {text!r}, so the one_hot step cannot "
+                    "name a column for each."
+                )
+        learned[name] = top
+    return learned
+
+
+def apply_one_hot(rows: pd.DataFrame, learned: dict) -> pd.DataFrame:
+    """Return any rows with each learned feature turned into 0/1 columns, one for each of its levels.
+
+    ``learned`` is what ``learn_one_hot`` returned. A feature's columns
+    stand in its place, named ``feature=level``: one for each top level,
+    then ``feature=(other)`` and ``feature=(missing)``. Each row has a 1 in
+    the column of its level and 0 in the others, by the EDA level rules: a
+    value that is not a top level, a value the training rows never had
+    among them, is ``(other)``, and a missing value is ``(missing)``. Every
+    rows given get the same columns, whatever levels they hold. Other
+    columns are left as they were, and so are the rows given.
+    """
+    columns = {}
+    for name in rows.columns:
+        if name not in learned:
+            columns[name] = rows[name]
+            continue
+        places, order = _assign_categorical_levels(rows[name], {"kind": "categorical", "top": learned[name]})
+        texts = pd.Series([str(order[place]) for place in places], index=rows.index)
+        for level in [*learned[name], OTHER, MISSING]:
+            columns[f"{name}={level}"] = (texts == str(level)).astype("int64")
+    return pd.DataFrame(columns, index=rows.index)
