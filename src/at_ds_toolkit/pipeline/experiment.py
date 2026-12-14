@@ -8,7 +8,7 @@ from pathlib import Path
 import pandas as pd
 
 from ..eda.pandas_eda._helpers import ALL_ROWS, _check_columns_exist
-from . import lightgbm_model, logistic_model
+from . import lightgbm_model, logistic_model, scorecard_model
 from .algorithms import check_features, fit_model, predict
 from .calibration import apply_calibration, fit_calibration
 from .checks import check_row_sets, check_table
@@ -21,12 +21,13 @@ from .record import (
     write_coefficients,
     write_metrics,
     write_model,
+    write_points,
     write_run_facts,
     write_treatment,
     write_trials,
 )
 from .row_sets import ROW_SETS, assign_row_sets
-from .settings import DEFAULT_CALIBRATION_METHOD, WOE_ALGORITHMS, check_experiment_settings
+from .settings import DEFAULT_CALIBRATION_METHOD, NOTHING_TO_TUNE, check_experiment_settings
 from .treatment import apply_treatment, learn_treatment
 from .tuning import random_search
 
@@ -81,8 +82,10 @@ def run_experiment(
 
     The record folder then holds ``settings.yaml``, ``treatment.json``,
     the model (``model.pkl``, or for the WoE model and the IV model their
-    readable tables, ``model.json``), for logistic regression its
-    coefficients (``coefficients.csv``), with calibration on the calibration
+    readable tables, ``model.json``), for logistic regression and the
+    scorecard its coefficients (``coefficients.csv``), for the scorecard its
+    points for each level of each feature, scaled by the ``scorecard``
+    settings (``points.csv``), with calibration on the calibration
     beside it (``calibration.json``), ``metrics.csv``, ``log.txt``, whose
     lines are printed as they are written, ``run_facts.yaml``: what is needed to repeat the
     experiment (both seeds, the git commit, the versions of Python and of the
@@ -131,8 +134,10 @@ def run_experiment(
     model = _fit(settings, hyperparameters, x, y, training, validation, learned_steps)
     write_model(folder, model)
     log_line(folder, f"Fitted {algorithm} on {training.sum():,} training rows with seed {settings['seed']}.")
-    if algorithm == "logistic":
+    if algorithm in ["logistic", "scorecard"]:
         write_coefficients(folder, logistic_model.coefficients(model))
+    if algorithm == "scorecard":
+        _write_points(settings["scorecard"], model, learned_steps[-1]["learned"], folder)
     for line in _fit_lines(settings, model):
         log_line(folder, line)
 
@@ -297,7 +302,7 @@ def _fit_lines(settings: dict, model) -> list[str]:
     """
     algorithm, rounds = settings["algorithm"], settings.get("early_stopping_rounds")
     lines = []
-    if algorithm in WOE_ALGORITHMS and settings["hyperparameters"]:
+    if algorithm in NOTHING_TO_TUNE and settings["hyperparameters"]:
         unused = ", ".join(settings["hyperparameters"])
         lines.append(f"The {algorithm} model takes no hyperparameters: {unused} not used.")
     if "monotonic" in settings:
@@ -322,6 +327,20 @@ def _fit_lines(settings: dict, model) -> list[str]:
         else:
             lines.append(lightgbm_model.early_stopping_line(model, rounds))
     return lines
+
+
+def _write_points(scaling: dict, model, woe_learned: dict, folder: Path) -> None:
+    """Write the scorecard's points table, from its coefficients and the woe step's learned values, and its log line.
+
+    ``scaling`` is the ``scorecard`` settings section.
+    """
+    write_points(folder, scorecard_model.points(logistic_model.coefficients(model), woe_learned, scaling))
+    log_line(
+        folder,
+        f"Points for each level of each feature written to points.csv: {scaling['base_points']} points at odds of "
+        f"{scaling['base_odds']} to 1 of the other class against the positive class, and "
+        f"{scaling['points_to_double_odds']} more points each time the odds double.",
+    )
 
 
 def _calibrate(settings: dict, predictions: pd.Series, y: pd.Series, validation: pd.Series, folder: Path) -> pd.Series:

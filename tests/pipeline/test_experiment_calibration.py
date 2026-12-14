@@ -11,7 +11,7 @@ from at_ds_toolkit import pipeline
 from at_ds_toolkit.pipeline import settings as pipeline_settings
 
 from data.pipeline_experiment import experiment_rows
-from data.pipeline_settings import EXPERIMENT, LOGISTIC
+from data.pipeline_settings import EXPERIMENT, LOGISTIC, SCORECARD_EXPERIMENT
 
 # The files of the record folder of a calibrated LightGBM experiment.
 CALIBRATED_RECORD_FILES = [
@@ -42,6 +42,7 @@ EXPERIMENT_OF = {
     "logistic": lambda: copy.deepcopy(LOGISTIC),
     "woe": lambda: woe_experiment("woe"),
     "iv": lambda: woe_experiment("iv"),
+    "scorecard": lambda: copy.deepcopy(SCORECARD_EXPERIMENT),
 }
 
 

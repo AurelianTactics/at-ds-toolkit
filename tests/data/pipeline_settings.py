@@ -71,3 +71,13 @@ LOGISTIC = EXPERIMENT | {
     "treatment_settings": {"one_hot": {"top_n": 2}},
     "hyperparameters": {"C": 0.5, "max_iter": 1000},
 }
+
+# A scorecard experiment: EXPERIMENT with logistic regression on the WoE of four buckets, 600 points at odds of 50 to 1
+# and 20 points to double the odds.
+SCORECARD_EXPERIMENT = EXPERIMENT | {
+    "algorithm": "scorecard",
+    "treatment": ["woe"],
+    "treatment_settings": {"woe": {"n_buckets": 4}},
+    "hyperparameters": {"C": 1.0},
+    "scorecard": {"base_points": 600, "base_odds": 50, "points_to_double_odds": 20},
+}

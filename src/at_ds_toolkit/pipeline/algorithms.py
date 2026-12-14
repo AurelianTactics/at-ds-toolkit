@@ -7,7 +7,7 @@ Each algorithm is a small module of its own, with a ``fit`` and a
 import numpy as np
 import pandas as pd
 
-from . import iv_model, lightgbm_model, logistic_model, woe_model
+from . import iv_model, lightgbm_model, logistic_model, scorecard_model, woe_model
 
 
 def fit_model(
@@ -41,6 +41,8 @@ def fit_model(
         return woe_model.fit(x, y, _woe_learned(learned_steps))
     if algorithm == "iv":
         return iv_model.fit(x, y, _woe_learned(learned_steps))
+    if algorithm == "scorecard":
+        return scorecard_model.fit(x, y, hyperparameters, seed)
     raise ValueError(f"Unknown algorithm {algorithm!r}.")
 
 
@@ -57,6 +59,8 @@ def predict(algorithm: str, model, x: pd.DataFrame) -> np.ndarray:
         return woe_model.predict(model, x)
     if algorithm == "iv":
         return iv_model.predict(model, x)
+    if algorithm == "scorecard":
+        return scorecard_model.predict(model, x)
     raise ValueError(f"Unknown algorithm {algorithm!r}.")
 
 

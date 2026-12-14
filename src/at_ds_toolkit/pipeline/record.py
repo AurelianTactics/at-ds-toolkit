@@ -17,6 +17,7 @@ TREATMENT_FILE = "treatment.json"
 CALIBRATION_FILE = "calibration.json"
 LOG_FILE = "log.txt"
 COEFFICIENTS_FILE = "coefficients.csv"
+POINTS_FILE = "points.csv"
 RUN_FACTS_FILE = "run_facts.yaml"
 TRIALS_FILE = "trials.csv"
 TRACEBACK_FILE = "traceback.txt"
@@ -95,6 +96,11 @@ def write_metrics(folder: Path, metrics: pd.DataFrame) -> None:
 def write_coefficients(folder: Path, coefficients: pd.DataFrame) -> None:
     """Write a fitted model's table of coefficients as the record's ``coefficients.csv``, without the index."""
     coefficients.to_csv(folder / COEFFICIENTS_FILE, index=False)
+
+
+def write_points(folder: Path, points: pd.DataFrame) -> None:
+    """Write the scorecard's points table, the points of each level of each feature, as the record's ``points.csv``."""
+    points.to_csv(folder / POINTS_FILE, index=False)
 
 
 def package_versions() -> dict:
