@@ -90,6 +90,14 @@ Both the WoE model and the IV model need the `woe` treatment step, as the last o
 
 **Both treat the features as independent.** Each feature's WoE is the evidence it gives alone, and the two models add the evidence up as if no feature told anything another one already told. When features are correlated, as `device_os` and `app_version` are in the demo data (they are missing together), the same evidence is counted more than once, so the chances are too extreme: too near 0 or 1, though the ranking of the rows can still be good. Read their log loss with that in mind, and use them as baselines that can be checked by hand, not as calibrated models.
 
+LightGBM has three more things the settings can ask of it:
+
+- **Gradient boosting or random forest.** `boosting_type: gbdt` among the hyperparameters, LightGBM's default, is gradient boosting, and `boosting_type: rf` is random forest. The hyperparameters a random forest needs are handed over unchanged too: LightGBM refuses `rf` unless rows or features are sampled for each tree, so give `subsample` below 1 with `subsample_freq` above 0, or `colsample_bytree` below 1, as the demo project's `random_forest.yaml` does.
+- **Early stopping** (`early_stopping_rounds`). With gradient boosting, each tree is scored on the validation rows as it is added, and fitting stops once the score has not improved for that many trees in a row. The model keeps the trees up to its best score, and the log gives how many it kept, of at most `n_estimators`. The score is LightGBM's metric, log loss unless the hyperparameters name another `metric`. Early stopping does not apply to a random forest, whose trees do not build on one another, nor to any boosting type but `gbdt`: every tree is then fitted, and the log says the setting was not used.
+- **Monotonic directions** (`monotonic`). A mapping of feature to direction, 1 or -1, handed to LightGBM as its `monotone_constraints`, so the predictions move only in that direction as the feature rises, other features held fixed; a test holds this. A feature in it that is not a listed feature stops the experiment with one line before any file is written, and so does a categorical feature, which LightGBM cannot hold to a direction. The log gives the directions enforced.
+
+Only `lightgbm` uses `early_stopping_rounds` and `monotonic`. With any other algorithm, the experiment still runs, and one line of the log says which of the two was not used, so a base file that carries them still works when an ablation changes the algorithm.
+
 ## Metrics
 
 The metrics table is one long table with a row per row set, segment and metric (`metrics_table`):
@@ -115,7 +123,7 @@ The record is one folder holding everything the experiment writes about itself:
 | `model.pkl` | the fitted LightGBM model, as one file written with Python's pickle |
 | `model.json` | in place of `model.pkl`, the WoE model or the IV model as its readable tables: `baseline`, its `log_odds`, and for each feature its `weight` (1 in the WoE model, its share of the total IV in the IV model), its `iv` and its `woe` table |
 | `treatment.json` | the learned values of every treatment step, in order: a list of `{"step": name, "learned": values}` |
-| `log.txt` | the log: each row set's row count and target rate, the treatment steps, the fit, and the main metric on the validation rows |
+| `log.txt` | the log: each row set's row count and target rate, the treatment steps, the fit (with the monotonic directions enforced, the number of trees early stopping kept, and any setting not used), and the main metric on the validation rows |
 
 To score new rows, apply the learned values with the treatment step's apply function and predict with the model:
 

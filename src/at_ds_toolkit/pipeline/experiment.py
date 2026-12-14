@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from . import lightgbm_model
 from .algorithms import fit_model, predict
 from .checks import check_row_sets, check_table
 from .evaluation import metrics_table
@@ -30,8 +31,10 @@ def run_experiment(settings: dict, df: pd.DataFrame, record_folder: str | Path) 
        (the ``woe`` step from their target too), with their own settings
        under ``treatment_settings``, and are applied to every row;
     4. the algorithm is fitted on the training rows, with the
-       hyperparameters handed over unchanged plus the seed (the WoE model
-       and the IV model take none, and the log says so when some are given);
+       hyperparameters handed over unchanged plus the seed, and for
+       LightGBM the monotonic directions and early stopping on the
+       validation rows (the WoE model and the IV model take no
+       hyperparameters, and the log says so when some are given);
     5. every row is scored, and the metrics table (``metrics_table``) is
        worked out for each row set.
 
@@ -59,13 +62,23 @@ def run_experiment(settings: dict, df: pd.DataFrame, record_folder: str | Path) 
     steps = ", ".join(settings["treatment"]) or "none"
     log_line(folder, f"Treatment steps learned from the training rows: {steps}.")
 
-    hyperparameters = settings["hyperparameters"]
-    model = fit_model(algorithm, x[training], y[training], hyperparameters, settings["seed"], learned_steps)
+    validation = row_sets == "validation"
+    model = fit_model(
+        algorithm,
+        x[training],
+        y[training],
+        settings["hyperparameters"],
+        settings["seed"],
+        settings.get("monotonic"),
+        settings.get("early_stopping_rounds"),
+        x[validation],
+        y[validation],
+        learned_steps,
+    )
     write_model(folder, model)
     log_line(folder, f"Fitted {algorithm} on {training.sum():,} training rows with seed {settings['seed']}.")
-    if algorithm in WOE_ALGORITHMS and hyperparameters:
-        unused = ", ".join(hyperparameters)
-        log_line(folder, f"The {algorithm} model takes no hyperparameters: {unused} not used.")
+    for line in _fit_lines(settings, model):
+        log_line(folder, line)
 
     predictions = pd.Series(predict(algorithm, model, x), index=df.index)
     metrics = metrics_table(row_sets, y, predictions)
@@ -82,6 +95,45 @@ def _row_sets_line(row_sets: pd.Series, y: pd.Series, by: str) -> str:
         rate = y[in_set].mean() if in_set.any() else float("nan")
         parts.append(f"{in_set.sum():,} {row_set} rows (target rate {rate:.3f})")
     return f"Row sets by the hash of {by!r}: {', '.join(parts)}."
+
+
+def _fit_lines(settings: dict, model) -> list[str]:
+    """The log lines on what the fit used and did not: hyperparameters, monotonic directions and early stopping.
+
+    The WoE model and the IV model take no hyperparameters, so any given
+    them get a line saying they were not used. Only LightGBM uses the
+    ``monotonic`` and ``early_stopping_rounds`` settings, and early stopping
+    only for gradient boosting, so a setting given to another algorithm, or
+    early stopping given to a random forest, gets a line saying it was not
+    used.
+    """
+    algorithm, rounds = settings["algorithm"], settings.get("early_stopping_rounds")
+    lines = []
+    if algorithm in WOE_ALGORITHMS and settings["hyperparameters"]:
+        unused = ", ".join(settings["hyperparameters"])
+        lines.append(f"The {algorithm} model takes no hyperparameters: {unused} not used.")
+    if "monotonic" in settings:
+        if algorithm == "lightgbm":
+            directions = ", ".join(f"{name} {direction}" for name, direction in settings["monotonic"].items())
+            lines.append(f"Monotonic directions enforced by LightGBM: {directions or 'none'}.")
+        else:
+            lines.append(
+                f"The setting 'monotonic' was not used: only lightgbm takes monotonic directions, not {algorithm}."
+            )
+    if rounds is not None:
+        boosting_type = settings["hyperparameters"].get("boosting_type", "gbdt")
+        if algorithm != "lightgbm":
+            lines.append(
+                f"The setting 'early_stopping_rounds' was not used: only lightgbm stops early, not {algorithm}."
+            )
+        elif not lightgbm_model.uses_early_stopping(settings["hyperparameters"]):
+            lines.append(
+                "The setting 'early_stopping_rounds' was not used: early stopping is for gradient boosting "
+                f"(boosting_type gbdt), not boosting_type {boosting_type!r}; every tree was fitted."
+            )
+        else:
+            lines.append(lightgbm_model.early_stopping_line(model, rounds))
+    return lines
 
 
 def _main_metric_line(metrics: pd.DataFrame, main_metric: str) -> str:

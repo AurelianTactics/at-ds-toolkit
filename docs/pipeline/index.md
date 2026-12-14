@@ -36,7 +36,7 @@ Use the vocabulary in [`GLOSSARY.md`](../../GLOSSARY.md). Keep each function sho
 
 Everything that belongs to one model being built is a project: a folder with its settings files (and, once the pull and features stages are built, its SQL and its Python functions). A real project lives in a folder of its own, outside this repo.
 
-The demo project, `projects/customer_churn/`, runs on the customer-churn demo data, `data/customer_churn.csv` (see [the EDA index](../eda/index.md#demo-data)). So far it holds three experiment settings files: `experiments/base.yaml`, LightGBM on nine features with the `categories` treatment step, and `experiments/woe.yaml` and `experiments/iv.yaml`, the WoE model and the IV model on the same features with the `woe` treatment step and the owner's tenure buckets. A test reads each, runs it on the demo csv and checks the record's files. The demo data's key, `customer_id`, has 16 duplicate keys, which [stop an experiment](experiment.md#checks-before-fitting), so their rows are left out first. To run one in a notebook:
+The demo project, `projects/customer_churn/`, runs on the customer-churn demo data, `data/customer_churn.csv` (see [the EDA index](../eda/index.md#demo-data)). Its base experiment, `experiments/base.yaml`, is LightGBM gradient boosting on nine features, with the `categories` treatment step. Two more experiments change it: `experiments/early_stopping.yaml` stops adding trees by the validation rows, and `experiments/random_forest.yaml` fits a LightGBM random forest. `experiments/woe.yaml` and `experiments/iv.yaml` are the WoE model and the IV model on the same features, with the `woe` treatment step and the owner's tenure buckets. Tests read them, run them on the demo csv and check the record's files. The demo data's key, `customer_id`, has 16 duplicate keys, which [stop an experiment](experiment.md#checks-before-fitting), so their rows are left out first. To run one in a notebook:
 
 ```python
 import pandas as pd
@@ -58,7 +58,7 @@ src/at_ds_toolkit/pipeline/             training pipeline package, pandas only
     checks.py                           the checks before fitting, of the table and of the row sets
     treatment.py                        the treatment steps: a learn and an apply function for each
     algorithms.py                       fits and predicts with the algorithm named, picked by name
-    lightgbm_model.py                   the LightGBM algorithm: fit and predict
+    lightgbm_model.py                   the LightGBM algorithm: fit, with early stopping and monotonic directions, and predict
     woe_model.py                        the WoE model: fit and predict
     iv_model.py                         the IV model: fit and predict
     evaluation.py                       the long metrics table
@@ -66,12 +66,15 @@ src/at_ds_toolkit/pipeline/             training pipeline package, pandas only
     experiment.py                       the experiment stage function, run_experiment
 
 projects/customer_churn/                the demo project, on the customer-churn demo data
-    experiments/base.yaml               its LightGBM experiment settings file
-    experiments/woe.yaml                its WoE model experiment settings file
-    experiments/iv.yaml                 its IV model experiment settings file
+    experiments/base.yaml               its base experiment settings file
+    experiments/early_stopping.yaml     the base experiment with early stopping
+    experiments/random_forest.yaml      the base experiment as a random forest
+    experiments/woe.yaml                the WoE model, after the woe step
+    experiments/iv.yaml                 the IV model, after the woe step
 
 tests/pipeline/test_<module>.py         tests, one file per module (test_woe_model.py covers iv_model.py too)
 tests/pipeline/test_demo_project.py     runs the demo project's experiments on the demo csv
+tests/pipeline/test_lightgbm_model.py   early stopping, monotonic directions and random forest, through the experiment stage
 tests/pipeline/test_public_functions.py __all__ lists every public function; only the Snowflake module imports Snowflake
 tests/data/pipeline_<module>.py         hand-built test data with hand-worked expectations
 tests/test_docs.py                      the settings page has an entry for every setting the check accepts
