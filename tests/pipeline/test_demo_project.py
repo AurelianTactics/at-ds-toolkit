@@ -72,3 +72,22 @@ def test_the_demo_random_forest_experiment_fits_every_tree_of_a_random_forest(tm
 def auc_on_the_test_rows(metrics: pd.DataFrame) -> float:
     """The AUC on the test rows of a metrics table."""
     return metrics.loc[(metrics["row_set"] == "test") & (metrics["metric"] == "auc"), "value"].item()
+
+
+def test_the_demo_tuned_experiment_settings_file_passes_the_check():
+    pipeline.check_experiment_settings(pipeline.read_settings(DEMO_PROJECT / "experiments" / "tuned.yaml"))
+
+
+def test_the_demo_tuned_experiment_runs_its_trials_and_fits_its_model_with_the_best(tmp_path, churn_pd):
+    settings = pipeline.read_settings(DEMO_PROJECT / "experiments" / "tuned.yaml")
+
+    df = churn_pd.drop_duplicates("customer_id", keep=False)
+
+    metrics = pipeline.run_experiment(settings, df, tmp_path / "tuned")
+
+    trials = pd.read_csv(tmp_path / "tuned" / "trials.csv")
+    assert trials.columns.tolist() == ["trial", "num_leaves", "learning_rate", "score"]
+    assert len(trials) == settings["tune"]["trials"]
+    validation_auc = metrics.loc[(metrics["row_set"] == "validation") & (metrics["metric"] == "auc"), "value"].item()
+    assert trials["score"].max() == pytest.approx(validation_auc, abs=1e-12)
+    assert auc_on_the_test_rows(metrics) > 0.7
