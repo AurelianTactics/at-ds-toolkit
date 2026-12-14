@@ -233,8 +233,52 @@ def _categorical_levels(column: pd.Series, top_n: int) -> tuple[pd.Series, list]
     is one of RESERVED_LABELS raises a ValueError naming the column and the
     value.
     """
+    return _assign_categorical_levels(column, _learn_categorical_levels(column, top_n))
+
+
+def _learn_levels(df: pd.DataFrame, name: str, top_n: int, n_buckets: int) -> dict:
+    """Learn column name's levels from df's rows, by the level rules, and return them as a plain dict.
+
+    The dict is made of plain Python values only, so it can be written as
+    JSON, and _assign_levels gives any rows their level from it. A
+    categorical column's are ``{"kind": "categorical", "top": [...]}``, as
+    _learn_categorical_levels learns them.
+    """
+    return _learn_categorical_levels(df[name], top_n)
+
+
+def _assign_levels(column: pd.Series, levels: dict) -> tuple[pd.Series, list]:
+    """Each row's level of column, from levels learned by _learn_levels, as its place in the levels, and the levels.
+
+    The rows may be the ones the levels were learned from or any others.
+    Returns a Series with column's index that holds each row's level as its
+    place in the list of levels (0 for the first), and that list, as
+    _column_levels returns them.
+    """
+    return _assign_categorical_levels(column, levels)
+
+
+def _learn_categorical_levels(column: pd.Series, top_n: int) -> dict:
+    """Learn a categorical column's top levels: ``{"kind": "categorical", "top": [...]}``.
+
+    ``top`` lists the top_n most frequent values, most frequent first (ties
+    go to the value that sorts first as text), each the value itself, not
+    its text. A value whose text is one of RESERVED_LABELS raises a
+    ValueError naming the column and the value.
+    """
     _check_no_reserved_labels(column)
-    top = list(_top_counts(column, top_n).index)
+    return {"kind": "categorical", "top": list(_top_counts(column, top_n).index)}
+
+
+def _assign_categorical_levels(column: pd.Series, levels: dict) -> tuple[pd.Series, list]:
+    """Each row's level of a categorical column, from its learned top levels, as its place, and the levels in order.
+
+    The levels are the learned top levels, then (other) for every other
+    value and (missing), each only if any of these rows have it, so a value
+    the top levels were not learned from is (other). A row matches a top
+    level of the same type only, as _categorical_levels says.
+    """
+    top = levels["top"]
     place_of = {(type(value), value): place for place, value in enumerate(top)}
     # A value that is not a top value gets the place after the top values, (other)'s.
     places = column.astype(object).map(lambda value: place_of.get((type(value), value), len(top)))
