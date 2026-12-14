@@ -6,9 +6,11 @@ DataFrames, and write a record to a local folder. Uses the pandas EDA
 package's rules for targets and levels, so every area agrees.
 """
 
+from .row_sets import assign_row_sets
 from .settings import check_experiment_settings, read_settings
 
 __all__ = [
+    "assign_row_sets",
     "check_experiment_settings",
     "read_settings",
 ]
