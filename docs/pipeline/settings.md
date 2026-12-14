@@ -6,7 +6,7 @@ PyYAML reads yaml 1.1: `yes`, `no`, `on` and `off` are booleans, a date such as 
 
 ## Experiment settings
 
-`check_experiment_settings(settings)` checks an experiment's resolved settings; [the experiment stage](experiment.md) runs it first. Every setting below must be given, but for `split.by`. A setting of the wrong type, such as a seed written `"7"`, raises a TypeError; any other fault a ValueError. The demo project's settings file, `projects/customer_churn/experiments/base.yaml`, gives them all.
+`check_experiment_settings(settings)` checks an experiment's resolved settings; [the experiment stage](experiment.md) runs it first. Every setting below must be given, but for `split.by` and `treatment_settings` with the settings under it. A setting of the wrong type, such as a seed written `"7"`, raises a TypeError; any other fault a ValueError. The demo project's settings file, `projects/customer_churn/experiments/base.yaml`, gives them all.
 
 ```yaml
 table: CUSTOMER_CHURN
@@ -73,15 +73,40 @@ The share of the rows that are not test rows that are validation rows: a number 
 
 ### `algorithm`
 
-The algorithm fitted. So far only `lightgbm` (see [Algorithms](experiment.md#algorithms)).
+The algorithm fitted: `lightgbm`, `woe` (the WoE model) or `iv` (the IV model) (see [Algorithms](experiment.md#algorithms)). The WoE model and the IV model need the `woe` treatment step as the last of the `treatment` steps; without it the experiment stops with one line.
 
 ### `treatment`
 
-The treatment steps, by name, in the order they are learned and applied: a list, which may be empty. So far only `categories` (see [Treatment steps](experiment.md#treatment-steps)).
+The treatment steps, by name, in the order they are learned and applied: a list, which may be empty. So far `categories` and `woe` (see [Treatment steps](experiment.md#treatment-steps)).
+
+### `treatment_settings`
+
+Optional: a mapping of a treatment step's name to that step's own settings, below. Only `woe` has settings so far. A step's settings are used only when `treatment` lists the step, and are left alone when it does not.
+
+```yaml
+treatment: [woe]
+treatment_settings:
+  woe:
+    n_buckets: 5
+    top_n: 8
+    edges: {tenure_months: [0, 6, 12, 24, 72]}
+```
+
+### `treatment_settings.woe.n_buckets`
+
+Optional, 10 when not given: the most equal-frequency buckets the `woe` step makes of a numeric feature, a whole number of 1 or more. A numeric feature with this many distinct values or fewer has each value as a level. It is the `n_buckets` of `woe_table`.
+
+### `treatment_settings.woe.top_n`
+
+Optional, 10 when not given: the number of top levels the `woe` step keeps of a categorical feature, the rest being `(other)`, a whole number of 1 or more. It is the `top_n` of `woe_table`.
+
+### `treatment_settings.woe.edges`
+
+Optional: a mapping of a numeric feature to its bucket edges, two or more numbers, each above the one before, used by the `woe` step in place of the learned ones, so that the owner can make a feature's WoE monotonic. The first bucket takes its lowest edge too, a number below the first edge goes to the first bucket, and one above the last edge to the last. A feature named here that is not a numeric feature stops the experiment.
 
 ### `hyperparameters`
 
-A mapping handed to the algorithm unchanged, read against the algorithm's own documentation (for `lightgbm`, the arguments of `LGBMClassifier`). It may not give a seed (`random_state`, `seed` or `random_seed`): the `seed` setting gives it.
+A mapping handed to the algorithm unchanged, read against the algorithm's own documentation (for `lightgbm`, the arguments of `LGBMClassifier`). It may not give a seed (`random_state`, `seed` or `random_seed`): the `seed` setting gives it. The WoE model and the IV model take no hyperparameters: give `{}`, or the log says that the ones given were not used.
 
 ### `main_metric`
 

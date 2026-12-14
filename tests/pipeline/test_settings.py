@@ -112,9 +112,12 @@ def test_check_experiment_settings_says_the_hyperparameters_are_a_mapping():
 @pytest.mark.parametrize(
     ("settings", "message"),
     [
-        (changed(algorithm="xgboost"), "Setting 'algorithm' must be one of 'lightgbm', not 'xgboost'."),
+        (changed(algorithm="xgboost"), "Setting 'algorithm' must be one of 'lightgbm', 'woe', 'iv', not 'xgboost'."),
         (changed(main_metric="gini"), "Setting 'main_metric' must be one of 'auc', 'log_loss', not 'gini'."),
-        (changed(treatment=["categories", "scale"]), "Setting 'treatment' must list only 'categories', not 'scale'."),
+        (
+            changed(treatment=["categories", "scale"]),
+            "Setting 'treatment' must list only 'categories', 'woe', not 'scale'.",
+        ),
         (split_changed(method="dates"), "Setting 'split.method' must be one of 'random', not 'dates'."),
         (changed(features=[]), "Setting 'features' must list one or more column names, not none."),
         (split_changed(test_rate=0), "Setting 'split.test_rate' must be above 0 and below 1, not 0."),
@@ -154,3 +157,78 @@ def test_check_experiment_settings_names_a_value_of_the_wrong_type(settings, mes
 
 def test_check_experiment_settings_accepts_no_treatment_steps():
     pipeline.check_experiment_settings(changed(treatment=[]))
+
+
+# --- check_experiment_settings: the woe step and the WoE and IV models -------
+
+
+# The start of the line that says bucket edges given for tenure_months are not allowed.
+EDGES_RULE = "Setting 'treatment_settings.woe.edges' must give 'tenure_months' two or more edges, each above the one before, not "
+
+
+def woe_changed(**woe) -> dict:
+    """A deep copy of EXPERIMENT with the woe step's settings given under treatment_settings."""
+    return changed(treatment=["woe"], treatment_settings={"woe": woe})
+
+
+@pytest.mark.parametrize("algorithm", ["woe", "iv"])
+def test_check_experiment_settings_accepts_the_woe_and_iv_models_after_the_woe_step(algorithm):
+    pipeline.check_experiment_settings(changed(algorithm=algorithm, treatment=["categories", "woe"]))
+
+
+def test_check_experiment_settings_accepts_the_woe_steps_own_settings():
+    pipeline.check_experiment_settings(woe_changed(n_buckets=5, top_n=3, edges={"tenure_months": [0, 12, 24.5]}))
+
+
+def test_check_experiment_settings_accepts_empty_treatment_settings():
+    pipeline.check_experiment_settings(changed(treatment_settings={}))
+
+
+@pytest.mark.parametrize(
+    ("settings", "message"),
+    [
+        (
+            changed(algorithm="woe", treatment=["categories"]),
+            "Algorithm 'woe' needs the woe treatment step, as the last step of the setting 'treatment'.",
+        ),
+        (
+            changed(algorithm="iv", treatment=["woe", "categories"]),
+            "Algorithm 'iv' needs the woe treatment step, as the last step of the setting 'treatment'.",
+        ),
+        (
+            changed(algorithm="woe", treatment=[]),
+            "Algorithm 'woe' needs the woe treatment step, as the last step of the setting 'treatment'.",
+        ),
+        (changed(treatment_settings={"scale": {}}), "Unknown experiment setting 'treatment_settings.scale'."),
+        (woe_changed(buckets=5), "Unknown experiment setting 'treatment_settings.woe.buckets'."),
+        (woe_changed(n_buckets=0), "Setting 'treatment_settings.woe.n_buckets' must be 1 or more, not 0."),
+        (woe_changed(top_n=-1), "Setting 'treatment_settings.woe.top_n' must be 1 or more, not -1."),
+        (woe_changed(edges={"tenure_months": [0]}), EDGES_RULE + "[0]."),
+        (woe_changed(edges={"tenure_months": [0, 12, 12]}), EDGES_RULE + "[0, 12, 12]."),
+    ],
+)
+def test_check_experiment_settings_names_a_woe_value_it_does_not_allow(settings, message):
+    with pytest.raises(ValueError, match="^" + re.escape(message) + "$"):
+        pipeline.check_experiment_settings(settings)
+
+
+@pytest.mark.parametrize(
+    ("settings", "message"),
+    [
+        (changed(treatment_settings=["woe"]), "Setting 'treatment_settings' must be a mapping, not ['woe']."),
+        (changed(treatment_settings={"woe": 5}), "Setting 'treatment_settings.woe' must be a mapping, not 5."),
+        (woe_changed(n_buckets=2.5), "Setting 'treatment_settings.woe.n_buckets' must be a whole number, not 2.5."),
+        (woe_changed(edges=[0, 12]), "Setting 'treatment_settings.woe.edges' must be a mapping, not [0, 12]."),
+        (
+            woe_changed(edges={"tenure_months": 12}),
+            "Setting 'treatment_settings.woe.edges' must give 'tenure_months' a list of numbers, not 12.",
+        ),
+        (
+            woe_changed(edges={"tenure_months": [0, "12"]}),
+            "Setting 'treatment_settings.woe.edges' must give 'tenure_months' a list of numbers, not [0, '12'].",
+        ),
+    ],
+)
+def test_check_experiment_settings_names_a_woe_value_of_the_wrong_type(settings, message):
+    with pytest.raises(TypeError, match="^" + re.escape(message) + "$"):
+        pipeline.check_experiment_settings(settings)
