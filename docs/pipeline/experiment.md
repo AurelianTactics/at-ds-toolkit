@@ -3,11 +3,11 @@
 An experiment is one fit and evaluation of a model, described by one experiment settings file and made to try one hypothesis. The experiment stage reads its settings and a table, and writes the experiment's record to a folder.
 
 ```python
-settings = pipeline.read_settings("projects/customer_churn/experiments/base.yaml")
+settings = pipeline.resolve_experiment_settings("projects/customer_churn/experiments/base.yaml")
 metrics = pipeline.run_experiment(settings, data_df, "records/base")
 ```
 
-`run_experiment(settings, df, record_folder, git_commit=None)` takes the resolved settings (a plain dict), the table as a pandas DataFrame and the folder to write the record into, and returns the metrics table. `git_commit` is the commit of the code the experiment runs, written into the record's [run facts](#the-run-facts); it is passed in because a job has no git repository to read it from. It imports no Snowflake: it is the seam the tests run, with no connection. Every setting it reads is on [the settings page](settings.md).
+`resolve_experiment_settings(path)` reads an experiment settings file and, when it names a base file, lays its settings over the base's, so an ablation holds only its hypothesis and what differs (see [Base files and overrides](settings.md#base-files-and-overrides)). `run_experiment(settings, df, record_folder, git_commit=None)` takes the resolved settings (a plain dict), the table as a pandas DataFrame and the folder to write the record into, and returns the metrics table. `git_commit` is the commit of the code the experiment runs, written into the record's [run facts](#the-run-facts); it is passed in because a job has no git repository to read it from. It imports no Snowflake: it is the seam the tests run, with no connection. Every setting it reads is on [the settings page](settings.md).
 
 ## What it does, in order
 
@@ -110,7 +110,7 @@ The record is one folder holding everything the experiment writes about itself:
 
 | File | What it holds |
 | --- | --- |
-| `settings.yaml` | the resolved settings |
+| `settings.yaml` | the resolved settings, the `hypothesis` among them, with no `base` left in them, so the record stays exact after the base file is edited |
 | `metrics.csv` | the metrics table |
 | `model.pkl` | the fitted model, as one file written with Python's pickle |
 | `treatment.json` | the learned values of every treatment step, in order: a list of `{"step": name, "learned": values}` |
