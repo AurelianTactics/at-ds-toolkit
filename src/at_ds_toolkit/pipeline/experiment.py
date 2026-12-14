@@ -40,9 +40,11 @@ def run_experiment(
 
     1. the record folder is made and the settings written into it;
     2. each row is assigned to the training, validation or test rows
-       (``assign_row_sets``), and ``check_row_sets`` stops the experiment
-       on a row set that is empty or holds a single class, or a feature
-       that is a constant column in the training rows;
+       (``assign_row_sets``); with a split by dates, the rows in no date
+       range and the rows with a missing date are left out, and counted in
+       the log. Then ``check_row_sets`` stops the experiment on a row set
+       that is empty or holds a single class, or a feature that is a
+       constant column in the training rows;
     3. the treatment steps learn their values from the training rows'
        features only, and are applied to every row;
     4. the algorithm is fitted on the training rows, with the
@@ -63,8 +65,8 @@ def run_experiment(
     start time, end time and run time). ``git_commit`` is passed in, because
     a job has no git repository; when it is None, the run facts say so. Each
     check before fitting raises a ValueError with one line that names the
-    column or the row set at fault, and so does a segment that is not in
-    ``df``.
+    column or the row set at fault, and so does a segment, or a date column
+    of a split by dates, that is not in ``df``.
     """
     started = datetime.now(UTC)
     check_experiment_settings(settings)
@@ -73,10 +75,15 @@ def run_experiment(
     segments = settings.get("segments", [])
     _check_columns_exist(df, segments)
     folder = start_record(record_folder, settings)
-    y = df[target].astype("int64")
+    table_rows = len(df)
 
-    row_sets = assign_row_sets(df, settings["split"], settings["key"])
-    log_line(folder, _row_sets_line(row_sets, y, settings["split"].get("by", settings["key"])))
+    row_sets = assign_row_sets(df, settings["split"], settings["key"], settings.get("date"))
+    kept = row_sets.notna()
+    y = df.loc[kept, target].astype("int64")
+    log_line(folder, _row_sets_line(row_sets[kept], y, settings))
+    if settings["split"]["method"] == "dates":
+        log_line(folder, _left_out_line(df[settings["date"]], kept))
+    df, row_sets = df[kept], row_sets[kept]
     check_row_sets(df, settings, row_sets)
     training = row_sets == "training"
 
@@ -108,18 +115,34 @@ def run_experiment(
     metrics = metrics_table(row_sets, y, predictions, thresholds, df[segments], min_rows)
     write_metrics(folder, metrics)
     log_line(folder, _main_metric_line(metrics, settings["main_metric"]))
-    write_run_facts(folder, _run_facts(settings, git_commit, len(df), list(x.columns), row_sets, y, started))
+    write_run_facts(folder, _run_facts(settings, git_commit, table_rows, list(x.columns), row_sets, y, started))
     return metrics
 
 
-def _row_sets_line(row_sets: pd.Series, y: pd.Series, by: str) -> str:
-    """The log line that gives each row set's row count and target rate, and the column the split hashed."""
+def _left_out_line(dates: pd.Series, kept: pd.Series) -> str:
+    """The log line of a split by dates that counts the rows left out: outside every date range, or with a missing date."""
+    n_missing = int(dates.isna().sum())
+    return (
+        f"Rows left out of every row set: {(~kept).sum() - n_missing:,} outside every date range "
+        f"and {n_missing:,} with a missing date."
+    )
+
+
+def _row_sets_line(row_sets: pd.Series, y: pd.Series, settings: dict) -> str:
+    """The log line that gives each row set's row count and target rate, and how the rows were assigned to them."""
     parts = []
     for row_set in ROW_SETS:
         in_set = row_sets == row_set
         rate = y[in_set].mean() if in_set.any() else float("nan")
         parts.append(f"{in_set.sum():,} {row_set} rows (target rate {rate:.3f})")
-    return f"Row sets by the hash of {by!r}: {', '.join(parts)}."
+    split = settings["split"]
+    by = split.get("by", settings["key"])
+    if split["method"] == "random":
+        return f"Row sets by the hash of {by!r}: {', '.join(parts)}."
+    line = f"Row sets by the dates in {settings['date']!r}: {', '.join(parts)}."
+    if split["validation"] == "sample":
+        line += f" The validation rows are a sample of the training range, by the hash of {by!r}."
+    return line
 
 
 def _run_facts(
@@ -133,13 +156,16 @@ def _run_facts(
 ) -> dict:
     """The run facts of the record: what is needed to repeat the experiment and to know what it ran on.
 
-    The experiment ends now: its end time is taken here, and its run time is
-    the seconds from ``started``. Both times are UTC, to the second.
+    ``row_sets`` holds the rows of the row sets only, so the rows a split by
+    dates left out are the table's other rows. A split by dates with a
+    validation range has no split seed: it is None. The experiment ends now:
+    its end time is taken here, and its run time is the seconds from
+    ``started``. Both times are UTC, to the second.
     """
     ended = datetime.now(UTC)
     return {
         "seed": settings["seed"],
-        "split_seed": settings["split"]["seed"],
+        "split_seed": settings["split"].get("seed"),
         "git_commit": NO_GIT_COMMIT if git_commit is None else git_commit,
         "python": platform.python_version(),
         "packages": package_versions(),
@@ -150,6 +176,7 @@ def _run_facts(
             row_set: {"rows": int((row_sets == row_set).sum()), "target_rate": float(y[row_sets == row_set].mean())}
             for row_set in ROW_SETS
         },
+        "rows_left_out": table_rows - len(row_sets),
         "started": started.isoformat(timespec="seconds"),
         "ended": ended.isoformat(timespec="seconds"),
         "run_time_seconds": round((ended - started).total_seconds(), 1),

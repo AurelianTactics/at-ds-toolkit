@@ -323,9 +323,14 @@ def settings_page_entries(heading: str) -> list[str]:
 def accepted_experiment_settings() -> list[str]:
     """Every setting an experiment settings file may give: those the check accepts, then those resolving a base uses up.
 
-    A split setting is named with its section, as in ``split.seed``.
+    A split setting is named with its section, as in ``split.seed``, whichever split method takes it.
     """
-    split = [f"split.{name}" for name in pipeline_settings.SPLIT_SETTINGS]
+    split_settings = (
+        pipeline_settings.RANDOM_SPLIT_SETTINGS
+        | pipeline_settings.DATE_SPLIT_SETTINGS
+        | pipeline_settings.SAMPLE_SPLIT_SETTINGS
+    )
+    split = [f"split.{name}" for name in split_settings]
     return [*pipeline_settings.EXPERIMENT_SETTINGS, *split, "base", *pipeline_settings.FEATURE_CHANGES]
 
 

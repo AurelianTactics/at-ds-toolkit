@@ -13,7 +13,7 @@ metrics = pipeline.run_experiment(settings, data_df, "records/base")
 
 1. **Checks the settings** with `check_experiment_settings`. An unknown setting, a missing setting or a value a setting does not allow stops the experiment with one line that names it, before any file is written: a ValueError, or a TypeError for a value of the wrong type, such as a seed written `"7"`. It then checks the table: the target, the key and the listed features (see [Checks before fitting](#checks-before-fitting)).
 2. **Makes the record folder** and writes the settings into it. The folder may exist, but only empty: a folder that already holds files stops the experiment, so two records never mix.
-3. **Assigns each row to its row set** with `assign_row_sets` (see [Row sets](#row-sets)), logs each row set's row count, and checks the row sets and the training rows' features (see [Checks before fitting](#checks-before-fitting)).
+3. **Assigns each row to its row set** with `assign_row_sets` (see [Row sets](#row-sets)), and logs each row set's row count. With a split by dates, the rows in no date range and the rows with a missing date are left out of everything after, and counted in the log. It then checks the row sets and the training rows' features (see [Checks before fitting](#checks-before-fitting)).
 4. **Learns the treatment steps** from the training rows' features only, in the order the `treatment` setting lists them, each step learning from the rows as the steps before it left them, and applies them to every row (see [Treatment steps](#treatment-steps)).
 5. **Fits the algorithm** on the training rows (see [Algorithms](#algorithms)).
 6. **Scores every row** and works out the metrics table for each row set and each level of each segment (see [Metrics](#metrics)).
@@ -44,7 +44,11 @@ After the row sets are assigned and their row counts logged (`check_row_sets`):
 
 ## Row sets
 
-Every row is assigned to the training rows, the validation rows or the test rows by a hash, not a seeded shuffle ([ADR 0004](../adr/0004-rows-are-assigned-to-row-sets-by-a-hash.md)):
+`split.method` says how the rows are assigned to the training rows, the validation rows and the test rows: `random`, by a hash, or `dates`, by each row's date ([ADR 0004](../adr/0004-rows-are-assigned-to-row-sets-by-a-hash.md)). `assign_row_sets(df, split, key, date=None)` returns each row's row set.
+
+### The random split
+
+With `method: random`, every row is assigned by a hash, not a seeded shuffle:
 
 - The value of one column, the `key` unless `split.by` names another, is hashed with `split.seed`: the first 16 hex digits of the SHA-256 of the text `"<split seed>|<value>"`, read as a number and divided by 16**16, which gives a number from 0 to 1. The hash does not depend on the machine or the Python session, and a test holds it to values worked out apart from the toolkit.
 - A number below `split.test_rate` makes a test row; one below `test_rate + (1 - test_rate) * validation_rate` a validation row; the rest are training rows. So `validation_rate` is a share of the rows that are not test rows: with both rates at 0.2, about 20% of the rows are test rows, 16% validation rows and 64% training rows.
@@ -52,6 +56,15 @@ Every row is assigned to the training rows, the validation rows or the test rows
 - The value is hashed as its text, so the integer 7 and the text `"7"` land together, and the float `7.0` may not. A key read as integers in one place and as floats in another lands in other row sets.
 - The shares are near the rates, not exactly them, and the split is not stratified by the target. With `split.by` naming a column of many rows per value, such as a customer, all of a value's rows land in one row set.
 - A missing value in the hashed column stops the experiment with one line.
+
+### The split by dates
+
+With `method: dates`, a model is tested on a later period: each row is assigned by its day in the column the `date` setting names, which must be a datetime64 column.
+
+- A row whose day falls in the `split.train` range is a training row, and one in the `split.test` range a test row. A range is a list of its first and last day, and includes both: a row at 23:59 on the last day is in it.
+- `split.validation` is a third range, or the word `sample`. With `sample`, the rows of the training range are hashed as the random split hashes rows, by `split.by` or the key with `split.seed`, and a hash number below `split.validation_rate` makes a validation row; the rest stay training rows. So the validation rows come from the same period as the training rows, and the test rows alone from a later one.
+- A row in no range, or with a missing date, is left out: `assign_row_sets` gives it the row set None, and the experiment drops it before anything is learned or fitted. The log counts the rows left out, those outside every range and those with a missing date.
+- Ranges that share a day stop the experiment with one line that names them, so a row is never in two row sets. So does a setting of the random split, such as `test_rate`, as an unknown setting does.
 
 ## Treatment steps
 
@@ -120,7 +133,11 @@ The record is one folder holding everything the experiment writes about itself:
 | `metrics.csv` | the metrics table; a level whose text pandas reads as missing, such as an empty text, reads back as it was written with `pd.read_csv(path, keep_default_na=False, na_values={"value": [""]})` |
 | `model.pkl` | the fitted model, as one file written with Python's pickle |
 | `treatment.json` | the learned values of every treatment step, in order: a list of `{"step": name, "learned": values}` |
+<<<<<<< HEAD
 | `log.txt` | the log: each row set's row count and target rate, the treatment steps, the fit (with the monotonic directions enforced, the number of trees early stopping kept, and any setting not used), and the main metric on all the validation rows |
+=======
+| `log.txt` | the log: each row set's row count and target rate, the rows a split by dates left out, the treatment steps, the fit (with the monotonic directions enforced, the number of trees early stopping kept, and any setting not used), and the main metric on the validation rows |
+>>>>>>> pipeline-v1
 | `run_facts.yaml` | the run facts: what is needed to repeat the experiment and to know what it ran on (see [The run facts](#the-run-facts)) |
 
 ### The run facts
@@ -130,7 +147,7 @@ The record is one folder holding everything the experiment writes about itself:
 | Fact | What it holds |
 | --- | --- |
 | `seed` | the experiment's seed, the `seed` setting |
-| `split_seed` | the split seed, the `split.seed` setting |
+| `split_seed` | the split seed, the `split.seed` setting, or `null` for a split by dates with a validation range, which has none |
 | `git_commit` | the git commit passed to `run_experiment`, or `(none passed)` when none was |
 | `python` | the version of Python, such as `3.12.6` |
 | `packages` | the installed version of each runtime package `pyproject.toml` pins, by its name there; a test holds the list to the pins |
@@ -138,6 +155,7 @@ The record is one folder holding everything the experiment writes about itself:
 | `table_rows` | the row count of the table read: every row of the DataFrame handed in |
 | `features` | the features the model was fitted on: the columns the treatment steps handed to the algorithm, in order |
 | `row_sets` | for the training, validation and test rows, in that order, their row count (`rows`) and target rate (`target_rate`) |
+| `rows_left_out` | the row count of the rows a split by dates left out, in no date range or with a missing date; 0 for a random split |
 | `started`, `ended` | the start and end times of the experiment, in UTC to the second, such as `2026-12-14T21:55:52+00:00` |
 | `run_time_seconds` | the seconds from the start time to the end time, to a tenth of a second |
 
