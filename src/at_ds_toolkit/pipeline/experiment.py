@@ -364,39 +364,27 @@ def _run_facts(
 def _fit_lines(settings: dict, model) -> list[str]:
     """The log lines on what the fit used and did not: hyperparameters, monotonic directions and early stopping.
 
-    The WoE model and the IV model take no hyperparameters, so any given
-    them get a line saying they were not used. Only LightGBM uses the
-    ``monotonic`` and ``early_stopping_rounds`` settings, and early stopping
-    only for gradient boosting, so a setting given to another algorithm, or
-    early stopping given to a random forest, gets a line saying it was not
-    used.
+    LightGBM's lines are its own (``lightgbm_model.fit_lines``). The WoE
+    model and the IV model take no hyperparameters, so any given them get a
+    line saying they were not used. Only LightGBM uses the ``monotonic`` and
+    ``early_stopping_rounds`` settings, so either given to another algorithm
+    gets a line saying it was not used.
     """
-    algorithm, rounds = settings["algorithm"], settings.get("early_stopping_rounds")
+    algorithm = settings["algorithm"]
+    if algorithm == "lightgbm":
+        return lightgbm_model.fit_lines(
+            model, settings["hyperparameters"], settings.get("monotonic"), settings.get("early_stopping_rounds")
+        )
     lines = []
     if algorithm in NOTHING_TO_TUNE and settings["hyperparameters"]:
         unused = ", ".join(settings["hyperparameters"])
         lines.append(f"The {algorithm} model takes no hyperparameters: {unused} not used.")
     if "monotonic" in settings:
-        if algorithm == "lightgbm":
-            directions = ", ".join(f"{name} {direction}" for name, direction in settings["monotonic"].items())
-            lines.append(f"Monotonic directions enforced by LightGBM: {directions or 'none'}.")
-        else:
-            lines.append(
-                f"The setting 'monotonic' was not used: only lightgbm takes monotonic directions, not {algorithm}."
-            )
-    if rounds is not None:
-        boosting_type = settings["hyperparameters"].get("boosting_type", "gbdt")
-        if algorithm != "lightgbm":
-            lines.append(
-                f"The setting 'early_stopping_rounds' was not used: only lightgbm stops early, not {algorithm}."
-            )
-        elif not lightgbm_model.uses_early_stopping(settings["hyperparameters"]):
-            lines.append(
-                "The setting 'early_stopping_rounds' was not used: early stopping is for gradient boosting "
-                f"(boosting_type gbdt), not boosting_type {boosting_type!r}; every tree was fitted."
-            )
-        else:
-            lines.append(lightgbm_model.early_stopping_line(model, rounds))
+        lines.append(
+            f"The setting 'monotonic' was not used: only lightgbm takes monotonic directions, not {algorithm}."
+        )
+    if "early_stopping_rounds" in settings:
+        lines.append(f"The setting 'early_stopping_rounds' was not used: only lightgbm stops early, not {algorithm}.")
     return lines
 
 

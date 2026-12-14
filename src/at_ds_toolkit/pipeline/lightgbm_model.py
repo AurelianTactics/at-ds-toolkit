@@ -9,6 +9,9 @@ import numpy as np
 import pandas as pd
 from lightgbm import LGBMClassifier
 
+# LightGBM's boosting type for gradient boosting, its default when the hyperparameters give no boosting_type.
+GRADIENT_BOOSTING = "gbdt"
+
 
 def fit(
     x: pd.DataFrame,
@@ -68,10 +71,40 @@ def uses_early_stopping(hyperparameters: dict) -> bool:
     apply to a random forest (``rf``), whose trees do not build on each
     other, nor to any other boosting type.
     """
-    return hyperparameters.get("boosting_type", "gbdt") == "gbdt"
+    return _boosting_type(hyperparameters) == GRADIENT_BOOSTING
 
 
-def early_stopping_line(model: LGBMClassifier, early_stopping_rounds: int) -> str:
+def fit_lines(
+    model: LGBMClassifier, hyperparameters: dict, monotonic: dict | None, early_stopping_rounds: int | None
+) -> list[str]:
+    """The log lines on what a LightGBM fit used: the monotonic directions, and early stopping or why it was not used.
+
+    ``monotonic`` and ``early_stopping_rounds`` are the settings as given,
+    None when not. Early stopping is used only for gradient boosting (see
+    ``uses_early_stopping``), so with another boosting type the line says
+    every tree was fitted.
+    """
+    lines = []
+    if monotonic is not None:
+        directions = ", ".join(f"{name} {direction}" for name, direction in monotonic.items())
+        lines.append(f"Monotonic directions enforced by LightGBM: {directions or 'none'}.")
+    if early_stopping_rounds is not None:
+        if uses_early_stopping(hyperparameters):
+            lines.append(_early_stopping_line(model, early_stopping_rounds))
+        else:
+            lines.append(
+                "The setting 'early_stopping_rounds' was not used: early stopping is for gradient boosting "
+                f"(boosting_type gbdt), not boosting_type {_boosting_type(hyperparameters)!r}; every tree was fitted."
+            )
+    return lines
+
+
+def _boosting_type(hyperparameters: dict) -> str:
+    """The boosting type the hyperparameters give, LightGBM's default gradient boosting when they give none."""
+    return hyperparameters.get("boosting_type", GRADIENT_BOOSTING)
+
+
+def _early_stopping_line(model: LGBMClassifier, early_stopping_rounds: int) -> str:
     """The log line that gives the number of trees a model fitted with early stopping kept, and the score it stopped on."""
     metric = next(iter(model.best_score_["valid_0"]))
     return (
