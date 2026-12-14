@@ -96,3 +96,66 @@ def test_run_experiment_stops_naming_every_feature_that_is_not_in_the_table(tmp_
 
     with pytest.raises(ValueError, match=r"^Features not in the DataFrame: 'plan', 'income'\.$"):
         run(tmp_path, experiment_rows(), settings)
+
+
+# --- the row sets ------------------------------------------------------------
+
+
+def row_sets_of(df: pd.DataFrame) -> pd.Series:
+    """The row set of each row of df under EXPERIMENT's split."""
+    return pipeline.assign_row_sets(df, EXPERIMENT["split"], EXPERIMENT["key"])
+
+
+@pytest.mark.parametrize("row_set", ["training", "validation", "test"])
+def test_run_experiment_stops_naming_a_row_set_that_is_empty(tmp_path, row_set):
+    df = experiment_rows()
+    # A row's row set follows from its own key alone, so the rows left keep theirs.
+    df = df[row_sets_of(df) != row_set]
+
+    with pytest.raises(ValueError, match=rf"^Row set {row_set!r} has no rows\.$"):
+        run(tmp_path, df)
+
+
+@pytest.mark.parametrize("row_set, target", [("training", 1), ("validation", 0), ("test", 1)])
+def test_run_experiment_stops_naming_a_row_set_that_holds_a_single_class(tmp_path, row_set, target):
+    df = experiment_rows()
+    df.loc[row_sets_of(df) == row_set, "churned"] = target
+
+    with pytest.raises(ValueError, match=rf"^Row set {row_set!r} holds a single class, {target}: it needs both\.$"):
+        run(tmp_path, df)
+
+
+def test_run_experiment_names_a_single_class_of_a_true_false_target_as_0_or_1(tmp_path):
+    df = experiment_rows()
+    df["churned"] = df["churned"].astype(bool)
+    df.loc[row_sets_of(df) == "test", "churned"] = False
+
+    with pytest.raises(ValueError, match=r"^Row set 'test' holds a single class, 0: it needs both\.$"):
+        run(tmp_path, df)
+
+
+# --- constant features -------------------------------------------------------
+
+
+def test_run_experiment_stops_naming_every_feature_that_is_a_constant_column_in_the_training_rows(tmp_path):
+    df = experiment_rows()
+    training = row_sets_of(df) == "training"
+    # Constant in the training rows only: the held-out rows keep their values, and a missing value is not a value.
+    df.loc[training, "tenure_months"] = 12
+    df.loc[training, "contract_type"] = "monthly"
+    df.loc[df.index[training][:5], "contract_type"] = None
+
+    with pytest.raises(
+        ValueError,
+        match=r"^Features that are constant columns in the training rows: 'tenure_months', 'contract_type'\.$",
+    ):
+        run(tmp_path, df)
+
+
+def test_run_experiment_fits_a_feature_that_is_constant_only_in_the_held_out_rows(tmp_path):
+    df = experiment_rows()
+    df.loc[row_sets_of(df) != "training", "tenure_months"] = 12
+
+    metrics = run(tmp_path, df)
+
+    assert metrics["value"].notna().all()
