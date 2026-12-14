@@ -321,7 +321,12 @@ def settings_page_entries(heading: str) -> list[str]:
 
 def accepted_experiment_settings() -> list[str]:
     """Every setting the check of an experiment's settings accepts, a split setting with its section, as in ``split.seed``."""
-    split = [f"split.{name}" for name in pipeline_settings.SPLIT_SETTINGS]
+    split_settings = (
+        pipeline_settings.RANDOM_SPLIT_SETTINGS
+        | pipeline_settings.DATE_SPLIT_SETTINGS
+        | pipeline_settings.SAMPLE_SPLIT_SETTINGS
+    )
+    split = [f"split.{name}" for name in split_settings]
     return [*pipeline_settings.EXPERIMENT_SETTINGS, *split]
 
 

@@ -2,12 +2,13 @@
 
 import copy
 import re
+from datetime import date, datetime
 
 import pytest
 
 from at_ds_toolkit import pipeline
 
-from data.pipeline_settings import EXPERIMENT, EXPERIMENT_YAML
+from data.pipeline_settings import DATE_SPLIT, DATE_SPLIT_YAML, EXPERIMENT, EXPERIMENT_YAML
 
 
 def changed(**settings) -> dict:
@@ -28,6 +29,26 @@ def split_changed(**split) -> dict:
     """A deep copy of EXPERIMENT with the split settings given replaced."""
     result = copy.deepcopy(EXPERIMENT)
     result["split"].update(split)
+    return result
+
+
+def dates_split(**split) -> dict:
+    """A deep copy of EXPERIMENT split by the dates of signup_date, its split settings those of DATE_SPLIT and split."""
+    result = copy.deepcopy(EXPERIMENT)
+    result["date"] = "signup_date"
+    result["split"] = copy.deepcopy(DATE_SPLIT) | split
+    return result
+
+
+def sampled_split(**split) -> dict:
+    """dates_split with the validation rows a sample of the training range, by the split seed 11 and a rate of 0.25."""
+    return dates_split(**({"validation": "sample", "seed": 11, "validation_rate": 0.25} | split))
+
+
+def dates_split_without(name: str) -> dict:
+    """dates_split, or sampled_split for its seed and validation_rate, without the split setting name."""
+    result = sampled_split() if name in ["seed", "validation_rate"] else dates_split()
+    del result["split"][name]
     return result
 
 
@@ -115,7 +136,7 @@ def test_check_experiment_settings_says_the_hyperparameters_are_a_mapping():
         (changed(algorithm="xgboost"), "Setting 'algorithm' must be one of 'lightgbm', not 'xgboost'."),
         (changed(main_metric="gini"), "Setting 'main_metric' must be one of 'auc', 'log_loss', not 'gini'."),
         (changed(treatment=["categories", "scale"]), "Setting 'treatment' must list only 'categories', not 'scale'."),
-        (split_changed(method="dates"), "Setting 'split.method' must be one of 'random', not 'dates'."),
+        (split_changed(method="weekly"), "Setting 'split.method' must be one of 'random', 'dates', not 'weekly'."),
         (changed(features=[]), "Setting 'features' must list one or more column names, not none."),
         (split_changed(test_rate=0), "Setting 'split.test_rate' must be above 0 and below 1, not 0."),
         (split_changed(test_rate=1), "Setting 'split.test_rate' must be above 0 and below 1, not 1."),
@@ -154,3 +175,140 @@ def test_check_experiment_settings_names_a_value_of_the_wrong_type(settings, mes
 
 def test_check_experiment_settings_accepts_no_treatment_steps():
     pipeline.check_experiment_settings(changed(treatment=[]))
+
+
+# --- check_experiment_settings: the split by dates -----------------------------------------------------------------
+
+
+def test_check_experiment_settings_accepts_a_split_by_dates_with_a_validation_range():
+    pipeline.check_experiment_settings(dates_split())
+
+
+def test_check_experiment_settings_accepts_a_split_by_dates_with_validation_rows_sampled():
+    pipeline.check_experiment_settings(sampled_split())
+
+
+def test_check_experiment_settings_accepts_a_sample_by_another_column():
+    pipeline.check_experiment_settings(sampled_split(by="household_id"))
+
+
+def test_check_experiment_settings_accepts_ranges_that_meet_without_overlapping():
+    split = {"train": [date(2023, 1, 1), date(2023, 1, 31)], "test": [date(2023, 2, 1), date(2023, 2, 1)]}
+
+    pipeline.check_experiment_settings(sampled_split(**split))
+
+
+def test_check_experiment_settings_accepts_a_date_column_with_a_random_split():
+    pipeline.check_experiment_settings(changed(date="signup_date"))
+
+
+def test_check_experiment_settings_says_a_split_by_dates_needs_the_date_setting():
+    settings = dates_split()
+    del settings["date"]
+
+    with pytest.raises(ValueError, match=r"^Missing experiment setting 'date': split\.method 'dates' reads it\.$"):
+        pipeline.check_experiment_settings(settings)
+
+
+@pytest.mark.parametrize("name", ["train", "test", "validation", "seed", "validation_rate"])
+def test_check_experiment_settings_names_a_missing_setting_of_the_split_by_dates(name):
+    with pytest.raises(ValueError, match=rf"^Missing experiment setting 'split\.{name}'\.$"):
+        pipeline.check_experiment_settings(dates_split_without(name))
+
+
+@pytest.mark.parametrize(
+    ("settings", "name"),
+    [
+        (dates_split(test_rate=0.2), "test_rate"),
+        (sampled_split(test_rate=0.2), "test_rate"),
+        (dates_split(validation_rate=0.2), "validation_rate"),
+        (dates_split(seed=11), "seed"),
+        (dates_split(by="household_id"), "by"),
+        (split_changed(train=[date(2023, 1, 1), date(2023, 6, 30)]), "train"),
+        (split_changed(validation="sample"), "validation"),
+    ],
+)
+def test_check_experiment_settings_names_a_split_setting_of_the_other_method_as_unknown(settings, name):
+    with pytest.raises(ValueError, match=rf"^Unknown experiment setting 'split\.{name}'\.$"):
+        pipeline.check_experiment_settings(settings)
+
+
+@pytest.mark.parametrize(
+    ("split", "message"),
+    [
+        (
+            {"test": [date(2023, 6, 30), date(2023, 8, 31)]},
+            "Date ranges 'split.train' (2023-01-01 to 2023-06-30) and 'split.test' (2023-06-30 to 2023-08-31) overlap.",
+        ),
+        (
+            {"validation": [date(2023, 6, 1), date(2023, 7, 31)]},
+            (
+                "Date ranges 'split.train' (2023-01-01 to 2023-06-30) and 'split.validation' (2023-06-01 to 2023-07-31) "
+                "overlap."
+            ),
+        ),
+        (
+            {"validation": [date(2023, 7, 1), date(2023, 9, 30)]},
+            (
+                "Date ranges 'split.test' (2023-08-01 to 2023-08-31) and 'split.validation' (2023-07-01 to 2023-09-30) "
+                "overlap."
+            ),
+        ),
+    ],
+)
+def test_check_experiment_settings_says_two_date_ranges_overlap(split, message):
+    with pytest.raises(ValueError, match="^" + re.escape(message) + "$"):
+        pipeline.check_experiment_settings(dates_split(**split))
+
+
+def test_check_experiment_settings_says_a_date_range_ends_before_it_starts():
+    message = "Setting 'split.test' must end on or after its first day, not run from 2023-08-31 to 2023-08-01."
+
+    with pytest.raises(ValueError, match="^" + re.escape(message) + "$"):
+        pipeline.check_experiment_settings(dates_split(test=[date(2023, 8, 31), date(2023, 8, 1)]))
+
+
+@pytest.mark.parametrize(
+    ("settings", "message"),
+    [
+        (dates_split(train="2023-01-01"), "Setting 'split.train' must be a list of two dates, its first and last day"),
+        (dates_split(train=[date(2023, 1, 1)]), "Setting 'split.train' must be a list of two dates"),
+        (
+            dates_split(test=[date(2023, 8, 1), date(2023, 8, 15), date(2023, 8, 31)]),
+            "Setting 'split.test' must be a list of two dates",
+        ),
+        (dates_split(test=["2023-08-01", "2023-08-31"]), "Setting 'split.test' must be a list of two dates"),
+        (
+            dates_split(test=[datetime(2023, 8, 1, 9, 0), date(2023, 8, 31)]),
+            "Setting 'split.test' must be a list of two dates",
+        ),
+        (dates_split(validation=7), "Setting 'split.validation' must be a list of two dates"),
+        (sampled_split(seed="11"), "Setting 'split.seed' must be a whole number, not '11'."),
+        (sampled_split(validation_rate="0.2"), "Setting 'split.validation_rate' must be a number, not '0.2'."),
+    ],
+)
+def test_check_experiment_settings_names_a_split_by_dates_value_of_the_wrong_type(settings, message):
+    with pytest.raises(TypeError, match="^" + re.escape(message)):
+        pipeline.check_experiment_settings(settings)
+
+
+@pytest.mark.parametrize(
+    ("settings", "message"),
+    [
+        (
+            dates_split(validation="samples"),
+            "Setting 'split.validation' must be a list of two dates or 'sample', not 'samples'.",
+        ),
+        (sampled_split(validation_rate=0), "Setting 'split.validation_rate' must be above 0 and below 1, not 0."),
+    ],
+)
+def test_check_experiment_settings_names_a_split_by_dates_value_it_does_not_allow(settings, message):
+    with pytest.raises(ValueError, match="^" + re.escape(message) + "$"):
+        pipeline.check_experiment_settings(settings)
+
+
+def test_read_settings_reads_the_days_of_a_split_by_dates_as_dates(tmp_path):
+    path = tmp_path / "dates.yaml"
+    path.write_text(DATE_SPLIT_YAML, encoding="utf-8")
+
+    assert pipeline.read_settings(path) == {"split": DATE_SPLIT}
