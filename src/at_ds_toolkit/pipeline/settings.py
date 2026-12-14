@@ -169,6 +169,30 @@ def check_pull_settings(settings: dict) -> None:
     _check_true_or_false(settings["overwrite"], "overwrite")
 
 
+# The features settings, each with whether it must be given.
+FEATURES_SETTINGS = {
+    "read_table": True,
+    "feature_functions": True,
+    "write_table": True,
+    "overwrite": True,
+}
+
+
+def check_features_settings(settings: dict) -> None:
+    """Check the features stage's settings and return nothing; raise an error at the first fault.
+
+    The error is one line that names the setting: a ValueError for an
+    unknown or a missing setting, and a TypeError for a value of the wrong
+    type. Whether the feature functions are in the project's Python file is
+    checked when the features stage runs.
+    """
+    _check_names(settings, FEATURES_SETTINGS, "", "features")
+    _check_text(settings["read_table"], "read_table", "a table name")
+    _check_function_names(settings["feature_functions"], "feature_functions")
+    _check_text(settings["write_table"], "write_table", "a table name")
+    _check_true_or_false(settings["overwrite"], "overwrite")
+
+
 def _check_text(value, name: str, kind: str) -> None:
     """Raise a TypeError naming the setting unless its value is text that is not empty; kind says what it names."""
     if not isinstance(value, str) or not value:
