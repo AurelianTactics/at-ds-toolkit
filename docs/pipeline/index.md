@@ -38,7 +38,7 @@ Use the vocabulary in [`GLOSSARY.md`](../../GLOSSARY.md). Keep each function sho
 
 Everything that belongs to one model being built is a project: a folder with the pull's SQL file, one Python file of treatment and feature functions, `functions.py`, a settings file each for the pull and the features stage, and a directory of experiment settings files. A setting names a function by its name in `functions.py`. A real project lives in a folder of its own, outside this repo.
 
-The demo project, `projects/customer_churn/`, runs on the customer-churn demo data, `data/customer_churn.csv` (see [the EDA index](../eda/index.md#demo-data)). Its pull treats the demo data with four treatment functions, among them two that drop the rows of the 16 duplicate keys of `customer_id`, which would [stop an experiment](experiment.md#checks-before-fitting). Its features stage adds two features, and its one experiment settings file, `experiments/base.yaml`, fits LightGBM on eleven features with the `categories` treatment step. A test reads the demo csv in place of the pull's SQL result, runs the pull's treatment, the features stage and the experiment, and checks the record's files. To run it in a notebook, from the repo root:
+The demo project, `projects/customer_churn/`, runs on the customer-churn demo data, `data/customer_churn.csv` (see [the EDA index](../eda/index.md#demo-data)). Its pull treats the demo data with four treatment functions, among them two that drop the rows of the 16 duplicate keys of `customer_id`, which would [stop an experiment](experiment.md#checks-before-fitting). Its features stage adds two features. Its base experiment, `experiments/base.yaml`, is LightGBM gradient boosting on eleven features, with the `categories` treatment step. Two more experiments change it: `experiments/early_stopping.yaml` stops adding trees by the validation rows, and `experiments/random_forest.yaml` fits a LightGBM random forest. Tests read the demo csv in place of the pull's SQL result, run the pull's treatment, the features stage and the experiments, and check the record's files. To run it in a notebook, from the repo root:
 
 ```python
 import pandas as pd
@@ -62,7 +62,7 @@ src/at_ds_toolkit/pipeline/             training pipeline package, pandas only
     checks.py                           the checks before fitting, of the table and of the row sets
     treatment.py                        the treatment steps: a learn and an apply function for each
     algorithms.py                       fits and predicts with the algorithm named, picked by name
-    lightgbm_model.py                   the LightGBM algorithm: fit and predict
+    lightgbm_model.py                   the LightGBM algorithm: fit, with early stopping and monotonic directions, and predict
     evaluation.py                       the long metrics table
     record.py                           writes the files of the record folder
     project.py                          looks up a project's functions by name in its functions.py, and applies them
@@ -75,10 +75,13 @@ projects/customer_churn/                the demo project, on the customer-churn 
     functions.py                        its treatment and feature functions
     pull.yaml                           the pull settings
     features.yaml                       the features settings
-    experiments/base.yaml               its one experiment settings file
+    experiments/base.yaml               its base experiment settings file
+    experiments/early_stopping.yaml     the base experiment with early stopping
+    experiments/random_forest.yaml      the base experiment as a random forest
 
 tests/pipeline/test_<module>.py         tests, one file per module
-tests/pipeline/test_demo_project.py     runs the demo project's pull, features and experiment on the demo csv
+tests/pipeline/test_demo_project.py     runs the demo project's pull, features and experiments on the demo csv
+tests/pipeline/test_lightgbm_model.py   early stopping, monotonic directions and random forest, through the experiment stage
 tests/pipeline/test_public_functions.py __all__ lists every public function; only the Snowflake module imports Snowflake
 tests/data/pipeline_<module>.py         hand-built test data with hand-worked expectations
 tests/test_docs.py                      the settings page has an entry for every setting each check accepts
