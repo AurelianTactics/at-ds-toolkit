@@ -1,0 +1,38 @@
+# The demo project's logistic regression: the base experiment's table, features and row sets, with logistic
+# regression in place of LightGBM. Every setting is described on docs/pipeline/settings.md.
+
+table: CUSTOMER_CHURN
+target: churned
+key: customer_id
+# The base experiment's features. income keeps its -999 sentinels, which scale treats as a value like any other.
+features:
+  - plan
+  - autopay
+  - tenure_months
+  - income
+  - referral_source
+  - device_os
+  - app_version
+  - channel
+  - offer
+
+seed: 7
+split:
+  method: random
+  seed: 11
+  test_rate: 0.2          # share of all rows
+  validation_rate: 0.25   # share of the rows that are not test rows
+
+algorithm: logistic
+# Logistic regression needs every feature numeric and none missing: impute fills the numeric features' missing
+# values, scale standardises them, and one_hot then turns each categorical feature into 0/1 columns (after scale,
+# so they stay 0/1).
+treatment: [impute, scale, one_hot]
+treatment_settings:
+  one_hot:
+    top_n: 10
+# Handed to scikit-learn's LogisticRegression unchanged: C is the inverse of the L2 penalty's strength.
+hyperparameters:
+  C: 1.0
+  max_iter: 1000
+main_metric: auc
