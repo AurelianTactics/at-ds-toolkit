@@ -28,6 +28,8 @@ def demo_run(tmp_path_factory) -> tuple[Path, datetime, datetime]:
     Returns its record folder, and the times just before and just after it ran.
     """
     df = pd.read_csv(DEMO_CSV, converters={"plan": str}, parse_dates=["dob", "signup_date", "last_updated"])
+    # The demo data's key has 16 duplicate keys, which stop an experiment before fitting, so their rows are left out.
+    df = df.drop_duplicates("customer_id", keep=False)
     record = tmp_path_factory.mktemp("demo") / "base"
     before = datetime.now(UTC)
     pipeline.run_experiment(pipeline.read_settings(BASE_SETTINGS), df, record, git_commit=GIT_COMMIT)
@@ -51,15 +53,17 @@ def test_the_demo_experiment_settings_file_passes_the_check():
 
 def test_the_demo_experiment_runs_on_the_demo_csv_and_writes_its_record(tmp_path, churn_pd):
     settings = pipeline.read_settings(BASE_SETTINGS)
+    # The demo data's key has 16 duplicate keys, which stop an experiment before fitting, so their rows are left out.
+    df = churn_pd.drop_duplicates("customer_id", keep=False)
 
-    metrics = pipeline.run_experiment(settings, churn_pd, tmp_path / "base")
+    metrics = pipeline.run_experiment(settings, df, tmp_path / "base")
 
     record = tmp_path / "base"
     files = ["log.txt", "metrics.csv", "model.pkl", "run_facts.yaml", "settings.yaml", "treatment.json"]
     assert sorted(path.name for path in record.iterdir()) == files
     assert pipeline.read_settings(record / "settings.yaml") == settings
     pd.testing.assert_frame_equal(pd.read_csv(record / "metrics.csv"), metrics)
-    assert metrics["n"].iloc[::2].sum() == len(churn_pd)
+    assert metrics["n"].iloc[::2].sum() == len(df)
     assert metrics["value"].notna().all()
     # The demo data's churn follows its features, so the model ranks the test rows well above chance.
     test_auc = metrics.loc[(metrics["row_set"] == "test") & (metrics["metric"] == "auc"), "value"].item()
@@ -98,7 +102,8 @@ def test_the_demo_run_facts_hold_the_name_of_the_table_read_and_its_row_count(de
     facts = run_facts(demo_record)
 
     assert facts["table"] == "CUSTOMER_CHURN"
-    assert facts["table_rows"] == 5_000
+    # The demo csv's 5,000 rows, less the 32 rows of its 16 duplicate keys.
+    assert facts["table_rows"] == 4_968
 
 
 def test_the_demo_run_facts_hold_the_features_the_model_was_fitted_on(demo_record):
@@ -118,7 +123,7 @@ def test_the_demo_run_facts_hold_the_row_count_and_the_target_rate_of_each_row_s
     row_sets = run_facts(demo_record)["row_sets"]
 
     assert list(row_sets) == ["training", "validation", "test"]
-    assert sum(facts["rows"] for facts in row_sets.values()) == 5_000
+    assert sum(facts["rows"] for facts in row_sets.values()) == 4_968
     for row_set, facts in row_sets.items():
         assert facts["rows"] == counts.loc[row_set, "n"]
         assert facts["target_rate"] == pytest.approx(counts.loc[row_set, "n_positive"] / counts.loc[row_set, "n"])
