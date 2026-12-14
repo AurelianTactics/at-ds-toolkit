@@ -1,4 +1,4 @@
-"""Settings files: read a yaml file into a plain dict, and check an experiment's settings against the known settings."""
+"""Settings files: read a yaml file into a plain dict, and check the settings of a stage against its known settings."""
 
 from pathlib import Path
 
@@ -77,18 +77,19 @@ def check_experiment_settings(settings: dict) -> None:
     _check_hyperparameters(settings["hyperparameters"])
 
 
-def _check_names(settings: dict, known: dict, prefix: str) -> None:
+def _check_names(settings: dict, known: dict, prefix: str, stage: str = "experiment") -> None:
     """Raise a ValueError naming the first setting that is not in known, then the first required one that is missing.
 
-    known maps each setting's name to whether it must be given, and prefix
-    starts each name in the message, such as ``"split."``.
+    known maps each setting's name to whether it must be given, prefix
+    starts each name in the message, such as ``"split."``, and stage names
+    the stage whose settings they are, such as ``"pull"``.
     """
     for name in settings:
         if name not in known:
-            raise ValueError(f"Unknown experiment setting {prefix + name!r}.")
+            raise ValueError(f"Unknown {stage} setting {prefix + name!r}.")
     for name, required in known.items():
         if required and name not in settings:
-            raise ValueError(f"Missing experiment setting {prefix + name!r}.")
+            raise ValueError(f"Missing {stage} setting {prefix + name!r}.")
 
 
 def _check_mapping(value, name: str) -> None:
@@ -142,3 +143,45 @@ def _check_hyperparameters(hyperparameters) -> None:
     for name in SEED_HYPERPARAMETERS:
         if name in hyperparameters:
             raise ValueError(f"Hyperparameter {name!r} must not be given: the seed comes from the setting 'seed'.")
+
+
+# The pull settings, each with whether it must be given.
+PULL_SETTINGS = {
+    "sql": True,
+    "treatment_functions": True,
+    "write_table": True,
+    "overwrite": True,
+}
+
+
+def check_pull_settings(settings: dict) -> None:
+    """Check a pull's settings and return nothing; raise an error at the first fault.
+
+    The error is one line that names the setting: a ValueError for an
+    unknown or a missing setting, and a TypeError for a value of the wrong
+    type. Whether the treatment functions are in the project's Python file
+    is checked when the pull runs.
+    """
+    _check_names(settings, PULL_SETTINGS, "", "pull")
+    _check_text(settings["sql"], "sql", "a file name")
+    _check_function_names(settings["treatment_functions"], "treatment_functions")
+    _check_text(settings["write_table"], "write_table", "a table name")
+    _check_true_or_false(settings["overwrite"], "overwrite")
+
+
+def _check_text(value, name: str, kind: str) -> None:
+    """Raise a TypeError naming the setting unless its value is text that is not empty; kind says what it names."""
+    if not isinstance(value, str) or not value:
+        raise TypeError(f"Setting {name!r} must be {kind}, not {value!r}.")
+
+
+def _check_function_names(value, name: str) -> None:
+    """Raise a TypeError naming the setting unless its value is a list of function names, which may be empty."""
+    if not isinstance(value, list) or not all(isinstance(function, str) for function in value):
+        raise TypeError(f"Setting {name!r} must be a list of function names, not {value!r}.")
+
+
+def _check_true_or_false(value, name: str) -> None:
+    """Raise a TypeError naming the setting unless its value is True or False."""
+    if not isinstance(value, bool):
+        raise TypeError(f"Setting {name!r} must be true or false, not {value!r}.")

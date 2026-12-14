@@ -8,16 +8,19 @@ package's rules for targets and levels, so every area agrees.
 
 from .evaluation import metrics_table
 from .experiment import run_experiment
+from .pull import run_pull
 from .row_sets import assign_row_sets
-from .settings import check_experiment_settings, read_settings
+from .settings import check_experiment_settings, check_pull_settings, read_settings
 from .treatment import apply_categories, learn_categories
 
 __all__ = [
     "apply_categories",
     "assign_row_sets",
     "check_experiment_settings",
+    "check_pull_settings",
     "learn_categories",
     "metrics_table",
     "read_settings",
     "run_experiment",
+    "run_pull",
 ]
