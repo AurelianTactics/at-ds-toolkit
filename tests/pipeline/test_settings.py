@@ -312,3 +312,41 @@ def test_read_settings_reads_the_days_of_a_split_by_dates_as_dates(tmp_path):
     path.write_text(DATE_SPLIT_YAML, encoding="utf-8")
 
     assert pipeline.read_settings(path) == {"split": DATE_SPLIT}
+
+
+# --- check_experiment_settings: early stopping and monotonic directions ------
+
+
+def test_check_experiment_settings_accepts_early_stopping_rounds_and_monotonic_directions():
+    pipeline.check_experiment_settings(changed(early_stopping_rounds=50, monotonic={"tenure_months": -1}))
+
+
+def test_check_experiment_settings_names_a_feature_of_monotonic_that_is_not_a_listed_feature():
+    with pytest.raises(ValueError, match=r"^Feature 'income' of the setting 'monotonic' is not a listed feature\.$"):
+        pipeline.check_experiment_settings(changed(monotonic={"tenure_months": 1, "income": 1}))
+
+
+@pytest.mark.parametrize(
+    ("settings", "message"),
+    [
+        (changed(monotonic={"tenure_months": 0}), "Setting 'monotonic.tenure_months' must be 1 or -1, not 0."),
+        (changed(monotonic={"tenure_months": 2}), "Setting 'monotonic.tenure_months' must be 1 or -1, not 2."),
+        (changed(monotonic={"tenure_months": True}), "Setting 'monotonic.tenure_months' must be 1 or -1, not True."),
+        (changed(early_stopping_rounds=0), "Setting 'early_stopping_rounds' must be 1 or more, not 0."),
+    ],
+)
+def test_check_experiment_settings_names_a_direction_or_a_number_of_rounds_it_does_not_allow(settings, message):
+    with pytest.raises(ValueError, match="^" + re.escape(message) + "$"):
+        pipeline.check_experiment_settings(settings)
+
+
+@pytest.mark.parametrize(
+    ("settings", "message"),
+    [
+        (changed(monotonic=["tenure_months"]), "Setting 'monotonic' must be a mapping, not ['tenure_months']."),
+        (changed(early_stopping_rounds=10.0), "Setting 'early_stopping_rounds' must be a whole number, not 10.0."),
+    ],
+)
+def test_check_experiment_settings_names_a_monotonic_or_rounds_value_of_the_wrong_type(settings, message):
+    with pytest.raises(TypeError, match="^" + re.escape(message) + "$"):
+        pipeline.check_experiment_settings(settings)

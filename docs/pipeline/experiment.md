@@ -11,14 +11,36 @@ metrics = pipeline.run_experiment(settings, data_df, "records/base")
 
 ## What it does, in order
 
-1. **Checks the settings** with `check_experiment_settings`. An unknown setting, a missing setting or a value a setting does not allow stops the experiment with one line that names it, before any file is written: a ValueError, or a TypeError for a value of the wrong type, such as a seed written `"7"`. It then checks that the target holds only 0/1 (or True/False) and that the target and every feature are columns of the table.
+1. **Checks the settings** with `check_experiment_settings`. An unknown setting, a missing setting or a value a setting does not allow stops the experiment with one line that names it, before any file is written: a ValueError, or a TypeError for a value of the wrong type, such as a seed written `"7"`. It then checks the table: the target, the key and the listed features (see [Checks before fitting](#checks-before-fitting)).
 2. **Makes the record folder** and writes the settings into it. The folder may exist, but only empty: a folder that already holds files stops the experiment, so two records never mix.
-3. **Assigns each row to its row set** with `assign_row_sets` (see [Row sets](#row-sets)). With a split by dates, the rows in no date range and the rows with a missing date are left out of everything after, and counted in the log.
+3. **Assigns each row to its row set** with `assign_row_sets` (see [Row sets](#row-sets)), and logs each row set's row count. With a split by dates, the rows in no date range and the rows with a missing date are left out of everything after, and counted in the log. It then checks the row sets and the training rows' features (see [Checks before fitting](#checks-before-fitting)).
 4. **Learns the treatment steps** from the training rows' features only, in the order the `treatment` setting lists them, each step learning from the rows as the steps before it left them, and applies them to every row (see [Treatment steps](#treatment-steps)).
 5. **Fits the algorithm** on the training rows (see [Algorithms](#algorithms)).
 6. **Scores every row** and works out the metrics table for each row set (see [Metrics](#metrics)).
 
 Each step adds a line to the log, which is printed as it is written.
+
+## Checks before fitting
+
+Before anything is fitted, the experiment checks its data. Each check stops it with a ValueError of one line that names the column or the row set at fault, so a fault in the data is found before any time is spent and before any metric is worked out on nothing. They run in this order, and the first fault stops the experiment.
+
+Before the record folder is made, on the whole table (`check_table`):
+
+| Check | The line it stops with |
+| --- | --- |
+| The target is a column of the table. | `Column 'churned' is not in the DataFrame.` |
+| The target holds only 0/1 integers or True/False, the toolkit's target rules. | `Target 'churned' must hold only 0/1 integers or True/False.` |
+| The target has no missing values. | `Target 'churned' has 2 missing values.` |
+| The key is a column of the table. | `Column 'customer_id' is not in the DataFrame.` |
+| The key has no duplicate key, a value that more than one row has. Missing values of the key are left out; when the key is the column the split hashes, a missing value stops the split. | `Key 'customer_id' has 16 duplicate keys, such as 'C01487'.` |
+| Every listed feature is a column of the table. The line names every one that is not. | `Features not in the DataFrame: 'plan', 'income'.` |
+
+After the row sets are assigned and their row counts logged (`check_row_sets`):
+
+| Check | The line it stops with |
+| --- | --- |
+| Every row set has rows, and its target holds both classes. The line names the first row set at fault, in the order training, validation, test, and the one class it holds. | `Row set 'test' has no rows.` or `Row set 'validation' holds a single class, 0: it needs both.` |
+| No listed feature is a constant column in the training rows: a single distinct non-missing value. The line names every one that is. A feature constant only in the held-out rows is fitted on. | `Features that are constant columns in the training rows: 'country', 'data_version'.` |
 
 ## Row sets
 
@@ -60,6 +82,14 @@ So far there is one algorithm:
 
 - **`lightgbm`**: a LightGBM classifier (`LGBMClassifier`) fitted on the training rows. The `hyperparameters` setting is handed over unchanged, so it reads against LightGBM's own documentation and a new hyperparameter needs no code change; the pipeline adds only the seed, as `random_state`. LightGBM gives the same model for the same data and seed only on one thread in its deterministic mode, so give `n_jobs: 1` and `deterministic: true` (with `force_row_wise: true`) among the hyperparameters, as the demo project does, when the same settings must give the same metrics. `verbose: -1` keeps LightGBM's own messages out of the log.
 
+LightGBM has three more things the settings can ask of it:
+
+- **Gradient boosting or random forest.** `boosting_type: gbdt` among the hyperparameters, LightGBM's default, is gradient boosting, and `boosting_type: rf` is random forest. The hyperparameters a random forest needs are handed over unchanged too: LightGBM refuses `rf` unless rows or features are sampled for each tree, so give `subsample` below 1 with `subsample_freq` above 0, or `colsample_bytree` below 1, as the demo project's `random_forest.yaml` does.
+- **Early stopping** (`early_stopping_rounds`). With gradient boosting, each tree is scored on the validation rows as it is added, and fitting stops once the score has not improved for that many trees in a row. The model keeps the trees up to its best score, and the log gives how many it kept, of at most `n_estimators`. The score is LightGBM's metric, log loss unless the hyperparameters name another `metric`. Early stopping does not apply to a random forest, whose trees do not build on one another, nor to any boosting type but `gbdt`: every tree is then fitted, and the log says the setting was not used.
+- **Monotonic directions** (`monotonic`). A mapping of feature to direction, 1 or -1, handed to LightGBM as its `monotone_constraints`, so the predictions move only in that direction as the feature rises, other features held fixed; a test holds this. A feature in it that is not a listed feature stops the experiment with one line before any file is written, and so does a categorical feature, which LightGBM cannot hold to a direction. The log gives the directions enforced.
+
+Only `lightgbm` uses `early_stopping_rounds` and `monotonic`. With any other algorithm, the experiment still runs, and one line of the log says which of the two was not used, so a base file that carries them still works when an ablation changes the algorithm.
+
 ## Metrics
 
 The metrics table is one long table with a row per row set, segment and metric (`metrics_table`):
@@ -84,7 +114,7 @@ The record is one folder holding everything the experiment writes about itself:
 | `metrics.csv` | the metrics table |
 | `model.pkl` | the fitted model, as one file written with Python's pickle |
 | `treatment.json` | the learned values of every treatment step, in order: a list of `{"step": name, "learned": values}` |
-| `log.txt` | the log: each row set's row count and target rate, the rows a split by dates left out, the treatment steps, the fit, and the main metric on the validation rows |
+| `log.txt` | the log: each row set's row count and target rate, the rows a split by dates left out, the treatment steps, the fit (with the monotonic directions enforced, the number of trees early stopping kept, and any setting not used), and the main metric on the validation rows |
 
 To score new rows, apply the learned values with the treatment step's apply function and predict with the model:
 
