@@ -6,7 +6,7 @@ An experiment batch is a set of experiments run one after another, where an expe
 table = pipeline.run_batch("projects/customer_churn/experiments", data_df, "records/2026-12-14")
 ```
 
-`run_batch(path, df, records_folder, git_commit=None)` takes the path of one experiment settings file or of a folder of them, the table as a pandas DataFrame, and the folder to write the records into, and returns the closing table. Every experiment of the batch runs on the DataFrame handed in. `git_commit` is passed to each experiment, for its [run facts](experiment.md#the-run-facts). It imports no Snowflake, so it runs and is tested with no connection.
+`run_batch(path, df, records_folder, git_commit=None, tuner=random_search)` takes the path of one experiment settings file or of a folder of them, the table as a pandas DataFrame, and the folder to write the records into, and returns the closing table. Every experiment of the batch runs on the DataFrame handed in. `git_commit` is passed to each experiment, for its [run facts](experiment.md#the-run-facts), and so is `tuner`, the function that tunes an experiment with a `tune` section (see [Tuning](experiment.md#tuning)): the plain random search, unless another is given, such as Snowflake's tuner. It imports no Snowflake, so it runs and is tested with no connection.
 
 ## What it does, in order
 

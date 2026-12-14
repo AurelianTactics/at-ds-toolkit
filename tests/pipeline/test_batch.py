@@ -68,6 +68,30 @@ def test_run_batch_passes_the_git_commit_to_each_experiment(tmp_path):
         assert facts["git_commit"] == "0123abc"
 
 
+# An ablation of base.yaml that tunes num_leaves with a Bayesian search, which only a tuner given in place of the plain
+# random search can run.
+BAYES_TUNED_YAML = "base: base.yaml\ntune: {metric: auc, trials: 3, search: bayes, ranges: {num_leaves: [2, 15]}}\n"
+
+
+def test_run_batch_passes_the_tuner_to_each_experiment(tmp_path):
+    experiments = write_settings_files(
+        tmp_path / "experiments", {"base.yaml": EXPERIMENT_YAML, "tuned.yaml": BAYES_TUNED_YAML}
+    )
+    searches = []
+
+    def tuner(score, ranges, trials, search, seed, higher_is_better):
+        searches.append(search)
+        table = pd.DataFrame({"trial": [1], "num_leaves": [7], "score": [score({"num_leaves": 7})]})
+        return {"num_leaves": 7}, table
+
+    table = pipeline.run_batch(experiments, experiment_rows(), tmp_path / "records", tuner=tuner)
+
+    assert table["status"].tolist() == ["finished", "finished"]
+    assert searches == ["bayes"]
+    trials = pd.read_csv(tmp_path / "records" / "tuned" / "trials.csv")
+    assert trials["num_leaves"].tolist() == [7]
+
+
 def test_run_batch_stops_before_any_experiment_when_the_records_folder_already_holds_files(tmp_path):
     experiments = write_settings_files(tmp_path / "experiments", {"base.yaml": EXPERIMENT_YAML})
     records = write_settings_files(tmp_path / "records", {"batch.csv": "an earlier batch's table\n"})

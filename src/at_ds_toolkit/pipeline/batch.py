@@ -2,6 +2,7 @@
 
 import time
 import traceback
+from collections.abc import Callable
 from pathlib import Path
 
 import pandas as pd
@@ -11,13 +12,18 @@ from .evaluation import BEFORE_CALIBRATION
 from .experiment import run_experiment
 from .record import log_line, write_traceback
 from .settings import resolve_experiment_settings
+from .tuning import random_search
 
 # The file the batch saves its closing table as, in the records folder.
 BATCH_FILE = "batch.csv"
 
 
 def run_batch(
-    path: str | Path, df: pd.DataFrame, records_folder: str | Path, git_commit: str | None = None
+    path: str | Path,
+    df: pd.DataFrame,
+    records_folder: str | Path,
+    git_commit: str | None = None,
+    tuner: Callable = random_search,
 ) -> pd.DataFrame:
     """Run the experiment of each settings file at ``path`` on the rows of ``df``, then print, save and return the closing table.
 
@@ -25,8 +31,9 @@ def run_batch(
     files are each one, a base file among them. They are run one at a time,
     in name order, each resolved with ``resolve_experiment_settings`` and run
     with ``run_experiment`` into its own record folder in ``records_folder``,
-    named for its settings file without ``.yaml``. ``git_commit`` is passed to
-    each experiment.
+    named for its settings file without ``.yaml``. ``git_commit`` and
+    ``tuner`` are passed to each experiment: ``tuner`` is the plain random
+    search unless another is given, such as Snowflake's tuner.
 
     An experiment that raises, a settings file that fails the check of
     settings among them, is failed: its record folder holds the traceback as
@@ -56,7 +63,7 @@ def run_batch(
     rows = []
     for number, settings_file in enumerate(settings_files, start=1):
         print(f"Experiment {number} of {len(settings_files)}: {settings_file.name}")
-        rows.append(_run_one(settings_file, df, records_folder / settings_file.stem, git_commit))
+        rows.append(_run_one(settings_file, df, records_folder / settings_file.stem, git_commit, tuner))
     table = pd.DataFrame(rows)
     table.to_csv(records_folder / BATCH_FILE, index=False)
     print(table.to_string(index=False))
@@ -79,7 +86,7 @@ def _settings_files(path: Path) -> list[Path]:
     return settings_files
 
 
-def _run_one(settings_file: Path, df: pd.DataFrame, record: Path, git_commit: str | None) -> dict:
+def _run_one(settings_file: Path, df: pd.DataFrame, record: Path, git_commit: str | None, tuner: Callable) -> dict:
     """Run the experiment of one settings file into ``record``, and return its row of the closing table.
 
     Any error is caught: the traceback is written into the record and its
@@ -89,7 +96,7 @@ def _run_one(settings_file: Path, df: pd.DataFrame, record: Path, git_commit: st
     main_metric, validation_value, error = None, float("nan"), None
     try:
         settings = resolve_experiment_settings(settings_file)
-        metrics = run_experiment(settings, df, record, git_commit)
+        metrics = run_experiment(settings, df, record, git_commit, tuner)
         main_metric = settings["main_metric"]
         validation_value = _validation_value(metrics, main_metric)
     # Any error fails this experiment only, so every exception is caught; an interrupt still stops the batch.
