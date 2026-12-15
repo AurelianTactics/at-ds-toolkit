@@ -63,7 +63,7 @@ Fact 5 (the tuner with Bayesian search) passed: ...
 Fact 4 (a later job reads a logged file back) passed: ...
 ```
 
-A fact that fails prints `failed:`, then the error's type and message on one line, and the facts after it still run. When a job stops before any fact, for example because the runtime is refused, the line of no fact is printed; the job's log above says why. Keep the whole output: the details in each passed line are what the pipeline's Snowflake tickets are written from.
+A fact that fails prints `failed:`, then the error's type and message on one line, and the facts after it still run. The error's traceback follows that line in the job's log, but not in the list of facts at the end. When a job stops before any fact, for example because the runtime is refused, the line of no fact is printed; the job's log above says why. Keep the whole output: the details in each passed line are what the pipeline's Snowflake tickets are written from.
 
 ## What a pass and a failure look like
 

@@ -24,6 +24,7 @@ the job creates is named with the prefix ``PROVING_JOB``.
 import argparse
 import json
 import tempfile
+import traceback
 from collections.abc import Callable
 from pathlib import Path
 
@@ -61,7 +62,7 @@ def run_facts(facts: list[tuple[str, Callable[[], str]]]) -> list[bool]:
     ``facts`` holds each fact's label, such as ``"Fact 2"``, and its check, a
     function that returns a short text of what it found or raises. A check
     that raises does not stop the checks after it. An error over several
-    lines is printed on one line.
+    lines is printed on one line, and its traceback after that line.
     """
     passed = []
     for label, check in facts:
@@ -71,6 +72,8 @@ def run_facts(facts: list[tuple[str, Callable[[], str]]]) -> list[bool]:
         except Exception as error:  # noqa: BLE001
             message = " ".join(str(error).split())
             print(f"{label} failed: {type(error).__name__}: {message}", flush=True)
+            # The traceback goes in the job's log, to show where an error that names no file came from.
+            print(traceback.format_exc(), flush=True)
             passed.append(False)
         else:
             print(f"{label} passed: {detail}", flush=True)

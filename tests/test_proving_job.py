@@ -48,11 +48,22 @@ def failing_check():
 def test_run_facts_prints_one_line_per_fact_and_carries_on_after_a_failure(capsys):
     passed = job.run_facts([("Fact A", failing_check), ("Fact B", passing_check)])
 
-    assert capsys.readouterr().out.splitlines() == [
+    fact_lines = [line for line in capsys.readouterr().out.splitlines() if line.startswith("Fact ")]
+    assert fact_lines == [
         "Fact A failed: ValueError: first line second line",
         "Fact B passed: all good",
     ]
     assert passed == [False, True]
+
+
+def test_run_facts_prints_the_traceback_of_a_failed_fact_after_its_line(capsys):
+    job.run_facts([("Fact A", failing_check), ("Fact B", passing_check)])
+
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == "Fact A failed: ValueError: first line second line"
+    assert lines[1] == "Traceback (most recent call last):"
+    assert "in failing_check" in "\n".join(lines)
+    assert lines[-1] == "Fact B passed: all good"
 
 
 # --- fact 1: the toolkit and the project folder ---------------------------
