@@ -246,7 +246,11 @@ def fact_5_tuner(search: str) -> str:
         context = tune.get_tuner_context()
         context.report(metrics={"auc": trial_score(context.get_hyper_params())})
 
-    config = tune.TunerConfig(metric="auc", mode="max", search_alg=search_alg, num_trials=TRIALS)
+    # Each trial fits LightGBM in its own process on one core, not through a distributed Snowflake
+    # trainer (XGBEstimator, LightGBMEstimator, PyTorchTrainer), so uses_snowflake_trainer is False.
+    config = tune.TunerConfig(
+        metric="auc", mode="max", search_alg=search_alg, num_trials=TRIALS, uses_snowflake_trainer=False
+    )
     results = tune.Tuner(train_func, search_space, config).run()
     if len(results.results) != TRIALS or len(results.best_result) != 1:
         raise ValueError(

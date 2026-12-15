@@ -108,5 +108,6 @@ The jobs, experiment and tuner calls were checked against `snowflake-ml-python` 
 - The value that names runtime 3.1 to a job: Snowflake's docs show `2.3.0` and `2.3` in their examples and name no 3.x value.
 - That `snowflake.ml.modeling.tune` is in runtime 3.1: it is not in `snowflake-ml-python`. Snowflake's cookbook runs the tuner inside a job, but names no runtime.
 - That a tuner's trial may be a plain function that uses data it closes over, with no `dataset_map`: Snowflake's examples hand the data to the trials through `dataset_map`, as `DataConnector`s over Snowpark DataFrames.
+- The tuner in the runtime requires `TunerConfig.uses_snowflake_trainer`, which was learned from the first proving job, not from the docs. The trials fit LightGBM themselves, not through a distributed Snowflake trainer, so the job sets it to `False`. The pipeline's Snowflake tuner will need the same setting.
 - That a setting with a dot in its name can be logged to a run.
 - That `SHOW SERVICES` lists finished jobs.
