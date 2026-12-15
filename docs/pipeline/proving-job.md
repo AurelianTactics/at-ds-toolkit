@@ -84,7 +84,7 @@ A fact that fails prints `failed:`, then the error's type and message on one lin
 - *Failure:* `FileNotFoundError` when nothing was downloaded, `ValueError` when the settings read back differ, or a Snowpark error. Fact 4 cannot pass when fact 3 failed.
 
 **Fact 5: Snowflake's tuner, twice.** Two lines: random search, then Bayesian search. Each search runs 4 trials of LightGBM on made-up rows, tuning `num_leaves` and `learning_rate` and scoring the AUC on the validation rows; the Bayesian search draws `num_leaves` as a float, rounded in the trial, because it takes only uniform ranges.
-- *Pass:* the line says 4 trials, lists the columns of the tuner's table of trials, and shows the best trial.
+- *Pass:* the line says 4 trials, lists the columns of the tuner's table of trials, shows the best trial, and names the type of the best model.
 - *Failure:* `ModuleNotFoundError` for `snowflake.ml.modeling.tune` means the tuner is not in the runtime; an error from the tuner itself, for example about the search space or about resources, is printed as it came.
 
 ## Removing what the job creates
@@ -109,5 +109,6 @@ The jobs, experiment and tuner calls were checked against `snowflake-ml-python` 
 - That `snowflake.ml.modeling.tune` is in runtime 3.1: it is not in `snowflake-ml-python`. Snowflake's cookbook runs the tuner inside a job, but names no runtime.
 - That a tuner's trial may be a plain function that uses data it closes over, with no `dataset_map`: Snowflake's examples hand the data to the trials through `dataset_map`, as `DataConnector`s over Snowpark DataFrames.
 - The tuner in the runtime requires `TunerConfig.uses_snowflake_trainer`, which was learned from the first proving job, not from the docs. The trials fit LightGBM themselves, not through a distributed Snowflake trainer, so the job sets it to `False`. The pipeline's Snowflake tuner will need the same setting.
+- The tuner in the runtime requires each trial to report its fitted model with its metrics: `context.report(metrics=..., model=model)`. The docs list the model as optional, but when the trials end the tuner opens the best trial's model file, and with no model reported it fails with `TypeError: expected str, bytes or os.PathLike object, not NoneType`. This was learned from the second proving job. The pipeline's Snowflake tuner will need to report its model too.
 - That a setting with a dot in its name can be logged to a run.
 - That `SHOW SERVICES` lists finished jobs.

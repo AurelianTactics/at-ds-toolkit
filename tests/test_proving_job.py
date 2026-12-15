@@ -108,11 +108,18 @@ def test_the_files_expected_in_the_run_are_the_record_folder_under_record():
 # --- fact 5: the function a trial scores ------------------------------------
 
 
-def test_a_trial_scores_an_auc_and_rounds_an_integer_hyperparameter_given_as_a_float():
-    auc = job.trial_score({"num_leaves": 7.6, "learning_rate": 0.1})
+def test_a_trial_fits_a_model_that_rounds_an_integer_hyperparameter_given_as_a_float():
+    model = job.fit_trial_model({"num_leaves": 7.6, "learning_rate": 0.1})
+
+    assert model.get_params()["num_leaves"] == 8
+    assert model.get_params()["learning_rate"] == 0.1
+
+
+def test_a_trial_model_scores_an_auc_on_the_validation_rows_and_the_same_hyperparameters_give_the_same_auc():
+    auc = job.validation_auc(job.fit_trial_model({"num_leaves": 7.6, "learning_rate": 0.1}))
 
     assert 0.5 < auc <= 1.0
-    assert auc == job.trial_score({"num_leaves": 8, "learning_rate": 0.1})
+    assert auc == job.validation_auc(job.fit_trial_model({"num_leaves": 8, "learning_rate": 0.1}))
 
 
 # --- names ------------------------------------------------------------------

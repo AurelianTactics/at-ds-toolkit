@@ -205,13 +205,13 @@ def tuning_rows() -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     return features[:300], target[:300], features[300:], target[300:]
 
 
-def trial_score(hyperparameters: dict) -> float:
-    """Fit LightGBM on the training rows with ``num_leaves`` and ``learning_rate``, and return its AUC on the validation rows.
+def fit_trial_model(hyperparameters: dict) -> lightgbm.LGBMClassifier:
+    """Fit LightGBM on the tuner's training rows with ``num_leaves`` and ``learning_rate``, and return the fitted model.
 
     ``num_leaves`` is rounded to an integer, because the Bayesian search
     draws it as a float.
     """
-    x_train, y_train, x_validation, y_validation = tuning_rows()
+    x_train, y_train, _, _ = tuning_rows()
     model = lightgbm.LGBMClassifier(
         num_leaves=round(hyperparameters["num_leaves"]),
         learning_rate=hyperparameters["learning_rate"],
@@ -223,15 +223,23 @@ def trial_score(hyperparameters: dict) -> float:
         verbose=-1,
     )
     model.fit(x_train, y_train)
+    return model
+
+
+def validation_auc(model: lightgbm.LGBMClassifier) -> float:
+    """Return the AUC of a fitted model on the tuner's validation rows."""
+    _, _, x_validation, y_validation = tuning_rows()
     return float(roc_auc_score(y_validation, model.predict_proba(x_validation)[:, 1]))
 
 
 def fact_5_tuner(search: str) -> str:
-    """Run Snowflake's tuner for ``TRIALS`` trials of ``trial_score``, with ``search`` ``"random"`` or ``"bayes"``.
+    """Run Snowflake's tuner for ``TRIALS`` trials, with ``search`` ``"random"`` or ``"bayes"``.
 
-    The check passes when the tuner returns one row per trial and one best
-    trial; the columns of its table of trials and the best trial are shown,
-    for the pipeline's tuner to read.
+    Each trial fits a model with ``fit_trial_model`` and reports it with its
+    ``validation_auc``. The check passes when the tuner returns one row per
+    trial, one best trial and a best model; the columns of its table of
+    trials, the best trial and the type of the best model are shown, for the
+    pipeline's tuner to read.
     """
     # Snowflake's tuner ships only in the runtime image, not in snowflake-ml-python, so it is imported here.
     from snowflake.ml.modeling import tune
@@ -247,7 +255,9 @@ def fact_5_tuner(search: str) -> str:
 
     def train_func() -> None:
         context = tune.get_tuner_context()
-        context.report(metrics={"auc": trial_score(context.get_hyper_params())})
+        model = fit_trial_model(context.get_hyper_params())
+        # The tuner reads back the best trial's model when the trials end, so each trial must report its model.
+        context.report(metrics={"auc": validation_auc(model)}, model=model)
 
     # Each trial fits LightGBM in its own process on one core, not through a distributed Snowflake
     # trainer (XGBEstimator, LightGBMEstimator, PyTorchTrainer), so uses_snowflake_trainer is False.
@@ -260,9 +270,12 @@ def fact_5_tuner(search: str) -> str:
             f"The tuner returned {len(results.results)} trials and {len(results.best_result)} best trials, "
             f"not {TRIALS} and 1."
         )
+    if results.best_model is None:
+        raise ValueError("The tuner returned no best model, though every trial reported one.")
     return (
         f"{TRIALS} trials; columns of the trials: {list(results.results.columns)}; "
-        f"best trial: {results.best_result.iloc[0].to_dict()}"
+        f"best trial: {results.best_result.iloc[0].to_dict()}; "
+        f"best model: {type(results.best_model).__name__}"
     )
 
 
