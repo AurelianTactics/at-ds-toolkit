@@ -69,7 +69,7 @@ src/at_ds_toolkit/pipeline/             training pipeline package, pandas only
     woe_model.py                        the WoE model: fit and predict
     iv_model.py                         the IV model: fit and predict
     scorecard_model.py                  the scorecard: fit, predict, and the points of each level of each feature
-    tuning.py                           the plain random search, the tuner outside Snowflake
+    tuning.py                           the plain random search, the tuner outside Snowflake; the plain parts of Snowflake's tuner
     calibration.py                      calibration by sigmoid or isotonic: a fit and an apply function
     evaluation.py                       the long metrics table, and the lift, calibration and importance tables
     plots.py                            the six plots of the record, drawn with no display
@@ -79,7 +79,7 @@ src/at_ds_toolkit/pipeline/             training pipeline package, pandas only
     features.py                         the features stage function, run_features
     experiment.py                       the experiment stage function, run_experiment
     batch.py                            the experiment batch, run_batch: every settings file of a folder, one at a time
-    snowflake.py                        the Snowflake module, the only one that imports Snowflake: connect, read a table, log a record to a run, submit a job
+    snowflake.py                        the Snowflake module, the only one that imports Snowflake: connect, read a table, tune with Snowflake's tuner, log a record to a run, submit a job
 
 scripts/job_entry.py                    the job entry: the one script a job runs, inside Snowflake
 scripts/submit_job.py                   the submit command, run on the owner's machine: submits a stage of a project as a job
@@ -107,6 +107,7 @@ tests/pipeline/test_resolve_settings.py resolving a base file: each merge rule g
 tests/pipeline/test_demo_project.py     runs the demo project's pull, features and experiments on the demo csv, the experiments one at a time and as one batch
 tests/pipeline/test_lightgbm_model.py   early stopping, monotonic directions and random forest, through the experiment stage
 tests/pipeline/test_experiment_tuning.py  tuning, through the experiment stage
+tests/pipeline/test_snowflake_tuner.py  the plain parts of Snowflake's tuner: its search space, a trial's rounding, its table of trials
 tests/pipeline/test_experiment_calibration.py  calibration, through the experiment stage, for every algorithm
 tests/pipeline/test_evaluation_tables.py  the lift, calibration and importance tables
 tests/pipeline/test_experiment_evaluation.py  the evaluation tables and plots in the record, through the experiment stage

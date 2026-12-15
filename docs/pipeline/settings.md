@@ -214,7 +214,7 @@ The number of trials, a whole number, 1 or more. Each trial is one fit, so the e
 
 ### `tune.search`
 
-How the trials' hyperparameters are drawn: `random` or `bayes`. With `random`, each trial draws each hyperparameter at random from its range, apart from the other trials, from the experiment's `seed`, so the same settings and seed give the same trials. `bayes` is Snowflake's Bayesian search, which picks each trial from the scores of those before it; it runs only on Snowflake, and the plain random search that tunes outside Snowflake stops with one line when asked for it.
+How the trials' hyperparameters are drawn: `random` or `bayes`. With `random`, each trial draws each hyperparameter at random from its range, apart from the other trials, from the experiment's `seed`, so the same settings and seed give the same trials. `bayes` is Snowflake's Bayesian search, which picks each trial from the scores of those before it; it runs only on Snowflake, and the plain random search that tunes outside Snowflake stops with one line when asked for it. It draws every range as a number, so a hyperparameter whose range is two integers is rounded to the nearest integer inside the trial, and it takes no seed, so its trials differ from run to run. Which tuner runs where is under [Tuning](experiment.md#tuning).
 
 ### `tune.ranges`
 
