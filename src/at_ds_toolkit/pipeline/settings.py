@@ -675,8 +675,8 @@ def check_project_settings(settings: dict) -> None:
     a user or a credential, so any such setting is unknown.
     """
     _check_names(settings, dict.fromkeys(PROJECT_SETTINGS, True), "", "project")
-    for name, kind in PROJECT_SETTINGS.items():
-        _check_name(settings[name], name, kind)
+    for name, what in PROJECT_SETTINGS.items():
+        _check_name(settings[name], name, what)
 
 
 def read_project_settings(project_folder: str | Path) -> dict:
@@ -703,8 +703,8 @@ def check_register_settings(settings: dict) -> None:
     (``_check_plain_name``), so a fault is found before a job is submitted.
     """
     _check_names(settings, dict.fromkeys(REGISTER_SETTINGS, True), "", "register")
-    for name, kind in REGISTER_SETTINGS.items():
-        _check_name(settings[name], name, kind)
+    for name, what in REGISTER_SETTINGS.items():
+        _check_name(settings[name], name, what)
         _check_plain_name(settings[name], name)
 
 

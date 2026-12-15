@@ -48,14 +48,22 @@ from at_ds_toolkit.pipeline import (
     run_pull,
     snowflake,
 )
-from at_ds_toolkit.pipeline.batch import find_settings_files, finished_run
+from at_ds_toolkit.pipeline.batch import closing_row, find_settings_files, finished_run
 from at_ds_toolkit.pipeline.evaluation import main_metric_value
+from at_ds_toolkit.pipeline.job_rules import (
+    PROJECT_DIR,
+    STAGES,
+    check_end_to_end_settings,
+    check_overwrite,
+    settings_count_fault,
+)
 from at_ds_toolkit.pipeline.record import (
     CALIBRATION_FILE,
     METRICS_FILE,
     MODEL_FILE,
     SETTINGS_FILE,
     TREATMENT_FILE,
+    first_line,
     log_line,
     run_name,
     settings_hash,
@@ -73,12 +81,6 @@ from at_ds_toolkit.pipeline.register import (
 )
 from at_ds_toolkit.pipeline.settings import read_project_settings
 
-# The stages a job runs. An end-to-end run is the pull, the features stage and an experiment, in one job. The register
-# stage is always a job of its own, never part of an end-to-end run or a batch.
-STAGES = ["pull", "features", "experiment", "end_to_end", "register"]
-# The folder of the job's directory that holds the project folder, beside this script.
-PROJECT_DIR = "project"
-
 
 def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
     """Read the stage, the settings file's path in the project folder, and the git commit, from the command line.
@@ -86,7 +88,7 @@ def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
     An end-to-end run takes three settings files, the pull's, the features
     stage's and the experiment's: the first is ``settings`` and the other
     two ``more_settings``. Any other stage takes one. The wrong number
-    stops with one line.
+    stops with one line (``settings_count_fault``).
     """
     parser = argparse.ArgumentParser(description="The job entry of the training pipeline, run inside a job.")
     parser.add_argument("stage", choices=STAGES, help="the stage to run")
@@ -97,10 +99,9 @@ def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
         "--skip-finished", action="store_true", help="in a batch, skip a settings file whose settings already finished"
     )
     arguments = parser.parse_args(argv)
-    if arguments.stage == "end_to_end" and len(arguments.more_settings) != 2:
-        parser.error("the end_to_end stage takes three settings files: the pull's, the features' and the experiment's")
-    if arguments.stage != "end_to_end" and arguments.more_settings:
-        parser.error(f"the {arguments.stage} stage takes one settings file")
+    fault = settings_count_fault(arguments.stage, arguments.more_settings)
+    if fault is not None:
+        parser.error(fault)
     return arguments
 
 
@@ -134,6 +135,7 @@ def run_experiment_job(
     """
     name = run_name(settings_path, started or datetime.now(UTC))
     record_folder = Path(record_folder)
+    snowflake_experiment = project["snowflake_experiment"]
     settings = None
     try:
         settings = resolve_experiment_settings(Path(project_folder) / settings_path)
@@ -143,14 +145,18 @@ def run_experiment_job(
     # Any error fails the experiment: its record is logged, then the error raised again.
     except Exception as error:
         write_traceback(record_folder, traceback.format_exc())
-        log_line(record_folder, f"The experiment failed: {type(error).__name__}: {error}".splitlines()[0])
-        snowflake.log_record(session, project["snowflake_experiment"], name, record_folder, settings, None, True)
+        log_line(record_folder, f"The experiment failed: {first_line(error)}")
+        snowflake.log_record(
+            session, snowflake_experiment, name, record_folder, settings=settings, metrics=None, failed=True
+        )
         raise
-    snowflake.log_record(session, project["snowflake_experiment"], name, record_folder, settings, metrics, False)
+    snowflake.log_record(
+        session, snowflake_experiment, name, record_folder, settings=settings, metrics=metrics, failed=False
+    )
     return name
 
 
-def read_back_run(session, snowflake_experiment: str, run: str, folder: Path) -> tuple[dict, object, list[Path]]:
+def read_back_run(session, snowflake_experiment: str, run: str, folder: Path) -> tuple[dict, object, dict[str, Path]]:
     """Read a finished run's model back, and the files saved with it, and return its settings, model and those files.
 
     The run's resolved settings (``settings.yaml``) are read back first,
@@ -159,15 +165,19 @@ def read_back_run(session, snowflake_experiment: str, run: str, folder: Path) ->
     the learned treatment values (``treatment.json``) are read back, and
     the calibration (``calibration.json``) of a run that was calibrated.
     Each file is downloaded into ``folder`` (``snowflake.download_run_file``).
-    The files returned are the settings, the treatment and any calibration.
+    The files returned map each file's name, such as ``treatment.json``, to
+    its path: the settings, the treatment and any calibration, in that order.
     """
     settings_file = snowflake.download_run_file(session, snowflake_experiment, run, SETTINGS_FILE, folder)
     run_settings = read_settings(settings_file)
     check_registrable(run, run_settings["algorithm"])
     model = read_model(snowflake.download_run_file(session, snowflake_experiment, run, MODEL_FILE, folder))
-    files = [settings_file, snowflake.download_run_file(session, snowflake_experiment, run, TREATMENT_FILE, folder)]
+    files = {SETTINGS_FILE: settings_file}
+    files[TREATMENT_FILE] = snowflake.download_run_file(session, snowflake_experiment, run, TREATMENT_FILE, folder)
     if run_settings.get("calibrate", False):
-        files.append(snowflake.download_run_file(session, snowflake_experiment, run, CALIBRATION_FILE, folder))
+        files[CALIBRATION_FILE] = snowflake.download_run_file(
+            session, snowflake_experiment, run, CALIBRATION_FILE, folder
+        )
     return run_settings, model, files
 
 
@@ -200,14 +210,15 @@ def run_register_job(
     statuses = snowflake.read_run_statuses(session, snowflake_experiment)
     check_run_finished(run, run_status(statuses, run), snowflake_experiment)
     run_settings, model, files = read_back_run(session, snowflake_experiment, run, Path(folder) / "run")
-    rows = sample_rows(snowflake.read_table(session, run_settings["table"]), run_settings, read_treatment(files[1]))
+    learned_steps = read_treatment(files[TREATMENT_FILE])
+    rows = sample_rows(snowflake.read_table(session, run_settings["table"]), run_settings, learned_steps)
     snowflake.register_model(
         session,
         model,
         settings["model_name"],
         settings["version_name"],
         rows,
-        files,
+        list(files.values()),
         code_folder(Path(folder) / "code"),
         registration_comment(run, snowflake_experiment),
     )
@@ -281,42 +292,63 @@ def run_batch_experiment(
 
     Given ``statuses`` and ``run_settings``, the statuses and the settings
     of the runs of the project's Snowflake experiment, the settings file is
-    skipped when it has a finished run with the same hash
-    of resolved settings (``finished_run``), and its row names that run. A
-    settings file that cannot be resolved is never skipped: it runs, and
-    fails. Otherwise its experiment runs and is logged to its own run
-    (``run_experiment_job``). An error fails this experiment only: its row
-    holds the first line of the error, and the batch goes on.
+    skipped when it has a finished run with the same hash of resolved
+    settings (``finished_run``), and its row names that run
+    (``skipped_row``). A settings file that cannot be resolved is never
+    skipped: it runs, and fails. Otherwise its experiment runs and is
+    logged to its own run (``batch_experiment_row``).
     """
-    started = datetime.now(UTC)
-    timer = time.perf_counter()
     settings = resolved_settings_or_none(project_folder / settings_path)
     earlier = None
     if statuses is not None and settings is not None:
         earlier = finished_run(statuses, run_settings, settings_path, settings_hash(settings))
-    row = {
-        "settings_file": Path(settings_path).name,
-        "status": "finished",
-        "main_metric": None,
-        "validation_value": float("nan"),
-        "run_time_seconds": 0.0,
-        "error": None,
-        "run_name": run_name(settings_path, started),
-    }
     if earlier is not None:
-        print(f"Skipped {row['settings_file']}: its run {earlier} finished with the same resolved settings.")
-        row |= {"status": "skipped", "run_name": earlier}
-        return row
+        return skipped_row(settings_path, earlier)
+    return batch_experiment_row(session, project, project_folder, settings_path, git_commit, record_folder, settings)
+
+
+def skipped_row(settings_path: str, earlier: str) -> dict:
+    """Print that the settings file was skipped, and return its row of a batch job's closing table, naming ``earlier``.
+
+    ``earlier`` is the finished run of the same resolved settings that
+    skipped it.
+    """
+    print(f"Skipped {Path(settings_path).name}: its run {earlier} finished with the same resolved settings.")
+    return closing_row(settings_path, "skipped") | {"run_name": earlier}
+
+
+def batch_experiment_row(
+    session,
+    project: dict,
+    project_folder: Path,
+    settings_path: str,
+    git_commit: str | None,
+    record_folder: Path,
+    settings: dict | None,
+) -> dict:
+    """Run the experiment of one settings file of a batch job, log it to its own run, and return its closing row.
+
+    The experiment runs and is logged as one settings file runs alone
+    (``run_experiment_job``). ``settings`` is its resolved settings, or None
+    when they could not be resolved, as then the experiment fails. The row
+    gives the main metric on all the validation rows, read from the
+    record's metrics, and the run's name. An error fails this experiment
+    only: its row holds the first line of the error, and the batch goes on.
+    """
+    started = datetime.now(UTC)
+    timer = time.perf_counter()
+    main_metric, validation_value, error = None, float("nan"), None
     try:
         run_experiment_job(session, project, project_folder, settings_path, git_commit, record_folder, started)
-        metrics = pd.read_csv(record_folder / METRICS_FILE)
-        row |= {"main_metric": settings["main_metric"]}
-        row |= {"validation_value": main_metric_value(metrics, settings["main_metric"])}
+        main_metric = settings["main_metric"]
+        validation_value = main_metric_value(pd.read_csv(record_folder / METRICS_FILE), main_metric)
     # Any error fails this experiment only, so every exception is caught; an interrupt still stops the batch.
-    except Exception as error:  # noqa: BLE001
-        row |= {"status": "failed", "error": f"{type(error).__name__}: {error}".splitlines()[0]}
-    row["run_time_seconds"] = round(time.perf_counter() - timer, 1)
-    return row
+    except Exception as caught:  # noqa: BLE001
+        error = first_line(caught)
+    status = "finished" if error is None else "failed"
+    run_time_seconds = round(time.perf_counter() - timer, 1)
+    row = closing_row(settings_path, status, main_metric, validation_value, run_time_seconds, error)
+    return row | {"run_name": run_name(settings_path, started)}
 
 
 def resolved_settings_or_none(path: Path) -> dict | None:
@@ -333,18 +365,6 @@ def fail_when_any_failed(table: pd.DataFrame) -> None:
     failed = int((table["status"] == "failed").sum())
     if failed:
         raise RuntimeError(f"{failed} of the {len(table)} experiments of the batch failed: see the closing table.")
-
-
-def check_overwrite(table: str, exists: bool, overwrite: bool) -> None:
-    """Raise a ValueError, one line naming the table, when it already exists and ``overwrite`` is not true.
-
-    The overwrite rule of the pull and the features stage: a table other
-    experiments ran on is never silently replaced (ADR 0005).
-    """
-    if exists and not overwrite:
-        raise ValueError(
-            f"The table {table} already exists: give the table a new name, or set overwrite: true to replace it."
-        )
 
 
 def run_pull_job(session, project_folder: str | Path, settings_path: str) -> str:
@@ -390,35 +410,6 @@ def run_features_job(session, project_folder: str | Path, settings_path: str) ->
     snowflake.write_table(session, featured, table)
     print(f"The features stage wrote the table {table}: {len(featured):,} rows and {featured.shape[1]} columns.")
     return table
-
-
-def check_end_to_end_settings(project_folder: str | Path, settings_paths: list[str]) -> None:
-    """Check the three settings files of an end-to-end run, and that each stage reads the table the one before writes.
-
-    ``settings_paths`` is the pull's, the features stage's and the
-    experiment's settings file, in that order, each a path in
-    ``project_folder``. Each is read and checked as its stage checks it.
-    A features stage that reads another table than the pull writes, or an
-    experiment that reads another table than the features stage writes,
-    raises a ValueError naming both tables, so a refresh never trains on an
-    old table. Returns nothing.
-    """
-    pull_path, features_path, experiment_path = settings_paths
-    pull = read_settings(Path(project_folder) / pull_path)
-    check_pull_settings(pull)
-    features = read_settings(Path(project_folder) / features_path)
-    check_features_settings(features)
-    experiment = resolve_experiment_settings(Path(project_folder) / experiment_path)
-    check_experiment_settings(experiment)
-    if features["read_table"] != pull["write_table"]:
-        raise ValueError(
-            f"The features stage reads {features['read_table']}, not {pull['write_table']}, the table the pull writes."
-        )
-    if experiment["table"] != features["write_table"]:
-        raise ValueError(
-            f"The experiment reads {experiment['table']}, not {features['write_table']}, "
-            "the table the features stage writes."
-        )
 
 
 def run_end_to_end_job(

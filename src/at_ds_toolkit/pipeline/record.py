@@ -92,6 +92,14 @@ def log_line(folder: Path, line: str) -> None:
         file.write(line + "\n")
 
 
+def first_line(error: Exception) -> str:
+    """Return the first line of an error, after the name of its type, as ``"ValueError: Missing experiment setting 'seed'."``.
+
+    It is how a failed experiment's last log line and its row of a closing table name the error.
+    """
+    return f"{type(error).__name__}: {error}".splitlines()[0]
+
+
 def write_treatment(folder: Path, learned_steps: list[dict]) -> None:
     """Write the learned values of the treatment steps, in order, as the record's readable ``treatment.json``."""
     text = json.dumps(learned_steps, indent=2, ensure_ascii=False)

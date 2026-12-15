@@ -75,7 +75,7 @@ src/at_ds_toolkit/pipeline/             training pipeline package, pandas only
     calibration.py                      calibration by sigmoid or isotonic: a fit and an apply function
     evaluation.py                       the long metrics table, and the lift, calibration and importance tables
     plots.py                            the six plots of the record, drawn with no display
-    record.py                           writes the files of the record folder; what of it is logged to a run, and the run's name
+    record.py                           writes the files of the record folder; what of it is logged to a run, the run's name, and the statuses a run ends with
     project.py                          looks up a project's functions by name in its functions.py, and applies them
     pull.py                             the pull stage function, run_pull
     features.py                         the features stage function, run_features
@@ -83,6 +83,7 @@ src/at_ds_toolkit/pipeline/             training pipeline package, pandas only
     batch.py                            the experiment batch, run_batch: every settings file of a folder, one at a time
     comparison.py                       the comparison table, comparison_table: a row per run of a Snowflake experiment, best first
     register.py                         the register stage's plain parts: the stops, reading a model back, the sample rows, the code saved
+    job_rules.py                        the plain rules of a job the job entry and the submit command share: the stages, the settings files each takes, the overwrite rule, the end-to-end check
     snowflake.py                        the Snowflake module, the only one that imports Snowflake: connect, run SQL, read, write and check a table, tune with Snowflake's tuner, log a record to a run, read the runs and a run's files back, submit a job, register a model
 
 scripts/job_entry.py                    the job entry: the one script a job runs, inside Snowflake
@@ -118,12 +119,13 @@ tests/pipeline/test_evaluation_tables.py  the lift, calibration and importance t
 tests/pipeline/test_experiment_evaluation.py  the evaluation tables and plots in the record, through the experiment stage
 tests/pipeline/test_public_functions.py __all__ lists every public function; only the Snowflake module imports Snowflake
 tests/pipeline/test_record.py           what of a record is logged to a run: the flattened settings, their hash, the metrics, the run's name
-tests/pipeline/test_comparison.py       the comparison table, built from hand-built runs with no connection
+tests/pipeline/test_comparison.py       the comparison table, built from hand-built runs with no connection, and read from a new Snowflake experiment with stand-ins
 tests/test_pipeline_job.py              the job entry and the submit command, with no connection
 tests/test_pipeline_table_jobs.py       the pull, features and end-to-end jobs: the overwrite rule, the order, the stop at the first failure
 tests/test_pipeline_register_job.py     the register stage as the job entry runs it, with stand-ins for the Snowflake module
 tests/data/pipeline_<module>.py         hand-built test data with hand-worked expectations
-tests/data/pipeline_runs.py             the tests' shared helpers: run an experiment, read a record's JSON and model back
+tests/data/pipeline_runs.py             the tests' shared helpers: run an experiment, read a record's JSON and model back, load a script from its file
+tests/data/pipeline_snowflake.py        stand-ins for a session and Snowflake's tracking, so the Snowflake module's logging and reading of runs run with no connection
 tests/test_docs.py                      the settings page has an entry for every setting each check accepts
 
 docs/pipeline/index.md                  this page

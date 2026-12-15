@@ -34,14 +34,12 @@ import tempfile
 from pathlib import Path
 
 from at_ds_toolkit.pipeline import snowflake
+from at_ds_toolkit.pipeline.job_rules import PROJECT_DIR, STAGES, settings_count_fault
 from at_ds_toolkit.pipeline.settings import read_project_settings
 
-# The stages a job runs: those the job entry runs.
-STAGES = ["pull", "features", "experiment", "end_to_end", "register"]
-# The job entry, copied into the job's directory under this name, and the folder the project folder is copied into.
+# The job entry, copied into the job's directory under this name, beside the project folder copied into PROJECT_DIR.
 JOB_ENTRY = Path(__file__).parent / "job_entry.py"
 ENTRYPOINT = "job_entry.py"
-PROJECT_DIR = "project"
 # What of the project folder is not copied: Python's caches, and hidden files and folders such as .git.
 NOT_COPIED = shutil.ignore_patterns("__pycache__", ".*")
 
@@ -52,7 +50,7 @@ def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
     An end-to-end run takes three settings files, the pull's, the features
     stage's and the experiment's: the first is ``settings`` and the other
     two ``more_settings``. Any other stage takes one. The wrong number
-    stops with one line.
+    stops with one line (``settings_count_fault``), as in the job entry.
     """
     parser = argparse.ArgumentParser(description="Submit a stage of a project to Snowflake as a job.")
     parser.add_argument("project", help="the project folder")
@@ -64,10 +62,9 @@ def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
         "--skip-finished", action="store_true", help="in a batch, skip a settings file whose settings already finished"
     )
     arguments = parser.parse_args(argv)
-    if arguments.stage == "end_to_end" and len(arguments.more_settings) != 2:
-        parser.error("the end_to_end stage takes three settings files: the pull's, the features' and the experiment's")
-    if arguments.stage != "end_to_end" and arguments.more_settings:
-        parser.error(f"the {arguments.stage} stage takes one settings file")
+    fault = settings_count_fault(arguments.stage, arguments.more_settings)
+    if fault is not None:
+        parser.error(fault)
     if arguments.skip_finished and arguments.stage != "experiment":
         parser.error("--skip-finished is for the experiment stage, given a folder of settings files")
     return arguments

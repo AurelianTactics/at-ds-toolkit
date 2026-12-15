@@ -16,14 +16,11 @@ import pandas as pd
 
 import at_ds_toolkit
 
+from .record import FAILED_STATUS, FINISHED_STATUS
 from .treatment import apply_treatment
 
 # The number of the table's rows, treated, handed to the Model Registry with the model to show it what a row is.
 SAMPLE_ROWS = 100
-
-# The status of a run that ended as finished, and of one that ended as failed, as Snowflake writes them.
-FINISHED = "FINISHED"
-FAILED = "FAILED"
 
 # The algorithms whose model cannot be registered in this version, each with how a line names its model.
 NOT_REGISTRABLE = {"woe": "a WoE model", "iv": "an IV model"}
@@ -63,9 +60,9 @@ def check_run_finished(run: str, status: str | None, snowflake_experiment: str) 
     """
     if status is None:
         raise ValueError(f"No run {run} in the Snowflake experiment {snowflake_experiment}.")
-    if status == FAILED:
+    if status == FAILED_STATUS:
         raise ValueError(f"The run {run} failed, so its model cannot be registered.")
-    if status != FINISHED:
+    if status != FINISHED_STATUS:
         raise ValueError(
             f"The run {run} is not finished: its status is {status}. Only a finished run's model can be registered."
         )

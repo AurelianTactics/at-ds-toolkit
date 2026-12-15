@@ -9,7 +9,6 @@ overwrite rule given whether the table exists, the order of the stages of
 an end-to-end run, and the stop at the first failure.
 """
 
-import importlib.util
 import shutil
 from pathlib import Path
 
@@ -17,18 +16,11 @@ import pandas as pd
 import pytest
 import yaml
 
+from data.pipeline_runs import load_script
+
 REPO_DIR = Path(__file__).parent.parent
 DEMO_PROJECT = REPO_DIR / "projects" / "customer_churn"
 DEMO_CSV = REPO_DIR / "data" / "customer_churn.csv"
-
-
-def load_script(path):
-    """The module of a script, loaded from its file."""
-    spec = importlib.util.spec_from_file_location(path.stem, path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
 
 job = load_script(REPO_DIR / "scripts" / "job_entry.py")
 submit = load_script(REPO_DIR / "scripts" / "submit_job.py")
@@ -266,15 +258,3 @@ def test_a_stage_given_the_wrong_number_of_settings_files_stops_with_one_line(ar
     with pytest.raises(SystemExit):
         submit.parse_arguments(["projects/customer_churn", *argv])
     assert f"the {argv[0]} stage takes" in capsys.readouterr().err
-
-
-@pytest.mark.parametrize(
-    ("exists", "overwrite", "stops"),
-    [(False, False, False), (False, True, False), (True, True, False), (True, False, True)],
-)
-def test_a_stage_stops_only_when_its_table_exists_and_overwrite_is_not_true(exists, overwrite, stops):
-    if stops:
-        with pytest.raises(ValueError, match=r"^The table T already exists"):
-            job.check_overwrite("T", exists, overwrite)
-    else:
-        job.check_overwrite("T", exists, overwrite)

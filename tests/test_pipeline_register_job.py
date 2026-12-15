@@ -8,7 +8,6 @@ is kept. The job entry is loaded from its file, as the job runs it.
 """
 
 import copy
-import importlib.util
 import shutil
 from pathlib import Path
 
@@ -17,20 +16,11 @@ import pandas as pd
 import pytest
 
 from data.pipeline_experiment import experiment_rows
-from data.pipeline_runs import run, saved_model
+from data.pipeline_runs import load_script, run, saved_model
 from data.pipeline_settings import EXPERIMENT, LOGISTIC, SCORECARD_EXPERIMENT
 from data.pipeline_snowflake import StandInSession, StandInTracking
 
 REPO_DIR = Path(__file__).parent.parent
-
-
-def load_script(path):
-    """The module of a script, loaded from its file."""
-    spec = importlib.util.spec_from_file_location(path.stem, path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
 
 job = load_script(REPO_DIR / "scripts" / "job_entry.py")
 

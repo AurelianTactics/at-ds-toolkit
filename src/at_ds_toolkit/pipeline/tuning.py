@@ -84,7 +84,7 @@ def tuner_search_space(ranges: dict, search: str) -> dict:
     """
     space = {}
     for name, (low, high) in ranges.items():
-        if search == "random" and isinstance(low, int) and isinstance(high, int):
+        if search == "random" and _is_integer_range(low, high):
             space[name] = ("randint", low, high + 1)
         else:
             space[name] = ("uniform", low, high)
@@ -101,7 +101,7 @@ def tuner_trial(drawn: dict, ranges: dict) -> dict:
     """
     trial = {}
     for name, (low, high) in ranges.items():
-        if isinstance(low, int) and isinstance(high, int):
+        if _is_integer_range(low, high):
             trial[name] = math.floor(drawn[name] + 0.5)
         else:
             trial[name] = float(drawn[name])
@@ -138,6 +138,11 @@ def _best_and_table(rows: list[dict], ranges: dict, higher_is_better: bool) -> t
 
 def _draw(rng: np.random.Generator, low, high) -> int | float:
     """One value drawn from the range from low to high: an integer, ends included, when both are integers, else a number."""
-    if isinstance(low, int) and isinstance(high, int):
+    if _is_integer_range(low, high):
         return int(rng.integers(low, high, endpoint=True))
     return float(rng.uniform(low, high))
+
+
+def _is_integer_range(low, high) -> bool:
+    """Whether the range from low to high is of two integers, so it gives integers."""
+    return isinstance(low, int) and isinstance(high, int)

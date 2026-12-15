@@ -248,18 +248,6 @@ def tuner(
     """
     # Snowflake's tuner ships only in the runtime image, not in snowflake-ml-python, so it is imported here.
     from snowflake.ml.modeling import tune
-    from snowflake.ml.modeling.tune.search import BayesOpt, RandomSearch
-
-    search_space = {}
-    for name, (sampling, low, high) in tuner_search_space(ranges, search).items():
-        if sampling == "randint":
-            search_space[name] = tune.randint(low, high)
-        else:
-            search_space[name] = tune.uniform(low, high)
-    if search == "random":
-        search_alg = RandomSearch(random_state=seed)
-    else:
-        search_alg = BayesOpt()
 
     def train_func() -> None:
         context = tune.get_tuner_context()
@@ -271,12 +259,44 @@ def tuner(
     config = tune.TunerConfig(
         metric=TUNER_SCORE,
         mode="max" if higher_is_better else "min",
-        search_alg=search_alg,
+        search_alg=tuner_search_algorithm(search, seed),
         num_trials=trials,
         uses_snowflake_trainer=False,
     )
-    results = tune.Tuner(train_func, search_space, config).run()
+    results = tune.Tuner(train_func, tuner_sampled_space(ranges, search), config).run()
     return tuner_outputs(results.results, ranges, higher_is_better)
+
+
+def tuner_sampled_space(ranges: dict, search: str) -> dict:
+    """Return the search space Snowflake's tuner draws from: each range as ``tune.randint`` or ``tune.uniform``.
+
+    Which one each range takes, and with what values, comes from
+    ``tuner_search_space``. Run inside a job.
+    """
+    # Snowflake's tuner ships only in the runtime image, not in snowflake-ml-python, so it is imported here.
+    from snowflake.ml.modeling import tune
+
+    search_space = {}
+    for name, (sampling, low, high) in tuner_search_space(ranges, search).items():
+        if sampling == "randint":
+            search_space[name] = tune.randint(low, high)
+        else:
+            search_space[name] = tune.uniform(low, high)
+    return search_space
+
+
+def tuner_search_algorithm(search: str, seed: int):
+    """Return the search Snowflake's tuner runs: for ``search`` ``random``, its random search, else its Bayesian search.
+
+    The random search is seeded with ``seed``; the Bayesian search takes no
+    seed. Run inside a job.
+    """
+    # Snowflake's tuner ships only in the runtime image, not in snowflake-ml-python, so it is imported here.
+    from snowflake.ml.modeling.tune.search import BayesOpt, RandomSearch
+
+    if search == "random":
+        return RandomSearch(random_state=seed)
+    return BayesOpt()
 
 
 def submit_job(

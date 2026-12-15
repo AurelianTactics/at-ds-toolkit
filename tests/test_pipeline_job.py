@@ -8,7 +8,6 @@ a table and keep what would be logged. Each script is loaded from its file,
 as the job and the owner run it.
 """
 
-import importlib.util
 import re
 from pathlib import Path
 
@@ -20,20 +19,12 @@ from at_ds_toolkit.pipeline import random_search
 from at_ds_toolkit.pipeline.record import settings_hash
 
 from data.pipeline_experiment import experiment_rows
+from data.pipeline_runs import load_script
 from data.pipeline_settings import EXPERIMENT, EXPERIMENT_YAML
 from data.pipeline_snowflake import StandInSession, StandInTracking
 
 REPO_DIR = Path(__file__).parent.parent
 DEMO_PROJECT = REPO_DIR / "projects" / "customer_churn"
-
-
-def load_script(path):
-    """The module of a script, loaded from its file."""
-    spec = importlib.util.spec_from_file_location(path.stem, path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
 
 job = load_script(REPO_DIR / "scripts" / "job_entry.py")
 submit = load_script(REPO_DIR / "scripts" / "submit_job.py")
@@ -206,9 +197,9 @@ def test_a_batch_job_logs_each_experiment_to_its_own_run_as_it_ends_and_a_failur
     folders_when_logged = []
     log_record = job.snowflake.log_record
 
-    def log_record_noting_the_records_written(session, snowflake_experiment, run_name, record_folder, *rest):
+    def log_record_noting_the_records_written(session, snowflake_experiment, run_name, record_folder, **logged):
         folders_when_logged.append(sorted(path.name for path in records.iterdir()))
-        log_record(session, snowflake_experiment, run_name, record_folder, *rest)
+        log_record(session, snowflake_experiment, run_name, record_folder, **logged)
 
     monkeypatch.setattr(job.snowflake, "log_record", log_record_noting_the_records_written)
 

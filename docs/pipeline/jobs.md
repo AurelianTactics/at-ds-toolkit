@@ -10,6 +10,8 @@ Three pieces make it, and every Snowflake stage after this one uses them ([ADR 0
 | The job entry | `scripts/job_entry.py` | The one script a job runs. It takes a stage and the path of a settings file (three for an end-to-end run, or a folder of experiment settings files run as an experiment batch), calls the Snowflake module to run SQL, read, write and log, and calls the stage function between. |
 | The submit command | `scripts/submit_job.py` | Run on the owner's machine. It takes a project folder, a stage and a settings path, reads the git commit and passes it to the job, and submits the job. |
 
+The plain rules the two scripts share sit in the package, in `src/at_ds_toolkit/pipeline/job_rules.py`, with no Snowflake: the stages a job runs, the number of settings files each takes, the overwrite rule and the end-to-end check, tested in `tests/pipeline/test_job_rules.py`.
+
 Each call in the Snowflake module is made as [the proving job](proving-job.md) made it in the owner's account, where all five facts passed, but for running SQL and checking that a table exists, which the proving job did not do. CI has no connection: its tests (`tests/test_pipeline_job.py`, `tests/test_pipeline_table_jobs.py`, `tests/pipeline/test_record.py`, `tests/pipeline/test_snowflake_tuner.py`) run what needs none, with stand-ins for the Snowflake module's calls, or, to run the Snowflake module's own logging and reading of runs, for the session and Snowflake's tracking (`tests/data/pipeline_snowflake.py`), and the owner proves the rest by running the steps below.
 
 ## What a job does
@@ -121,11 +123,11 @@ Either way, the end-to-end run checks before the pull runs that each stage reads
 Open the Snowflake experiment `CUSTOMER_CHURN` in Snowsight's experiments page (under AI & ML), in the project's database and schema. It holds one run per experiment submitted.
 
 - **The run**, named `BASE_<start time>`, with the status finished.
-- **Its parameters**: every resolved setting, by its dotted name, such as `seed`, `split.method`, `split.test_rate` and `hyperparameters.num_leaves`, a list such as `features` as its text, and `settings_hash`. Two runs of the same resolved settings have the same `settings_hash`.
+- **Its settings**, which Snowsight labels "Parameters": every resolved setting, by its dotted name, such as `seed`, `split.method`, `split.test_rate` and `hyperparameters.num_leaves`, a list such as `features` as its text, and `settings_hash`. Two runs of the same resolved settings have the same `settings_hash`.
 - **Its metrics**: the metrics of all the rows of each row set, such as `auc_training`, `auc_validation` and `auc_test`, `log_loss_validation`, and `precision_at_0.5_validation` for a threshold of 0.5. The gap between `auc_training` and `auc_test` shows overfitting. Select runs to compare them side by side.
-- **Its artifacts**, under `record/`: every file of the record (see [The record](experiment.md#the-record)), `settings.yaml`, `metrics.csv`, the tables, the six plots, `model.pkl`, `treatment.json`, `log.txt` and `run_facts.yaml`, whose `git_commit` is the commit the submit command read.
+- **Its files**, which Snowsight labels "Artifacts", under `record/`: every file of the record (see [The record](experiment.md#the-record)), `settings.yaml`, `metrics.csv`, the tables, the six plots, `model.pkl`, `treatment.json`, `log.txt` and `run_facts.yaml`, whose `git_commit` is the commit the submit command read.
 
-To see a failed run, save a copy of `experiments/base.yaml` as `experiments/typo.yaml` with a misspelt setting added, such as `sed: 8`, and submit it. The job ends failed; the run `TYPO_<start time>` has the status failed, its parameters, and `record/traceback.txt` and `record/log.txt`, whose last line is `The experiment failed: ValueError: Unknown experiment setting 'sed'.` Delete `typo.yaml` afterwards: the demo project's tests run every settings file of its `experiments/` folder.
+To see a failed run, save a copy of `experiments/base.yaml` as `experiments/typo.yaml` with a misspelt setting added, such as `sed: 8`, and submit it. The job ends failed; the run `TYPO_<start time>` has the status failed, its settings, and `record/traceback.txt` and `record/log.txt`, whose last line is `The experiment failed: ValueError: Unknown experiment setting 'sed'.` Delete `typo.yaml` afterwards: the demo project's tests run every settings file of its `experiments/` folder.
 
 ## Run an experiment batch as a job
 
@@ -179,7 +181,7 @@ With the table written (step 2 above):
 
 2. **Submit it with the Bayesian search.** Save a copy of `experiments/tuned.yaml` as `experiments/tuned_bayes.yaml` with `search: bayes` in place of `search: random`, and submit it as above, naming `experiments/tuned_bayes.yaml`. Delete `tuned_bayes.yaml` afterwards: the demo project's tests run every settings file of its `experiments/` folder, and outside a job the plain random search stops on `search: bayes`.
 
-In Snowsight, each run, `TUNED_<start time>` and `TUNED_BAYES_<start time>`, holds `record/trials.csv`: a row per trial, with its number (`trial`), `num_leaves` as a whole number from 2 to 63, `learning_rate` from 0.01 to 0.2, and its `score`, the same columns as the plain random search writes. Under the Bayesian search, `num_leaves` is the rounded value the trial was fitted with. The run's parameters are the resolved settings as written, the `tune` section among them, not the best trial's values: those are in `trials.csv` and in the tuning line of `log.txt`, and the model in `record/model.pkl` is the pipeline's fit with them.
+In Snowsight, each run, `TUNED_<start time>` and `TUNED_BAYES_<start time>`, holds `record/trials.csv`: a row per trial, with its number (`trial`), `num_leaves` as a whole number from 2 to 63, `learning_rate` from 0.01 to 0.2, and its `score`, the same columns as the plain random search writes. Under the Bayesian search, `num_leaves` is the rounded value the trial was fitted with. The settings logged to the run (Snowsight's "Parameters") are the resolved settings as written, the `tune` section among them, not the best trial's values: those are in `trials.csv` and in the tuning line of `log.txt`, and the model in `record/model.pkl` is the pipeline's fit with them.
 
 ## Removing what the jobs create
 
