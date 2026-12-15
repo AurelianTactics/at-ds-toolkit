@@ -235,10 +235,10 @@ def run_batch_job(
 
     With ``skip_finished``, the runs of the project's Snowflake experiment
     are read once, before the first experiment: their settings
-    (``snowflake.read_run_settings``), which creates the Snowflake
-    experiment when it is missing, then their statuses
-    (``snowflake.read_run_statuses``). A settings file with a finished run
-    of the same resolved settings is then skipped.
+    (``snowflake.read_run_settings``) and their statuses
+    (``snowflake.read_run_statuses``), each creating the Snowflake
+    experiment when it is missing. A settings file with a finished run of
+    the same resolved settings is then skipped.
 
     The closing table is printed and returned, a row per settings file, in
     the order run, with the columns of the experiment batch's closing table

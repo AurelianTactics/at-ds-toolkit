@@ -61,13 +61,13 @@ The Snowflake module reads, and a plain function builds ([ADR 0005](../adr/0005-
 
 | Function | Where | What it does |
 | --- | --- | --- |
-| `read_run_statuses` | `snowflake.py` | Each run's name and status, from `SHOW RUNS IN EXPERIMENT`: snowflake-ml-python has no public call for a run's status, and reads it the same way itself. |
+| `read_run_statuses` | `snowflake.py` | Each run's name and status, from `SHOW RUNS IN EXPERIMENT`: snowflake-ml-python has no public call for a run's status, and reads it the same way itself. `SHOW RUNS` fails on a Snowflake experiment that does not exist, so it first creates one that is missing (`experiment_tracking`), as the other two do. |
 | `read_run_settings` | `snowflake.py` | Each run's settings, a column per dotted name, from snowflake-ml-python's `list_params`. |
 | `read_run_metrics` | `snowflake.py` | Each run's metrics, a column per metric, from snowflake-ml-python's `list_metrics`. |
 | `read_comparison_table` | `snowflake.py` | Calls the three, then `comparison_table`. |
 | `comparison_table` | `comparison.py` | Builds the table from the three DataFrames, with no connection. It is a public function of the package, `pipeline.comparison_table`. |
 
-CI tests `comparison_table` on hand-built runs (`tests/pipeline/test_comparison.py`), and has no connection for the rest.
+CI tests `comparison_table` on hand-built runs (`tests/pipeline/test_comparison.py`), and `read_comparison_table` on a Snowflake experiment that does not exist yet, with stand-ins for the session and Snowflake's tracking (`tests/data/pipeline_snowflake.py`); it has no connection for the rest.
 
 ## What the owner proves by running it
 

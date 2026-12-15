@@ -19,6 +19,7 @@ import pytest
 from data.pipeline_experiment import experiment_rows
 from data.pipeline_runs import run, saved_model
 from data.pipeline_settings import EXPERIMENT, LOGISTIC, SCORECARD_EXPERIMENT
+from data.pipeline_snowflake import StandInSession, StandInTracking
 
 REPO_DIR = Path(__file__).parent.parent
 
@@ -158,6 +159,14 @@ def test_a_run_that_failed_or_is_not_finished_stops_the_stage_before_anything_is
 
     assert snowflake_calls["downloaded"] == []
     assert snowflake_calls["register_model"] == []
+
+
+def test_a_snowflake_experiment_that_does_not_exist_yet_stops_the_stage_with_one_line(tmp_path, monkeypatch):
+    # The Snowflake module's own read_run_statuses runs, against stand-ins for the session and the tracking.
+    monkeypatch.setattr(job.snowflake, "ExperimentTracking", StandInTracking)
+
+    with pytest.raises(ValueError, match=r"^No run BASE_20261215_150427 in the Snowflake experiment CHURN\.$"):
+        job.run_register_job(StandInSession(), PROJECT, project_folder(tmp_path), "register.yaml", tmp_path / "x")
 
 
 def test_a_woe_model_stops_the_stage_before_its_model_is_read_back(tmp_path, snowflake_calls):

@@ -33,13 +33,11 @@ from snowflake.snowpark import Session
 import at_ds_toolkit
 
 from .comparison import comparison_table
-from .record import SETTINGS_HASH_NAME, all_rows_metrics, flatten_settings, settings_hash
+from .record import FAILED_STATUS, SETTINGS_HASH_NAME, all_rows_metrics, flatten_settings, settings_hash
 from .tuning import TUNER_SCORE, tuner_outputs, tuner_search_space, tuner_trial
 
 # The folder of a run the record folder's files are logged under, as in record/metrics.csv.
 RECORD_ARTIFACT_PATH = "record"
-# The status a failed experiment's run ends with.
-FAILED = "FAILED"
 
 
 def connect(connection: str | None, database: str, schema: str) -> Session:
@@ -97,6 +95,16 @@ def table_exists(session: Session, name: str) -> bool:
     return session.sql(query, params=[name]).collect()[0][0] > 0
 
 
+def experiment_tracking(session: Session, snowflake_experiment: str) -> ExperimentTracking:
+    """Return Snowflake's experiment tracking, working in the Snowflake experiment ``snowflake_experiment``.
+
+    The Snowflake experiment is created when it is missing, with no run.
+    """
+    tracking = ExperimentTracking(session)
+    tracking.set_experiment(snowflake_experiment)
+    return tracking
+
+
 def log_record(
     session: Session,
     snowflake_experiment: str,
@@ -118,22 +126,39 @@ def log_record(
       unless ``metrics`` is None, as when the experiment failed;
     - every file of ``record_folder``, under ``record``.
 
-    The run then ends as finished, or with ``failed`` as failed.
+    The run then ends as finished, or with ``failed`` as failed. A log call
+    that raises ends the run as failed before its error is raised again:
+    the tracking holds one active run for the whole job, so a run left
+    running would stop every later run of a batch job at its start.
     """
-    tracking = ExperimentTracking(session)
-    tracking.set_experiment(snowflake_experiment)
+    tracking = experiment_tracking(session, snowflake_experiment)
     tracking.start_run(run_name)
+    try:
+        log_to_run(tracking, record_folder, settings, metrics)
+    except Exception:
+        tracking.end_run(status=FAILED_STATUS)
+        raise
+    if failed:
+        tracking.end_run(status=FAILED_STATUS)
+    else:
+        tracking.end_run()
+    status = "failed" if failed else "finished"
+    print(f"Logged the record to the run {run_name} of the Snowflake experiment {snowflake_experiment}, {status}.")
+
+
+def log_to_run(
+    tracking: ExperimentTracking, record_folder: str | Path, settings: dict | None, metrics: pd.DataFrame | None
+) -> None:
+    """Log the settings, unless None, the metrics, unless None, and the files of ``record_folder`` to the active run.
+
+    As ``log_record`` says: the settings flattened, with their hash; the
+    metrics of all the rows of each row set; the files under ``record``.
+    """
     if settings is not None:
         tracking.log_params(flatten_settings(settings) | {SETTINGS_HASH_NAME: settings_hash(settings)})
     if metrics is not None:
         tracking.log_metrics(all_rows_metrics(metrics))
     tracking.log_artifact(str(record_folder), artifact_path=RECORD_ARTIFACT_PATH)
-    if failed:
-        tracking.end_run(status=FAILED)
-    else:
-        tracking.end_run()
-    status = "failed" if failed else "finished"
-    print(f"Logged the record to the run {run_name} of the Snowflake experiment {snowflake_experiment}, {status}.")
 
 
 def read_run_statuses(session: Session, snowflake_experiment: str) -> pd.DataFrame:
@@ -142,7 +167,12 @@ def read_run_statuses(session: Session, snowflake_experiment: str) -> pd.DataFra
     The status is as Snowflake writes it: ``RUNNING``, ``FINISHED`` or
     ``FAILED``, among others. snowflake-ml-python has no public call for a
     run's status, so it is read from ``SHOW RUNS``, as the library reads it.
+    ``SHOW RUNS`` fails on a Snowflake experiment that does not exist, so
+    the Snowflake experiment is created first when it is missing
+    (``experiment_tracking``), and a new one gives no run. Both columns are
+    text, with no run too.
     """
+    experiment_tracking(session, snowflake_experiment)
     rows = session.sql(f"SHOW RUNS IN EXPERIMENT {snowflake_experiment}").collect()
     return pd.DataFrame(
         {
@@ -150,6 +180,7 @@ def read_run_statuses(session: Session, snowflake_experiment: str) -> pd.DataFra
             "status": [json.loads(row["metadata"])["status"] for row in rows],
         },
         columns=["run_name", "status"],
+        dtype=object,
     )
 
 
@@ -161,9 +192,7 @@ def read_run_settings(session: Session, snowflake_experiment: str) -> pd.DataFra
     setting a run did not log is missing. The Snowflake experiment is
     created when it is missing, with no run.
     """
-    tracking = ExperimentTracking(session)
-    tracking.set_experiment(snowflake_experiment)
-    return tracking.list_params().to_pandas()
+    return experiment_tracking(session, snowflake_experiment).list_params().to_pandas()
 
 
 def read_run_metrics(session: Session, snowflake_experiment: str) -> pd.DataFrame:
@@ -175,9 +204,7 @@ def read_run_metrics(session: Session, snowflake_experiment: str) -> pd.DataFram
     none, is missing. The Snowflake experiment is created when it is
     missing, with no run.
     """
-    tracking = ExperimentTracking(session)
-    tracking.set_experiment(snowflake_experiment)
-    return tracking.list_metrics().to_pandas()
+    return experiment_tracking(session, snowflake_experiment).list_metrics().to_pandas()
 
 
 def read_comparison_table(session: Session, snowflake_experiment: str, main_metric: str | None = None) -> pd.DataFrame:
@@ -288,8 +315,7 @@ def download_run_file(
     downloaded as the proving job's fact 4 downloaded a file back. A file
     the run does not hold raises a FileNotFoundError naming it.
     """
-    tracking = ExperimentTracking(session)
-    tracking.set_experiment(snowflake_experiment)
+    tracking = experiment_tracking(session, snowflake_experiment)
     tracking.download_artifacts(run_name, artifact_path=f"{RECORD_ARTIFACT_PATH}/{file_name}", target_path=str(folder))
     found = sorted(Path(folder).rglob(file_name))
     if not found:

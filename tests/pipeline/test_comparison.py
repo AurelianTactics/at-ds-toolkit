@@ -2,14 +2,18 @@
 
 The Snowflake module reads the runs, their settings and their metrics; the
 plain function tested here builds the table from them, with no connection.
+The Snowflake module's reading is run once, against stand-ins for the
+session and the tracking.
 """
 
 import pandas as pd
 import pytest
 
 from at_ds_toolkit import pipeline
+from at_ds_toolkit.pipeline import snowflake
 
 from data.pipeline_comparison import BASE, DROP_INCOME, FEWER_LEAVES, METRICS, RUNS, SETTINGS, TYPO
+from data.pipeline_snowflake import StandInSession, StandInTracking
 
 
 def test_the_table_has_one_row_per_run_with_its_name_hypothesis_algorithm_and_status():
@@ -73,3 +77,17 @@ def test_runs_that_logged_no_setting_and_no_metric_are_listed_in_the_order_given
     assert table["run_name"].tolist() == [TYPO, BASE]
     assert table["status"].tolist() == ["failed", "failed"]
     assert table[["hypothesis", "algorithm"]].isna().all().all()
+
+
+# --- read from Snowflake, with stand-ins for the session and the tracking ---
+
+
+def test_a_snowflake_experiment_that_does_not_exist_yet_reads_back_as_an_empty_table(monkeypatch):
+    monkeypatch.setattr(snowflake, "ExperimentTracking", StandInTracking)
+    session = StandInSession()
+
+    table = snowflake.read_comparison_table(session, "NEW_PROJECT")
+
+    assert table.empty
+    assert table.columns.tolist() == ["run_name", "hypothesis", "algorithm", "status"]
+    assert session.runs == {"NEW_PROJECT": {}}

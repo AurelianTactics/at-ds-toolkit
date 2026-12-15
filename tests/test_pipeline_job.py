@@ -21,6 +21,7 @@ from at_ds_toolkit.pipeline.record import settings_hash
 
 from data.pipeline_experiment import experiment_rows
 from data.pipeline_settings import EXPERIMENT, EXPERIMENT_YAML
+from data.pipeline_snowflake import StandInSession, StandInTracking
 
 REPO_DIR = Path(__file__).parent.parent
 DEMO_PROJECT = REPO_DIR / "projects" / "customer_churn"
@@ -248,6 +249,25 @@ def test_a_batch_job_ends_with_a_closing_table_of_each_experiment_and_its_run(tm
     pd.testing.assert_series_equal(table["validation_value"], plain["validation_value"])
 
 
+def test_a_log_call_that_raises_ends_its_run_failed_so_the_next_experiment_of_the_batch_still_logs(
+    tmp_path, monkeypatch
+):
+    # The Snowflake module's own log_record runs, against stand-ins: the tracking holds one active run for the whole
+    # job, and its first log_metrics raises, while base.yaml is logged.
+    monkeypatch.setattr(job.snowflake, "read_table", lambda session, name: experiment_rows())
+    monkeypatch.setattr(job.snowflake, "ExperimentTracking", StandInTracking)
+    session = StandInSession(raise_in="log_metrics")
+    folder = batch_project(tmp_path)
+
+    table = job.run_batch_job(session, PROJECT, folder, "experiments", None, tmp_path / "records", skip_finished=False)
+
+    assert table["status"].tolist() == ["failed", "failed", "finished"]
+    assert table["error"].tolist()[1:] == ["RuntimeError: log_metrics failed.", None]
+    statuses = {name[: -len("_20261215_150427")]: status for name, status in session.runs["CHURN"].items()}
+    assert statuses == {"A_BAD_SEED": "FAILED", "BASE": "FAILED", "FEWER_TREES": "FINISHED"}
+    assert session.active is None
+
+
 def test_a_batch_job_with_a_failed_experiment_fails_the_job_after_its_closing_table():
     table = pd.DataFrame({"settings_file": ["a.yaml", "b.yaml", "c.yaml"], "status": ["failed", "skipped", "finished"]})
 
@@ -299,8 +319,7 @@ def test_with_skip_finished_a_batch_job_skips_a_settings_file_with_a_finished_ru
 
     table = job.run_batch_job(None, PROJECT, folder, "experiments", None, tmp_path / "records", skip_finished=True)
 
-    # The settings are read first: reading them creates the Snowflake experiment when it is missing, which SHOW RUNS
-    # needs.
+    # The runs are read once, before the first experiment.
     assert read == [("settings", "CHURN"), ("statuses", "CHURN")]
     logged = [call["run_name"][: -len("_20261215_150427")] for call in snowflake_calls["log_record"]]
     assert logged == ["A_BAD_SEED", "FEWER_TREES"]

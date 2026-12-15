@@ -40,6 +40,9 @@ LIFT_PLOT_FILE = "lift_by_decile.png"
 IMPORTANCE_PLOT_FILE = "importance.png"
 # The name the hash of the resolved settings is logged under in a run, beside the settings.
 SETTINGS_HASH_NAME = "settings_hash"
+# The status of a run that ended as finished, and of one that ended as failed, as Snowflake writes them.
+FINISHED_STATUS = "FINISHED"
+FAILED_STATUS = "FAILED"
 
 # The runtime packages pyproject.toml pins, named as it names them. A job has the toolkit as an import zip, with no
 # pyproject.toml beside it, so the list is kept here; a test holds it to the pins.
