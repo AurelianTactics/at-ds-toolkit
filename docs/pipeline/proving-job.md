@@ -13,6 +13,7 @@ The proving job sits outside the toolkit's packages, and no module of the toolki
 ## What is in it
 
 ```
+scripts/setup_snowflake.sh                 a wizard, run once on the owner's machine: sets up everything "What to set up" lists
 scripts/submit_proving_job.py              the one command, run on the owner's machine: submits the two jobs and prints their logs
 scripts/proving_job/                       the folder submitted as each job
 scripts/proving_job/proving_job.py         the script each job runs: checks the facts, one line each
@@ -25,6 +26,13 @@ The submit command submits `scripts/proving_job/` twice, as two jobs one after t
 - **The second job**, submitted when the first has ended, checks fact 4: it reads a file of that run back.
 
 ## What to set up
+
+The wizard `scripts/setup_snowflake.sh` walks through all four, from a bash shell at the repo root (Git Bash on Windows): `bash scripts/setup_snowflake.sh`.
+- **What it makes on your machine:** a key-pair sign-in, with the private key kept in `~/.snowflake/keys/`.
+- **What it makes in Snowflake:** one SQL script, which you run in Snowsight as ACCOUNTADMIN. It creates a dedicated role, an XSMALL warehouse, the database and schema, and a one-node `CPU_X64_S` compute pool, and grants the role the privileges below.
+- **The connection:** it writes the connection into `~/.snowflake/connections.toml`, then signs in with it and checks every grant.
+- **Where your answers go:** to `~/.snowflake/at_ds_toolkit_setup.env`, never to the repo, so a re-run offers them back.
+- **The last thing it prints** is the command below, with your names filled in.
 
 1. **A Snowflake connection file** on your machine (`~/.snowflake/connections.toml`, or `config.toml`), with a connection that names your account, user, way of signing in, role and warehouse. The submit command uses the default connection, or the one `--connection` names. The warehouse runs the jobs' queries. No account name and no credential goes in the repo.
 2. **A database and a schema** to work in. The role needs, on them: USAGE on the database and the schema, and on the schema CREATE SERVICE (a job is a service), CREATE STAGE (the job's code is uploaded to a Snowflake stage, created when missing), CREATE TABLE (fact 2) and CREATE EXPERIMENT (fact 3).
