@@ -9,9 +9,12 @@ nothing here is run by the tests; the owner proves it by running a job
 
 Two callers use it: the submit command, on the owner's machine, connects
 and submits a job; the job entry, inside the job, reads a table and logs a
-record to a run.
+record to a run. The owner also calls it from a notebook to read the runs
+back into the comparison table; the proving job did not prove reading a
+run's settings, metrics and status back (docs/pipeline/comparison.md).
 """
 
+import json
 from pathlib import Path
 
 import pandas as pd
@@ -21,6 +24,7 @@ from snowflake.snowpark import Session
 
 import at_ds_toolkit
 
+from .comparison import comparison_table
 from .record import all_rows_metrics, flatten_settings, settings_hash
 
 # The folder of a run the record folder's files are logged under, as in record/metrics.csv.
@@ -98,6 +102,64 @@ def log_record(
         tracking.end_run()
     status = "failed" if failed else "finished"
     print(f"Logged the record to the run {run_name} of the Snowflake experiment {snowflake_experiment}, {status}.")
+
+
+def read_run_statuses(session: Session, snowflake_experiment: str) -> pd.DataFrame:
+    """Return each run of the Snowflake experiment ``snowflake_experiment``: its ``run_name`` and ``status``.
+
+    The status is as Snowflake writes it: ``RUNNING``, ``FINISHED`` or
+    ``FAILED``, among others. snowflake-ml-python has no public call for a
+    run's status, so it is read from ``SHOW RUNS``, as the library reads it.
+    """
+    rows = session.sql(f"SHOW RUNS IN EXPERIMENT {snowflake_experiment}").collect()
+    return pd.DataFrame(
+        {
+            "run_name": [row["name"] for row in rows],
+            "status": [json.loads(row["metadata"])["status"] for row in rows],
+        },
+        columns=["run_name", "status"],
+    )
+
+
+def read_run_settings(session: Session, snowflake_experiment: str) -> pd.DataFrame:
+    """Return the settings logged to each run of the Snowflake experiment ``snowflake_experiment``.
+
+    A row per run: its ``run_name``, then one column per setting by its
+    dotted name, as ``log_record`` logged them, each read back as text. A
+    setting a run did not log is missing. The Snowflake experiment is
+    created when it is missing, with no run.
+    """
+    tracking = ExperimentTracking(session)
+    tracking.set_experiment(snowflake_experiment)
+    return tracking.list_params().to_pandas()
+
+
+def read_run_metrics(session: Session, snowflake_experiment: str) -> pd.DataFrame:
+    """Return the metrics logged to each run of the Snowflake experiment ``snowflake_experiment``.
+
+    A row per run: its ``run_name``, then one column per metric, named by
+    metric and row set as ``log_record`` logged them, such as
+    ``auc_validation``. A metric a run did not log, as a failed run logs
+    none, is missing. The Snowflake experiment is created when it is
+    missing, with no run.
+    """
+    tracking = ExperimentTracking(session)
+    tracking.set_experiment(snowflake_experiment)
+    return tracking.list_metrics().to_pandas()
+
+
+def read_comparison_table(session: Session, snowflake_experiment: str, main_metric: str | None = None) -> pd.DataFrame:
+    """Read every run of the Snowflake experiment ``snowflake_experiment`` and return the comparison table.
+
+    One row per run, best first by the main metric on the validation rows,
+    as ``comparison_table`` builds it from the runs' statuses, settings and
+    metrics; ``main_metric`` is passed to it. Call it from a notebook on the
+    owner's machine, with a session from ``connect``.
+    """
+    runs = read_run_statuses(session, snowflake_experiment)
+    settings = read_run_settings(session, snowflake_experiment)
+    metrics = read_run_metrics(session, snowflake_experiment)
+    return comparison_table(runs, settings, metrics, main_metric)
 
 
 def submit_job(

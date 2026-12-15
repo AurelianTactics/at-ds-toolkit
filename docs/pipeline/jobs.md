@@ -6,7 +6,7 @@ Three pieces make it, and every Snowflake stage after this one uses them ([ADR 0
 
 | Piece | Where | What it does |
 | --- | --- | --- |
-| The Snowflake module | `src/at_ds_toolkit/pipeline/snowflake.py` | Every Snowflake call of the pipeline, as plain functions: connect from the owner's connection file, start a job's session, read a table into a pandas DataFrame, log a record to a run, submit a job. No other module of the pipeline imports Snowflake, and a test fails if one does. |
+| The Snowflake module | `src/at_ds_toolkit/pipeline/snowflake.py` | Every Snowflake call of the pipeline, as plain functions: connect from the owner's connection file, start a job's session, read a table into a pandas DataFrame, log a record to a run, read the runs back into [the comparison table](comparison.md), submit a job. No other module of the pipeline imports Snowflake, and a test fails if one does. |
 | The job entry | `scripts/job_entry.py` | The one script a job runs. It takes a stage and the path of a settings file, calls the Snowflake module to read and to log, and calls the stage function between. |
 | The submit command | `scripts/submit_job.py` | Run on the owner's machine. It takes a project folder, a stage and a settings path, reads the git commit and passes it to the job, and submits the job. |
 
