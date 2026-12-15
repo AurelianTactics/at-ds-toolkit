@@ -1,0 +1,127 @@
+"""The Snowflake module: every Snowflake call of the training pipeline, as plain functions (ADR 0005).
+
+No other module of the pipeline imports Snowflake: the rest take and return
+DataFrames and local paths, so leaving Snowflake means rewriting this one
+module. Each call here is one the proving job proved in the owner's account
+(docs/pipeline/proving-job.md), made the same way. CI has no connection, so
+nothing here is run by the tests; the owner proves it by running a job
+(docs/pipeline/jobs.md).
+
+Two callers use it: the submit command, on the owner's machine, connects
+and submits a job; the job entry, inside the job, reads a table and logs a
+record to a run.
+"""
+
+from pathlib import Path
+
+import pandas as pd
+from snowflake.ml import jobs
+from snowflake.ml.experiment import ExperimentTracking
+from snowflake.snowpark import Session
+
+import at_ds_toolkit
+
+from .record import all_rows_metrics, flatten_settings, settings_hash
+
+# The folder of a run the record folder's files are logged under, as in record/metrics.csv.
+RECORD_ARTIFACT_PATH = "record"
+# The name the hash of the resolved settings is logged under, beside the settings.
+SETTINGS_HASH_NAME = "settings_hash"
+# The status a failed experiment's run ends with.
+FAILED = "FAILED"
+
+
+def connect(connection: str | None, database: str, schema: str) -> Session:
+    """Return a session from the owner's own Snowflake connection file, working in ``database`` and ``schema``.
+
+    The connection is the one named ``connection`` in the connection file
+    (``~/.snowflake/connections.toml``), or its default one when None, so
+    no account and no credential is ever in a settings file. Run on the
+    owner's machine.
+    """
+    if connection is None:
+        session = Session.builder.create()
+    else:
+        session = Session.builder.config("connection_name", connection).create()
+    session.use_database(database)
+    session.use_schema(schema)
+    return session
+
+
+def job_session(database: str, schema: str) -> Session:
+    """Return the session a job runs with, working in ``database`` and ``schema``. Run inside a job."""
+    session = Session.builder.getOrCreate()
+    session.use_database(database)
+    session.use_schema(schema)
+    return session
+
+
+def read_table(session: Session, name: str) -> pd.DataFrame:
+    """Read the table ``name``, in the session's database and schema, into a pandas DataFrame and return it."""
+    return session.table(name).to_pandas()
+
+
+def log_record(
+    session: Session,
+    snowflake_experiment: str,
+    run_name: str,
+    record_folder: str | Path,
+    settings: dict | None,
+    metrics: pd.DataFrame | None,
+    failed: bool,
+) -> None:
+    """Log an experiment's record to the run ``run_name`` of the Snowflake experiment ``snowflake_experiment``.
+
+    The Snowflake experiment, which holds one project, is created when it is
+    missing. The run is logged:
+
+    - the resolved settings, flattened to dotted names (``flatten_settings``),
+      and their hash under ``settings_hash`` (``settings_hash``), unless
+      ``settings`` is None, as when the settings file could not be read;
+    - the metrics of all the rows of each row set (``all_rows_metrics``),
+      unless ``metrics`` is None, as when the experiment failed;
+    - every file of ``record_folder``, under ``record``.
+
+    The run then ends as finished, or with ``failed`` as failed.
+    """
+    tracking = ExperimentTracking(session)
+    tracking.set_experiment(snowflake_experiment)
+    tracking.start_run(run_name)
+    if settings is not None:
+        tracking.log_params(flatten_settings(settings) | {SETTINGS_HASH_NAME: settings_hash(settings)})
+    if metrics is not None:
+        tracking.log_metrics(all_rows_metrics(metrics))
+    tracking.log_artifact(str(record_folder), artifact_path=RECORD_ARTIFACT_PATH)
+    if failed:
+        tracking.end_run(status=FAILED)
+    else:
+        tracking.end_run()
+    status = "failed" if failed else "finished"
+    print(f"Logged the record to the run {run_name} of the Snowflake experiment {snowflake_experiment}, {status}.")
+
+
+def submit_job(
+    session: Session, directory: str | Path, entrypoint: str, args: list[str], project: dict, name: str
+) -> jobs.MLJob:
+    """Submit the folder ``directory`` as a job that runs its script ``entrypoint`` with ``args``, and return the job.
+
+    ``project`` is the project settings: the job runs on its
+    ``compute_pool``, in its ``database`` and ``schema``, on the runtime its
+    ``runtime`` names, and the directory is uploaded to its
+    ``snowflake_stage``, created when it is missing. The toolkit is uploaded
+    with it as an import, so the job imports it. The job is named ``name``,
+    to which Snowflake adds a unique suffix. Run on the owner's machine.
+    """
+    return jobs.submit_directory(
+        str(directory),
+        project["compute_pool"],
+        entrypoint=entrypoint,
+        stage_name=project["snowflake_stage"],
+        args=args,
+        session=session,
+        database=project["database"],
+        schema=project["schema"],
+        imports=[at_ds_toolkit],
+        runtime_environment=project["runtime"],
+        name=name,
+    )

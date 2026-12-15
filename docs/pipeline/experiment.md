@@ -249,6 +249,8 @@ The record is one folder holding everything the experiment writes about itself:
 | `points.csv` | the scorecard only: the points of each level of each feature, with the columns `feature`, `level`, `woe` and `points` (see [The scorecard's points](#the-scorecards-points)); read it with `pd.read_csv(path, keep_default_na=False)` so that a level such as an empty text reads back as it was written |
 | `run_facts.yaml` | the run facts: what is needed to repeat the experiment and to know what it ran on (see [The run facts](#the-run-facts)) |
 
+In a job, the record folder is on the job's disk, which is gone when the job ends: the job entry logs it, finished or failed, to a run of the project's Snowflake experiment, with the flattened settings, their hash and the all-rows metrics of each row set (see [Running a stage as a Snowflake job](jobs.md)).
+
 An experiment run in an [experiment batch](batch.md) that fails keeps what it wrote before it failed, and adds `traceback.txt`, the traceback of its error, with a last line of `log.txt` naming it (see [A failed experiment](batch.md#a-failed-experiment)).
 
 ### The run facts

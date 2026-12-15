@@ -1,0 +1,10 @@
+# The demo project's settings on Snowflake: what every stage of the project shares. The names are those the setup
+# wizard (scripts/setup_snowflake.sh) offers; change them to yours. No credential goes here: the connection comes from
+# your own Snowflake connection file. Every setting is described on docs/pipeline/settings.md.
+
+database: AT_DS_TOOLKIT
+schema: PIPELINE
+compute_pool: AT_DS_TOOLKIT_POOL
+snowflake_stage: CUSTOMER_CHURN_JOBS
+runtime: "3.1"   # in quotes, so it is read as text
+snowflake_experiment: CUSTOMER_CHURN

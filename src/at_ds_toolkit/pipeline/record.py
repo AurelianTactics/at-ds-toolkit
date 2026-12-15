@@ -1,14 +1,19 @@
 """The record: the folder an experiment writes everything about itself into."""
 
+import hashlib
 import importlib.metadata
 import json
 import pickle
+import re
+from datetime import datetime
 from pathlib import Path
 
 import pandas as pd
 import yaml
 from matplotlib.figure import Figure
 
+from ..eda.pandas_eda._helpers import ALL_ROWS
+from .evaluation import AFTER_CALIBRATION
 from .plots import PLOT_DPI
 
 # The files of a record folder.
@@ -154,3 +159,65 @@ def write_traceback(folder: Path, text: str) -> None:
     """Write the traceback of a failed experiment as the record's ``traceback.txt``, making the folder if need be."""
     folder.mkdir(parents=True, exist_ok=True)
     (folder / TRACEBACK_FILE).write_text(text, encoding="utf-8")
+
+
+def flatten_settings(settings: dict, prefix: str = "") -> dict:
+    """Return the settings with each setting of a section named by its section and its name, as in ``split.seed``.
+
+    A section inside a section is named by both, as in
+    ``treatment_settings.woe.n_buckets``. A list is kept whole as one value,
+    and so is an empty section, under its own name. This is how the
+    settings are logged to a run of the project's Snowflake experiment.
+    """
+    flat = {}
+    for name, value in settings.items():
+        if isinstance(value, dict) and value:
+            flat |= flatten_settings(value, f"{prefix}{name}.")
+        else:
+            flat[prefix + name] = value
+    return flat
+
+
+def settings_hash(settings: dict) -> str:
+    """Return the hash of the resolved settings: the SHA-256, in hex, of the settings as JSON with their names sorted.
+
+    The names are sorted at every depth, so the order the settings file
+    gives them in does not change the hash, and a date, as a split by dates
+    gives, is taken as its text, such as ``2023-01-01``. The hash does not
+    depend on the machine or the Python session, so two runs with the same
+    resolved settings have the same hash.
+    """
+    text = json.dumps(settings, sort_keys=True, default=str, ensure_ascii=False)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def run_name(settings_path: str | Path, started: datetime) -> str:
+    """Return the name of an experiment's run: its settings file's name, upper-cased, then its start time.
+
+    The start time is written ``YYYYMMDD_HHMMSS``, as in
+    ``DROP_INCOME_20261215_150427`` for ``experiments/drop_income.yaml``,
+    so running the same settings file again never takes the name of an
+    earlier run. The name is a plain Snowflake name: any character but a
+    letter, a digit or an underscore becomes an underscore, and a name that
+    would start with a digit starts with an underscore.
+    """
+    stem = re.sub(r"[^A-Z0-9_]", "_", Path(settings_path).stem.upper())
+    name = f"{stem}_{started.strftime('%Y%m%d_%H%M%S')}"
+    return f"_{name}" if name[0].isdigit() else name
+
+
+def all_rows_metrics(metrics: pd.DataFrame) -> dict:
+    """Return the metrics of all the rows of each row set, the segment ``(all rows)``, named by metric and row set.
+
+    ``metrics`` is the metrics table. A metric is named as in
+    ``auc_validation``, and a metric of the calibrated predictions as in
+    ``auc_validation_calibrated``. A missing metric, such as precision at a
+    threshold no row reaches, is left out. These are the metrics logged to
+    a run of the project's Snowflake experiment.
+    """
+    all_rows = metrics[(metrics["segment"] == ALL_ROWS) & metrics["value"].notna()]
+    logged = {}
+    for row in all_rows.itertuples():
+        suffix = "_calibrated" if row.calibration == AFTER_CALIBRATION else ""
+        logged[f"{row.metric}_{row.row_set}{suffix}"] = float(row.value)
+    return logged

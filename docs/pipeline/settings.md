@@ -318,3 +318,42 @@ The name of the table the features stage writes, which an experiment's `table` t
 ### `overwrite`
 
 `true` or `false`, as for the pull: with `false`, the stage stops when `write_table` already exists.
+
+## Project settings
+
+A project's settings file, `project.yaml` in the project folder, holds what every stage of the project shares on Snowflake, so it is written once. `check_project_settings(settings)` checks it; [the submit command and the job entry](jobs.md) read it with `read_project_settings(project_folder)`, which runs the check. Every setting below must be given, as text; an unknown or a missing setting raises a ValueError, and a value that is not text, or is empty, a TypeError. The demo project's `projects/customer_churn/project.yaml` gives them all, with the names the Snowflake setup wizard (`scripts/setup_snowflake.sh`) offers.
+
+```yaml
+database: AT_DS_TOOLKIT
+schema: PIPELINE
+compute_pool: AT_DS_TOOLKIT_POOL
+snowflake_stage: CUSTOMER_CHURN_JOBS
+runtime: "3.1"
+snowflake_experiment: CUSTOMER_CHURN
+```
+
+No setting gives an account, a user, a password or a key: the connection comes from the owner's own Snowflake connection file (`~/.snowflake/connections.toml`), so a project can be committed safely. A setting such as `password` stops the job as any unknown setting does.
+
+### `database`
+
+The database every stage of the project works in: where its tables are read and written, its jobs run, and its Snowflake experiment is kept.
+
+### `schema`
+
+The schema, in `database`, that every stage of the project works in.
+
+### `compute_pool`
+
+The compute pool each job of the project runs on, such as a one-node pool of the `CPU_X64_S` instance family.
+
+### `snowflake_stage`
+
+The Snowflake stage, in `database` and `schema`, that each job's code is uploaded to: the project folder, the job entry and the toolkit. It is created when it is missing.
+
+### `runtime`
+
+The runtime each job of the project names, such as `"3.1"` for Snowflake Container Runtime 3.1, so that a job never moves to a newer runtime on its own ([ADR 0002](../adr/0002-pin-to-snowflake-container-runtime.md)). Write it in quotes: PyYAML reads `3.1` without quotes as a number, which the check refuses.
+
+### `snowflake_experiment`
+
+The Snowflake experiment, in `database` and `schema`, that holds the project: each experiment of the project is logged to it as a run. It is created when it is missing.

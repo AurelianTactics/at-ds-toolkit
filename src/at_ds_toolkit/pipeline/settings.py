@@ -648,3 +648,39 @@ def _check_true_or_false(value, name: str) -> None:
     """Raise a TypeError naming the setting unless its value is True or False."""
     if not isinstance(value, bool):
         raise TypeError(f"Setting {name!r} must be true or false, not {value!r}.")
+
+
+# The project settings file, in the project folder: what every stage of the project shares on Snowflake.
+PROJECT_SETTINGS_FILE = "project.yaml"
+
+# The project settings, every one of which must be given, each with what it names, for the message of a fault. There
+# is no setting for an account, a user or a credential: the connection comes from the owner's own connection file.
+PROJECT_SETTINGS = {
+    "database": "a database name",
+    "schema": "a schema name",
+    "compute_pool": "a compute pool name",
+    "snowflake_stage": "a Snowflake stage name",
+    "runtime": 'a runtime version as text, such as "3.1"',
+    "snowflake_experiment": "a Snowflake experiment name",
+}
+
+
+def check_project_settings(settings: dict) -> None:
+    """Check a project's settings and return nothing; raise an error at the first fault.
+
+    The error is one line that names the setting: a ValueError for an
+    unknown or a missing setting, and a TypeError for a value that is not
+    text, or is empty. A runtime written ``3.1`` without quotes is read by
+    PyYAML as a number, and so is refused. No setting may give an account,
+    a user or a credential, so any such setting is unknown.
+    """
+    _check_names(settings, dict.fromkeys(PROJECT_SETTINGS, True), "", "project")
+    for name, kind in PROJECT_SETTINGS.items():
+        _check_name(settings[name], name, kind)
+
+
+def read_project_settings(project_folder: str | Path) -> dict:
+    """Read the project settings file, ``project.yaml`` in ``project_folder``, check it, and return its settings."""
+    settings = read_settings(Path(project_folder) / PROJECT_SETTINGS_FILE)
+    check_project_settings(settings)
+    return settings

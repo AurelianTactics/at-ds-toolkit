@@ -7,6 +7,7 @@ from datetime import date, datetime
 import pytest
 
 from at_ds_toolkit import pipeline
+from at_ds_toolkit.pipeline.settings import read_project_settings
 
 from data.pipeline_settings import DATE_SPLIT, DATE_SPLIT_YAML, EXPERIMENT, EXPERIMENT_YAML
 
@@ -725,3 +726,74 @@ def test_check_experiment_settings_says_calibrate_is_true_or_false(value):
     message = f"Setting 'calibrate' must be true or false, not {value!r}."
     with pytest.raises(TypeError, match="^" + re.escape(message) + "$"):
         pipeline.check_experiment_settings(changed(calibrate=value))
+
+
+# --- the project settings ------------------------------------------------------
+
+# A whole project settings file's settings.
+PROJECT = {
+    "database": "AT_DS_TOOLKIT",
+    "schema": "PIPELINE",
+    "compute_pool": "AT_DS_TOOLKIT_POOL",
+    "snowflake_stage": "CUSTOMER_CHURN_JOBS",
+    "runtime": "3.1",
+    "snowflake_experiment": "CUSTOMER_CHURN",
+}
+
+
+def test_check_project_settings_accepts_a_whole_project():
+    pipeline.check_project_settings(dict(PROJECT))
+
+
+@pytest.mark.parametrize("name", ["password", "account", "databse"])
+def test_check_project_settings_names_an_unknown_setting_so_no_credential_can_be_given(name):
+    with pytest.raises(ValueError, match=rf"^Unknown project setting {name!r}\.$"):
+        pipeline.check_project_settings(PROJECT | {name: "x"})
+
+
+@pytest.mark.parametrize("name", list(PROJECT))
+def test_check_project_settings_names_a_missing_setting(name):
+    settings = {key: value for key, value in PROJECT.items() if key != name}
+
+    with pytest.raises(ValueError, match=rf"^Missing project setting {name!r}\.$"):
+        pipeline.check_project_settings(settings)
+
+
+@pytest.mark.parametrize(
+    ("name", "value", "message"),
+    [
+        ("database", "", "Setting 'database' must be a database name, not ''."),
+        ("schema", 3, "Setting 'schema' must be a schema name, not 3."),
+        ("compute_pool", None, "Setting 'compute_pool' must be a compute pool name, not None."),
+        ("snowflake_stage", ["JOBS"], "Setting 'snowflake_stage' must be a Snowflake stage name, not ['JOBS']."),
+        # PyYAML reads 3.1 written without quotes as a number.
+        ("runtime", 3.1, "Setting 'runtime' must be a runtime version as text, such as \"3.1\", not 3.1."),
+        ("snowflake_experiment", "", "Setting 'snowflake_experiment' must be a Snowflake experiment name, not ''."),
+    ],
+)
+def test_check_project_settings_names_a_setting_of_the_wrong_type(name, value, message):
+    with pytest.raises(TypeError, match="^" + re.escape(message) + "$"):
+        pipeline.check_project_settings(PROJECT | {name: value})
+
+
+def test_read_project_settings_reads_and_checks_the_project_settings_file_of_a_project_folder(tmp_path):
+    (tmp_path / "project.yaml").write_text(
+        "database: DB\nschema: S\ncompute_pool: POOL\nsnowflake_stage: JOBS\nruntime: '3.1'\nsnowflake_experiment: E\n",
+        encoding="utf-8",
+    )
+
+    assert read_project_settings(tmp_path) == {
+        "database": "DB",
+        "schema": "S",
+        "compute_pool": "POOL",
+        "snowflake_stage": "JOBS",
+        "runtime": "3.1",
+        "snowflake_experiment": "E",
+    }
+
+
+def test_read_project_settings_stops_at_a_fault_of_the_file(tmp_path):
+    (tmp_path / "project.yaml").write_text("database: DB\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match=r"^Missing project setting 'schema'\.$"):
+        read_project_settings(tmp_path)

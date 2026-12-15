@@ -1,0 +1,101 @@
+# Running a stage as a Snowflake job
+
+From their own machine, the owner submits one command naming a project folder, a stage and a settings file. Snowflake runs the stage as a job, and the job logs the experiment's record to a run of the project's Snowflake experiment, where it outlives the job and shows in Snowsight. So far the experiment stage runs as a job; the pull, features, batch and register stages come next.
+
+Three pieces make it, and every Snowflake stage after this one uses them ([ADR 0005](../adr/0005-every-snowflake-call-sits-in-one-module.md)):
+
+| Piece | Where | What it does |
+| --- | --- | --- |
+| The Snowflake module | `src/at_ds_toolkit/pipeline/snowflake.py` | Every Snowflake call of the pipeline, as plain functions: connect from the owner's connection file, start a job's session, read a table into a pandas DataFrame, log a record to a run, submit a job. No other module of the pipeline imports Snowflake, and a test fails if one does. |
+| The job entry | `scripts/job_entry.py` | The one script a job runs. It takes a stage and the path of a settings file, calls the Snowflake module to read and to log, and calls the stage function between. |
+| The submit command | `scripts/submit_job.py` | Run on the owner's machine. It takes a project folder, a stage and a settings path, reads the git commit and passes it to the job, and submits the job. |
+
+Each call in the Snowflake module is made as [the proving job](proving-job.md) made it in the owner's account, where all five facts passed. CI has no connection: its tests (`tests/test_pipeline_job.py`, `tests/pipeline/test_record.py`) run what needs none, and the owner proves the rest by running the steps below.
+
+## What a job does
+
+The submit command:
+
+1. reads the project settings, `project.yaml` in the project folder (see [Project settings](settings.md#project-settings)), and checks them;
+2. checks that the settings file is in the project folder;
+3. reads the git commit the project folder is at (`git rev-parse HEAD`), because a job has no git repository; a folder outside git gives none, and a line says so;
+4. connects with the owner's own Snowflake connection file, in the project's database and schema;
+5. builds the job's directory: the job entry, beside a copy of the project folder as `project/`, without Python's caches or hidden files such as `.git`;
+6. submits it on the project's compute pool, with its runtime named and the toolkit uploaded as an import, uploading it to the project's Snowflake stage; the job is named `PIPELINE_EXPERIMENT`, to which Snowflake adds a unique suffix;
+7. waits for the job to end, prints its log, and ends with its status.
+
+The job entry, inside the job, for the experiment stage:
+
+1. names the run by the settings file and the start time, in UTC, as `DROP_INCOME_20261215_150427` for `experiments/drop_income.yaml`, so running a settings file again never collides with an earlier run;
+2. resolves the settings and checks them, reads the table they name into a DataFrame, and runs the experiment ([`run_experiment`](experiment.md)) into a record folder on the job's disk;
+3. logs the record to the run, in the Snowflake experiment the project settings name (created when it is missing): the resolved settings, flattened to dotted names such as `split.seed`; `settings_hash`, the SHA-256 of the resolved settings as JSON with their names sorted; the metrics of the segment `(all rows)` of each row set, named by metric and row set, such as `auc_validation`, and `auc_validation_calibrated` after calibration, leaving out a missing metric; and every file of the record folder, under `record/`;
+4. ends the run as finished.
+
+**A failed experiment** is logged too. When anything fails, a settings file that fails its check among them, the traceback goes into the record as `traceback.txt` with a last line of `log.txt` naming the error, the record is logged to the run as above (with no metrics, and with no settings when the settings file could not be read), and the run ends as failed. The error is then raised again, so the job ends failed too.
+
+## Run the demo project's experiment as a job
+
+Set up once, as for the proving job (see [What to set up](proving-job.md#what-to-set-up)): the setup wizard, `bash scripts/setup_snowflake.sh`, makes the connection, the database and schema, the compute pool and the grants. The role needs CREATE SERVICE, CREATE STAGE, CREATE TABLE and CREATE EXPERIMENT on the schema, which the wizard grants.
+
+1. **Name your Snowflake objects in the project settings.** `projects/customer_churn/project.yaml` holds the names the wizard offers: database `AT_DS_TOOLKIT`, schema `PIPELINE`, compute pool `AT_DS_TOOLKIT_POOL`. Change any you named otherwise. The Snowflake stage `CUSTOMER_CHURN_JOBS` and the Snowflake experiment `CUSTOMER_CHURN` are created when they are missing.
+
+2. **Write the table the experiment reads.** The demo experiments read `CUSTOMER_CHURN_FEATURES_V1`. Until the pull and features stages run as jobs, write it once from your machine, from the repo root, with the demo data treated and featured as the tests do:
+
+   ```python
+   import pandas as pd
+   from at_ds_toolkit import pipeline
+   from at_ds_toolkit.pipeline import snowflake
+
+   project = "projects/customer_churn"
+   data_df = pd.read_csv("data/customer_churn.csv", converters={"plan": str}, parse_dates=["dob", "signup_date", "last_updated"])
+   pulled_df = pipeline.run_pull(pipeline.read_settings(f"{project}/pull.yaml"), data_df, project)
+   featured_df = pipeline.run_features(pipeline.read_settings(f"{project}/features.yaml"), pulled_df, project)
+   names = pipeline.read_settings(f"{project}/project.yaml")
+   session = snowflake.connect("at_ds_toolkit", names["database"], names["schema"])
+   session.write_pandas(featured_df, "CUSTOMER_CHURN_FEATURES_V1", auto_create_table=True, overwrite=True, use_logical_type=True)
+   ```
+
+   Give your connection's name in place of `at_ds_toolkit`, or `None` for the default connection. `write_pandas` is called as the proving job's fact 2 called it, so the column names keep their case.
+
+3. **Submit the experiment.** From the repo root:
+
+   ```bash
+   uv run python scripts/submit_job.py projects/customer_churn experiment experiments/base.yaml --connection at_ds_toolkit
+   ```
+
+   - The first argument is the project folder, the second the stage, `experiment`, and the third the settings file's path in the project folder. Any experiment settings file of the folder may be given, such as `experiments/drop_income.yaml`.
+   - `--connection`: the connection of the connection file to use, when it is not the default one.
+
+   The command prints the job's id, waits, prints the job's log (the experiment's log lines among it, ending `Logged the record to the run BASE_... of the Snowflake experiment CUSTOMER_CHURN, finished.`) and ends with `Job ... ended with status DONE.`
+
+## What to look for in Snowsight
+
+Open the Snowflake experiment `CUSTOMER_CHURN` in Snowsight's experiments page (under AI & ML), in the project's database and schema. It holds one run per experiment submitted.
+
+- **The run**, named `BASE_<start time>`, with the status finished.
+- **Its parameters**: every resolved setting, by its dotted name, such as `seed`, `split.method`, `split.test_rate` and `hyperparameters.num_leaves`, a list such as `features` as its text, and `settings_hash`. Two runs of the same resolved settings have the same `settings_hash`.
+- **Its metrics**: the metrics of all the rows of each row set, such as `auc_training`, `auc_validation` and `auc_test`, `log_loss_validation`, and `precision_at_0.5_validation` for a threshold of 0.5. The gap between `auc_training` and `auc_test` shows overfitting. Select runs to compare them side by side.
+- **Its artifacts**, under `record/`: every file of the record (see [The record](experiment.md#the-record)), `settings.yaml`, `metrics.csv`, the tables, the six plots, `model.pkl`, `treatment.json`, `log.txt` and `run_facts.yaml`, whose `git_commit` is the commit the submit command read.
+
+To see a failed run, save a copy of `experiments/base.yaml` as `experiments/typo.yaml` with a misspelt setting added, such as `sed: 8`, and submit it. The job ends failed; the run `TYPO_<start time>` has the status failed, its parameters, and `record/traceback.txt` and `record/log.txt`, whose last line is `The experiment failed: ValueError: Unknown experiment setting 'sed'.` Delete `typo.yaml` afterwards: the demo project's tests run every settings file of its `experiments/` folder.
+
+## Removing what the jobs create
+
+In the project's database and schema:
+
+```sql
+DROP EXPERIMENT CUSTOMER_CHURN;         -- the Snowflake experiment, with its runs and their files
+DROP STAGE CUSTOMER_CHURN_JOBS;         -- the Snowflake stage the jobs' code was uploaded to
+DROP TABLE CUSTOMER_CHURN_FEATURES_V1;  -- the table written by hand in step 2
+SHOW SERVICES LIKE 'PIPELINE_%';        -- the jobs, PIPELINE_EXPERIMENT_...
+DROP SERVICE PIPELINE_EXPERIMENT_...;   -- each job by the name shown, which ends with a suffix Snowflake added
+```
+
+## What the owner proves by running it
+
+The proving job proved each kind of call. These were not proved by it, and the steps above prove them:
+
+- That `end_run(status="FAILED")` marks a run failed: the proving job only ended runs as finished.
+- That a metric name with a dot in it, such as `precision_at_0.5_validation`, can be logged: the proving job logged a setting with a dot in its name, and metrics without one.
+- That a job's directory built in a temporary folder, the job entry beside the project folder as `project/`, imports and reads as the proving job's folder did; the job entry finds the project folder beside itself.
+- That the demo table, read back with the dtypes Snowflake gives (fact 2 read a small integer back as `int8`), passes the experiment's checks and gives the metrics it gives in the tests.

@@ -38,8 +38,8 @@ its experiment settings heading, an entry starts at a third-level heading
 that is the setting's name in backticks, a split setting with its section,
 such as ``### `split.seed```, and a treatment step's own setting with its
 section and step, such as ``### `treatment_settings.one_hot.top_n```. The
-same holds for the pull settings and the features settings, each under its
-own heading.
+same holds for the pull settings, the features settings and the project
+settings, each under its own heading.
 
 No page names a command the notebook script no longer has, such as
 ``run --check``. No page, and no module of the package, names a frame or a
@@ -133,10 +133,12 @@ LINKED_PAGES = [
 PIPELINE_SETTINGS_PAGE = DOCS_DIR / "pipeline" / "settings.md"
 EXPERIMENT_SETTINGS_HEADING = "## Experiment settings"
 
-# The pull and features settings, each under its own heading of the settings page, with the settings its check accepts.
+# The pull, features and project settings, each under its own heading of the settings page, with the settings its
+# check accepts.
 STAGE_SETTINGS = {
     "## Pull settings": pipeline_settings.PULL_SETTINGS,
     "## Features settings": pipeline_settings.FEATURES_SETTINGS,
+    "## Project settings": pipeline_settings.PROJECT_SETTINGS,
 }
 SETTING_HEADING = re.compile(r"^### `([\w.]+)`$")
 

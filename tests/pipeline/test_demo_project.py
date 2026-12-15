@@ -69,6 +69,7 @@ def test_the_demo_settings_files_pass_their_checks():
     pipeline.check_pull_settings(pipeline.read_settings(PULL_SETTINGS))
     pipeline.check_features_settings(pipeline.read_settings(FEATURES_SETTINGS))
     pipeline.check_experiment_settings(pipeline.read_settings(BASE_SETTINGS))
+    pipeline.check_project_settings(pipeline.read_settings(DEMO_PROJECT / "project.yaml"))
 
 
 def test_the_demo_project_has_its_sql_file():

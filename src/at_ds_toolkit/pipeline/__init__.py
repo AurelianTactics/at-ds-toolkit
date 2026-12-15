@@ -16,6 +16,7 @@ from .row_sets import assign_row_sets
 from .settings import (
     check_experiment_settings,
     check_features_settings,
+    check_project_settings,
     check_pull_settings,
     read_settings,
     resolve_experiment_settings,
@@ -45,6 +46,7 @@ __all__ = [
     "calibration_table",
     "check_experiment_settings",
     "check_features_settings",
+    "check_project_settings",
     "check_pull_settings",
     "fit_calibration",
     "importance_table",
