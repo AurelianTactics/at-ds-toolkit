@@ -261,7 +261,8 @@ def test_a_batch_job_reads_no_runs_without_skip_finished(tmp_path, snowflake_cal
     def read_runs(session, snowflake_experiment):
         raise AssertionError("The runs were read without skip_finished.")
 
-    monkeypatch.setattr(job.snowflake, "read_runs", read_runs)
+    monkeypatch.setattr(job.snowflake, "read_run_statuses", read_runs)
+    monkeypatch.setattr(job.snowflake, "read_run_settings", read_runs)
     folder = project_folder(tmp_path, EXPERIMENT_YAML)
 
     table = job.run_batch_job(None, PROJECT, folder, "experiments", None, tmp_path / "records", skip_finished=False)
@@ -274,25 +275,33 @@ def test_with_skip_finished_a_batch_job_skips_a_settings_file_with_a_finished_ru
 ):
     # base.yaml finished with the same settings; fewer_trees.yaml finished with settings since changed, and failed
     # with its settings as they are; a_bad_seed.yaml has never run.
-    runs = pd.DataFrame(
+    run_names = ["BASE_20261214_090000", "FEWER_TREES_20261214_090500", "FEWER_TREES_20261214_091000"]
+    statuses = pd.DataFrame({"run_name": run_names, "status": ["FINISHED", "FINISHED", "FAILED"]})
+    settings = pd.DataFrame(
         {
-            "run_name": ["BASE_20261214_090000", "FEWER_TREES_20261214_090500", "FEWER_TREES_20261214_091000"],
-            "status": ["FINISHED", "FINISHED", "FAILED"],
+            "run_name": run_names,
             "settings_hash": [settings_hash(EXPERIMENT), "an earlier hash", settings_hash(FEWER_TREES)],
         }
     )
-    experiments_read = []
+    read = []
 
-    def read_runs(session, snowflake_experiment):
-        experiments_read.append(snowflake_experiment)
-        return runs
+    def read_run_statuses(session, snowflake_experiment):
+        read.append(("statuses", snowflake_experiment))
+        return statuses
 
-    monkeypatch.setattr(job.snowflake, "read_runs", read_runs)
+    def read_run_settings(session, snowflake_experiment):
+        read.append(("settings", snowflake_experiment))
+        return settings
+
+    monkeypatch.setattr(job.snowflake, "read_run_statuses", read_run_statuses)
+    monkeypatch.setattr(job.snowflake, "read_run_settings", read_run_settings)
     folder = batch_project(tmp_path)
 
     table = job.run_batch_job(None, PROJECT, folder, "experiments", None, tmp_path / "records", skip_finished=True)
 
-    assert experiments_read == ["CHURN"]
+    # The settings are read first: reading them creates the Snowflake experiment when it is missing, which SHOW RUNS
+    # needs.
+    assert read == [("settings", "CHURN"), ("statuses", "CHURN")]
     logged = [call["run_name"][: -len("_20261215_150427")] for call in snowflake_calls["log_record"]]
     assert logged == ["A_BAD_SEED", "FEWER_TREES"]
     assert table["status"].tolist() == ["failed", "skipped", "finished"]

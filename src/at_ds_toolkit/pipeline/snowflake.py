@@ -9,8 +9,11 @@ nothing here is run by the tests; the owner proves it by running a job
 
 Two callers use it: the submit command, on the owner's machine, connects
 and submits a job; the job entry, inside the job, reads a table, tunes with
-Snowflake's tuner, logs a record to a run and reads the runs of a Snowflake
-experiment.
+Snowflake's tuner, logs a record to a run, and reads the runs' statuses and
+settings back for ``--skip-finished``. The owner also calls it from a
+notebook to read the runs back into the comparison table; the proving job
+did not prove reading a run's settings, metrics and status back
+(docs/pipeline/comparison.md).
 """
 
 import json
@@ -24,6 +27,7 @@ from snowflake.snowpark import Session
 
 import at_ds_toolkit
 
+from .comparison import comparison_table
 from .record import SETTINGS_HASH_NAME, all_rows_metrics, flatten_settings, settings_hash
 from .tuning import TUNER_SCORE, tuner_outputs, tuner_search_space, tuner_trial
 
@@ -102,35 +106,62 @@ def log_record(
     print(f"Logged the record to the run {run_name} of the Snowflake experiment {snowflake_experiment}, {status}.")
 
 
-def read_runs(session: Session, snowflake_experiment: str) -> pd.DataFrame:
-    """Read the runs of the Snowflake experiment ``snowflake_experiment`` and return them, one row per run.
+def read_run_statuses(session: Session, snowflake_experiment: str) -> pd.DataFrame:
+    """Return each run of the Snowflake experiment ``snowflake_experiment``: its ``run_name`` and ``status``.
 
-    The columns are ``run_name``; ``status``, as Snowflake gives it, such as
-    ``FINISHED``, ``FAILED`` or ``RUNNING``; and one column per setting
-    logged to any run, by its dotted name, ``settings_hash`` among them,
-    each value as text and missing for a run that did not log it. The
-    Snowflake experiment is created when it is missing, and then has no
-    runs. Run inside a job, or on the owner's machine.
+    The status is as Snowflake writes it: ``RUNNING``, ``FINISHED`` or
+    ``FAILED``, among others. snowflake-ml-python has no public call for a
+    run's status, so it is read from ``SHOW RUNS``, as the library reads it.
+    """
+    rows = session.sql(f"SHOW RUNS IN EXPERIMENT {snowflake_experiment}").collect()
+    return pd.DataFrame(
+        {
+            "run_name": [row["name"] for row in rows],
+            "status": [json.loads(row["metadata"])["status"] for row in rows],
+        },
+        columns=["run_name", "status"],
+    )
 
-    The settings are read with ``list_params``. The library gives no call
-    for a run's status, so it is read from ``SHOW RUNS IN EXPERIMENT``, the
-    statement the library itself runs, whose ``metadata`` column holds each
-    run's status as JSON. Neither was proved by the proving job.
+
+def read_run_settings(session: Session, snowflake_experiment: str) -> pd.DataFrame:
+    """Return the settings logged to each run of the Snowflake experiment ``snowflake_experiment``.
+
+    A row per run: its ``run_name``, then one column per setting by its
+    dotted name, as ``log_record`` logged them, each read back as text. A
+    setting a run did not log is missing. The Snowflake experiment is
+    created when it is missing, with no run.
     """
     tracking = ExperimentTracking(session)
     tracking.set_experiment(snowflake_experiment)
-    settings = tracking.list_params().to_pandas()
-    shown = session.sql(f"SHOW RUNS IN EXPERIMENT {snowflake_experiment}").collect()
-    statuses = pd.DataFrame(
-        {
-            "run_name": [row["name"] for row in shown],
-            "status": [json.loads(row["metadata"])["status"] for row in shown],
-        }
-    )
-    runs = statuses.merge(settings, on="run_name", how="left")
-    if SETTINGS_HASH_NAME not in runs.columns:
-        runs[SETTINGS_HASH_NAME] = None
-    return runs
+    return tracking.list_params().to_pandas()
+
+
+def read_run_metrics(session: Session, snowflake_experiment: str) -> pd.DataFrame:
+    """Return the metrics logged to each run of the Snowflake experiment ``snowflake_experiment``.
+
+    A row per run: its ``run_name``, then one column per metric, named by
+    metric and row set as ``log_record`` logged them, such as
+    ``auc_validation``. A metric a run did not log, as a failed run logs
+    none, is missing. The Snowflake experiment is created when it is
+    missing, with no run.
+    """
+    tracking = ExperimentTracking(session)
+    tracking.set_experiment(snowflake_experiment)
+    return tracking.list_metrics().to_pandas()
+
+
+def read_comparison_table(session: Session, snowflake_experiment: str, main_metric: str | None = None) -> pd.DataFrame:
+    """Read every run of the Snowflake experiment ``snowflake_experiment`` and return the comparison table.
+
+    One row per run, best first by the main metric on the validation rows,
+    as ``comparison_table`` builds it from the runs' statuses, settings and
+    metrics; ``main_metric`` is passed to it. Call it from a notebook on the
+    owner's machine, with a session from ``connect``.
+    """
+    runs = read_run_statuses(session, snowflake_experiment)
+    settings = read_run_settings(session, snowflake_experiment)
+    metrics = read_run_metrics(session, snowflake_experiment)
+    return comparison_table(runs, settings, metrics, main_metric)
 
 
 def tuner(

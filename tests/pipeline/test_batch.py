@@ -222,39 +222,54 @@ def test_run_batch_gives_a_calibrated_experiment_s_main_metric_before_calibratio
 # --- skip_finished: the decision to skip a settings file, given the runs of the Snowflake experiment ---------------
 
 
-def runs_table(rows: list[tuple[str, str, str | None]]) -> pd.DataFrame:
-    """The runs of a Snowflake experiment as the Snowflake module reads them: each run's name, status and settings hash."""
-    return pd.DataFrame(rows, columns=["run_name", "status", "settings_hash"])
+def run_tables(rows: list[tuple[str, str, str | None]]) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """The runs of a Snowflake experiment as the Snowflake module reads them, from each run's name, status and hash.
+
+    The first table is each run's name and status, as ``read_run_statuses``
+    gives it; the second each run's name and settings, as
+    ``read_run_settings`` gives it, with a setting beside the hash.
+    """
+    statuses = pd.DataFrame([(name, status) for name, status, _ in rows], columns=["run_name", "status"])
+    settings = pd.DataFrame(
+        [(name, "lightgbm", hash_) for name, _, hash_ in rows], columns=["run_name", "algorithm", "settings_hash"]
+    )
+    return statuses, settings
 
 
 def test_a_settings_file_with_a_finished_run_of_the_same_hash_is_skipped_by_that_run():
-    runs = runs_table([("BASE_20261215_150427", "FINISHED", "aaa"), ("DROP_INCOME_20261215_151000", "FINISHED", "bbb")])
+    statuses, settings = run_tables(
+        [("BASE_20261215_150427", "FINISHED", "aaa"), ("DROP_INCOME_20261215_151000", "FINISHED", "bbb")]
+    )
 
-    assert finished_run(runs, "experiments/base.yaml", "aaa") == "BASE_20261215_150427"
-    assert finished_run(runs, "experiments/drop_income.yaml", "bbb") == "DROP_INCOME_20261215_151000"
+    assert finished_run(statuses, settings, "experiments/base.yaml", "aaa") == "BASE_20261215_150427"
+    assert finished_run(statuses, settings, "experiments/drop_income.yaml", "bbb") == "DROP_INCOME_20261215_151000"
 
 
 def test_a_settings_file_whose_resolved_settings_changed_is_not_skipped():
-    runs = runs_table([("BASE_20261215_150427", "FINISHED", "aaa")])
+    statuses, settings = run_tables([("BASE_20261215_150427", "FINISHED", "aaa")])
 
-    assert finished_run(runs, "experiments/base.yaml", "changed") is None
+    assert finished_run(statuses, settings, "experiments/base.yaml", "changed") is None
 
 
 def test_a_settings_file_whose_only_runs_failed_is_not_skipped():
-    runs = runs_table([("BASE_20261215_150427", "FAILED", "aaa"), ("BASE_20261215_160000", "FAILED", "aaa")])
+    statuses, settings = run_tables(
+        [("BASE_20261215_150427", "FAILED", "aaa"), ("BASE_20261215_160000", "FAILED", "aaa")]
+    )
 
-    assert finished_run(runs, "experiments/base.yaml", "aaa") is None
+    assert finished_run(statuses, settings, "experiments/base.yaml", "aaa") is None
 
 
 def test_a_finished_run_of_another_settings_file_with_the_same_hash_does_not_skip_it():
     # BASE_V2_... is a run of base_v2.yaml, not of base.yaml, though its name starts with BASE_.
-    runs = runs_table([("BASE_V2_20261215_150427", "FINISHED", "aaa"), ("XBASE_20261215_150427", "FINISHED", "aaa")])
+    statuses, settings = run_tables(
+        [("BASE_V2_20261215_150427", "FINISHED", "aaa"), ("XBASE_20261215_150427", "FINISHED", "aaa")]
+    )
 
-    assert finished_run(runs, "experiments/base.yaml", "aaa") is None
+    assert finished_run(statuses, settings, "experiments/base.yaml", "aaa") is None
 
 
 def test_of_several_finished_runs_of_the_same_hash_the_latest_is_named():
-    runs = runs_table(
+    statuses, settings = run_tables(
         [
             ("BASE_20261215_150427", "FINISHED", "aaa"),
             ("BASE_20261216_090000", "FINISHED", "aaa"),
@@ -262,15 +277,34 @@ def test_of_several_finished_runs_of_the_same_hash_the_latest_is_named():
         ]
     )
 
-    assert finished_run(runs, "experiments/base.yaml", "aaa") == "BASE_20261216_090000"
+    assert finished_run(statuses, settings, "experiments/base.yaml", "aaa") == "BASE_20261216_090000"
 
 
 def test_a_run_with_no_settings_hash_and_an_experiment_with_no_runs_skip_nothing():
-    assert finished_run(runs_table([("BASE_20261215_150427", "FAILED", None)]), "base.yaml", "aaa") is None
-    assert finished_run(runs_table([]), "base.yaml", "aaa") is None
+    statuses, settings = run_tables([("BASE_20261215_150427", "FAILED", None)])
+    assert finished_run(statuses, settings, "base.yaml", "aaa") is None
+    statuses, settings = run_tables([])
+    assert finished_run(statuses, settings, "base.yaml", "aaa") is None
+
+
+def test_runs_that_logged_no_settings_at_all_skip_nothing():
+    # list_params gives only a run_name column when no run logged a setting, as when every settings file failed to read.
+    statuses = pd.DataFrame({"run_name": ["BASE_20261215_150427"], "status": ["FAILED"]})
+    settings = pd.DataFrame({"run_name": ["BASE_20261215_150427"]})
+
+    assert finished_run(statuses, settings, "base.yaml", "aaa") is None
+
+
+def test_a_finished_run_whose_settings_were_not_read_back_does_not_skip():
+    statuses = pd.DataFrame({"run_name": ["BASE_20261215_150427"], "status": ["FINISHED"]})
+    settings = pd.DataFrame({"run_name": ["OTHER_20261215_150427"], "settings_hash": ["aaa"]})
+
+    assert finished_run(statuses, settings, "base.yaml", "aaa") is None
 
 
 def test_a_settings_file_named_with_characters_a_run_name_cannot_hold_matches_its_runs_by_the_name_they_were_given():
-    runs = runs_table([("_2026_DROP_INCOME_20261215_150427", "FINISHED", "aaa")])
+    statuses, settings = run_tables([("_2026_DROP_INCOME_20261215_150427", "FINISHED", "aaa")])
 
-    assert finished_run(runs, "experiments/2026-drop income.yaml", "aaa") == "_2026_DROP_INCOME_20261215_150427"
+    found = finished_run(statuses, settings, "experiments/2026-drop income.yaml", "aaa")
+
+    assert found == "_2026_DROP_INCOME_20261215_150427"

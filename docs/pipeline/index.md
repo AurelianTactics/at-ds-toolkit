@@ -12,6 +12,7 @@ The whole design is spec #133 (a GitHub issue), with its decisions in ADRs [0004
 - [The experiment batch](batch.md): every experiment settings file of a folder run one after another, a failure stopping none, ending with one table.
 - [Settings](settings.md): every setting of a settings file, what it does and the values it allows, the project settings among them.
 - [Running a stage as a Snowflake job](jobs.md): the Snowflake module, the job entry and the submit command; the steps to run the demo project's experiment as a job, and what to look for in Snowsight.
+- [The comparison table](comparison.md): every run of a project's Snowflake experiment in one table, best first, read from a notebook; how to call it and how to read it.
 - [The proving job](proving-job.md): the job that settles, in the owner's Snowflake account, the five facts about Snowflake ML Jobs the pipeline is built on; what to set up, the one command that submits it, and how to read its result.
 
 ## Stages
@@ -79,7 +80,8 @@ src/at_ds_toolkit/pipeline/             training pipeline package, pandas only
     features.py                         the features stage function, run_features
     experiment.py                       the experiment stage function, run_experiment
     batch.py                            the experiment batch, run_batch: every settings file of a folder, one at a time
-    snowflake.py                        the Snowflake module, the only one that imports Snowflake: connect, read a table, tune with Snowflake's tuner, log a record to a run, submit a job
+    comparison.py                       the comparison table, comparison_table: a row per run of a Snowflake experiment, best first
+    snowflake.py                        the Snowflake module, the only one that imports Snowflake: connect, read a table, tune with Snowflake's tuner, log a record to a run, read the runs back, submit a job
 
 scripts/job_entry.py                    the job entry: the one script a job runs, inside Snowflake
 scripts/submit_job.py                   the submit command, run on the owner's machine: submits a stage of a project as a job
@@ -113,6 +115,7 @@ tests/pipeline/test_evaluation_tables.py  the lift, calibration and importance t
 tests/pipeline/test_experiment_evaluation.py  the evaluation tables and plots in the record, through the experiment stage
 tests/pipeline/test_public_functions.py __all__ lists every public function; only the Snowflake module imports Snowflake
 tests/pipeline/test_record.py           what of a record is logged to a run: the flattened settings, their hash, the metrics, the run's name
+tests/pipeline/test_comparison.py       the comparison table, built from hand-built runs with no connection
 tests/test_pipeline_job.py              the job entry and the submit command, with no connection
 tests/data/pipeline_<module>.py         hand-built test data with hand-worked expectations
 tests/data/pipeline_runs.py             the tests' shared helpers: run an experiment, read a record's JSON and model back
@@ -125,5 +128,6 @@ docs/pipeline/experiment.md             the experiment stage
 docs/pipeline/batch.md                  the experiment batch
 docs/pipeline/settings.md               every setting of a settings file
 docs/pipeline/jobs.md                   running a stage as a Snowflake job, and what to look for in Snowsight
+docs/pipeline/comparison.md             the comparison table: how to call it from a notebook and how to read it
 docs/pipeline/proving-job.md            the proving job, which settles five facts about Snowflake ML Jobs
 ```

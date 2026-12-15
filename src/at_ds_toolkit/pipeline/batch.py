@@ -116,14 +116,19 @@ def _run_one(settings_file: Path, df: pd.DataFrame, record: Path, git_commit: st
     }
 
 
-def finished_run(runs: pd.DataFrame, settings_path: str | Path, settings_hash: str) -> str | None:
+def finished_run(
+    statuses: pd.DataFrame, settings: pd.DataFrame, settings_path: str | Path, settings_hash: str
+) -> str | None:
     """Return the name of the latest finished run of a settings file with the same hash of resolved settings, or None.
 
     This is the decision ``skip_finished`` makes for each settings file of a
     batch run as a job: a settings file with such a run is skipped, and one
-    without is run. ``runs`` is the runs of the project's Snowflake
-    experiment, as ``snowflake.read_runs`` reads them, with at least the
-    columns ``run_name``, ``status`` and ``settings_hash``.
+    without is run. ``statuses`` and ``settings`` are the runs of the
+    project's Snowflake experiment as the Snowflake module reads them:
+    each run's ``run_name`` and ``status`` (``read_run_statuses``), and each
+    run's ``run_name`` and logged settings, ``settings_hash`` among them
+    (``read_run_settings``). A run whose settings were not read back, or
+    that logged no hash, never skips.
 
     A run is of the settings file when its name is the file's
     ``run_name_stem`` then a start time, as in ``DROP_INCOME_20261215_150427``
@@ -133,6 +138,9 @@ def finished_run(runs: pd.DataFrame, settings_path: str | Path, settings_hash: s
     settings changed, or whose only runs failed, is run again. Of several,
     the latest is named, by the start time in its name.
     """
+    if SETTINGS_HASH_NAME not in settings.columns:
+        return None
+    runs = statuses.merge(settings[["run_name", SETTINGS_HASH_NAME]], on="run_name", how="left")
     of_file = runs["run_name"].str.fullmatch(re.escape(run_name_stem(settings_path)) + r"_\d{8}_\d{6}")
     finished = runs[of_file & (runs["status"] == FINISHED_STATUS) & (runs[SETTINGS_HASH_NAME] == settings_hash)]
     if finished.empty:

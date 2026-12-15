@@ -120,9 +120,11 @@ def run_batch_job(
     stops none after it.
 
     With ``skip_finished``, the runs of the project's Snowflake experiment
-    are read once, before the first experiment (``snowflake.read_runs``),
-    and a settings file with a finished run of the same resolved settings
-    is skipped.
+    are read once, before the first experiment: their settings
+    (``snowflake.read_run_settings``), which creates the Snowflake
+    experiment when it is missing, then their statuses
+    (``snowflake.read_run_statuses``). A settings file with a finished run
+    of the same resolved settings is then skipped.
 
     The closing table is printed and returned, a row per settings file, in
     the order run, with the columns of the experiment batch's closing table
@@ -132,14 +134,19 @@ def run_batch_job(
     """
     project_folder = Path(project_folder)
     settings_files = find_settings_files(project_folder / settings_folder)
-    runs = snowflake.read_runs(session, project["snowflake_experiment"]) if skip_finished else None
+    statuses, run_settings = None, None
+    if skip_finished:
+        run_settings = snowflake.read_run_settings(session, project["snowflake_experiment"])
+        statuses = snowflake.read_run_statuses(session, project["snowflake_experiment"])
     rows = []
     for number, settings_file in enumerate(settings_files, start=1):
         print(f"Experiment {number} of {len(settings_files)}: {settings_file.name}")
         settings_path = settings_file.relative_to(project_folder).as_posix()
         record_folder = Path(records_folder) / settings_file.stem
         rows.append(
-            run_batch_experiment(session, project, project_folder, settings_path, git_commit, record_folder, runs)
+            run_batch_experiment(
+                session, project, project_folder, settings_path, git_commit, record_folder, statuses, run_settings
+            )
         )
     table = pd.DataFrame(rows)
     print(table.to_string(index=False))
@@ -153,12 +160,14 @@ def run_batch_experiment(
     settings_path: str,
     git_commit: str | None,
     record_folder: Path,
-    runs: pd.DataFrame | None,
+    statuses: pd.DataFrame | None,
+    run_settings: pd.DataFrame | None,
 ) -> dict:
     """Run, or skip, the experiment of one settings file of a batch job, and return its row of the closing table.
 
-    Given ``runs``, the runs of the project's Snowflake experiment, the
-    settings file is skipped when it has a finished run with the same hash
+    Given ``statuses`` and ``run_settings``, the statuses and the settings
+    of the runs of the project's Snowflake experiment, the settings file is
+    skipped when it has a finished run with the same hash
     of resolved settings (``finished_run``), and its row names that run. A
     settings file that cannot be resolved is never skipped: it runs, and
     fails. Otherwise its experiment runs and is logged to its own run
@@ -169,8 +178,8 @@ def run_batch_experiment(
     timer = time.perf_counter()
     settings = resolved_settings_or_none(project_folder / settings_path)
     earlier = None
-    if runs is not None and settings is not None:
-        earlier = finished_run(runs, settings_path, settings_hash(settings))
+    if statuses is not None and settings is not None:
+        earlier = finished_run(statuses, run_settings, settings_path, settings_hash(settings))
     row = {
         "settings_file": Path(settings_path).name,
         "status": "finished",
