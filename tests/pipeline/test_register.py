@@ -2,10 +2,11 @@
 
 from pathlib import Path
 
+import pandas as pd
 import pytest
 
 from at_ds_toolkit import pipeline
-from at_ds_toolkit.pipeline.register import check_registrable, check_run_finished
+from at_ds_toolkit.pipeline.register import check_registrable, check_run_finished, run_status
 
 # A whole register settings file's settings.
 REGISTER = {"run": "BASE_20261215_150427", "model_name": "CUSTOMER_CHURN", "version_name": "V1"}
@@ -65,6 +66,16 @@ def test_check_register_settings_accepts_names_in_lower_case():
 
 
 # --- the stops: a run that is not finished ---------------------------------------
+
+
+def test_a_runs_status_is_found_by_its_name_read_in_upper_case():
+    statuses = pd.DataFrame(
+        {"run_name": ["BASE_20261215_150427", "BASEX20261215_150427"], "status": ["FAILED", "FINISHED"]}
+    )
+
+    assert run_status(statuses, "base_20261215_150427") == "FAILED"
+    assert run_status(statuses, "TUNED_20261215_150427") is None
+    assert run_status(statuses.iloc[0:0], "BASE_20261215_150427") is None
 
 
 def test_a_finished_run_can_be_registered():

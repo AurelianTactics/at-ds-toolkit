@@ -43,6 +43,17 @@ def check_registrable(run: str, algorithm: str) -> None:
         )
 
 
+def run_status(statuses: pd.DataFrame, run: str) -> str | None:
+    """Return the status of the run ``run``, or None when ``statuses`` has no run of that name.
+
+    ``statuses`` is the ``run_name`` and ``status`` of each run of the
+    Snowflake experiment, as ``snowflake.read_run_statuses`` reads them.
+    The name is read in upper case, as Snowflake reads a plain name.
+    """
+    found = statuses.loc[statuses["run_name"] == run.upper(), "status"]
+    return None if found.empty else found.iloc[0]
+
+
 def check_run_finished(run: str, status: str | None, snowflake_experiment: str) -> None:
     """Raise a ValueError with one line unless the run ``run``, whose status is ``status``, ended as finished.
 

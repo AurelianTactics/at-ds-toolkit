@@ -13,6 +13,7 @@ import shutil
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from data.pipeline_experiment import experiment_rows
@@ -65,12 +66,16 @@ def snowflake_calls(monkeypatch):
     read back from. download_run_file copies the file named from that
     folder into the folder it is given, as a run's file is downloaded.
     """
-    calls = {"status": "FINISHED", "record_folder": None, "run_status": [], "downloaded": [], "read_table": []}
+    calls = {"status": "FINISHED", "record_folder": None, "run_statuses": [], "downloaded": [], "read_table": []}
     calls["register_model"] = []
 
-    def run_status(session, snowflake_experiment, run_name):
-        calls["run_status"].append((snowflake_experiment, run_name))
-        return calls["status"]
+    def read_run_statuses(session, snowflake_experiment):
+        """The run named in REGISTER_YAML with the status a test set, beside another run; or only the other run."""
+        calls["run_statuses"].append(snowflake_experiment)
+        names, statuses = ["TUNED_20261215_150427"], ["FINISHED"]
+        if calls["status"] is not None:
+            names, statuses = [*names, "BASE_20261215_150427"], [*statuses, calls["status"]]
+        return pd.DataFrame({"run_name": names, "status": statuses})
 
     def download_run_file(session, snowflake_experiment, run_name, file_name, folder):
         calls["downloaded"].append(file_name)
@@ -97,7 +102,7 @@ def snowflake_calls(monkeypatch):
         )
 
     for name, stand_in in [
-        ("run_status", run_status),
+        ("read_run_statuses", read_run_statuses),
         ("download_run_file", download_run_file),
         ("read_table", read_table),
         ("register_model", register_model),
@@ -117,7 +122,7 @@ def test_the_register_stage_registers_the_runs_own_fitted_model_with_its_treatme
 
     job.run_register_job(None, PROJECT, project_folder(tmp_path), "register.yaml", tmp_path / "register")
 
-    assert snowflake_calls["run_status"] == [("CHURN", "BASE_20261215_150427")]
+    assert snowflake_calls["run_statuses"] == ["CHURN"]
     assert snowflake_calls["read_table"] == ["CHURN_FEATURES_V1"]
     [registered] = snowflake_calls["register_model"]
     assert (registered["model_name"], registered["version_name"]) == ("CUSTOMER_CHURN", "V1")
@@ -172,7 +177,17 @@ def test_register_settings_that_fail_their_check_stop_the_stage_before_snowflake
             None, PROJECT, project_folder(tmp_path, REGISTER_YAML + "version: 2\n"), "register.yaml", tmp_path / "x"
         )
 
-    assert snowflake_calls["run_status"] == []
+    assert snowflake_calls["run_statuses"] == []
+
+
+def test_the_register_stage_given_a_folder_stops_with_one_line_as_it_never_runs_as_a_batch(tmp_path, snowflake_calls):
+    folder = project_folder(tmp_path)
+    (folder / "experiments").mkdir()
+
+    with pytest.raises(ValueError, match=r"^The register stage takes one settings file, not the folder experiments"):
+        job.run_register_job(None, PROJECT, folder, "experiments", tmp_path / "register")
+
+    assert snowflake_calls["run_statuses"] == []
 
 
 def test_the_job_entry_runs_the_register_stage_from_one_settings_file():

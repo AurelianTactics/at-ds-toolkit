@@ -8,8 +8,8 @@ The register stage runs only as a Snowflake job, from its own settings file (see
 
 The job entry, `scripts/job_entry.py`, inside the job:
 
-1. reads the register settings and checks them (`check_register_settings`), before anything is asked of Snowflake;
-2. reads the run's status (`snowflake.run_status`): a run that failed, that is not finished, or that the project's Snowflake experiment does not hold stops the stage with one line, such as `The run BASE_20261215_150427 failed, so its model cannot be registered.`;
+1. reads the register settings and checks them (`check_register_settings`), before anything is asked of Snowflake; a folder given in place of the settings file stops it with one line, as the register stage never runs as a batch;
+2. reads the run's status, among those of every run of the project's Snowflake experiment (`snowflake.read_run_statuses`, which [the comparison table](comparison.md) uses too): a run that failed, that is not finished, or that the project's Snowflake experiment does not hold stops the stage with one line, such as `The run BASE_20261215_150427 failed, so its model cannot be registered.`;
 3. reads the run's resolved settings back, `record/settings.yaml` (`snowflake.download_run_file`, as the proving job's fact 4 read a logged file back): a run that fitted a WoE model or an IV model stops the stage with one line, such as `The run WOE_20261215_150427 fitted a WoE model, which cannot be registered in this version.`;
 4. reads back the fitted model, `record/model.pkl`, the learned treatment values, `record/treatment.json`, and, for a run that was calibrated, the calibration, `record/calibration.json`;
 5. reads the table the run read and treats its first 100 rows as the model saw its rows, so the Model Registry learns the columns and dtypes the model takes;
@@ -82,8 +82,7 @@ DROP SERVICE PIPELINE_REGISTER_...;   -- each job by the name shown, which ends 
 
 The proving job proved reading a logged file back from a run (fact 4), and the stage reads each file back the same way. These calls were not proved by it, and the steps above prove them. Each is written as snowflake-ml-python 2.10.0's own source makes it:
 
-- That a run's status is read from `SHOW RUNS IN EXPERIMENT`, the run's row found by its `name` and its status in the JSON of its `metadata` column, as `ExperimentTracking` reads a run's status itself (a private method there, so the stage runs the same SQL).
-- That a finished run reads as `FINISHED` and a failed one as `FAILED`, the values of snowflake-ml-python's `RunStatus`.
+- That a run's status reads back from `SHOW RUNS IN EXPERIMENT` (`snowflake.read_run_statuses`, as for the comparison table), its name in upper case, as `FINISHED` for a finished run and `FAILED` for a failed one, the values of snowflake-ml-python's `RunStatus`.
 - That `Registry(session).log_model` registers, from inside a job, a LightGBM `LGBMClassifier` and scikit-learn's `LogisticRegression` read back from their pickle, with the treated sample rows for their signature, a LightGBM model's categorical columns among them.
 - That `user_files` saves the record's files with the model under `record/`, and `code_paths` saves the toolkit as its code: inside a job the toolkit is imported from a zip file, which the stage extracts into a folder first.
 - That the role needs CREATE MODEL on the schema and nothing more, and that no warehouse is needed to register from a job.

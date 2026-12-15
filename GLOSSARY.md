@@ -216,9 +216,17 @@ _Avoid_: Sweep, grid
 Everything an experiment writes about itself: its resolved settings, metrics, plots, model and log.
 _Avoid_: Artifacts, results folder
 
+**Comparison table**:
+One table with a row per run of a project's Snowflake experiment, giving each run's hypothesis, algorithm, status and all-rows metrics, best first.
+_Avoid_: Leaderboard, results table
+
 **Refresh**:
 Running the pull, features and experiment stages again on newer data.
 _Avoid_: Retrain
+
+**End-to-end run**:
+One job that runs the pull, features and experiment stages in order, each from its own settings file, and stops at the first failure. The register stage is never part of one.
+_Avoid_: Full pipeline, workflow
 
 **Snowflake module**:
 The one module of the training pipeline that imports Snowflake, holding every Snowflake call as a plain function.
