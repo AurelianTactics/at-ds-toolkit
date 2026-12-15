@@ -9,14 +9,18 @@ nothing here is run by the tests; the owner proves it by running a job
 
 Two callers use it: the submit command, on the owner's machine, connects
 and submits a job; the job entry, inside the job, reads a table and logs a
-record to a run.
+record to a run, and for the register stage reads a run's status and files
+back and registers a model, calls the proving job did not prove, written as
+snowflake-ml-python 2.10.0's own source makes them (docs/pipeline/register.md).
 """
 
+import json
 from pathlib import Path
 
 import pandas as pd
 from snowflake.ml import jobs
 from snowflake.ml.experiment import ExperimentTracking
+from snowflake.ml.registry import Registry
 from snowflake.snowpark import Session
 
 import at_ds_toolkit
@@ -125,3 +129,71 @@ def submit_job(
         runtime_environment=project["runtime"],
         name=name,
     )
+
+
+def run_status(session: Session, snowflake_experiment: str, run_name: str) -> str | None:
+    """Return the status of the run ``run_name`` of the Snowflake experiment ``snowflake_experiment``, or None.
+
+    The status is Snowflake's, such as ``FINISHED`` or ``FAILED``; None
+    means the Snowflake experiment holds no run of that name. A run's name
+    is read in upper case, as Snowflake reads a plain name. The runs are
+    listed with ``SHOW RUNS``, as snowflake-ml-python 2.10.0 itself reads a
+    run's status, each run's status in the JSON of its ``metadata`` column.
+    The proving job did not prove this call.
+    """
+    rows = session.sql(f"SHOW RUNS IN EXPERIMENT {snowflake_experiment}").collect()
+    for row in rows:
+        if row["name"] == run_name.upper():
+            return json.loads(row["metadata"])["status"]
+    return None
+
+
+def download_run_file(
+    session: Session, snowflake_experiment: str, run_name: str, file_name: str, folder: str | Path
+) -> Path:
+    """Download the record's file ``file_name`` logged to the run ``run_name`` into ``folder``, and return its path.
+
+    The file is the one logged under ``record``, as in ``record/model.pkl``,
+    downloaded as the proving job's fact 4 downloaded a file back. A file
+    the run does not hold raises a FileNotFoundError naming it.
+    """
+    tracking = ExperimentTracking(session)
+    tracking.set_experiment(snowflake_experiment)
+    tracking.download_artifacts(run_name, artifact_path=f"{RECORD_ARTIFACT_PATH}/{file_name}", target_path=str(folder))
+    found = sorted(Path(folder).rglob(file_name))
+    if not found:
+        raise FileNotFoundError(f"The run {run_name} holds no file {RECORD_ARTIFACT_PATH}/{file_name}.")
+    print(f"Read {RECORD_ARTIFACT_PATH}/{file_name} back from the run {run_name}.")
+    return found[0]
+
+
+def register_model(
+    session: Session,
+    model,
+    model_name: str,
+    version_name: str,
+    sample_rows: pd.DataFrame,
+    files: list[str | Path],
+    code_folder: str | Path,
+    comment: str,
+) -> None:
+    """Register ``model`` in the Snowflake Model Registry as the version ``version_name`` of the model ``model_name``.
+
+    The Model Registry is the one in the session's database and schema.
+    ``sample_rows``, a few rows as the model sees them, show it the columns
+    and dtypes the model takes. Each of ``files``, such as the learned
+    treatment values (``treatment.json``), is saved with the model under
+    ``record``, and ``code_folder``, the pipeline's code, is saved with it
+    as code. The proving job did not prove this call.
+    """
+    registry = Registry(session)
+    registry.log_model(
+        model,
+        model_name=model_name,
+        version_name=version_name,
+        comment=comment,
+        sample_input_data=sample_rows,
+        user_files={RECORD_ARTIFACT_PATH: [str(file) for file in files]},
+        code_paths=[str(code_folder)],
+    )
+    print(f"Registered the model as version {version_name} of {model_name} in the Snowflake Model Registry.")

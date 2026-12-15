@@ -357,3 +357,27 @@ The runtime each job of the project names, such as `"3.1"` for Snowflake Contain
 ### `snowflake_experiment`
 
 The Snowflake experiment, in `database` and `schema`, that holds the project: each experiment of the project is logged to it as a run. It is created when it is missing.
+
+## Register settings
+
+`check_register_settings(settings)` checks the register stage's settings; [the register stage](register.md) runs it first, before it calls Snowflake. Every setting below must be given, as a plain Snowflake name: ASCII letters, digits and underscores, not starting with a digit. An unknown or a missing setting raises a ValueError, a value that is not text, or is empty, a TypeError, and text that is not a plain name a ValueError. The demo project's `projects/customer_churn/register.yaml` gives them all, with a run name to replace by your own.
+
+```yaml
+run: BASE_20261215_150427
+model_name: CUSTOMER_CHURN
+version_name: V1
+```
+
+The Snowflake experiment the run is in is the project's, its [`snowflake_experiment`](#snowflake_experiment), and the model is registered in the Snowflake Model Registry of the project's `database` and `schema`.
+
+### `run`
+
+The name of the finished run, of the project's Snowflake experiment, whose fitted model is registered, as Snowsight shows it, such as `BASE_20261215_150427`. Snowflake reads it in upper case. A run that failed, that is not finished, or that the Snowflake experiment does not hold stops the stage with one line.
+
+### `model_name`
+
+The name of the model in the Snowflake Model Registry, such as `CUSTOMER_CHURN`. A new name makes a new model; a name the Model Registry already holds adds a version to that model.
+
+### `version_name`
+
+The name of the version the run's model is registered as, such as `V1`. A model's versions each have their own name: a version name the model already has stops the stage in the Model Registry. Write it with a letter first: `1` is read by PyYAML as a number, and `"1"` starts with a digit, so both are refused.

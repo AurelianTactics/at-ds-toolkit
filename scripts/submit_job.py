@@ -30,7 +30,7 @@ from at_ds_toolkit.pipeline import snowflake
 from at_ds_toolkit.pipeline.settings import read_project_settings
 
 # The stages a job runs: those the job entry runs.
-STAGES = ["experiment"]
+STAGES = ["experiment", "register"]
 # The job entry, copied into the job's directory under this name, and the folder the project folder is copied into.
 JOB_ENTRY = Path(__file__).parent / "job_entry.py"
 ENTRYPOINT = "job_entry.py"

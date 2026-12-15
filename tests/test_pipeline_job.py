@@ -56,8 +56,8 @@ def test_job_entry_runs_with_no_git_commit_when_none_is_passed():
 
 def test_job_entry_refuses_a_stage_it_does_not_run(capsys):
     with pytest.raises(SystemExit):
-        job.parse_arguments(["register", "register.yaml"])
-    assert "invalid choice: 'register'" in capsys.readouterr().err
+        job.parse_arguments(["deploy", "deploy.yaml"])
+    assert "invalid choice: 'deploy'" in capsys.readouterr().err
 
 
 # --- the job entry's experiment, with stand-ins for the Snowflake module ---
@@ -169,8 +169,8 @@ def test_submit_offers_the_stages_the_job_entry_runs(capsys):
     assert submit.STAGES == job.STAGES
 
     with pytest.raises(SystemExit):
-        submit.parse_arguments(["projects/customer_churn", "register", "register.yaml"])
-    assert "invalid choice: 'register'" in capsys.readouterr().err
+        submit.parse_arguments(["projects/customer_churn", "deploy", "deploy.yaml"])
+    assert "invalid choice: 'deploy'" in capsys.readouterr().err
 
 
 def test_the_job_entry_reads_back_the_arguments_the_submit_command_passes():

@@ -10,6 +10,7 @@ The whole design is spec #133 (a GitHub issue), with its decisions in ADRs [0004
 - [The features stage](features.md): the project's feature functions, applied in order to a table; it never fits anything.
 - [The experiment stage](experiment.md): what an experiment does, from its settings to its record.
 - [The experiment batch](batch.md): every experiment settings file of a folder run one after another, a failure stopping none, ending with one table.
+- [The register stage](register.md): one finished run's exact fitted model registered in the Snowflake Model Registry, with no refit, as a job of its own; the steps to register the demo project's model.
 - [Settings](settings.md): every setting of a settings file, what it does and the values it allows, the project settings among them.
 - [Running a stage as a Snowflake job](jobs.md): the Snowflake module, the job entry and the submit command; the steps to run the demo project's experiment as a job, and what to look for in Snowsight.
 - [The proving job](proving-job.md): the job that settles, in the owner's Snowflake account, the five facts about Snowflake ML Jobs the pipeline is built on; what to set up, the one command that submits it, and how to read its result.
@@ -23,7 +24,7 @@ The pipeline has four stages, each run by itself from its own settings file. So 
 | Pull | Runs the project's SQL, applies the listed treatment functions, writes a named table. | the treatment: [the pull stage](pull.md) |
 | Features | Reads a table, applies the listed feature functions, writes a named table. It never fits anything. | the functions: [the features stage](features.md) |
 | Experiment | Assigns the row sets, fits the treatment steps and one model, evaluates it on the training, validation and test rows, and writes its record. | yes: [the experiment stage](experiment.md), and as a job: [Running a stage as a Snowflake job](jobs.md) |
-| Register | Registers the model of one finished experiment in the Snowflake Model Registry. | not yet |
+| Register | Registers the model of one finished experiment in the Snowflake Model Registry. | as a job: [the register stage](register.md) |
 
 ## Rules
 
@@ -79,7 +80,8 @@ src/at_ds_toolkit/pipeline/             training pipeline package, pandas only
     features.py                         the features stage function, run_features
     experiment.py                       the experiment stage function, run_experiment
     batch.py                            the experiment batch, run_batch: every settings file of a folder, one at a time
-    snowflake.py                        the Snowflake module, the only one that imports Snowflake: connect, read a table, log a record to a run, submit a job
+    register.py                         the register stage's plain parts: the stops, reading a model back, the sample rows, the code saved
+    snowflake.py                        the Snowflake module, the only one that imports Snowflake: connect, read a table, log a record to a run, submit a job, read a run's status and files back, register a model
 
 scripts/job_entry.py                    the job entry: the one script a job runs, inside Snowflake
 scripts/submit_job.py                   the submit command, run on the owner's machine: submits a stage of a project as a job
@@ -90,6 +92,7 @@ projects/customer_churn/                the demo project, on the customer-churn 
     project.yaml                        the project settings: what every stage shares on Snowflake
     pull.yaml                           the pull settings
     features.yaml                       the features settings
+    register.yaml                       the register settings: the run whose model is registered, and its name and version
     experiments/base.yaml               its base file, a whole experiment
     experiments/drop_income.yaml        an ablation of the base: without income
     experiments/fewer_leaves.yaml       an ablation of the base: smaller trees
@@ -113,6 +116,7 @@ tests/pipeline/test_experiment_evaluation.py  the evaluation tables and plots in
 tests/pipeline/test_public_functions.py __all__ lists every public function; only the Snowflake module imports Snowflake
 tests/pipeline/test_record.py           what of a record is logged to a run: the flattened settings, their hash, the metrics, the run's name
 tests/test_pipeline_job.py              the job entry and the submit command, with no connection
+tests/test_pipeline_register_job.py     the register stage as the job entry runs it, with stand-ins for the Snowflake module
 tests/data/pipeline_<module>.py         hand-built test data with hand-worked expectations
 tests/data/pipeline_runs.py             the tests' shared helpers: run an experiment, read a record's JSON and model back
 tests/test_docs.py                      the settings page has an entry for every setting each check accepts
@@ -122,6 +126,7 @@ docs/pipeline/pull.md                   the pull stage
 docs/pipeline/features.md               the features stage
 docs/pipeline/experiment.md             the experiment stage
 docs/pipeline/batch.md                  the experiment batch
+docs/pipeline/register.md               the register stage
 docs/pipeline/settings.md               every setting of a settings file
 docs/pipeline/jobs.md                   running a stage as a Snowflake job, and what to look for in Snowsight
 docs/pipeline/proving-job.md            the proving job, which settles five facts about Snowflake ML Jobs

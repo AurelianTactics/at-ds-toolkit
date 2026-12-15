@@ -684,3 +684,39 @@ def read_project_settings(project_folder: str | Path) -> dict:
     settings = read_settings(Path(project_folder) / PROJECT_SETTINGS_FILE)
     check_project_settings(settings)
     return settings
+
+
+# The register settings, every one of which must be given, each with what it names, for the message of a fault.
+REGISTER_SETTINGS = {
+    "run": "the name of a run of the project's Snowflake experiment",
+    "model_name": "a model name",
+    "version_name": "a version name",
+}
+
+
+def check_register_settings(settings: dict) -> None:
+    """Check the register stage's settings and return nothing; raise an error at the first fault.
+
+    The error is one line that names the setting: a ValueError for an
+    unknown or a missing setting, a TypeError for a value that is not text,
+    or is empty, and a ValueError for one that is not a plain Snowflake name
+    (``_check_plain_name``), so a fault is found before a job is submitted.
+    """
+    _check_names(settings, dict.fromkeys(REGISTER_SETTINGS, True), "", "register")
+    for name, kind in REGISTER_SETTINGS.items():
+        _check_name(settings[name], name, kind)
+        _check_plain_name(settings[name], name)
+
+
+def _check_plain_name(value: str, name: str) -> None:
+    """Raise a ValueError naming the setting unless its value is a plain Snowflake name.
+
+    A plain name is ASCII letters, digits and underscores, and does not
+    start with a digit, such as ``CUSTOMER_CHURN`` or ``V1``. Snowflake
+    reads it in upper case, as a run's name is written.
+    """
+    if not (value.isascii() and value.replace("_", "").isalnum() and not value[0].isdigit()):
+        raise ValueError(
+            f"Setting {name!r} must be a plain Snowflake name: letters, digits and underscores, "
+            f"not starting with a digit, not {value!r}."
+        )

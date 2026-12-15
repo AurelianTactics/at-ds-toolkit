@@ -18,6 +18,7 @@ from .settings import (
     check_features_settings,
     check_project_settings,
     check_pull_settings,
+    check_register_settings,
     read_settings,
     resolve_experiment_settings,
 )
@@ -48,6 +49,7 @@ __all__ = [
     "check_features_settings",
     "check_project_settings",
     "check_pull_settings",
+    "check_register_settings",
     "fit_calibration",
     "importance_table",
     "learn_categories",
