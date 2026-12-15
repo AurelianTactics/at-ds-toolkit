@@ -216,6 +216,10 @@ _Avoid_: Sweep, grid
 Everything an experiment writes about itself: its resolved settings, metrics, plots, model and log.
 _Avoid_: Artifacts, results folder
 
+**Comparison table**:
+One table with a row per run of a project's Snowflake experiment, giving each run's hypothesis, algorithm, status and all-rows metrics, best first.
+_Avoid_: Leaderboard, results table
+
 **Refresh**:
 Running the pull, features and experiment stages again on newer data.
 _Avoid_: Retrain
