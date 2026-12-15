@@ -82,7 +82,8 @@ def run_experiment_job(
     by the settings file and the start time (``run_name``). The settings
     are resolved and checked, the table they name is read
     (``snowflake.read_table``), and the experiment runs (``run_experiment``)
-    into ``record_folder``, a new or empty folder on the job's disk. The record is then logged
+    into ``record_folder``, a new or empty folder on the job's disk, tuned by
+    Snowflake's tuner (``snowflake.tuner``) when it has a ``tune`` section. The record is then logged
     to the run in the project's Snowflake experiment
     (``snowflake.log_record``), which outlives the job.
 
@@ -100,7 +101,7 @@ def run_experiment_job(
         settings = resolve_experiment_settings(Path(project_folder) / settings_path)
         check_experiment_settings(settings)
         df = snowflake.read_table(session, settings["table"])
-        metrics = run_experiment(settings, df, record_folder, git_commit)
+        metrics = run_experiment(settings, df, record_folder, git_commit, snowflake.tuner)
     # Any error fails the experiment: its record is logged, then the error raised again.
     except Exception as error:
         write_traceback(record_folder, traceback.format_exc())
