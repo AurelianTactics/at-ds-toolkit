@@ -2,16 +2,18 @@
 
     uv run python scripts/submit_job.py PROJECT_FOLDER STAGE SETTINGS [--connection NAME]
     uv run python scripts/submit_job.py projects/customer_churn experiment experiments/base.yaml
+    uv run python scripts/submit_job.py projects/customer_churn end_to_end pull.yaml features.yaml experiments/base.yaml
 
 Run on the owner's machine, from the repo root. ``SETTINGS`` is the path of
-the settings file in the project folder. The project settings file,
+the settings file in the project folder; an end-to-end run is given three,
+the pull's, the features stage's and the experiment's. The project settings file,
 ``project.yaml`` in the project folder, names the database and schema, the
 compute pool, the Snowflake stage the job's code is uploaded to, and the
 runtime. The connection comes from the owner's own Snowflake connection
 file (the connection named by ``--connection``, or the default one), so no
 account and no credential is in a settings file.
 
-The command checks the project settings and that the settings file is in
+The command checks the project settings and that each settings file is in
 the project folder, reads the project folder's git commit, and builds the
 job's directory: the job entry, scripts/job_entry.py, beside a copy of the
 project folder. It submits that directory, with the toolkit as an import,
@@ -30,7 +32,7 @@ from at_ds_toolkit.pipeline import snowflake
 from at_ds_toolkit.pipeline.settings import read_project_settings
 
 # The stages a job runs: those the job entry runs.
-STAGES = ["experiment"]
+STAGES = ["pull", "features", "experiment", "end_to_end"]
 # The job entry, copied into the job's directory under this name, and the folder the project folder is copied into.
 JOB_ENTRY = Path(__file__).parent / "job_entry.py"
 ENTRYPOINT = "job_entry.py"
@@ -40,13 +42,25 @@ NOT_COPIED = shutil.ignore_patterns("__pycache__", ".*")
 
 
 def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
-    """Read the project folder, the stage, the settings file's path in the project folder, and the connection."""
+    """Read the project folder, the stage, the settings file's path in the project folder, and the connection.
+
+    An end-to-end run takes three settings files, the pull's, the features
+    stage's and the experiment's: the first is ``settings`` and the other
+    two ``more_settings``. Any other stage takes one. The wrong number
+    stops with one line.
+    """
     parser = argparse.ArgumentParser(description="Submit a stage of a project to Snowflake as a job.")
     parser.add_argument("project", help="the project folder")
     parser.add_argument("stage", choices=STAGES, help="the stage to run")
     parser.add_argument("settings", help="the path of the settings file, relative to the project folder")
+    parser.add_argument("more_settings", nargs="*", help="end_to_end only: the features and experiment settings files")
     parser.add_argument("--connection", default=None, help="the connection of the connection file to use")
-    return parser.parse_args(argv)
+    arguments = parser.parse_args(argv)
+    if arguments.stage == "end_to_end" and len(arguments.more_settings) != 2:
+        parser.error("the end_to_end stage takes three settings files: the pull's, the features' and the experiment's")
+    if arguments.stage != "end_to_end" and arguments.more_settings:
+        parser.error(f"the {arguments.stage} stage takes one settings file")
+    return arguments
 
 
 def check_settings_path(project_folder: str | Path, settings: str | Path) -> None:
@@ -66,9 +80,15 @@ def read_git_commit(project_folder: str | Path) -> str | None:
     return result.stdout.strip()
 
 
-def job_arguments(stage: str, settings: str | Path, git_commit: str | None) -> list[str]:
-    """Return the arguments the job entry is passed: the stage, the settings path with forward slashes, the git commit."""
-    arguments = [stage, Path(settings).as_posix()]
+def job_arguments(
+    stage: str, settings: str | Path, git_commit: str | None, more_settings: list[str | Path] = ()
+) -> list[str]:
+    """Return the arguments the job entry is passed: the stage, the settings paths with forward slashes, the git commit.
+
+    ``more_settings`` is an end-to-end run's features and experiment
+    settings files, passed after ``settings``, the pull's.
+    """
+    arguments = [stage, Path(settings).as_posix()] + [Path(path).as_posix() for path in more_settings]
     if git_commit is not None:
         arguments += ["--git-commit", git_commit]
     return arguments
@@ -88,10 +108,11 @@ def main(argv: list[str] | None = None) -> None:
     """Submit the stage the command line names as a job, wait for it to end, and print its log and its status."""
     arguments = parse_arguments(argv)
     project = read_project_settings(arguments.project)
-    check_settings_path(arguments.project, arguments.settings)
+    for settings in [arguments.settings, *arguments.more_settings]:
+        check_settings_path(arguments.project, settings)
     git_commit = read_git_commit(arguments.project)
     session = snowflake.connect(arguments.connection, project["database"], project["schema"])
-    args = job_arguments(arguments.stage, arguments.settings, git_commit)
+    args = job_arguments(arguments.stage, arguments.settings, git_commit, arguments.more_settings)
     with tempfile.TemporaryDirectory() as directory:
         job_directory(arguments.project, directory)
         job = snowflake.submit_job(session, directory, ENTRYPOINT, args, project, f"PIPELINE_{arguments.stage.upper()}")

@@ -286,11 +286,11 @@ The treatment functions, by name, in the order they are applied: a list, which m
 
 ### `write_table`
 
-The name of the table the pull writes its treated rows to.
+The name of the table the pull writes its treated rows to. Write it in capitals, as `CUSTOMER_CHURN`, the name Snowflake keeps for an unquoted name.
 
 ### `overwrite`
 
-`true` or `false`. With `false`, the pull stops when `write_table` already exists, so data other experiments ran on is never silently replaced ([ADR 0005](../adr/0005-every-snowflake-call-sits-in-one-module.md)); with `true`, it replaces the table. The rule holds where the table is written, which comes with the Snowflake module.
+`true` or `false`. With `false`, the pull stops when `write_table` already exists, so data other experiments ran on is never silently replaced ([ADR 0005](../adr/0005-every-snowflake-call-sits-in-one-module.md)); with `true`, it replaces the table. The job checks the rule before it runs the SQL (see [Running a stage as a Snowflake job](jobs.md#what-a-job-does)).
 
 ## Features settings
 
@@ -317,7 +317,7 @@ The name of the table the features stage writes, which an experiment's `table` t
 
 ### `overwrite`
 
-`true` or `false`, as for the pull: with `false`, the stage stops when `write_table` already exists.
+`true` or `false`, as for the pull: with `false`, the stage stops when `write_table` already exists, before it reads `read_table`.
 
 ## Project settings
 

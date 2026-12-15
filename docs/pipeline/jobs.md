@@ -1,27 +1,27 @@
 # Running a stage as a Snowflake job
 
-From their own machine, the owner submits one command naming a project folder, a stage and a settings file. Snowflake runs the stage as a job, and the job logs the experiment's record to a run of the project's Snowflake experiment, where it outlives the job and shows in Snowsight. So far the experiment stage runs as a job; the pull, features, batch and register stages come next.
+From their own machine, the owner submits one command naming a project folder, a stage and a settings file. Snowflake runs the stage as a job: the pull and the features stage write their table, and an experiment logs its record to a run of the project's Snowflake experiment, where it outlives the job and shows in Snowsight. An end-to-end run is one job given three settings files that runs the pull, the features stage and an experiment in order. So far the pull, features and experiment stages and the end-to-end run are jobs; the batch and register stages come next.
 
 Three pieces make it, and every Snowflake stage after this one uses them ([ADR 0005](../adr/0005-every-snowflake-call-sits-in-one-module.md)):
 
 | Piece | Where | What it does |
 | --- | --- | --- |
-| The Snowflake module | `src/at_ds_toolkit/pipeline/snowflake.py` | Every Snowflake call of the pipeline, as plain functions: connect from the owner's connection file, start a job's session, read a table into a pandas DataFrame, log a record to a run, submit a job. No other module of the pipeline imports Snowflake, and a test fails if one does. |
-| The job entry | `scripts/job_entry.py` | The one script a job runs. It takes a stage and the path of a settings file, calls the Snowflake module to read and to log, and calls the stage function between. |
+| The Snowflake module | `src/at_ds_toolkit/pipeline/snowflake.py` | Every Snowflake call of the pipeline, as plain functions: connect from the owner's connection file, start a job's session, read a table into a pandas DataFrame, run the pull's SQL, write a DataFrame as a table, check that a table exists, log a record to a run, submit a job. No other module of the pipeline imports Snowflake, and a test fails if one does. |
+| The job entry | `scripts/job_entry.py` | The one script a job runs. It takes a stage and the path of a settings file (three for an end-to-end run), calls the Snowflake module to run SQL, read, write and log, and calls the stage function between. |
 | The submit command | `scripts/submit_job.py` | Run on the owner's machine. It takes a project folder, a stage and a settings path, reads the git commit and passes it to the job, and submits the job. |
 
-Each call in the Snowflake module is made as [the proving job](proving-job.md) made it in the owner's account, where all five facts passed. CI has no connection: its tests (`tests/test_pipeline_job.py`, `tests/pipeline/test_record.py`) run what needs none, and the owner proves the rest by running the steps below.
+Each call in the Snowflake module is made as [the proving job](proving-job.md) made it in the owner's account, where all five facts passed, but for running SQL and checking that a table exists, which the proving job did not do. CI has no connection: its tests (`tests/test_pipeline_job.py`, `tests/test_pipeline_table_jobs.py`, `tests/pipeline/test_record.py`) run what needs none, with stand-ins for the Snowflake module's calls, and the owner proves the rest by running the steps below.
 
 ## What a job does
 
 The submit command:
 
 1. reads the project settings, `project.yaml` in the project folder (see [Project settings](settings.md#project-settings)), and checks them;
-2. checks that the settings file is in the project folder;
+2. checks that the settings file is in the project folder, or each of the three for an end-to-end run;
 3. reads the git commit the project folder is at (`git rev-parse HEAD`), because a job has no git repository; a folder outside git gives none, and a line says so;
 4. connects with the owner's own Snowflake connection file, in the project's database and schema;
 5. builds the job's directory: the job entry, beside a copy of the project folder as `project/`, without Python's caches or hidden files such as `.git`;
-6. submits it on the project's compute pool, with its runtime named and the toolkit uploaded as an import, uploading it to the project's Snowflake stage; the job is named `PIPELINE_EXPERIMENT`, to which Snowflake adds a unique suffix;
+6. submits it on the project's compute pool, with its runtime named and the toolkit uploaded as an import, uploading it to the project's Snowflake stage; the job is named by its stage, such as `PIPELINE_EXPERIMENT` or `PIPELINE_END_TO_END`, to which Snowflake adds a unique suffix;
 7. waits for the job to end, prints its log, and ends with its status.
 
 The job entry, inside the job, for the experiment stage:
@@ -33,31 +33,57 @@ The job entry, inside the job, for the experiment stage:
 
 **A failed experiment** is logged too. When anything fails, a settings file that fails its check among them, the traceback goes into the record as `traceback.txt` with a last line of `log.txt` naming the error, the record is logged to the run as above (with no metrics, and with no settings when the settings file could not be read), and the run ends as failed. The error is then raised again, so the job ends failed too.
 
-## Run the demo project's experiment as a job
+The job entry, for the pull:
+
+1. reads the pull settings and checks them;
+2. checks the overwrite rule: when the table `write_table` names already exists, and the settings do not say `overwrite: true`, the pull stops with one line, `The table CUSTOMER_CHURN already exists: give the table a new name, or set overwrite: true to replace it.`, before its SQL runs;
+3. runs the SQL file `sql` names, one select statement with no closing semicolon, in the project's database and schema, and reads its rows into a DataFrame;
+4. applies the treatment functions ([`run_pull`](pull.md)) and writes the result as the table `write_table` names, replacing it when `overwrite: true` allowed it, and prints a line with its rows and columns.
+
+For the features stage it does the same, but reads the table `read_table` names in place of running SQL, and applies the feature functions ([`run_features`](features.md)). The overwrite rule is checked before the table is read.
+
+A table name is matched exactly, as Snowflake keeps it, so write table names in capitals, as `CUSTOMER_CHURN`: that is the name an unquoted name in SQL means. The columns keep their case, so the demo project's columns stay in lower case.
+
+**An end-to-end run** is one job given three settings files: the pull's, the features stage's and an experiment's. Before anything runs it reads and checks all three, and checks that the features stage reads the table the pull writes and the experiment reads the table the features stage writes; a mismatch stops it with one line naming both tables, so a refresh never trains on an old table. Then it runs the pull, the features stage and the experiment, in that order, each as it runs alone. The first stage that fails stops the run, and no stage after it runs: a pull whose table already exists leaves the features stage and the experiment unrun. A failed experiment is logged failed as above. The register stage is never part of an end-to-end run: registering is always a job of its own.
+
+## Run the demo project as jobs
 
 Set up once, as for the proving job (see [What to set up](proving-job.md#what-to-set-up)): the setup wizard, `bash scripts/setup_snowflake.sh`, makes the connection, the database and schema, the compute pool and the grants. The role needs CREATE SERVICE, CREATE STAGE, CREATE TABLE and CREATE EXPERIMENT on the schema, which the wizard grants.
 
 1. **Name your Snowflake objects in the project settings.** `projects/customer_churn/project.yaml` holds the names the wizard offers: database `AT_DS_TOOLKIT`, schema `PIPELINE`, compute pool `AT_DS_TOOLKIT_POOL`. Change any you named otherwise. The Snowflake stage `CUSTOMER_CHURN_JOBS` and the Snowflake experiment `CUSTOMER_CHURN` are created when they are missing.
 
-2. **Write the table the experiment reads.** The demo experiments read `CUSTOMER_CHURN_FEATURES_V1`. Until the pull and features stages run as jobs, write it once from your machine, from the repo root, with the demo data treated and featured as the tests do:
+2. **Load the demo csv into a table, once.** The demo pull's SQL, `pull.sql`, reads every column of `CUSTOMER_CHURN_RAW`, the demo csv as a table. A real project's pull reads tables that are already there; the demo's must be written once, from your machine, from the repo root, with the csv read as the tests read it:
 
    ```python
    import pandas as pd
    from at_ds_toolkit import pipeline
    from at_ds_toolkit.pipeline import snowflake
 
-   project = "projects/customer_churn"
-   data_df = pd.read_csv("data/customer_churn.csv", converters={"plan": str}, parse_dates=["dob", "signup_date", "last_updated"])
-   pulled_df = pipeline.run_pull(pipeline.read_settings(f"{project}/pull.yaml"), data_df, project)
-   featured_df = pipeline.run_features(pipeline.read_settings(f"{project}/features.yaml"), pulled_df, project)
-   names = pipeline.read_settings(f"{project}/project.yaml")
+   names = pipeline.read_settings("projects/customer_churn/project.yaml")
    session = snowflake.connect("at_ds_toolkit", names["database"], names["schema"])
-   session.write_pandas(featured_df, "CUSTOMER_CHURN_FEATURES_V1", auto_create_table=True, overwrite=True, use_logical_type=True)
+   data_df = pd.read_csv("data/customer_churn.csv", converters={"plan": str}, parse_dates=["dob", "signup_date", "last_updated"])
+   snowflake.write_table(session, data_df, "CUSTOMER_CHURN_RAW")
    ```
 
-   Give your connection's name in place of `at_ds_toolkit`, or `None` for the default connection. `write_pandas` is called as the proving job's fact 2 called it, so the column names keep their case.
+   Give your connection's name in place of `at_ds_toolkit`, or `None` for the default connection. `write_table` writes as the proving job's fact 2 wrote, so the column names keep their lower case and the three dates stay dates. Loading the csv with Snowsight's own loader would make the column names capitals, which the demo project's functions do not know.
 
-3. **Submit the experiment.** From the repo root:
+3. **Run the pull.** From the repo root:
+
+   ```bash
+   uv run python scripts/submit_job.py projects/customer_churn pull pull.yaml --connection at_ds_toolkit
+   ```
+
+   The job's log shows a line for each treatment function, ending `The pull wrote the table CUSTOMER_CHURN: 4,978 rows and 26 columns.`, and the command ends with `Job ... ended with status DONE.` Submit it again and it ends failed, with `The table CUSTOMER_CHURN already exists: ...` in its log, and the table is left as it was.
+
+4. **Run the features stage.**
+
+   ```bash
+   uv run python scripts/submit_job.py projects/customer_churn features features.yaml --connection at_ds_toolkit
+   ```
+
+   Its log ends `The features stage wrote the table CUSTOMER_CHURN_FEATURES_V1: ...`. That is the table the demo experiments read.
+
+5. **Submit the experiment.** From the repo root:
 
    ```bash
    uv run python scripts/submit_job.py projects/customer_churn experiment experiments/base.yaml --connection at_ds_toolkit
@@ -67,6 +93,28 @@ Set up once, as for the proving job (see [What to set up](proving-job.md#what-to
    - `--connection`: the connection of the connection file to use, when it is not the default one.
 
    The command prints the job's id, waits, prints the job's log (the experiment's log lines among it, ending `Logged the record to the run BASE_... of the Snowflake experiment CUSTOMER_CHURN, finished.`) and ends with `Job ... ended with status DONE.`
+
+6. **Run the three as one end-to-end run.** Steps 3 to 5 have written both tables, so first drop them, or the pull stops at once (see [A refresh](#a-refresh) for the other ways):
+
+   ```sql
+   DROP TABLE CUSTOMER_CHURN;
+   DROP TABLE CUSTOMER_CHURN_FEATURES_V1;
+   ```
+
+   ```bash
+   uv run python scripts/submit_job.py projects/customer_churn end_to_end pull.yaml features.yaml experiments/base.yaml --connection at_ds_toolkit
+   ```
+
+   The stage is `end_to_end`, and the three settings files follow it in order: the pull's, the features stage's and the experiment's. The job, `PIPELINE_END_TO_END_...`, logs the pull's lines, then the features stage's, then the experiment's, ending as step 5 ends. Submit the same command again without dropping the tables and it ends failed at once, with `The table CUSTOMER_CHURN already exists: ...`: the features stage and the experiment never run, and no run is logged.
+
+## A refresh
+
+A refresh, running the pull, features and experiment stages again on newer data, needs nothing new: it is an end-to-end run. Choose one of two ways:
+
+- **New table names (the safer way).** Copy `pull.yaml` and `features.yaml` with new names in `write_table`, such as `CUSTOMER_CHURN_2027_01` and `CUSTOMER_CHURN_FEATURES_V1_2027_01`, point the features copy's `read_table` at the new pull table, and write an experiment settings file whose `table` is the new features table: an ablation of the base that sets only `table` will do. Submit the end-to-end run with the three copies. The old tables stay, so the experiments run on them can still be repeated.
+- **`overwrite: true`.** Set `overwrite: true` in `pull.yaml` and `features.yaml` and submit the same end-to-end run. The tables are replaced, so an experiment run on the old rows can no longer be repeated on them.
+
+Either way, the end-to-end run checks before the pull runs that each stage reads the table the one before it writes, so a forgotten table name stops the run with one line instead of training on the old table.
 
 ## What to look for in Snowsight
 
@@ -86,8 +134,10 @@ In the project's database and schema:
 ```sql
 DROP EXPERIMENT CUSTOMER_CHURN;         -- the Snowflake experiment, with its runs and their files
 DROP STAGE CUSTOMER_CHURN_JOBS;         -- the Snowflake stage the jobs' code was uploaded to
-DROP TABLE CUSTOMER_CHURN_FEATURES_V1;  -- the table written by hand in step 2
-SHOW SERVICES LIKE 'PIPELINE_%';        -- the jobs, PIPELINE_EXPERIMENT_...
+DROP TABLE CUSTOMER_CHURN_RAW;          -- the demo csv, loaded once in step 2
+DROP TABLE CUSTOMER_CHURN;              -- the table the pull writes
+DROP TABLE CUSTOMER_CHURN_FEATURES_V1;  -- the table the features stage writes
+SHOW SERVICES LIKE 'PIPELINE_%';        -- the jobs, PIPELINE_PULL_..., PIPELINE_EXPERIMENT_... and the others
 DROP SERVICE PIPELINE_EXPERIMENT_...;   -- each job by the name shown, which ends with a suffix Snowflake added
 ```
 
@@ -99,3 +149,6 @@ The proving job proved each kind of call. These were not proved by it, and the s
 - That a metric name with a dot in it, such as `precision_at_0.5_validation`, can be logged: the proving job logged a setting with a dot in its name, and metrics without one.
 - That a job's directory built in a temporary folder, the job entry beside the project folder as `project/`, imports and reads as the proving job's folder did; the job entry finds the project folder beside itself.
 - That the demo table, read back with the dtypes Snowflake gives (fact 2 read a small integer back as `int8`), passes the experiment's checks and gives the metrics it gives in the tests.
+- That `session.sql(...).to_pandas()` runs the pull's SQL file, its comment lines included, and gives the columns their lower-case names: step 3. The proving job read a table with `session.table`, never ran SQL.
+- That `table_exists`, a count of `information_schema.tables` in the current schema with the name bound as a parameter, finds a table `write_table` wrote and no other: steps 3 and 6, where a second pull stops and the first does not.
+- That the demo csv's rows, written as `CUSTOMER_CHURN_RAW` and read back by the pull's SQL, leave 4,978 rows after the treatment functions, as in the tests; `plan`'s empty text, which `mark_sentinels_missing` makes missing, must come back as empty text and not as missing.
