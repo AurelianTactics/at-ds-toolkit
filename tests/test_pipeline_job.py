@@ -16,6 +16,7 @@ import pandas as pd
 import pytest
 
 from at_ds_toolkit import pipeline
+from at_ds_toolkit.pipeline import random_search
 from at_ds_toolkit.pipeline.record import settings_hash
 
 from data.pipeline_experiment import experiment_rows
@@ -152,6 +153,25 @@ def test_a_settings_file_that_cannot_be_read_is_logged_failed_with_no_settings(t
     assert re.fullmatch(r"MISSING_\d{8}_\d{6}", logged["run_name"])
 
 
+def test_the_job_entry_tunes_an_experiment_with_snowflakes_tuner(tmp_path, snowflake_calls, monkeypatch):
+    tuned = []
+
+    def tuner(score, ranges, trials, search, seed, higher_is_better):
+        tuned.append((ranges, trials, search))
+        return random_search(score, ranges, trials, "random", seed, higher_is_better)
+
+    monkeypatch.setattr(job.snowflake, "tuner", tuner)
+    tune = "tune:\n  metric: auc\n  trials: 3\n  search: bayes\n  ranges: {num_leaves: [2, 15]}\n"
+    folder = project_folder(tmp_path, EXPERIMENT_YAML + tune)
+
+    job.run_experiment_job(None, PROJECT, folder, "experiments/base.yaml", None, tmp_path / "record")
+
+    assert tuned == [({"num_leaves": [2, 15]}, 3, "bayes")]
+    [logged] = snowflake_calls["log_record"]
+    assert logged["failed"] is False
+    assert "trials.csv" in logged["files"]
+
+
 # --- the job entry's experiment batch: a folder of settings files, in one job ---
 
 
@@ -279,6 +299,27 @@ def test_with_skip_finished_a_batch_job_skips_a_settings_file_with_a_finished_ru
     skipped = table.iloc[1]
     assert (skipped["run_name"], skipped["main_metric"], skipped["error"]) == ("BASE_20261214_090000", None, None)
     assert not (tmp_path / "records" / "base").exists()
+
+
+def test_a_batch_job_tunes_each_experiment_with_a_tune_section_with_snowflakes_tuner(
+    tmp_path, snowflake_calls, monkeypatch
+):
+    tuned = []
+
+    def tuner(score, ranges, trials, search, seed, higher_is_better):
+        tuned.append((ranges, trials, search))
+        return random_search(score, ranges, trials, "random", seed, higher_is_better)
+
+    monkeypatch.setattr(job.snowflake, "tuner", tuner)
+    folder = project_folder(tmp_path, EXPERIMENT_YAML)
+    tuned_yaml = "base: base.yaml\ntune: {metric: auc, trials: 3, search: bayes, ranges: {num_leaves: [2, 15]}}\n"
+    (folder / "experiments" / "tuned.yaml").write_text(tuned_yaml, encoding="utf-8")
+
+    table = job.run_batch_job(None, PROJECT, folder, "experiments", None, tmp_path / "records", skip_finished=False)
+
+    assert table["status"].tolist() == ["finished", "finished"]
+    assert tuned == [({"num_leaves": [2, 15]}, 3, "bayes")]
+    assert "trials.csv" in snowflake_calls["log_record"][1]["files"]
 
 
 # --- the submit command's arguments -----------------------------------------
