@@ -1,0 +1,83 @@
+"""Hand-built settings for the training pipeline's tests: one whole experiment settings file.
+
+``EXPERIMENT_YAML`` is the text of a settings file, and ``EXPERIMENT`` the
+plain dict it reads as. Each test that changes a setting changes a deep copy
+of ``EXPERIMENT``. ``DATE_SPLIT`` is a split by dates with ranges that do not
+overlap, and ``DATE_SPLIT_YAML`` its text in a settings file.
+"""
+
+from datetime import date
+
+EXPERIMENT_YAML = """\
+table: CHURN_FEATURES_V1
+target: churned
+key: customer_id
+features: [tenure_months, contract_type]
+
+seed: 7
+split:
+  method: random
+  seed: 11
+  test_rate: 0.2          # share of all rows
+  validation_rate: 0.25   # share of the rows that are not test rows
+
+algorithm: lightgbm
+treatment: [categories]
+# One thread and LightGBM's deterministic mode, so the same data and settings give the same model, printing nothing.
+hyperparameters: {n_estimators: 20, learning_rate: 0.1, n_jobs: 1, deterministic: true, force_row_wise: true, verbose: -1}
+main_metric: auc
+"""
+
+EXPERIMENT = {
+    "table": "CHURN_FEATURES_V1",
+    "target": "churned",
+    "key": "customer_id",
+    "features": ["tenure_months", "contract_type"],
+    "seed": 7,
+    "split": {"method": "random", "seed": 11, "test_rate": 0.2, "validation_rate": 0.25},
+    "algorithm": "lightgbm",
+    "treatment": ["categories"],
+    "hyperparameters": {
+        "n_estimators": 20,
+        "learning_rate": 0.1,
+        "n_jobs": 1,
+        "deterministic": True,
+        "force_row_wise": True,
+        "verbose": -1,
+    },
+    "main_metric": "auc",
+}
+
+# A split by dates: the training rows in the first half of 2023, the validation rows in July and the test rows in August.
+DATE_SPLIT = {
+    "method": "dates",
+    "train": [date(2023, 1, 1), date(2023, 6, 30)],
+    "validation": [date(2023, 7, 1), date(2023, 7, 31)],
+    "test": [date(2023, 8, 1), date(2023, 8, 31)],
+}
+
+# DATE_SPLIT as a settings file writes it: PyYAML reads a day such as 2023-01-01 as a date.
+DATE_SPLIT_YAML = """\
+split:
+  method: dates
+  train: [2023-01-01, 2023-06-30]
+  validation: [2023-07-01, 2023-07-31]
+  test: [2023-08-01, 2023-08-31]
+"""
+# A logistic regression experiment: EXPERIMENT with the algorithm, its treatment steps and its hyperparameters changed.
+LOGISTIC = EXPERIMENT | {
+    "algorithm": "logistic",
+    "treatment": ["impute", "scale", "one_hot"],
+    "treatment_settings": {"one_hot": {"top_n": 2}},
+    "hyperparameters": {"C": 0.5, "max_iter": 1000},
+}
+
+# A scorecard experiment: EXPERIMENT with logistic regression on the WoE of four buckets, 600 points at odds of 50 to 1
+# and 20 points to double the odds.
+SCORECARD_EXPERIMENT = EXPERIMENT | {
+    "algorithm": "scorecard",
+    "treatment": ["woe"],
+    "treatment_settings": {"woe": {"n_buckets": 4}},
+    "hyperparameters": {"C": 1.0},
+    "scorecard": {"base_points": 600, "base_odds": 50, "points_to_double_odds": 20},
+}

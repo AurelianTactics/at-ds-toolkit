@@ -1,0 +1,50 @@
+# The demo project's scorecard: logistic regression on the WoE of woe.yaml, written out as points for each level of
+# each feature (points.csv in the record). A row's points add up to its score: 600 points at odds of 50 to 1 of
+# the other class against the positive class, and 20 more each time those odds double, so more points mean a customer
+# is less likely to churn. A whole file, as woe.yaml is. Every setting is described on docs/pipeline/settings.md.
+
+table: CUSTOMER_CHURN_FEATURES_V1   # written by the features stage (features.yaml)
+target: churned
+key: customer_id
+# The features of base.yaml.
+features:
+  - plan
+  - autopay
+  - tenure_months
+  - income
+  - referral_source
+  - device_os
+  - app_version
+  - channel
+  - offer
+  - channel_and_offer
+  - days_to_last_update
+# The segments and thresholds of base.yaml, so that its metrics compare with base.yaml's.
+segments: [plan, tenure_months]
+
+seed: 7
+split:
+  method: random
+  seed: 11
+  test_rate: 0.2          # share of all rows
+  validation_rate: 0.25   # share of the rows that are not test rows
+
+algorithm: scorecard
+# The scorecard is fitted on the features as the woe step leaves them, so woe is the last step.
+treatment: [woe]
+treatment_settings:
+  woe:
+    n_buckets: 10
+    top_n: 10
+    # The owner's tenure buckets, in place of the learned ones, so that tenure's WoE falls as tenure grows.
+    edges: {tenure_months: [0, 6, 12, 24, 48, 72]}
+# Handed to scikit-learn's LogisticRegression unchanged: C is the inverse of the L2 penalty's strength.
+hyperparameters:
+  C: 1.0
+  max_iter: 1000
+scorecard:
+  base_points: 600
+  base_odds: 50              # 50 customers who stay for each one who churns
+  points_to_double_odds: 20
+thresholds: [0.3, 0.5]
+main_metric: auc

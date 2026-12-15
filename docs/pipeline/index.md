@@ -1,0 +1,119 @@
+# Training pipeline
+
+The training pipeline turns a table into a model to keep: it fits and evaluates models against a binary target, one experiment at a time, and writes a record of each. It is one pandas-only package:
+
+- `at_ds_toolkit.pipeline` for pandas DataFrames
+
+The whole design is spec #133 (a GitHub issue), with its decisions in ADRs [0004](../adr/0004-rows-are-assigned-to-row-sets-by-a-hash.md), [0005](../adr/0005-every-snowflake-call-sits-in-one-module.md) and [0006](../adr/0006-fitted-treatment-is-plain-functions-inside-an-experiment.md), and its vocabulary in the "Training pipeline" section of [`GLOSSARY.md`](../../GLOSSARY.md). This area is built a ticket at a time; these pages describe what is built so far.
+
+- [The pull stage](pull.md): the project's treatment functions, applied in order to the rows its SQL returns.
+- [The features stage](features.md): the project's feature functions, applied in order to a table; it never fits anything.
+- [The experiment stage](experiment.md): what an experiment does, from its settings to its record.
+- [The experiment batch](batch.md): every experiment settings file of a folder run one after another, a failure stopping none, ending with one table.
+- [Settings](settings.md): every setting of a settings file, what it does and the values it allows.
+- [The proving job](proving-job.md): the job that settles, in the owner's Snowflake account, the five facts about Snowflake ML Jobs the pipeline is built on; what to set up, the one command that submits it, and how to read its result.
+
+## Stages
+
+The pipeline has four stages, each run by itself from its own settings file. So far the pull, features and experiment stages are built as stage functions, which run on a DataFrame handed to them, with no Snowflake: running the pull's SQL and reading and writing tables come with the Snowflake module.
+
+| Stage | What it does | Built |
+| --- | --- | --- |
+| Pull | Runs the project's SQL, applies the listed treatment functions, writes a named table. | the treatment: [the pull stage](pull.md) |
+| Features | Reads a table, applies the listed feature functions, writes a named table. It never fits anything. | the functions: [the features stage](features.md) |
+| Experiment | Assigns the row sets, fits the treatment steps and one model, evaluates it on the training, validation and test rows, and writes its record. | yes: [the experiment stage](experiment.md) |
+| Register | Registers the model of one finished experiment in the Snowflake Model Registry. | not yet |
+
+## Rules
+
+- **pandas only** ([ADR 0001](../adr/0001-mirrored-pandas-and-polars-packages.md)): there is no polars version.
+- **No module imports Snowflake but the Snowflake module** ([ADR 0005](../adr/0005-every-snowflake-call-sits-in-one-module.md)). The stage functions take resolved settings and DataFrames and write a record to a local folder, so they run and are tested with no connection. A test fails if any other module of the package imports Snowflake.
+- **The same rules as the pandas EDA package.** The pipeline reuses the pandas EDA package's private helpers (`src/at_ds_toolkit/eda/pandas_eda/_helpers.py`) for the target rules, the column kinds and the levels, as the modelling package does, so a target and a level mean the same in every area. It calls the helpers, not the public EDA functions, which display their tables.
+- **Plain functions.** A settings file is read into a plain dict, its base file resolved by one plain function and the result checked by another; each treatment step is one learn function and one apply function; each algorithm is a small module with a fit function and a predict function, picked by name with a plain `if`/`elif`.
+- **Anything learned from data is learned from the training rows only** ([ADR 0006](../adr/0006-fitted-treatment-is-plain-functions-inside-an-experiment.md)).
+- **Pins move together only when Snowflake upgrades its runtime** ([ADR 0002](../adr/0002-pin-to-snowflake-container-runtime.md)). PyYAML, which reads the settings files, and snowflake-ml-python, which the proving job uses, are each pinned to the version runtime 3.1 ships.
+
+Use the vocabulary in [`GLOSSARY.md`](../../GLOSSARY.md). Keep each function short and plain, with a docstring that says what it does and what it returns (see [`CLAUDE.md`](../../CLAUDE.md)).
+
+## Projects and the demo project
+
+Everything that belongs to one model being built is a project: a folder with the pull's SQL file, one Python file of treatment and feature functions, `functions.py`, a settings file each for the pull and the features stage, and a directory of experiment settings files. A setting names a function by its name in `functions.py`. A real project lives in a folder of its own, outside this repo.
+
+The demo project, `projects/customer_churn/`, runs on the customer-churn demo data, `data/customer_churn.csv` (see [the EDA index](../eda/index.md#demo-data)). Its pull treats the demo data with four treatment functions, among them two that drop the rows of the 16 duplicate keys of `customer_id`, which would [stop an experiment](experiment.md#checks-before-fitting). Its features stage adds two features. Its experiment settings files are in `experiments/`. The base file, `base.yaml`, is LightGBM gradient boosting on eleven features, with the `categories` treatment step. Six ablations of it hold only their hypothesis and what differs from the base (see [Base files and overrides](settings.md#base-files-and-overrides)): `drop_income.yaml` drops a feature, `fewer_leaves.yaml` changes one hyperparameter, `tuned.yaml` tunes `num_leaves` and `learning_rate` with 20 trials, `early_stopping.yaml` stops adding trees by the validation rows, `random_forest.yaml` fits a LightGBM random forest, and `calibrated.yaml` calibrates the base's model on the validation rows (see [Calibration](experiment.md#calibration)). `woe.yaml` and `iv.yaml`, whole settings files, are the WoE model and the IV model on the same features, with the `woe` treatment step and the owner's tenure buckets, and `logistic.yaml`, a whole settings file too, is logistic regression on the same features, with the `impute`, `scale` and `one_hot` treatment steps. `scorecard.yaml`, a whole settings file too, is the scorecard on the WoE of `woe.yaml`: 600 points at odds of 50 to 1, and 20 more each time the odds double. Tests read the demo csv in place of the pull's SQL result, run the pull's treatment and the features stage, run the experiments on the result, one at a time and as one [experiment batch](batch.md), and check the records' files. To run one in a notebook, from the repo root:
+
+```python
+import pandas as pd
+from at_ds_toolkit import pipeline
+
+data_df = pd.read_csv("data/customer_churn.csv", converters={"plan": str}, parse_dates=["dob", "signup_date", "last_updated"])
+project = "projects/customer_churn"
+pulled_df = pipeline.run_pull(pipeline.read_settings(f"{project}/pull.yaml"), data_df, project)
+featured_df = pipeline.run_features(pipeline.read_settings(f"{project}/features.yaml"), pulled_df, project)
+settings = pipeline.resolve_experiment_settings(f"{project}/experiments/drop_income.yaml")
+metrics = pipeline.run_experiment(settings, featured_df, "records/drop_income")
+```
+
+## Layout
+
+```
+src/at_ds_toolkit/pipeline/             training pipeline package, pandas only
+    __init__.py                         imports the public functions, lists them in __all__
+    settings.py                         reads a settings file into a dict; resolves an experiment's base; checks the settings of each stage
+    row_sets.py                         assigns each row to the training, validation or test rows by a hash
+    checks.py                           the checks before fitting, of the table and of the row sets
+    treatment.py                        the treatment steps: a learn and an apply function for each
+    algorithms.py                       fits and predicts with the algorithm named, picked by name
+    lightgbm_model.py                   the LightGBM algorithm: fit, with early stopping and monotonic directions, predict, and its log lines
+    logistic_model.py                   the logistic regression algorithm: check the features, fit, predict, coefficients
+    woe_model.py                        the WoE model: fit and predict
+    iv_model.py                         the IV model: fit and predict
+    scorecard_model.py                  the scorecard: fit, predict, and the points of each level of each feature
+    tuning.py                           the plain random search, the tuner outside Snowflake
+    calibration.py                      calibration by sigmoid or isotonic: a fit and an apply function
+    evaluation.py                       the long metrics table, and the lift, calibration and importance tables
+    plots.py                            the six plots of the record, drawn with no display
+    record.py                           writes the files of the record folder
+    project.py                          looks up a project's functions by name in its functions.py, and applies them
+    pull.py                             the pull stage function, run_pull
+    features.py                         the features stage function, run_features
+    experiment.py                       the experiment stage function, run_experiment
+    batch.py                            the experiment batch, run_batch: every settings file of a folder, one at a time
+
+projects/customer_churn/                the demo project, on the customer-churn demo data
+    pull.sql                            the pull's SQL
+    functions.py                        its treatment and feature functions
+    pull.yaml                           the pull settings
+    features.yaml                       the features settings
+    experiments/base.yaml               its base file, a whole experiment
+    experiments/drop_income.yaml        an ablation of the base: without income
+    experiments/fewer_leaves.yaml       an ablation of the base: smaller trees
+    experiments/tuned.yaml              an ablation of the base: tuned
+    experiments/early_stopping.yaml     an ablation of the base: early stopping on the validation rows
+    experiments/random_forest.yaml      an ablation of the base: a random forest
+    experiments/calibrated.yaml         an ablation of the base: calibrated on the validation rows
+    experiments/woe.yaml                the WoE model, after the woe step, a whole settings file
+    experiments/iv.yaml                 the IV model, after the woe step, a whole settings file
+    experiments/logistic.yaml           logistic regression, after impute, scale and one_hot, a whole settings file
+    experiments/scorecard.yaml          the scorecard, after the woe step, a whole settings file
+
+tests/pipeline/test_<module>.py         tests, one file per module (test_woe_model.py covers iv_model.py too)
+tests/pipeline/test_resolve_settings.py resolving a base file: each merge rule gives the resolved settings expected
+tests/pipeline/test_demo_project.py     runs the demo project's pull, features and experiments on the demo csv, the experiments one at a time and as one batch
+tests/pipeline/test_lightgbm_model.py   early stopping, monotonic directions and random forest, through the experiment stage
+tests/pipeline/test_experiment_tuning.py  tuning, through the experiment stage
+tests/pipeline/test_experiment_calibration.py  calibration, through the experiment stage, for every algorithm
+tests/pipeline/test_evaluation_tables.py  the lift, calibration and importance tables
+tests/pipeline/test_experiment_evaluation.py  the evaluation tables and plots in the record, through the experiment stage
+tests/pipeline/test_public_functions.py __all__ lists every public function; only the Snowflake module imports Snowflake
+tests/data/pipeline_<module>.py         hand-built test data with hand-worked expectations
+tests/data/pipeline_runs.py             the tests' shared helpers: run an experiment, read a record's JSON and model back
+tests/test_docs.py                      the settings page has an entry for every setting each check accepts
+
+docs/pipeline/index.md                  this page
+docs/pipeline/pull.md                   the pull stage
+docs/pipeline/features.md               the features stage
+docs/pipeline/experiment.md             the experiment stage
+docs/pipeline/batch.md                  the experiment batch
+docs/pipeline/settings.md               every setting of a settings file
+docs/pipeline/proving-job.md            the proving job, which settles five facts about Snowflake ML Jobs
+```

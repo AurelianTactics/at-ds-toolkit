@@ -1,0 +1,328 @@
+"""Each treatment step learns its values from the training rows and applies them to any rows: categories and woe."""
+
+import json
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from at_ds_toolkit import pipeline
+from at_ds_toolkit.eda import pandas_eda
+
+from data.pipeline_treatment import (
+    CATEGORIES,
+    IMPUTE,
+    IMPUTED_INCOME,
+    NUMERIC_OTHER_ROWS,
+    NUMERIC_TRAINING,
+    ONE_HOT_OTHER_ROWS,
+    ONE_HOT_TOP_2,
+    OTHER_ROWS,
+    SCALE,
+    SCALED_INCOME,
+    SCALED_TENURE_MONTHS,
+    TRAINING,
+)
+from data.pipeline_woe import (
+    CONTRACT_IV,
+    CONTRACT_WOE,
+    OTHER_ROWS_WOE,
+    OWNER_EDGES,
+    OWNER_EDGES_WOE,
+    TENURE_EDGES,
+    TENURE_IV,
+    TENURE_WOE,
+    WOE_SETTINGS,
+)
+from data.pipeline_woe import OTHER_ROWS as WOE_OTHER_ROWS
+from data.pipeline_woe import TARGET as WOE_TARGET
+from data.pipeline_woe import TRAINING as WOE_TRAINING
+
+
+def test_learn_categories_learns_each_categorical_features_levels_most_frequent_first():
+    assert pipeline.learn_categories(pd.DataFrame(TRAINING)) == CATEGORIES
+
+
+def test_learn_categories_returns_values_that_survive_json():
+    learned = pipeline.learn_categories(pd.DataFrame(TRAINING))
+
+    assert json.loads(json.dumps(learned)) == CATEGORIES
+
+
+def test_apply_categories_makes_each_learned_feature_a_category_of_the_learned_levels_then_other():
+    treated = pipeline.apply_categories(pd.DataFrame(TRAINING), CATEGORIES)
+
+    for name, levels in CATEGORIES.items():
+        assert treated[name].cat.categories.tolist() == [*levels, "(other)"]
+    assert treated["contract_type"].tolist()[:6] == TRAINING["contract_type"][:6]
+    assert pd.isna(treated["contract_type"].iloc[6])
+
+
+def test_apply_categories_makes_a_level_the_training_rows_never_had_other_and_leaves_a_missing_value_missing():
+    treated = pipeline.apply_categories(pd.DataFrame(OTHER_ROWS), CATEGORIES)
+
+    assert treated["contract_type"].tolist() == ["yearly", "(other)", np.nan]
+    assert treated["plan"].tolist() == ["(other)", "a", "c"]
+    assert treated["plan"].cat.categories.tolist() == ["c", "a", "b", "(other)"]
+    assert treated["autopay"].tolist() == [False, True, True]
+
+
+def test_learn_categories_says_a_value_that_is_a_label_of_the_level_rules_cannot_be_a_level():
+    training = pd.DataFrame({"plan": ["a", "(other)", "a"]})
+
+    with pytest.raises(ValueError, match=r"'plan'.*'\(other\)'"):
+        pipeline.learn_categories(training)
+
+
+def test_apply_categories_leaves_the_numeric_features_and_the_rows_given_as_they_were():
+    rows = pd.DataFrame(OTHER_ROWS)
+
+    treated = pipeline.apply_categories(rows, CATEGORIES)
+
+    assert treated["tenure_months"].tolist() == [9, 10, 11]
+    pd.testing.assert_frame_equal(rows, pd.DataFrame(OTHER_ROWS))
+
+
+# --- impute ------------------------------------------------------------------
+
+
+def test_learn_impute_learns_each_numeric_features_median_in_the_training_rows():
+    assert pipeline.learn_impute(pd.DataFrame(NUMERIC_TRAINING)) == IMPUTE
+
+
+def test_learn_impute_returns_values_that_survive_json():
+    learned = pipeline.learn_impute(pd.DataFrame(NUMERIC_TRAINING))
+
+    assert json.loads(json.dumps(learned)) == IMPUTE
+
+
+def test_apply_impute_fills_each_missing_value_with_the_learned_median():
+    treated = pipeline.apply_impute(pd.DataFrame(NUMERIC_OTHER_ROWS), IMPUTE)
+
+    assert treated["income"].tolist() == IMPUTED_INCOME
+    assert treated["tenure_months"].tolist() == [5, 2, 0]
+
+
+def test_apply_impute_leaves_the_other_features_and_the_rows_given_as_they_were():
+    rows = pd.DataFrame(NUMERIC_OTHER_ROWS)
+
+    treated = pipeline.apply_impute(rows, IMPUTE)
+
+    pd.testing.assert_frame_equal(treated[["plan", "autopay"]], rows[["plan", "autopay"]])
+    pd.testing.assert_frame_equal(rows, pd.DataFrame(NUMERIC_OTHER_ROWS))
+
+
+# --- scale -------------------------------------------------------------------
+
+
+def test_learn_scale_learns_each_numeric_features_mean_and_standard_deviation_in_the_training_rows():
+    assert pipeline.learn_scale(pd.DataFrame(NUMERIC_TRAINING)) == SCALE
+
+
+def test_learn_scale_returns_values_that_survive_json():
+    learned = pipeline.learn_scale(pd.DataFrame(NUMERIC_TRAINING))
+
+    assert json.loads(json.dumps(learned)) == SCALE
+
+
+def test_learn_scale_says_a_feature_with_one_value_in_the_training_rows_cannot_be_scaled():
+    training = pd.DataFrame(NUMERIC_TRAINING).assign(tenure_months=4)
+
+    message = r"^Feature 'tenure_months' has one value in the training rows, or none, so the scale step cannot"
+    with pytest.raises(ValueError, match=message):
+        pipeline.learn_scale(training)
+
+
+def test_apply_scale_standardises_each_learned_feature_with_its_learned_mean_and_standard_deviation():
+    treated = pipeline.apply_scale(pd.DataFrame(NUMERIC_OTHER_ROWS), SCALE)
+
+    assert treated["income"].tolist()[1:] == SCALED_INCOME[1:]
+    assert pd.isna(treated["income"].iloc[0])
+    assert treated["tenure_months"].tolist() == SCALED_TENURE_MONTHS
+
+
+def test_apply_scale_leaves_the_other_features_and_the_rows_given_as_they_were():
+    rows = pd.DataFrame(NUMERIC_OTHER_ROWS)
+
+    treated = pipeline.apply_scale(rows, SCALE)
+
+    pd.testing.assert_frame_equal(treated[["plan", "autopay"]], rows[["plan", "autopay"]])
+    pd.testing.assert_frame_equal(rows, pd.DataFrame(NUMERIC_OTHER_ROWS))
+
+
+# --- one_hot -----------------------------------------------------------------
+
+
+def test_learn_one_hot_learns_each_categorical_features_top_levels_in_the_training_rows():
+    assert pipeline.learn_one_hot(pd.DataFrame(TRAINING), top_n=2) == ONE_HOT_TOP_2
+
+
+def test_learn_one_hot_learns_the_top_10_levels_by_default():
+    assert pipeline.learn_one_hot(pd.DataFrame(TRAINING)) == CATEGORIES
+
+
+def test_learn_one_hot_returns_values_that_survive_json():
+    learned = pipeline.learn_one_hot(pd.DataFrame(TRAINING), top_n=2)
+
+    assert json.loads(json.dumps(learned)) == ONE_HOT_TOP_2
+
+
+def test_apply_one_hot_turns_each_learned_feature_into_0_1_columns_for_its_top_levels_other_and_missing():
+    treated = pipeline.apply_one_hot(pd.DataFrame(OTHER_ROWS), ONE_HOT_TOP_2)
+
+    pd.testing.assert_frame_equal(treated, pd.DataFrame(ONE_HOT_OTHER_ROWS))
+
+
+def test_apply_one_hot_gives_the_same_columns_to_rows_that_hold_only_some_levels():
+    rows = pd.DataFrame(OTHER_ROWS).iloc[[0]]
+
+    treated = pipeline.apply_one_hot(rows, ONE_HOT_TOP_2)
+
+    pd.testing.assert_frame_equal(treated, pd.DataFrame(ONE_HOT_OTHER_ROWS).iloc[[0]])
+
+
+def test_apply_one_hot_leaves_the_rows_given_as_they_were():
+    rows = pd.DataFrame(OTHER_ROWS)
+
+    pipeline.apply_one_hot(rows, ONE_HOT_TOP_2)
+
+    pd.testing.assert_frame_equal(rows, pd.DataFrame(OTHER_ROWS))
+
+
+def test_learn_one_hot_says_two_top_levels_of_a_feature_have_the_same_text():
+    training = pd.DataFrame({"plan": [1, "1", 1, "1", "2"]})
+
+    with pytest.raises(ValueError, match=r"^Feature 'plan' has two top levels whose text is '1', so the one_hot step"):
+        pipeline.learn_one_hot(training)
+
+
+# --- woe ---------------------------------------------------------------------
+
+
+def woe_training() -> tuple[pd.DataFrame, pd.Series]:
+    """The woe step's hand-built training rows, and their target."""
+    return pd.DataFrame(WOE_TRAINING), pd.Series(WOE_TARGET, name="churned")
+
+
+def test_learn_woe_learns_each_features_woe_at_each_level_and_its_iv():
+    learned = pipeline.learn_woe(*woe_training(), WOE_SETTINGS)
+
+    assert list(learned) == ["contract_type", "tenure_months"]
+    assert learned["contract_type"]["woe"] == pytest.approx(CONTRACT_WOE)
+    assert list(learned["contract_type"]["woe"]) == list(CONTRACT_WOE)
+    assert learned["contract_type"]["iv"] == pytest.approx(CONTRACT_IV, abs=1e-6)
+    assert learned["tenure_months"]["woe"] == pytest.approx(TENURE_WOE)
+    assert list(learned["tenure_months"]["woe"]) == list(TENURE_WOE)
+    assert learned["tenure_months"]["iv"] == pytest.approx(TENURE_IV, abs=1e-6)
+
+
+def test_learn_woe_learns_the_woe_that_woe_table_shows_on_the_training_rows():
+    training, target = woe_training()
+
+    learned = pipeline.learn_woe(training, target, WOE_SETTINGS)
+
+    table = pandas_eda.woe_table(training.assign(churned=target), "churned", top_n=2, n_buckets=2)
+    for name in ["contract_type", "tenure_months"]:
+        assert learned[name]["woe"] == table.loc[name, "woe"].to_dict()
+        assert learned[name]["iv"] == table.loc[name, "iv_part"].sum()
+
+
+def test_learn_woe_learns_the_levels_by_the_level_rules():
+    learned = pipeline.learn_woe(*woe_training(), WOE_SETTINGS)
+
+    assert learned["contract_type"]["levels"] == {"rule": "categorical", "top": ["monthly", "yearly"]}
+    assert learned["tenure_months"]["levels"] == {"rule": "buckets", "edges": TENURE_EDGES}
+
+
+def test_learn_woe_takes_ten_top_levels_and_ten_buckets_when_its_settings_give_none():
+    learned = pipeline.learn_woe(*woe_training(), {})
+
+    assert list(learned["contract_type"]["woe"]) == ["monthly", "yearly", "two_year"]
+    # Ten distinct tenures, no more than ten buckets: each tenure is a level.
+    assert learned["tenure_months"]["levels"]["rule"] == "values"
+
+
+def test_learn_woe_uses_the_bucket_edges_the_settings_give_for_a_feature():
+    settings = WOE_SETTINGS | {"edges": {"tenure_months": OWNER_EDGES}}
+
+    learned = pipeline.learn_woe(*woe_training(), settings)
+
+    assert learned["tenure_months"]["levels"] == {"rule": "buckets", "edges": [0.0, 3.0, 10.0]}
+    assert learned["tenure_months"]["woe"] == pytest.approx(OWNER_EDGES_WOE)
+    assert list(learned["tenure_months"]["woe"]) == list(OWNER_EDGES_WOE)
+    assert learned["contract_type"]["woe"] == pytest.approx(CONTRACT_WOE)
+
+
+def test_learn_woe_says_edges_must_be_for_a_numeric_feature():
+    settings = WOE_SETTINGS | {"edges": {"contract_type": OWNER_EDGES}}
+
+    message = r"^Setting 'treatment_settings\.woe\.edges' gives edges for 'contract_type', not a numeric feature\.$"
+    with pytest.raises(ValueError, match=message):
+        pipeline.learn_woe(*woe_training(), settings)
+
+
+def test_learn_woe_returns_values_that_survive_json():
+    learned = pipeline.learn_woe(*woe_training(), WOE_SETTINGS)
+
+    assert json.loads(json.dumps(learned)) == learned
+
+
+def test_learn_woe_writes_no_woe_for_an_empty_bucket():
+    # Edges 20 and 30 make a bucket above every training tenure, which holds no rows.
+    settings = WOE_SETTINGS | {"edges": {"tenure_months": [0, 3, 20, 30]}}
+
+    learned = pipeline.learn_woe(*woe_training(), settings)
+
+    assert learned["tenure_months"]["woe"]["(20.0, 30.0]"] is None
+    assert apply_woe_to(learned, {"contract_type": ["monthly"], "tenure_months": [25]})["tenure_months"].item() == 0
+
+
+def apply_woe_to(learned: dict, rows: dict) -> pd.DataFrame:
+    """The rows given, as a DataFrame, with the learned woe step applied."""
+    return pipeline.apply_woe(pd.DataFrame(rows), learned)
+
+
+def test_apply_woe_replaces_each_feature_of_the_training_rows_with_the_woe_of_its_level():
+    learned = pipeline.learn_woe(*woe_training(), WOE_SETTINGS)
+
+    treated = apply_woe_to(learned, WOE_TRAINING)
+
+    contract = [CONTRACT_WOE[level] for level in ["monthly"] * 4 + ["yearly"] * 4 + ["(other)"] * 2]
+    assert treated["contract_type"].tolist() == pytest.approx(contract)
+    tenure = [TENURE_WOE["(0.999, 5.5]" if months <= 5 else "(5.5, 10.0]"] for months in WOE_TRAINING["tenure_months"]]
+    assert treated["tenure_months"].tolist() == pytest.approx(tenure)
+
+
+def test_apply_woe_gives_a_level_the_training_rows_never_had_the_woe_of_other_or_else_0():
+    learned = pipeline.learn_woe(*woe_training(), WOE_SETTINGS)
+
+    treated = apply_woe_to(learned, WOE_OTHER_ROWS)
+
+    assert treated["contract_type"].tolist() == pytest.approx(OTHER_ROWS_WOE["contract_type"])
+    assert treated["tenure_months"].tolist() == pytest.approx(OTHER_ROWS_WOE["tenure_months"])
+
+
+def test_apply_woe_gives_0_to_a_level_the_training_rows_never_had_when_the_feature_has_no_other():
+    # With ten top levels, every contract type of the training rows is a top level, so there is no (other).
+    learned = pipeline.learn_woe(*woe_training(), {})
+
+    treated = apply_woe_to(learned, WOE_OTHER_ROWS)
+
+    assert treated["contract_type"].tolist() == pytest.approx([0.0, 0.0, CONTRACT_WOE["monthly"]])
+
+
+def test_apply_woe_works_from_learned_values_read_back_from_json():
+    learned = pipeline.learn_woe(*woe_training(), WOE_SETTINGS)
+
+    read_back = json.loads(json.dumps(learned))
+
+    pd.testing.assert_frame_equal(apply_woe_to(read_back, WOE_OTHER_ROWS), apply_woe_to(learned, WOE_OTHER_ROWS))
+
+
+def test_apply_woe_leaves_the_rows_given_as_they_were():
+    learned = pipeline.learn_woe(*woe_training(), WOE_SETTINGS)
+    rows = pd.DataFrame(WOE_OTHER_ROWS)
+
+    pipeline.apply_woe(rows, learned)
+
+    pd.testing.assert_frame_equal(rows, pd.DataFrame(WOE_OTHER_ROWS))

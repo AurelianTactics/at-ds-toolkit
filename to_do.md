@@ -84,6 +84,33 @@
 * cross tables: confirm there is a target version for this
 * demo explanations should focus on teaching and key techniques, then maybe what the nonsense data says rather than focusing on nonsense findings. Like no explanation of Cramer's V or WOE or IV but plenty of fake analysis
 * better FI parts: explain AUC_drop, get the model feature importance, SHAP
+* from the training pipeline grilling (2026-12-14), left out of that spec:
+  * evaluation
+    * bespoke metrics: project functions listed in the experiment settings, run for every row set and segment
+    * SHAP
+    * drift between the row sets (PSI of each feature, training rows against test rows)
+    * a finding for a feature that predicts the target too well
+    * choosing a threshold by cost
+    * a model card
+    * AI to read the experiment records, write findings and suggest the next experiments
+  * fitting
+    * sample weights and class weights
+    * a cap on the rows of one customer, for when `split.by` names a column with many rows per value
+    * under sampling and over sampling
+    * cross-validation
+    * separate calibration rows, and more advanced calibration
+    * monotonic WoE buckets, and `optbinning` (not in the Snowflake runtime; it pulls in `ortools` and `cvxpy`)
+    * more automated feature engineering and feature selection
+    * Optuna, alone or through Ray Tune's `OptunaSearch`, in place of Snowflake's tuner (`optuna` is not in the Snowflake runtime)
+    * numeric and multiclass targets
+  * register stage and after
+    * a snapshot table at registration: the features table's rows with each row's row set and prediction
+    * a wrapper so that a registered model that needs treatment scores raw rows by itself
+    * registering a WoE model or an IV model
+    * scoring new data on a schedule, monitoring
+  * storage
+    * the record's files in a Snowflake database, once one is set up
+    * running with no Snowflake at all (rewrite the one Snowflake module, ADR 0005)
 * from the blank notebooks grilling (2026-12-10), left out of that spec:
   * a `Decimal` column (a Snowflake `NUMBER`) is categorical in pandas and in neither `numeric_summary` nor `categorical_summary` in polars
   * a finding for numbers stored as text (a VARCHAR column that holds numbers)

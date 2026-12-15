@@ -1,0 +1,320 @@
+# Settings
+
+Each stage runs from its own yaml settings file. `read_settings(path)` reads a file into a plain dict with PyYAML's safe loader, and one plain function checks it against the known settings of its stage. A setting the check does not know stops the stage with one line that names it, so a typo is never silently ignored, and so does a missing setting that must be given. A test fails if the check accepts a setting that has no entry on this page.
+
+PyYAML reads yaml 1.1: `yes`, `no`, `on` and `off` are booleans, a date such as `2023-01-01` is a date, and a number in exponent form needs a dot to be a number (`1.0e-3`, not `1e-3`, which is text).
+
+## Experiment settings
+
+`resolve_experiment_settings(path)` reads an experiment settings file and returns its resolved settings: the file's own settings, laid over those of its base file when it names one (see [Base files and overrides](#base-files-and-overrides)). `check_experiment_settings(settings)` checks the resolved settings; [the experiment stage](experiment.md) runs it first. So an ablation is checked as the whole experiment it resolves to: a typo in it is named, and a setting neither it nor its base gives is missing.
+
+Every setting below must be given, in the file or its base, but for `date`, `split.by`, `treatment_settings` with the settings under it, `early_stopping_rounds`, `monotonic`, `segments`, `min_segment_rows`, `thresholds`, `calibrate`, `calibration_method`, `hypothesis`, `tune` and `scorecard` (whose own settings must be given when they are; `algorithm: scorecard` needs `scorecard`) and the three settings that only an ablation gives (`base`, `drop_features` and `add_features`). The settings of the `split` section hang on its `method`: each entry says which method takes it, and a setting of the other method, such as `test_rate` with `method: dates`, stops the experiment as an unknown setting does. A setting of the wrong type, such as a seed written `"7"`, raises a TypeError; any other fault a ValueError. The demo project's base file, `projects/customer_churn/experiments/base.yaml`, gives every setting that must be given.
+
+```yaml
+table: CUSTOMER_CHURN
+target: churned
+key: customer_id
+features: [plan, autopay, tenure_months, income]
+segments: [plan]
+
+seed: 7
+split:
+  method: random
+  seed: 11
+  test_rate: 0.2          # share of all rows
+  validation_rate: 0.25   # share of the rows that are not test rows
+
+algorithm: lightgbm
+treatment: [categories]
+hyperparameters: {n_estimators: 200, learning_rate: 0.05, n_jobs: 1, deterministic: true, force_row_wise: true, verbose: -1}
+thresholds: [0.5]
+main_metric: auc
+```
+
+### `table`
+
+The name of the table the experiment runs on. It is kept in the record; the experiment stage is handed the table as a DataFrame.
+
+### `target`
+
+The column that holds the binary target: 0/1 integers or True/False, the positive class being 1 or True.
+
+### `key`
+
+The column that identifies a row. Without `split.by`, it is the column the split hashes.
+
+### `date`
+
+The column that holds each row's date: a datetime64 column, with or without a time of day. A split by dates (`split.method: dates`) reads it and must be given it; otherwise it may be left out.
+
+### `features`
+
+The columns the model is fitted on, as a list of one or more column names. Each must be a column of the table.
+
+### `seed`
+
+The experiment's seed, a whole number, handed to the algorithm (the `random_state` of LightGBM and of logistic regression). It is apart from `split.seed`, so changing it changes the fit and keeps the row sets.
+
+### `split`
+
+The section that says how the rows are assigned to the training, validation and test rows (see [Row sets](experiment.md#row-sets)). A mapping of the settings below.
+
+A split by dates gives a date range for the training rows and one for the test rows, and the validation rows either their own range or, with `validation: sample`, a share of the rows of the training range:
+
+```yaml
+date: signup_date
+split:
+  method: dates
+  train: [2023-01-01, 2023-06-30]
+  test: [2023-08-01, 2023-08-31]
+  validation: [2023-07-01, 2023-07-31]   # or: sample, with seed and validation_rate
+```
+
+### `split.method`
+
+How the rows are split: `random`, each row by a hash of one column's value, or `dates`, each row by its date in the `date` column (see [Row sets](experiment.md#row-sets)).
+
+### `split.seed`
+
+The split's seed, a whole number, hashed with each value. Changing it changes every row set. With `method: random`; with `method: dates` only when `validation` is `sample`, as the hash samples the validation rows then.
+
+### `split.by`
+
+The column whose value is hashed, such as a customer, so that all the rows of one customer land in the same row set. Optional: without it, the `key` is hashed. A missing value in it stops the experiment. With `method: random`, or with `method: dates` when `validation` is `sample`.
+
+### `split.test_rate`
+
+With `method: random`: the share of all rows that are test rows, a number above 0 and below 1. The share is near it, not exactly it.
+
+### `split.validation_rate`
+
+A number above 0 and below 1. With `method: random`, the share of the rows that are not test rows that are validation rows: with `test_rate: 0.2` and `validation_rate: 0.25`, about 20% of the rows are test rows, 20% validation rows and 60% training rows. With `method: dates` and `validation: sample`, the share of the rows of the training range that are validation rows. Either way the share is near it, not exactly it.
+
+### `split.train`
+
+With `method: dates`: the date range of the training rows, a list of its first and last day, such as `[2023-01-01, 2023-06-30]`. A range includes both of its ends, whatever the time of day of a row's date. The days are written as dates, unquoted, so that PyYAML reads them as dates; the last may not come before the first.
+
+### `split.test`
+
+With `method: dates`: the date range of the test rows, written as `split.train` is. It may not share a day with another range.
+
+### `split.validation`
+
+With `method: dates`: the date range of the validation rows, written as `split.train` is, or the word `sample`. With `sample`, the rows of the training range are hashed as the random split hashes rows, by `split.by` or the key with `split.seed`, and `validation_rate` of them become validation rows; `seed` and `validation_rate` must then be given. Ranges that share a day stop the experiment with one line that names them, so a row is never in two row sets.
+
+### `algorithm`
+
+The algorithm fitted: `lightgbm`, `logistic` (logistic regression), `woe` (the WoE model), `iv` (the IV model) or `scorecard` (see [Algorithms](experiment.md#algorithms)). Logistic regression needs every feature numeric and none missing after the treatment steps, so its treatment usually lists `impute`, `scale` and `one_hot`; a feature that is not numeric, or a missing value, left after them stops the experiment with one line. The WoE model, the IV model and the scorecard need the `woe` treatment step as the last of the `treatment` steps; without it the experiment stops with one line. The scorecard needs the `scorecard` settings too, which scale its points. The WoE model and the IV model treat the features as independent, so when features are correlated their chances of the positive class are too extreme.
+
+### `treatment`
+
+The treatment steps, by name, in the order they are learned and applied: a list, which may be empty, of `categories`, `impute`, `scale`, `one_hot` and `woe` (see [Treatment steps](experiment.md#treatment-steps)). The order matters: `scale` standardises every numeric column it is given, so list `one_hot` after it, or its 0/1 columns are standardised too.
+
+### `treatment_settings`
+
+Optional: a mapping of a treatment step's name to that step's own settings, below. Only `one_hot` and `woe` have settings so far; a step not given here takes its defaults. A step's settings are used only when `treatment` lists the step, and are left alone when it does not.
+
+```yaml
+treatment: [woe]
+treatment_settings:
+  woe:
+    n_buckets: 5
+    top_n: 8
+    edges: {tenure_months: [0, 6, 12, 24, 72]}
+```
+
+### `treatment_settings.one_hot.top_n`
+
+Optional, 10 when not given: the number of top levels of each categorical feature that the `one_hot` step gives a 0/1 column of its own, a whole number of 1 or more. Every other level shares the `(other)` column.
+
+### `treatment_settings.woe.n_buckets`
+
+Optional, 10 when not given: the most equal-frequency buckets the `woe` step makes of a numeric feature, a whole number of 1 or more. A numeric feature with this many distinct values or fewer has each value as a level. It is the `n_buckets` of `woe_table`.
+
+### `treatment_settings.woe.top_n`
+
+Optional, 10 when not given: the number of top levels the `woe` step keeps of a categorical feature, the rest being `(other)`, a whole number of 1 or more. It is the `top_n` of `woe_table`.
+
+### `treatment_settings.woe.edges`
+
+Optional: a mapping of a numeric feature to its bucket edges, two or more numbers, each above the one before, used by the `woe` step in place of the learned ones, so that the owner can make a feature's WoE monotonic. The first bucket takes its lowest edge too, a number below the first edge goes to the first bucket, and one above the last edge to the last. A feature named here that is not a numeric feature stops the experiment.
+
+### `hyperparameters`
+
+A mapping handed to the algorithm unchanged, read against the algorithm's own documentation (for `lightgbm`, the arguments of `LGBMClassifier`; for `logistic` and `scorecard`, those of scikit-learn's `LogisticRegression`). It may not give a seed (`random_state`, `seed` or `random_seed`): the `seed` setting gives it. For `logistic` and `scorecard`, scikit-learn 1.9 warns that `penalty` is going: give `l1_ratio` (0 for L2, 1 for L1) and `C` instead. The WoE model and the IV model take no hyperparameters: give `{}`, or the log says that the ones given were not used. For `lightgbm`, `boosting_type: gbdt`, the default, is gradient boosting and `boosting_type: rf` is random forest, which needs rows or features sampled for each tree (`subsample` below 1 with `subsample_freq` above 0, or `colsample_bytree` below 1).
+
+### `early_stopping_rounds`
+
+Optional, for `lightgbm` gradient boosting: a whole number, 1 or more. Fitting stops once the validation rows' score has not improved for that many trees in a row, and the model keeps the trees up to its best score, so `n_estimators` becomes the most trees it may have. The score is LightGBM's metric, log loss unless the hyperparameters name another `metric`. The log gives the number of trees kept. Early stopping does not apply to a random forest or any boosting type but `gbdt`, nor to another algorithm: the setting is then not used, and the log says so.
+
+### `monotonic`
+
+Optional, for `lightgbm`: a mapping of feature to direction, 1 or -1, such as `{tenure_months: -1}`. LightGBM enforces it, so the predictions move only in that direction as the feature rises, other features held fixed. Each feature must be a listed feature, and a numeric one: a categorical feature cannot be held to a direction. Another algorithm does not use it, and the log says so, so a base file that carries it still works when an ablation changes the algorithm.
+
+### `scorecard`
+
+The section of the three settings that scale the scorecard's points, below: a mapping, which `algorithm: scorecard` needs and every other algorithm leaves alone, so a base file may give it and an ablation switch to the scorecard (see [The scorecard's points](experiment.md#the-scorecards-points)). A row's score is its points added up: `base_points` at `base_odds`, and `points_to_double_odds` more each time the odds double. The odds are those of the other class against the positive class, so **more points mean the positive class is less likely**. All three must be given in the section.
+
+```yaml
+algorithm: scorecard
+treatment: [woe]
+scorecard:
+  base_points: 600
+  base_odds: 50              # 50 rows of the other class for each row of the positive class
+  points_to_double_odds: 20
+```
+
+With these settings, a row at odds of 50 to 1 scores 600 points, one at 100 to 1 scores 620, and one at 25 to 1 scores 580.
+
+### `scorecard.base_points`
+
+The score of a row at the base odds: any number, such as `600`.
+
+### `scorecard.base_odds`
+
+The odds of the other class against the positive class at which a row scores the base points: a number above 0. `50` means 50 rows of the other class for each row of the positive class, a chance of the positive class of 1 in 51.
+
+### `scorecard.points_to_double_odds`
+
+The points added each time the odds of the other class against the positive class double: a number above 0, such as `20`. A row with odds half the base odds scores that many points fewer than the base points.
+
+### `segments`
+
+The columns whose levels the metrics are repeated for, as a list of column names, which need not be features (see [Metrics](experiment.md#metrics)). Each must be a column of the table. A numeric column is bucketed by the level rules. Optional: without it, or with `[]`, the metrics are only those of all the rows of each row set.
+
+### `min_segment_rows`
+
+The fewest rows a level of a segment needs for its metrics: a whole number, 1 or more. A level with fewer rows gets missing metrics, and its row count is still shown. Optional: without it, 30. All the rows of a row set have no minimum.
+
+### `thresholds`
+
+The thresholds to give precision and recall at, as a list of numbers above 0 and below 1, none named twice. A row is predicted to be of the positive class when its prediction is at or above the threshold. Each adds the metrics `precision_at_<threshold>` and `recall_at_<threshold>`, such as `precision_at_0.5`. Optional: without it, or with `[]`, there are none.
+
+### `tune`
+
+Optional: the section that asks for tuning, a mapping of the four settings below. Without it, the experiment just fits, with the `hyperparameters` as given. With it, each trial draws the hyperparameters of `tune.ranges`, is fitted on the training rows, with early stopping when `early_stopping_rounds` applies, and is scored on the validation rows by `tune.metric`; the trial with the best score gives its hyperparameters, and the model is one more fit with them (see [Tuning](experiment.md#tuning)). A hyperparameter that is not tuned keeps its value from `hyperparameters`, and a tuned one replaces it. The record holds the table of trials as `trials.csv`.
+
+```yaml
+tune:
+  metric: auc
+  trials: 30
+  search: random
+  ranges: {num_leaves: [15, 255], learning_rate: [0.01, 0.2]}
+```
+
+The WoE model and the IV model have nothing to tune: a `tune` section with `algorithm: woe` or `iv` stops the experiment with one line.
+
+### `tune.metric`
+
+The metric that scores each trial on the validation rows: `auc`, `gini`, `ks` or `average_precision`, where higher is better, or `log_loss` or `brier_score`, where lower is better (see [Metrics](experiment.md#metrics)). The baseline and the mean prediction cannot score a trial, nor can precision or recall at a threshold. It may differ from `main_metric`.
+
+### `tune.trials`
+
+The number of trials, a whole number, 1 or more. Each trial is one fit, so the experiment takes about that many times as long as one fit.
+
+### `tune.search`
+
+How the trials' hyperparameters are drawn: `random` or `bayes`. With `random`, each trial draws each hyperparameter at random from its range, apart from the other trials, from the experiment's `seed`, so the same settings and seed give the same trials. `bayes` is Snowflake's Bayesian search, which picks each trial from the scores of those before it; it runs only on Snowflake, and the plain random search that tunes outside Snowflake stops with one line when asked for it.
+
+### `tune.ranges`
+
+A mapping of hyperparameter to range, for one or more hyperparameters: each range is a list of two numbers, a low and a high, the low no higher than the high, such as `num_leaves: [15, 255]`. Two integers give integers, low and high included; any other range gives numbers drawn evenly between the two, so write `[1, 10]` for a whole number from 1 to 10 and `[1.0, 10.0]` for any number between. A tuned hyperparameter need not be in `hyperparameters`, and may not be the seed (`random_state`, `seed` or `random_seed`).
+
+### `calibrate`
+
+Whether the experiment calibrates its model: `true` or `false`. Optional: without it, `false`. With `true`, a calibration is fitted on the model's predictions for the validation rows, after the model is fitted, saved in the record as `calibration.json`, and applied to the model's predictions of every row; the metrics table then holds every metric before and after calibration (see [Calibration](experiment.md#calibration)). Every algorithm can be calibrated.
+
+### `calibration_method`
+
+How the calibration is fitted: `sigmoid`, a slope and an intercept on the log odds of the predictions, which keeps their order, or `isotonic`, a step line of the target rates that never falls as the prediction rises. Optional: without it, `sigmoid`. It is used only when `calibrate` is `true`, so a base file may give it with `calibrate: false` and an ablation switch calibration on.
+
+### `main_metric`
+
+The metric the log reports on all the validation rows: one of the metrics table's metrics, `auc`, `gini`, `ks`, `log_loss`, `brier_score`, `average_precision`, `baseline` or `mean_prediction`, or precision or recall at a threshold the `thresholds` setting names, such as `precision_at_0.5`. Any other value stops the experiment with one line. With `calibrate` on, it is the metric of the predictions before calibration, which was fitted on the validation rows, so experiments with and without calibration compare on the same footing.
+
+### `hypothesis`
+
+One line of text that says what the experiment is for, such as `Income adds nothing once tenure and plan are known.` Optional. It is kept in the record's resolved settings. An ablation never takes its base file's hypothesis: without a `hypothesis` of its own, it has none.
+
+### `base`
+
+The path of the base file, relative to the settings file that names it, such as `base.yaml` or `../base.yaml`. Optional. The settings file then holds only the settings that differ from the base (see [Base files and overrides](#base-files-and-overrides)). The base file must not name a base of its own. There is no `base` in the resolved settings.
+
+### `drop_features`
+
+A list of features to remove from the base file's `features`, in a file that names a `base`. Each must be in the base's list; one that is not stops the experiment with one line that names it. It may not be given with `features`. There is no `drop_features` in the resolved settings.
+
+### `add_features`
+
+A list of features to add at the end of the base file's `features`, in the order given, in a file that names a `base`. None may be in the base's list already; one that is stops the experiment with one line that names it. It may not be given with `features`, but may be with `drop_features`, which is applied first. There is no `add_features` in the resolved settings.
+
+## Base files and overrides
+
+An experiment settings file may name one base file and hold only the settings that differ from it, so that an ablation reads as its hypothesis:
+
+```yaml
+base: base.yaml
+hypothesis: Income adds nothing once tenure and plan are known.
+drop_features: [income]
+```
+
+- **One level of base.** A base file is a whole experiment by itself and runs as one. A base file that names a base of its own stops the experiment with one line, so the settings that ran are never at the end of a chain.
+- **A mapping merges key by key, at any depth.** `hyperparameters: {num_leaves: 7}` changes `num_leaves` and keeps every other hyperparameter of the base, and `split: {seed: 12}` changes the split's seed and keeps its rates.
+- **A list replaces the base's list whole.** `treatment: []` leaves no treatment step, and `features: [plan, tenure_months]` fits on those two features only, so the result is never a mix the owner did not write. Any other value, such as `seed: 8`, replaces the base's value.
+- **`drop_features` and `add_features` change the base's features** without repeating the whole list: the dropped features are removed, then the added ones put at the end.
+
+The resolved settings, with no `base`, `drop_features` or `add_features` left in them, are what the check sees and what the record holds, so the record stays exact after the base file is edited. The demo project's `experiments/` folder holds its base file and six ablations of it.
+
+## Pull settings
+
+`check_pull_settings(settings)` checks a pull's settings; [the pull stage](pull.md) runs it first. Every setting below must be given. A setting of the wrong type raises a TypeError; an unknown or a missing setting a ValueError. The demo project's `projects/customer_churn/pull.yaml` gives them all.
+
+```yaml
+sql: pull.sql
+treatment_functions: [drop_duplicate_rows, drop_reused_customer_ids, mark_sentinels_missing]
+write_table: CUSTOMER_CHURN
+overwrite: false
+```
+
+### `sql`
+
+The name of the pull's SQL file, in the project folder.
+
+### `treatment_functions`
+
+The treatment functions, by name, in the order they are applied: a list, which may be empty. Each is a function of the project's `functions.py` that takes a DataFrame and returns a DataFrame. A name that is not a function of that file stops the pull with one line that names it.
+
+### `write_table`
+
+The name of the table the pull writes its treated rows to.
+
+### `overwrite`
+
+`true` or `false`. With `false`, the pull stops when `write_table` already exists, so data other experiments ran on is never silently replaced ([ADR 0005](../adr/0005-every-snowflake-call-sits-in-one-module.md)); with `true`, it replaces the table. The rule holds where the table is written, which comes with the Snowflake module.
+
+## Features settings
+
+`check_features_settings(settings)` checks the features stage's settings; [the features stage](features.md) runs it first. Every setting below must be given, and the faults raise as the pull's do. The demo project's `projects/customer_churn/features.yaml` gives them all.
+
+```yaml
+read_table: CUSTOMER_CHURN
+feature_functions: [add_channel_and_offer, add_days_to_last_update]
+write_table: CUSTOMER_CHURN_FEATURES_V1
+overwrite: false
+```
+
+### `read_table`
+
+The name of the table the features stage reads, such as the table a pull wrote.
+
+### `feature_functions`
+
+The feature functions, by name, in the order they are applied: a list, which may be empty. Each is a function of the project's `functions.py` that takes a DataFrame and returns a DataFrame, and fits nothing. A name that is not a function of that file stops the stage with one line that names it.
+
+### `write_table`
+
+The name of the table the features stage writes, which an experiment's `table` then names. A new set of features gets a new name, such as `CUSTOMER_CHURN_FEATURES_V2`, so the experiments that ran on the old one can still be repeated.
+
+### `overwrite`
+
+`true` or `false`, as for the pull: with `false`, the stage stops when `write_table` already exists.

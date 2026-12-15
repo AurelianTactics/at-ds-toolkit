@@ -1,0 +1,8 @@
+# An ablation of base.yaml: smaller trees. The mapping of hyperparameters is merged with the base's key by key,
+# so this changes num_leaves and keeps every other hyperparameter of the base.
+# Base files and overrides are described on docs/pipeline/settings.md.
+
+base: base.yaml
+hypothesis: Trees of 7 leaves rank the validation rows as well as trees of 15.
+hyperparameters:
+  num_leaves: 7
