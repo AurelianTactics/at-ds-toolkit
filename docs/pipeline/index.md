@@ -31,7 +31,7 @@ The pipeline has four stages, each run by itself from its own settings file. So 
 - **The same rules as the pandas EDA package.** The pipeline reuses the pandas EDA package's private helpers (`src/at_ds_toolkit/eda/pandas_eda/_helpers.py`) for the target rules, the column kinds and the levels, as the modelling package does, so a target and a level mean the same in every area. It calls the helpers, not the public EDA functions, which display their tables.
 - **Plain functions.** A settings file is read into a plain dict, its base file resolved by one plain function and the result checked by another; each treatment step is one learn function and one apply function; each algorithm is a small module with a fit function and a predict function, picked by name with a plain `if`/`elif`.
 - **Anything learned from data is learned from the training rows only** ([ADR 0006](../adr/0006-fitted-treatment-is-plain-functions-inside-an-experiment.md)).
-- **Pins move together only when Snowflake upgrades its runtime** ([ADR 0002](../adr/0002-pin-to-snowflake-container-runtime.md)). PyYAML, which reads the settings files, and snowflake-ml-python, which the proving job uses, are each pinned to the version runtime 3.1 ships.
+- **Pins move together only when Snowflake upgrades its runtime** ([ADR 0002](../adr/0002-pin-to-snowflake-container-runtime.md)). PyYAML, which reads the settings files, and snowflake-ml-python and snowflake-snowpark-python, which the proving job uses, are each pinned to the version runtime 3.1 ships, and so is every package they bring in.
 
 Use the vocabulary in [`GLOSSARY.md`](../../GLOSSARY.md). Keep each function short and plain, with a docstring that says what it does and what it returns (see [`CLAUDE.md`](../../CLAUDE.md)).
 

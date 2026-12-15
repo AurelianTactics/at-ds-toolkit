@@ -48,6 +48,7 @@ RUNTIME_PACKAGES = [
     "scipy",
     "seaborn",
     "snowflake-ml-python",
+    "snowflake-snowpark-python",
 ]
 
 
