@@ -3,16 +3,18 @@
 No other module of the pipeline imports Snowflake: the rest take and return
 DataFrames and local paths, so leaving Snowflake means rewriting this one
 module. Each call here is one the proving job proved in the owner's account
-(docs/pipeline/proving-job.md), made the same way. CI has no connection, so
+(docs/pipeline/proving-job.md), made the same way, but for ``run_sql`` and
+``table_exists``, which the pull job proves. CI has no connection, so
 nothing here is run by the tests; the owner proves it by running a job
 (docs/pipeline/jobs.md).
 
 Two callers use it: the submit command, on the owner's machine, connects
-and submits a job; the job entry, inside the job, reads a table, tunes with
-Snowflake's tuner, logs a record to a run, and reads the runs' statuses and
-settings back for ``--skip-finished``. The owner also calls it from a
-notebook to read the runs back into the comparison table; the proving job
-did not prove reading a run's settings, metrics and status back
+and submits a job; the job entry, inside the job, runs the pull's SQL,
+checks that a table exists, reads and writes tables, tunes with Snowflake's
+tuner, logs a record to a run, and reads the runs' statuses and settings
+back for ``--skip-finished``. The owner also calls it from a notebook to
+read the runs back into the comparison table; the proving job did not
+prove reading a run's settings, metrics and status back
 (docs/pipeline/comparison.md).
 """
 
@@ -65,6 +67,31 @@ def job_session(database: str, schema: str) -> Session:
 def read_table(session: Session, name: str) -> pd.DataFrame:
     """Read the table ``name``, in the session's database and schema, into a pandas DataFrame and return it."""
     return session.table(name).to_pandas()
+
+
+def run_sql(session: Session, sql: str) -> pd.DataFrame:
+    """Run the query ``sql``, one select statement, in the session's database and schema, and return its rows."""
+    return session.sql(sql).to_pandas()
+
+
+def write_table(session: Session, df: pd.DataFrame, name: str) -> None:
+    """Write ``df`` as the table ``name``, in the session's database and schema, replacing a table of that name.
+
+    Written as the proving job's fact 2 wrote its table, so the column names
+    keep their case and a date column stays a date. Whether a table of that
+    name may be replaced is the caller's to check first (``table_exists``).
+    """
+    session.write_pandas(df, name, auto_create_table=True, overwrite=True, use_logical_type=True)
+
+
+def table_exists(session: Session, name: str) -> bool:
+    """Return whether the table ``name`` exists in the session's database and schema.
+
+    The name is matched exactly, as ``write_table`` writes it: a name in
+    capitals, such as ``CUSTOMER_CHURN``, is the table Snowflake shows.
+    """
+    query = "select count(*) from information_schema.tables where table_schema = current_schema() and table_name = ?"
+    return session.sql(query, params=[name]).collect()[0][0] > 0
 
 
 def log_record(

@@ -11,18 +11,18 @@ The whole design is spec #133 (a GitHub issue), with its decisions in ADRs [0004
 - [The experiment stage](experiment.md): what an experiment does, from its settings to its record.
 - [The experiment batch](batch.md): every experiment settings file of a folder run one after another, a failure stopping none, ending with one table.
 - [Settings](settings.md): every setting of a settings file, what it does and the values it allows, the project settings among them.
-- [Running a stage as a Snowflake job](jobs.md): the Snowflake module, the job entry and the submit command; the steps to run the demo project's experiment as a job, and what to look for in Snowsight.
+- [Running a stage as a Snowflake job](jobs.md): the Snowflake module, the job entry and the submit command; the steps to load the demo csv once and to run the demo project's pull, features stage, experiment and end-to-end run as jobs; a refresh; and what to look for in Snowsight.
 - [The comparison table](comparison.md): every run of a project's Snowflake experiment in one table, best first, read from a notebook; how to call it and how to read it.
 - [The proving job](proving-job.md): the job that settles, in the owner's Snowflake account, the five facts about Snowflake ML Jobs the pipeline is built on; what to set up, the one command that submits it, and how to read its result.
 
 ## Stages
 
-The pipeline has four stages, each run by itself from its own settings file. So far the pull, features and experiment stages are built as stage functions, which run on a DataFrame handed to them, with no Snowflake, and the experiment stage also runs as a Snowflake job, which reads its table and logs its record to a run of the project's Snowflake experiment ([Running a stage as a Snowflake job](jobs.md)). Running the pull's SQL and writing tables come with the pull and features jobs.
+The pipeline has four stages, each run by itself from its own settings file. So far the pull, features and experiment stages are built as stage functions, which run on a DataFrame handed to them, with no Snowflake, and each also runs as a Snowflake job ([Running a stage as a Snowflake job](jobs.md)): the pull runs its SQL and writes its table, the features stage reads a table and writes one, and the experiment reads its table and logs its record to a run of the project's Snowflake experiment. An end-to-end run is one job that runs the pull, the features stage and an experiment in order, stopping at the first failure; it is also how a model is refreshed on newer data.
 
 | Stage | What it does | Built |
 | --- | --- | --- |
-| Pull | Runs the project's SQL, applies the listed treatment functions, writes a named table. | the treatment: [the pull stage](pull.md) |
-| Features | Reads a table, applies the listed feature functions, writes a named table. It never fits anything. | the functions: [the features stage](features.md) |
+| Pull | Runs the project's SQL, applies the listed treatment functions, writes a named table. | yes: [the pull stage](pull.md), and as a job: [Running a stage as a Snowflake job](jobs.md) |
+| Features | Reads a table, applies the listed feature functions, writes a named table. It never fits anything. | yes: [the features stage](features.md), and as a job: [Running a stage as a Snowflake job](jobs.md) |
 | Experiment | Assigns the row sets, fits the treatment steps and one model, evaluates it on the training, validation and test rows, and writes its record. | yes: [the experiment stage](experiment.md), and as a job: [Running a stage as a Snowflake job](jobs.md) |
 | Register | Registers the model of one finished experiment in the Snowflake Model Registry. | not yet |
 
@@ -81,7 +81,7 @@ src/at_ds_toolkit/pipeline/             training pipeline package, pandas only
     experiment.py                       the experiment stage function, run_experiment
     batch.py                            the experiment batch, run_batch: every settings file of a folder, one at a time
     comparison.py                       the comparison table, comparison_table: a row per run of a Snowflake experiment, best first
-    snowflake.py                        the Snowflake module, the only one that imports Snowflake: connect, read a table, tune with Snowflake's tuner, log a record to a run, read the runs back, submit a job
+    snowflake.py                        the Snowflake module, the only one that imports Snowflake: connect, run SQL, read, write and check a table, tune with Snowflake's tuner, log a record to a run, read the runs back, submit a job
 
 scripts/job_entry.py                    the job entry: the one script a job runs, inside Snowflake
 scripts/submit_job.py                   the submit command, run on the owner's machine: submits a stage of a project as a job
@@ -117,6 +117,7 @@ tests/pipeline/test_public_functions.py __all__ lists every public function; onl
 tests/pipeline/test_record.py           what of a record is logged to a run: the flattened settings, their hash, the metrics, the run's name
 tests/pipeline/test_comparison.py       the comparison table, built from hand-built runs with no connection
 tests/test_pipeline_job.py              the job entry and the submit command, with no connection
+tests/test_pipeline_table_jobs.py       the pull, features and end-to-end jobs: the overwrite rule, the order, the stop at the first failure
 tests/data/pipeline_<module>.py         hand-built test data with hand-worked expectations
 tests/data/pipeline_runs.py             the tests' shared helpers: run an experiment, read a record's JSON and model back
 tests/test_docs.py                      the settings page has an entry for every setting each check accepts

@@ -7,7 +7,7 @@ settings = pipeline.read_settings("projects/customer_churn/pull.yaml")
 pulled_df = pipeline.run_pull(settings, data_df, "projects/customer_churn")
 ```
 
-`run_pull(settings, df, project_folder)` takes the pull's settings (a plain dict), the rows the pull's SQL returned as a pandas DataFrame, and the project folder, and returns the treated rows. It imports no Snowflake. Running the SQL and writing the table belong to the Snowflake module and the job that runs the stage, which are not built yet; until they are, hand `run_pull` the rows yourself, as the tests hand it the demo csv. Every setting it reads is on [the settings page](settings.md#pull-settings).
+`run_pull(settings, df, project_folder)` takes the pull's settings (a plain dict), the rows the pull's SQL returned as a pandas DataFrame, and the project folder, and returns the treated rows. It imports no Snowflake. Running the SQL and writing the table belong to the Snowflake module and the job entry, which run the pull as a Snowflake job (see [Running a stage as a Snowflake job](jobs.md)); in a notebook, hand `run_pull` the rows yourself, as the tests hand it the demo csv. Every setting it reads is on [the settings page](settings.md#pull-settings).
 
 ## What it does, in order
 
@@ -15,7 +15,7 @@ pulled_df = pipeline.run_pull(settings, data_df, "projects/customer_churn")
 2. **Looks up each treatment function by name** in the project's one Python file, `functions.py` in the project folder. Every name is looked up before the first function is applied, so a name that is not a function of the file stops the pull with one line that names it, and nothing is applied.
 3. **Applies the functions in the order the settings list them**, each to what the one before it returned, and prints a line for each with the rows and columns it was given and returned. A function that returns something other than a DataFrame stops the pull with one line that names it.
 
-When the pull writes its table, it stops if a table of that name already exists, unless the settings say `overwrite: true`, so data that other experiments ran on is never silently replaced ([ADR 0005](../adr/0005-every-snowflake-call-sits-in-one-module.md)).
+As a job, the pull stops with one line if a table of the name `write_table` gives already exists, unless the settings say `overwrite: true`, so data that other experiments ran on is never silently replaced ([ADR 0005](../adr/0005-every-snowflake-call-sits-in-one-module.md)). It checks this before it runs its SQL, so no time is spent on a pull that cannot be written.
 
 ## Treatment functions
 

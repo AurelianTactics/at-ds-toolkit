@@ -7,15 +7,19 @@ steps are in docs/pipeline/jobs.md.
 
     python job_entry.py experiment experiments/base.yaml [--git-commit SHA]
     python job_entry.py experiment experiments [--git-commit SHA] [--skip-finished]
+    python job_entry.py end_to_end pull.yaml features.yaml experiments/base.yaml [--git-commit SHA]
 
 It takes the stage to run and the path of a settings file, relative to the
-project folder. It reads the project settings (``project.yaml``) for the
-database, schema and Snowflake experiment, calls the Snowflake module to
-read and to log, and calls the stage function between. A job has no git
-repository, so the git commit is passed in by the submit command.
+project folder; an end-to-end run takes three, the pull's, the features
+stage's and the experiment's. It reads the project settings
+(``project.yaml``) for the database, schema and Snowflake experiment, calls
+the Snowflake module to run SQL, read, write and log, and calls the stage
+function between. A job has no git repository, so the git commit is passed
+in by the submit command.
 
-So far it runs one stage, the experiment. Given a folder of experiment
-settings files in place of one file, it runs them as an experiment batch,
+It runs the pull, the features stage, the experiment, and an end-to-end
+run of the three in order. Given a folder of experiment settings files in
+place of one file, the experiment stage runs them as an experiment batch,
 in one job; ``--skip-finished`` then skips each settings file that already
 has a finished run with the same resolved settings.
 """
@@ -29,28 +33,50 @@ from pathlib import Path
 
 import pandas as pd
 
-from at_ds_toolkit.pipeline import check_experiment_settings, resolve_experiment_settings, run_experiment, snowflake
+from at_ds_toolkit.pipeline import (
+    check_experiment_settings,
+    check_features_settings,
+    check_pull_settings,
+    read_settings,
+    resolve_experiment_settings,
+    run_experiment,
+    run_features,
+    run_pull,
+    snowflake,
+)
 from at_ds_toolkit.pipeline.batch import find_settings_files, finished_run
 from at_ds_toolkit.pipeline.evaluation import main_metric_value
 from at_ds_toolkit.pipeline.record import METRICS_FILE, log_line, run_name, settings_hash, write_traceback
 from at_ds_toolkit.pipeline.settings import read_project_settings
 
-# The stages a job runs.
-STAGES = ["experiment"]
+# The stages a job runs. An end-to-end run is the pull, the features stage and an experiment, in one job.
+STAGES = ["pull", "features", "experiment", "end_to_end"]
 # The folder of the job's directory that holds the project folder, beside this script.
 PROJECT_DIR = "project"
 
 
 def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
-    """Read the stage, the settings file's path in the project folder, and the git commit, from the command line."""
+    """Read the stage, the settings file's path in the project folder, and the git commit, from the command line.
+
+    An end-to-end run takes three settings files, the pull's, the features
+    stage's and the experiment's: the first is ``settings`` and the other
+    two ``more_settings``. Any other stage takes one. The wrong number
+    stops with one line.
+    """
     parser = argparse.ArgumentParser(description="The job entry of the training pipeline, run inside a job.")
     parser.add_argument("stage", choices=STAGES, help="the stage to run")
     parser.add_argument("settings", help="the path of the settings file, relative to the project folder")
+    parser.add_argument("more_settings", nargs="*", help="end_to_end only: the features and experiment settings files")
     parser.add_argument("--git-commit", default=None, help="the git commit the submit command read")
     parser.add_argument(
         "--skip-finished", action="store_true", help="in a batch, skip a settings file whose settings already finished"
     )
-    return parser.parse_args(argv)
+    arguments = parser.parse_args(argv)
+    if arguments.stage == "end_to_end" and len(arguments.more_settings) != 2:
+        parser.error("the end_to_end stage takes three settings files: the pull's, the features' and the experiment's")
+    if arguments.stage != "end_to_end" and arguments.more_settings:
+        parser.error(f"the {arguments.stage} stage takes one settings file")
+    return arguments
 
 
 def run_experiment_job(
@@ -221,6 +247,117 @@ def fail_when_any_failed(table: pd.DataFrame) -> None:
         raise RuntimeError(f"{failed} of the {len(table)} experiments of the batch failed: see the closing table.")
 
 
+def check_overwrite(table: str, exists: bool, overwrite: bool) -> None:
+    """Raise a ValueError, one line naming the table, when it already exists and ``overwrite`` is not true.
+
+    The overwrite rule of the pull and the features stage: a table other
+    experiments ran on is never silently replaced (ADR 0005).
+    """
+    if exists and not overwrite:
+        raise ValueError(
+            f"The table {table} already exists: give the table a new name, or set overwrite: true to replace it."
+        )
+
+
+def run_pull_job(session, project_folder: str | Path, settings_path: str) -> str:
+    """Run the pull of one settings file and return the name of the table it wrote.
+
+    ``settings_path`` is the pull settings file's path in
+    ``project_folder``. The settings are read and checked, and the
+    overwrite rule is checked (``check_overwrite``) before the SQL runs.
+    Then the SQL file they name is run (``snowflake.run_sql``), the
+    treatment functions are applied to its rows (``run_pull``), and the
+    result is written as the table ``write_table`` names
+    (``snowflake.write_table``).
+    """
+    settings = read_settings(Path(project_folder) / settings_path)
+    check_pull_settings(settings)
+    table = settings["write_table"]
+    check_overwrite(table, snowflake.table_exists(session, table), settings["overwrite"])
+    sql = (Path(project_folder) / settings["sql"]).read_text(encoding="utf-8")
+    df = snowflake.run_sql(session, sql)
+    pulled = run_pull(settings, df, project_folder)
+    snowflake.write_table(session, pulled, table)
+    print(f"The pull wrote the table {table}: {len(pulled):,} rows and {pulled.shape[1]} columns.")
+    return table
+
+
+def run_features_job(session, project_folder: str | Path, settings_path: str) -> str:
+    """Run the features stage of one settings file and return the name of the table it wrote.
+
+    ``settings_path`` is the features settings file's path in
+    ``project_folder``. The settings are read and checked, and the
+    overwrite rule is checked (``check_overwrite``) before the table is
+    read. Then the table ``read_table`` names is read
+    (``snowflake.read_table``), the feature functions are applied to it
+    (``run_features``), and the result is written as the table
+    ``write_table`` names (``snowflake.write_table``).
+    """
+    settings = read_settings(Path(project_folder) / settings_path)
+    check_features_settings(settings)
+    table = settings["write_table"]
+    check_overwrite(table, snowflake.table_exists(session, table), settings["overwrite"])
+    df = snowflake.read_table(session, settings["read_table"])
+    featured = run_features(settings, df, project_folder)
+    snowflake.write_table(session, featured, table)
+    print(f"The features stage wrote the table {table}: {len(featured):,} rows and {featured.shape[1]} columns.")
+    return table
+
+
+def check_end_to_end_settings(project_folder: str | Path, settings_paths: list[str]) -> None:
+    """Check the three settings files of an end-to-end run, and that each stage reads the table the one before writes.
+
+    ``settings_paths`` is the pull's, the features stage's and the
+    experiment's settings file, in that order, each a path in
+    ``project_folder``. Each is read and checked as its stage checks it.
+    A features stage that reads another table than the pull writes, or an
+    experiment that reads another table than the features stage writes,
+    raises a ValueError naming both tables, so a refresh never trains on an
+    old table. Returns nothing.
+    """
+    pull_path, features_path, experiment_path = settings_paths
+    pull = read_settings(Path(project_folder) / pull_path)
+    check_pull_settings(pull)
+    features = read_settings(Path(project_folder) / features_path)
+    check_features_settings(features)
+    experiment = resolve_experiment_settings(Path(project_folder) / experiment_path)
+    check_experiment_settings(experiment)
+    if features["read_table"] != pull["write_table"]:
+        raise ValueError(
+            f"The features stage reads {features['read_table']}, not {pull['write_table']}, the table the pull writes."
+        )
+    if experiment["table"] != features["write_table"]:
+        raise ValueError(
+            f"The experiment reads {experiment['table']}, not {features['write_table']}, "
+            "the table the features stage writes."
+        )
+
+
+def run_end_to_end_job(
+    session,
+    project: dict,
+    project_folder: str | Path,
+    settings_paths: list[str],
+    git_commit: str | None,
+    record_folder: str | Path,
+) -> str:
+    """Run the pull, the features stage and an experiment, in that order, and return the experiment's run name.
+
+    ``settings_paths`` is the pull's, the features stage's and the
+    experiment's settings file, in that order, each a path in
+    ``project_folder``. All three are checked before the pull runs
+    (``check_end_to_end_settings``). Then each stage runs as it does alone
+    (``run_pull_job``, ``run_features_job``, ``run_experiment_job``), and
+    the first that fails stops the run: its error is raised, and no stage
+    after it runs. The register stage is never part of an end-to-end run.
+    """
+    check_end_to_end_settings(project_folder, settings_paths)
+    pull_path, features_path, experiment_path = settings_paths
+    run_pull_job(session, project_folder, pull_path)
+    run_features_job(session, project_folder, features_path)
+    return run_experiment_job(session, project, project_folder, experiment_path, git_commit, record_folder)
+
+
 def main(argv: list[str] | None = None) -> None:
     """Run the stage the command line names on the settings file or folder it names, in the project beside this script.
 
@@ -248,6 +385,14 @@ def main(argv: list[str] | None = None) -> None:
     elif arguments.stage == "experiment":
         record_folder = tempfile.mkdtemp(prefix="record_")
         run_experiment_job(session, project, project_folder, arguments.settings, arguments.git_commit, record_folder)
+    elif arguments.stage == "pull":
+        run_pull_job(session, project_folder, arguments.settings)
+    elif arguments.stage == "features":
+        run_features_job(session, project_folder, arguments.settings)
+    elif arguments.stage == "end_to_end":
+        settings_paths = [arguments.settings, *arguments.more_settings]
+        record_folder = tempfile.mkdtemp(prefix="record_")
+        run_end_to_end_job(session, project, project_folder, settings_paths, arguments.git_commit, record_folder)
 
 
 if __name__ == "__main__":

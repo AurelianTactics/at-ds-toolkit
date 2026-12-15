@@ -224,6 +224,10 @@ _Avoid_: Leaderboard, results table
 Running the pull, features and experiment stages again on newer data.
 _Avoid_: Retrain
 
+**End-to-end run**:
+One job that runs the pull, features and experiment stages in order, each from its own settings file, and stops at the first failure. The register stage is never part of one.
+_Avoid_: Full pipeline, workflow
+
 **Snowflake module**:
 The one module of the training pipeline that imports Snowflake, holding every Snowflake call as a plain function.
 _Avoid_: Client, adapter, backend

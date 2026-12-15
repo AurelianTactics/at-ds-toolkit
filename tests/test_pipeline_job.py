@@ -379,6 +379,12 @@ def test_the_submit_command_takes_skip_finished_and_passes_it_to_the_job_entry()
     assert "--skip-finished" not in submit.job_arguments("experiment", "experiments", "abc123")
 
 
+def test_submit_refuses_skip_finished_for_any_stage_but_the_experiment(capsys):
+    with pytest.raises(SystemExit):
+        submit.parse_arguments(["projects/customer_churn", "pull", "pull.yaml", "--skip-finished"])
+    assert "--skip-finished is for the experiment stage" in capsys.readouterr().err
+
+
 def test_with_no_git_commit_the_submit_command_passes_none():
     assert submit.job_arguments("experiment", "experiments/base.yaml", None) == ["experiment", "experiments/base.yaml"]
 
