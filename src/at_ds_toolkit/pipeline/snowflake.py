@@ -12,6 +12,7 @@ and submits a job; the job entry, inside the job, reads a table and logs a
 record to a run.
 """
 
+import json
 from pathlib import Path
 
 import pandas as pd
@@ -21,12 +22,10 @@ from snowflake.snowpark import Session
 
 import at_ds_toolkit
 
-from .record import all_rows_metrics, flatten_settings, settings_hash
+from .record import SETTINGS_HASH_NAME, all_rows_metrics, flatten_settings, settings_hash
 
 # The folder of a run the record folder's files are logged under, as in record/metrics.csv.
 RECORD_ARTIFACT_PATH = "record"
-# The name the hash of the resolved settings is logged under, beside the settings.
-SETTINGS_HASH_NAME = "settings_hash"
 # The status a failed experiment's run ends with.
 FAILED = "FAILED"
 
@@ -98,6 +97,37 @@ def log_record(
         tracking.end_run()
     status = "failed" if failed else "finished"
     print(f"Logged the record to the run {run_name} of the Snowflake experiment {snowflake_experiment}, {status}.")
+
+
+def read_runs(session: Session, snowflake_experiment: str) -> pd.DataFrame:
+    """Read the runs of the Snowflake experiment ``snowflake_experiment`` and return them, one row per run.
+
+    The columns are ``run_name``; ``status``, as Snowflake gives it, such as
+    ``FINISHED``, ``FAILED`` or ``RUNNING``; and one column per setting
+    logged to any run, by its dotted name, ``settings_hash`` among them,
+    each value as text and missing for a run that did not log it. The
+    Snowflake experiment is created when it is missing, and then has no
+    runs. Run inside a job, or on the owner's machine.
+
+    The settings are read with ``list_params``. The library gives no call
+    for a run's status, so it is read from ``SHOW RUNS IN EXPERIMENT``, the
+    statement the library itself runs, whose ``metadata`` column holds each
+    run's status as JSON. Neither was proved by the proving job.
+    """
+    tracking = ExperimentTracking(session)
+    tracking.set_experiment(snowflake_experiment)
+    settings = tracking.list_params().to_pandas()
+    shown = session.sql(f"SHOW RUNS IN EXPERIMENT {snowflake_experiment}").collect()
+    statuses = pd.DataFrame(
+        {
+            "run_name": [row["name"] for row in shown],
+            "status": [json.loads(row["metadata"])["status"] for row in shown],
+        }
+    )
+    runs = statuses.merge(settings, on="run_name", how="left")
+    if SETTINGS_HASH_NAME not in runs.columns:
+        runs[SETTINGS_HASH_NAME] = None
+    return runs
 
 
 def submit_job(

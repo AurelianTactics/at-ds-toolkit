@@ -1,13 +1,13 @@
 # Running a stage as a Snowflake job
 
-From their own machine, the owner submits one command naming a project folder, a stage and a settings file. Snowflake runs the stage as a job, and the job logs the experiment's record to a run of the project's Snowflake experiment, where it outlives the job and shows in Snowsight. So far the experiment stage runs as a job; the pull, features, batch and register stages come next.
+From their own machine, the owner submits one command naming a project folder, a stage and a settings file. Snowflake runs the stage as a job, and the job logs the experiment's record to a run of the project's Snowflake experiment, where it outlives the job and shows in Snowsight. So far the experiment stage runs as a job, for one settings file or an experiment batch; the pull, features and register stages come next.
 
 Three pieces make it, and every Snowflake stage after this one uses them ([ADR 0005](../adr/0005-every-snowflake-call-sits-in-one-module.md)):
 
 | Piece | Where | What it does |
 | --- | --- | --- |
-| The Snowflake module | `src/at_ds_toolkit/pipeline/snowflake.py` | Every Snowflake call of the pipeline, as plain functions: connect from the owner's connection file, start a job's session, read a table into a pandas DataFrame, log a record to a run, submit a job. No other module of the pipeline imports Snowflake, and a test fails if one does. |
-| The job entry | `scripts/job_entry.py` | The one script a job runs. It takes a stage and the path of a settings file, calls the Snowflake module to read and to log, and calls the stage function between. |
+| The Snowflake module | `src/at_ds_toolkit/pipeline/snowflake.py` | Every Snowflake call of the pipeline, as plain functions: connect from the owner's connection file, start a job's session, read a table into a pandas DataFrame, log a record to a run, read the runs of a Snowflake experiment, submit a job. No other module of the pipeline imports Snowflake, and a test fails if one does. |
+| The job entry | `scripts/job_entry.py` | The one script a job runs. It takes a stage and the path of a settings file, or of a folder of them run as an experiment batch, calls the Snowflake module to read and to log, and calls the stage function between. |
 | The submit command | `scripts/submit_job.py` | Run on the owner's machine. It takes a project folder, a stage and a settings path, reads the git commit and passes it to the job, and submits the job. |
 
 Each call in the Snowflake module is made as [the proving job](proving-job.md) made it in the owner's account, where all five facts passed. CI has no connection: its tests (`tests/test_pipeline_job.py`, `tests/pipeline/test_record.py`) run what needs none, and the owner proves the rest by running the steps below.
@@ -79,6 +79,37 @@ Open the Snowflake experiment `CUSTOMER_CHURN` in Snowsight's experiments page (
 
 To see a failed run, save a copy of `experiments/base.yaml` as `experiments/typo.yaml` with a misspelt setting added, such as `sed: 8`, and submit it. The job ends failed; the run `TYPO_<start time>` has the status failed, its parameters, and `record/traceback.txt` and `record/log.txt`, whose last line is `The experiment failed: ValueError: Unknown experiment setting 'sed'.` Delete `typo.yaml` afterwards: the demo project's tests run every settings file of its `experiments/` folder.
 
+## Run an experiment batch as a job
+
+Give the submit command a folder of experiment settings files in place of one file, and the job runs them as an [experiment batch](batch.md), in one job:
+
+```bash
+uv run python scripts/submit_job.py projects/customer_churn experiment experiments --connection at_ds_toolkit
+```
+
+The job entry runs every `.yaml` file of the folder, the base file among them, one at a time, in name order, as the plain experiment batch does. For each, it prints `Experiment 2 of 11: calibrated.yaml`, then runs it as it runs one settings file (see [What a job does](#what-a-job-does)): it reads the table the settings name, runs the experiment, and **logs its record to its own run as soon as it ends**, finished or failed. So the runs that finished survive a job that is killed part-way, by a timeout or by hand. An experiment that fails stops none after it.
+
+The job ends with a closing table, printed in its log: the columns of the [experiment batch's closing table](batch.md#the-closing-table), and `run_name`, the run each experiment was logged to. `status` is `finished`, `failed` or `skipped`. When any experiment failed, the job then ends failed, so `Job ... ended with status FAILED` says to read the table.
+
+### Run it again with `--skip-finished`
+
+When a batch job was killed part-way, or some of its experiments failed and have been fixed, submit the same folder again with `--skip-finished`:
+
+```bash
+uv run python scripts/submit_job.py projects/customer_churn experiment experiments --connection at_ds_toolkit --skip-finished
+```
+
+Before the first experiment, the job reads the runs of the project's Snowflake experiment once. Each settings file is then resolved, and skipped when the Snowflake experiment already holds a **finished** run of that file with the **same `settings_hash`**, the hash of its resolved settings:
+
+- A run is of a settings file when its name is the file's name, upper-cased, then a start time: `DROP_INCOME_20261215_150427` is a run of `drop_income.yaml`, and `DROP_INCOME_V2_...` is not.
+- A settings file whose resolved settings changed since its finished run, by an edit to it or to its base file, has a new hash and runs again.
+- A settings file whose only runs failed runs again.
+- A settings file that cannot be resolved is never skipped: it runs, fails, and is logged as failed.
+
+A skipped experiment reads no table and logs no run. Its row of the closing table has the status `skipped`, and its `run_name` is the finished run that skipped it, the latest when there are several. `--skip-finished` is given only with a folder; with one settings file the submit command stops before it connects.
+
+To see it on the demo project: submit the folder, cancel the job in Snowsight once two or three runs show as finished (or wait for the job to end), then submit it again with `--skip-finished`. The experiments whose runs finished show as `skipped` in the closing table, and the rest run. Edit one finished settings file, such as `fewer_leaves.yaml`'s `num_leaves`, and submit again with `--skip-finished`: that file runs again, and the others are skipped.
+
 ## Removing what the jobs create
 
 In the project's database and schema:
@@ -99,3 +130,5 @@ The proving job proved each kind of call. These were not proved by it, and the s
 - That a metric name with a dot in it, such as `precision_at_0.5_validation`, can be logged: the proving job logged a setting with a dot in its name, and metrics without one.
 - That a job's directory built in a temporary folder, the job entry beside the project folder as `project/`, imports and reads as the proving job's folder did; the job entry finds the project folder beside itself.
 - That the demo table, read back with the dtypes Snowflake gives (fact 2 read a small integer back as `int8`), passes the experiment's checks and gives the metrics it gives in the tests.
+- That the runs of a Snowflake experiment read back, as `--skip-finished` reads them (`snowflake.read_runs`): the proving job never read runs. The settings come from `list_params()`, a column per setting with `settings_hash` among them; the library has no call for a run's status, so it is read from `SHOW RUNS IN EXPERIMENT`, whose `metadata` column holds each run's status as JSON, as the library itself reads it. Prove that a run ended with `end_run()` reads back as `FINISHED`, one ended with `end_run(status="FAILED")` as `FAILED`, and that `settings_hash` reads back as the text logged, by running a batch job twice as above.
+- That a batch job's runs are logged as each experiment ends: cancel a batch job part-way and check that the runs of the experiments that ended are there.

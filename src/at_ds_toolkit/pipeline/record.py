@@ -38,6 +38,8 @@ CALIBRATION_PLOT_FILE = "calibration_by_decile.png"
 CLASS_PREDICTIONS_PLOT_FILE = "class_predictions.png"
 LIFT_PLOT_FILE = "lift_by_decile.png"
 IMPORTANCE_PLOT_FILE = "importance.png"
+# The name the hash of the resolved settings is logged under in a run, beside the settings.
+SETTINGS_HASH_NAME = "settings_hash"
 
 # The runtime packages pyproject.toml pins, named as it names them. A job has the toolkit as an import zip, with no
 # pyproject.toml beside it, so the list is kept here; a test holds it to the pins.
@@ -197,13 +199,21 @@ def run_name(settings_path: str | Path, started: datetime) -> str:
     The start time is written ``YYYYMMDD_HHMMSS``, as in
     ``DROP_INCOME_20261215_150427`` for ``experiments/drop_income.yaml``,
     so running the same settings file again never takes the name of an
-    earlier run. The name is a plain Snowflake name: any character but a
-    letter, a digit or an underscore becomes an underscore, and a name that
-    would start with a digit starts with an underscore.
+    earlier run. The part before the start time is ``run_name_stem``.
+    """
+    return f"{run_name_stem(settings_path)}_{started.strftime('%Y%m%d_%H%M%S')}"
+
+
+def run_name_stem(settings_path: str | Path) -> str:
+    """Return the part of the name of a settings file's runs before their start time, as ``DROP_INCOME``.
+
+    It is the settings file's name without ``.yaml``, upper-cased, as a
+    plain Snowflake name: any character but a letter, a digit or an
+    underscore becomes an underscore, and a name that would start with a
+    digit starts with an underscore.
     """
     stem = re.sub(r"[^A-Z0-9_]", "_", Path(settings_path).stem.upper())
-    name = f"{stem}_{started.strftime('%Y%m%d_%H%M%S')}"
-    return f"_{name}" if name[0].isdigit() else name
+    return f"_{stem}" if stem[:1].isdigit() else stem
 
 
 def all_rows_metrics(metrics: pd.DataFrame) -> dict:

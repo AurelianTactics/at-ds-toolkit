@@ -7,6 +7,7 @@ import pytest
 import yaml
 
 from at_ds_toolkit import pipeline
+from at_ds_toolkit.pipeline.batch import finished_run
 
 from data.pipeline_experiment import experiment_rows
 from data.pipeline_settings import EXPERIMENT_YAML
@@ -216,3 +217,60 @@ def test_run_batch_gives_a_calibrated_experiment_s_main_metric_before_calibratio
     assert table["status"].tolist() == ["finished"]
     before = metrics.loc[is_main & (metrics["calibration"] == "before"), "value"].item()
     assert table["validation_value"].item() == before
+
+
+# --- skip_finished: the decision to skip a settings file, given the runs of the Snowflake experiment ---------------
+
+
+def runs_table(rows: list[tuple[str, str, str | None]]) -> pd.DataFrame:
+    """The runs of a Snowflake experiment as the Snowflake module reads them: each run's name, status and settings hash."""
+    return pd.DataFrame(rows, columns=["run_name", "status", "settings_hash"])
+
+
+def test_a_settings_file_with_a_finished_run_of_the_same_hash_is_skipped_by_that_run():
+    runs = runs_table([("BASE_20261215_150427", "FINISHED", "aaa"), ("DROP_INCOME_20261215_151000", "FINISHED", "bbb")])
+
+    assert finished_run(runs, "experiments/base.yaml", "aaa") == "BASE_20261215_150427"
+    assert finished_run(runs, "experiments/drop_income.yaml", "bbb") == "DROP_INCOME_20261215_151000"
+
+
+def test_a_settings_file_whose_resolved_settings_changed_is_not_skipped():
+    runs = runs_table([("BASE_20261215_150427", "FINISHED", "aaa")])
+
+    assert finished_run(runs, "experiments/base.yaml", "changed") is None
+
+
+def test_a_settings_file_whose_only_runs_failed_is_not_skipped():
+    runs = runs_table([("BASE_20261215_150427", "FAILED", "aaa"), ("BASE_20261215_160000", "FAILED", "aaa")])
+
+    assert finished_run(runs, "experiments/base.yaml", "aaa") is None
+
+
+def test_a_finished_run_of_another_settings_file_with_the_same_hash_does_not_skip_it():
+    # BASE_V2_... is a run of base_v2.yaml, not of base.yaml, though its name starts with BASE_.
+    runs = runs_table([("BASE_V2_20261215_150427", "FINISHED", "aaa"), ("XBASE_20261215_150427", "FINISHED", "aaa")])
+
+    assert finished_run(runs, "experiments/base.yaml", "aaa") is None
+
+
+def test_of_several_finished_runs_of_the_same_hash_the_latest_is_named():
+    runs = runs_table(
+        [
+            ("BASE_20261215_150427", "FINISHED", "aaa"),
+            ("BASE_20261216_090000", "FINISHED", "aaa"),
+            ("BASE_20261216_100000", "FAILED", "aaa"),
+        ]
+    )
+
+    assert finished_run(runs, "experiments/base.yaml", "aaa") == "BASE_20261216_090000"
+
+
+def test_a_run_with_no_settings_hash_and_an_experiment_with_no_runs_skip_nothing():
+    assert finished_run(runs_table([("BASE_20261215_150427", "FAILED", None)]), "base.yaml", "aaa") is None
+    assert finished_run(runs_table([]), "base.yaml", "aaa") is None
+
+
+def test_a_settings_file_named_with_characters_a_run_name_cannot_hold_matches_its_runs_by_the_name_they_were_given():
+    runs = runs_table([("_2026_DROP_INCOME_20261215_150427", "FINISHED", "aaa")])
+
+    assert finished_run(runs, "experiments/2026-drop income.yaml", "aaa") == "_2026_DROP_INCOME_20261215_150427"

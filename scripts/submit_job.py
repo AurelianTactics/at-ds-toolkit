@@ -1,10 +1,14 @@
 """Submit a stage of a project to Snowflake as a job, wait for it, and print its log.
 
-    uv run python scripts/submit_job.py PROJECT_FOLDER STAGE SETTINGS [--connection NAME]
+    uv run python scripts/submit_job.py PROJECT_FOLDER STAGE SETTINGS [--connection NAME] [--skip-finished]
     uv run python scripts/submit_job.py projects/customer_churn experiment experiments/base.yaml
+    uv run python scripts/submit_job.py projects/customer_churn experiment experiments --skip-finished
 
 Run on the owner's machine, from the repo root. ``SETTINGS`` is the path of
-the settings file in the project folder. The project settings file,
+the settings file in the project folder, or of a folder of experiment
+settings files, which runs as an experiment batch in one job;
+``--skip-finished``, given only with a folder, skips each settings file
+that already has a finished run with the same resolved settings. The project settings file,
 ``project.yaml`` in the project folder, names the database and schema, the
 compute pool, the Snowflake stage the job's code is uploaded to, and the
 runtime. The connection comes from the owner's own Snowflake connection
@@ -46,13 +50,26 @@ def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("stage", choices=STAGES, help="the stage to run")
     parser.add_argument("settings", help="the path of the settings file, relative to the project folder")
     parser.add_argument("--connection", default=None, help="the connection of the connection file to use")
+    parser.add_argument(
+        "--skip-finished", action="store_true", help="in a batch, skip a settings file whose settings already finished"
+    )
     return parser.parse_args(argv)
 
 
 def check_settings_path(project_folder: str | Path, settings: str | Path) -> None:
-    """Raise a ValueError naming the settings file when it is not a file of the project folder."""
-    if not (Path(project_folder) / settings).is_file():
-        raise ValueError(f"No settings file {Path(settings).as_posix()} in the project folder {project_folder}.")
+    """Raise a ValueError naming the settings path when it is neither a file nor a folder of the project folder."""
+    if not (Path(project_folder) / settings).exists():
+        raise ValueError(
+            f"No settings file or folder {Path(settings).as_posix()} in the project folder {project_folder}."
+        )
+
+
+def check_skip_finished(project_folder: str | Path, settings: str | Path, skip_finished: bool) -> None:
+    """Raise a ValueError when ``--skip-finished`` is given with one settings file, not a folder of them."""
+    if skip_finished and not (Path(project_folder) / settings).is_dir():
+        raise ValueError(
+            f"--skip-finished skips settings files of a batch: give a folder of settings files, not {settings}."
+        )
 
 
 def read_git_commit(project_folder: str | Path) -> str | None:
@@ -66,11 +83,16 @@ def read_git_commit(project_folder: str | Path) -> str | None:
     return result.stdout.strip()
 
 
-def job_arguments(stage: str, settings: str | Path, git_commit: str | None) -> list[str]:
-    """Return the arguments the job entry is passed: the stage, the settings path with forward slashes, the git commit."""
+def job_arguments(stage: str, settings: str | Path, git_commit: str | None, skip_finished: bool = False) -> list[str]:
+    """Return the arguments the job entry is passed: the stage, the settings path with forward slashes, the git commit.
+
+    ``--skip-finished`` is passed after them when ``skip_finished`` is true.
+    """
     arguments = [stage, Path(settings).as_posix()]
     if git_commit is not None:
         arguments += ["--git-commit", git_commit]
+    if skip_finished:
+        arguments += ["--skip-finished"]
     return arguments
 
 
@@ -89,9 +111,10 @@ def main(argv: list[str] | None = None) -> None:
     arguments = parse_arguments(argv)
     project = read_project_settings(arguments.project)
     check_settings_path(arguments.project, arguments.settings)
+    check_skip_finished(arguments.project, arguments.settings, arguments.skip_finished)
     git_commit = read_git_commit(arguments.project)
     session = snowflake.connect(arguments.connection, project["database"], project["schema"])
-    args = job_arguments(arguments.stage, arguments.settings, git_commit)
+    args = job_arguments(arguments.stage, arguments.settings, git_commit, arguments.skip_finished)
     with tempfile.TemporaryDirectory() as directory:
         job_directory(arguments.project, directory)
         job = snowflake.submit_job(session, directory, ENTRYPOINT, args, project, f"PIPELINE_{arguments.stage.upper()}")

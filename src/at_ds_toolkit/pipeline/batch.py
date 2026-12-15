@@ -1,5 +1,6 @@
 """The experiment batch: every experiment settings file of a folder run one after another, a failure stopping none."""
 
+import re
 import time
 import traceback
 from collections.abc import Callable
@@ -9,12 +10,14 @@ import pandas as pd
 
 from .evaluation import main_metric_value
 from .experiment import run_experiment
-from .record import log_line, make_new_or_empty_folder, write_traceback
+from .record import SETTINGS_HASH_NAME, log_line, make_new_or_empty_folder, run_name_stem, write_traceback
 from .settings import resolve_experiment_settings
 from .tuning import random_search
 
 # The file the batch saves its closing table as, in the records folder.
 BATCH_FILE = "batch.csv"
+# The status of a run of a Snowflake experiment that ended as finished, as Snowflake gives it.
+FINISHED_STATUS = "FINISHED"
 
 
 def run_batch(
@@ -55,7 +58,7 @@ def run_batch(
     into a new or empty folder, so no record mixes with an earlier one.
     """
     records_folder = Path(records_folder)
-    settings_files = _settings_files(Path(path))
+    settings_files = find_settings_files(Path(path))
     make_new_or_empty_folder(
         records_folder, f"Records folder {records_folder} already holds files: give each batch a new one."
     )
@@ -69,8 +72,8 @@ def run_batch(
     return table
 
 
-def _settings_files(path: Path) -> list[Path]:
-    """The experiment settings files at ``path``: the file itself, or every ``.yaml`` file of the folder, in name order.
+def find_settings_files(path: Path) -> list[Path]:
+    """Return the experiment settings files at ``path``: the file itself, or every ``.yaml`` file of the folder, in name order.
 
     A path with nothing at it, or a folder with no ``.yaml`` file, raises a
     ValueError.
@@ -111,6 +114,30 @@ def _run_one(settings_file: Path, df: pd.DataFrame, record: Path, git_commit: st
         "run_time_seconds": round(time.perf_counter() - started, 1),
         "error": error,
     }
+
+
+def finished_run(runs: pd.DataFrame, settings_path: str | Path, settings_hash: str) -> str | None:
+    """Return the name of the latest finished run of a settings file with the same hash of resolved settings, or None.
+
+    This is the decision ``skip_finished`` makes for each settings file of a
+    batch run as a job: a settings file with such a run is skipped, and one
+    without is run. ``runs`` is the runs of the project's Snowflake
+    experiment, as ``snowflake.read_runs`` reads them, with at least the
+    columns ``run_name``, ``status`` and ``settings_hash``.
+
+    A run is of the settings file when its name is the file's
+    ``run_name_stem`` then a start time, as in ``DROP_INCOME_20261215_150427``
+    for ``experiments/drop_income.yaml``; a run of ``drop_income_v2.yaml``
+    is not. It counts only when its status is ``FINISHED`` and its
+    ``settings_hash`` is ``settings_hash``, so a settings file whose resolved
+    settings changed, or whose only runs failed, is run again. Of several,
+    the latest is named, by the start time in its name.
+    """
+    of_file = runs["run_name"].str.fullmatch(re.escape(run_name_stem(settings_path)) + r"_\d{8}_\d{6}")
+    finished = runs[of_file & (runs["status"] == FINISHED_STATUS) & (runs[SETTINGS_HASH_NAME] == settings_hash)]
+    if finished.empty:
+        return None
+    return max(finished["run_name"])
 
 
 def _first_line(error: Exception) -> str:
