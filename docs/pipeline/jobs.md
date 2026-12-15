@@ -6,11 +6,11 @@ Three pieces make it, and every Snowflake stage after this one uses them ([ADR 0
 
 | Piece | Where | What it does |
 | --- | --- | --- |
-| The Snowflake module | `src/at_ds_toolkit/pipeline/snowflake.py` | Every Snowflake call of the pipeline, as plain functions: connect from the owner's connection file, start a job's session, read a table into a pandas DataFrame, log a record to a run, read the runs back into [the comparison table](comparison.md), submit a job. No other module of the pipeline imports Snowflake, and a test fails if one does. |
+| The Snowflake module | `src/at_ds_toolkit/pipeline/snowflake.py` | Every Snowflake call of the pipeline, as plain functions: connect from the owner's connection file, start a job's session, read a table into a pandas DataFrame, tune with Snowflake's tuner, log a record to a run, read the runs back into [the comparison table](comparison.md), submit a job. No other module of the pipeline imports Snowflake, and a test fails if one does. |
 | The job entry | `scripts/job_entry.py` | The one script a job runs. It takes a stage and the path of a settings file, calls the Snowflake module to read and to log, and calls the stage function between. |
 | The submit command | `scripts/submit_job.py` | Run on the owner's machine. It takes a project folder, a stage and a settings path, reads the git commit and passes it to the job, and submits the job. |
 
-Each call in the Snowflake module is made as [the proving job](proving-job.md) made it in the owner's account, where all five facts passed. CI has no connection: its tests (`tests/test_pipeline_job.py`, `tests/pipeline/test_record.py`) run what needs none, and the owner proves the rest by running the steps below.
+Each call in the Snowflake module is made as [the proving job](proving-job.md) made it in the owner's account, where all five facts passed. CI has no connection: its tests (`tests/test_pipeline_job.py`, `tests/pipeline/test_record.py`, `tests/pipeline/test_snowflake_tuner.py`) run what needs none, and the owner proves the rest by running the steps below.
 
 ## What a job does
 
@@ -79,6 +79,29 @@ Open the Snowflake experiment `CUSTOMER_CHURN` in Snowsight's experiments page (
 
 To see a failed run, save a copy of `experiments/base.yaml` as `experiments/typo.yaml` with a misspelt setting added, such as `sed: 8`, and submit it. The job ends failed; the run `TYPO_<start time>` has the status failed, its parameters, and `record/traceback.txt` and `record/log.txt`, whose last line is `The experiment failed: ValueError: Unknown experiment setting 'sed'.` Delete `typo.yaml` afterwards: the demo project's tests run every settings file of its `experiments/` folder.
 
+## Run the demo project's tuned experiment as a job
+
+An experiment with a `tune` section is tuned by Snowflake's tuner when it runs as a job: the job entry passes `snowflake.tuner` to the experiment stage. Outside a job, in a notebook or a test, the plain random search tunes it (see [Tuning](experiment.md#tuning)).
+
+| Where the experiment runs | Its tuner | `search: random` | `search: bayes` |
+| --- | --- | --- | --- |
+| A notebook, a test, CI | the plain random search, `random_search` | runs | stops with one line |
+| A Snowflake job | Snowflake's tuner, `snowflake.tuner` | Snowflake's random search, seeded with the experiment's seed | Snowflake's Bayesian search, with each range of two integers rounded inside the trial |
+
+With the table written (step 2 above):
+
+1. **Submit the tuned experiment**, `tuned.yaml`, an ablation of the base that tunes `num_leaves` and `learning_rate` with 20 trials of random search:
+
+   ```bash
+   uv run python scripts/submit_job.py projects/customer_churn experiment experiments/tuned.yaml --connection at_ds_toolkit
+   ```
+
+   The job's log has the line `Tuned with 20 trials of random search, each scored by auc on the validation rows: the best scored ..., with num_leaves ..., learning_rate ....`, and ends as for the base experiment.
+
+2. **Submit it with the Bayesian search.** Save a copy of `experiments/tuned.yaml` as `experiments/tuned_bayes.yaml` with `search: bayes` in place of `search: random`, and submit it as above, naming `experiments/tuned_bayes.yaml`. Delete `tuned_bayes.yaml` afterwards: the demo project's tests run every settings file of its `experiments/` folder, and outside a job the plain random search stops on `search: bayes`.
+
+In Snowsight, each run, `TUNED_<start time>` and `TUNED_BAYES_<start time>`, holds `record/trials.csv`: a row per trial, with its number (`trial`), `num_leaves` as a whole number from 2 to 63, `learning_rate` from 0.01 to 0.2, and its `score`, the same columns as the plain random search writes. Under the Bayesian search, `num_leaves` is the rounded value the trial was fitted with. The run's parameters are the resolved settings as written, the `tune` section among them, not the best trial's values: those are in `trials.csv` and in the tuning line of `log.txt`, and the model in `record/model.pkl` is the pipeline's fit with them.
+
 ## Removing what the jobs create
 
 In the project's database and schema:
@@ -99,3 +122,6 @@ The proving job proved each kind of call. These were not proved by it, and the s
 - That a metric name with a dot in it, such as `precision_at_0.5_validation`, can be logged: the proving job logged a setting with a dot in its name, and metrics without one.
 - That a job's directory built in a temporary folder, the job entry beside the project folder as `project/`, imports and reads as the proving job's folder did; the job entry finds the project folder beside itself.
 - That the demo table, read back with the dtypes Snowflake gives (fact 2 read a small integer back as `int8`), passes the experiment's checks and gives the metrics it gives in the tests.
+- That Snowflake's tuner runs a trial that closes over the experiment's rows and its fit, functions of the toolkit, as the proving job's trials closed over made-up rows and a function of its own script.
+- That a trial may report its hyperparameters, a plain dict, as its model: the tuner requires a model from each trial (see [the proving job](proving-job.md#what-was-checked-and-what-was-not)), and the pipeline makes the final fit itself, so it reports no fitted model.
+- That `tune.randint(low, high)` leaves out `high`, as Snowflake's docs say, so a range of two integers is passed with its high one higher: the proving job drew `num_leaves` from `randint(4, 32)`, which does not show it.

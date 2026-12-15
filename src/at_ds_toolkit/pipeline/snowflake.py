@@ -8,13 +8,15 @@ nothing here is run by the tests; the owner proves it by running a job
 (docs/pipeline/jobs.md).
 
 Two callers use it: the submit command, on the owner's machine, connects
-and submits a job; the job entry, inside the job, reads a table and logs a
-record to a run. The owner also calls it from a notebook to read the runs
-back into the comparison table; the proving job did not prove reading a
-run's settings, metrics and status back (docs/pipeline/comparison.md).
+and submits a job; the job entry, inside the job, reads a table, tunes with
+Snowflake's tuner and logs a record to a run. The owner also calls it from
+a notebook to read the runs back into the comparison table; the proving job
+did not prove reading a run's settings, metrics and status back
+(docs/pipeline/comparison.md).
 """
 
 import json
+from collections.abc import Callable
 from pathlib import Path
 
 import pandas as pd
@@ -26,6 +28,7 @@ import at_ds_toolkit
 
 from .comparison import comparison_table
 from .record import all_rows_metrics, flatten_settings, settings_hash
+from .tuning import TUNER_SCORE, tuner_outputs, tuner_search_space, tuner_trial
 
 # The folder of a run the record folder's files are logged under, as in record/metrics.csv.
 RECORD_ARTIFACT_PATH = "record"
@@ -160,6 +163,64 @@ def read_comparison_table(session: Session, snowflake_experiment: str, main_metr
     settings = read_run_settings(session, snowflake_experiment)
     metrics = read_run_metrics(session, snowflake_experiment)
     return comparison_table(runs, settings, metrics, main_metric)
+
+
+def tuner(
+    score: Callable[[dict], float],
+    ranges: dict,
+    trials: int,
+    search: str,
+    seed: int,
+    higher_is_better: bool,
+) -> tuple[dict, pd.DataFrame]:
+    """Run ``trials`` trials of Snowflake's tuner, and return the best hyperparameters and the table of trials.
+
+    It takes and returns what the plain random search (``random_search``)
+    does, so either can tune an experiment. The search space comes from
+    ``ranges`` (``tuner_search_space``): with ``search`` ``random``,
+    Snowflake's random search, seeded with ``seed``, draws a range of two
+    integers as integers and any other evenly; with ``search`` ``bayes``,
+    Snowflake's Bayesian search, which takes no seed, draws every range
+    evenly, and a hyperparameter whose range is two integers is rounded
+    inside the trial (``tuner_trial``). Each trial hands its hyperparameters
+    to ``score`` and reports the score it returns, with the trial's
+    hyperparameters as its model, because the tuner opens the best trial's
+    model when the trials end; the pipeline makes the final fit itself. The
+    best hyperparameters and the table of trials come from the tuner's
+    results (``tuner_outputs``), with the plain random search's columns.
+    Run inside a job: the tuner ships only in the runtime image.
+    """
+    # Snowflake's tuner ships only in the runtime image, not in snowflake-ml-python, so it is imported here.
+    from snowflake.ml.modeling import tune
+    from snowflake.ml.modeling.tune.search import BayesOpt, RandomSearch
+
+    search_space = {}
+    for name, (sampling, low, high) in tuner_search_space(ranges, search).items():
+        if sampling == "randint":
+            search_space[name] = tune.randint(low, high)
+        else:
+            search_space[name] = tune.uniform(low, high)
+    if search == "random":
+        search_alg = RandomSearch(random_state=seed)
+    else:
+        search_alg = BayesOpt()
+
+    def train_func() -> None:
+        context = tune.get_tuner_context()
+        trial = tuner_trial(context.get_hyper_params(), ranges)
+        context.report(metrics={TUNER_SCORE: float(score(trial))}, model=trial)
+
+    # Each trial fits in its own process, not through a distributed Snowflake trainer, so uses_snowflake_trainer is
+    # False, as in the proving job.
+    config = tune.TunerConfig(
+        metric=TUNER_SCORE,
+        mode="max" if higher_is_better else "min",
+        search_alg=search_alg,
+        num_trials=trials,
+        uses_snowflake_trainer=False,
+    )
+    results = tune.Tuner(train_func, search_space, config).run()
+    return tuner_outputs(results.results, ranges, higher_is_better)
 
 
 def submit_job(
