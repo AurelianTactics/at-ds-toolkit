@@ -13,14 +13,22 @@ from sklearn.linear_model import LogisticRegression
 
 from at_ds_toolkit import pipeline
 
-from data.pipeline_evaluation_tables import EVALUATION_FILES
+from data.pipeline_evaluation_tables import EVALUATION_FILES, LIGHTGBM_EVALUATION_FILES
 from data.pipeline_experiment import DATED_EXPERIMENT_SPLIT, dated_experiment_rows, experiment_rows
 from data.pipeline_runs import read_json, run
 from data.pipeline_settings import EXPERIMENT, LOGISTIC
 
-# The files of a record folder.
+# The files of a LightGBM experiment's record folder.
 RECORD_FILES = sorted(
-    ["log.txt", "metrics.csv", "model.pkl", "run_facts.yaml", "settings.yaml", "treatment.json", *EVALUATION_FILES]
+    [
+        "log.txt",
+        "metrics.csv",
+        "model.pkl",
+        "run_facts.yaml",
+        "settings.yaml",
+        "treatment.json",
+        *LIGHTGBM_EVALUATION_FILES,
+    ]
 )
 
 

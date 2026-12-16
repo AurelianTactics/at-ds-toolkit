@@ -19,7 +19,7 @@ metrics = pipeline.run_experiment(settings, data_df, "records/base")
 6. **Fits the algorithm** on the training rows (see [Algorithms](#algorithms)), with the best trial's hyperparameters when it was tuned.
 7. **Scores every row**, and with `calibrate` on, fits a calibration on the model's predictions for the validation rows and applies it to the predictions of every row (see [Calibration](#calibration)).
 8. **Works out the metrics table** for each row set and each level of each segment, before and after calibration when it is on (see [Metrics](#metrics)).
-9. **Writes the evaluation tables and plots**: the lift and calibration tables by decile for each row set, the importance table on the test rows, and six plots (see [Evaluation tables and plots](#evaluation-tables-and-plots)).
+9. **Writes the evaluation tables and plots**: the lift and calibration tables by decile for each row set, the importance table on the test rows, and six plots (see [Evaluation tables and plots](#evaluation-tables-and-plots)); for LightGBM, its built-in importance too (see [LightGBM's built-in importance](#lightgbms-built-in-importance)).
 
 Steps 3 to 7 add lines to the log, then the main metric on the validation rows; when an output of the evaluation failed, a line for each and their count follow it (see [What stops an experiment and what does not](#what-stops-an-experiment-and-what-does-not)). Each line is printed as it is written.
 
@@ -30,7 +30,7 @@ Steps 3 to 7 add lines to the log, then the main metric on the validation rows; 
 **Once the model is fitted and every row scored, a metric, table or plot that raises does not stop the experiment** (steps 8 and 9). It is left out, and every other output is still worked out and written, so the experiment ends as finished:
 
 - **A metric that fails** is missing in the metrics table for the groups of rows it failed on: each row set, segment's level and calibration is a group. Every other metric of those rows, and every other group, is still given.
-- **A table or plot that fails** is not written. A plot drawn from a table that failed is not written either: `lift_by_decile.png` from `lift_by_decile.csv`, `calibration_by_decile.png` from `calibration_by_decile.csv` and `importance.png` from `importance.csv`. Every other table and plot is.
+- **A table or plot that fails** is not written. A plot drawn from a table that failed is not written either: `lift_by_decile.png` from `lift_by_decile.csv`, `calibration_by_decile.png` from `calibration_by_decile.csv`, `importance.png` from `importance.csv` and `lightgbm_importance.png` from `lightgbm_importance.csv`. Every other table and plot is.
 - **It is never silent.** After the main metric, the log has one line per output that failed, naming it and giving the first line of its error, as in `Failed and left out: roc.png: ValueError: ...`. A metric is named as in `metric brier_score`, and one that failed on several groups of rows gets one line that counts them, as in `Failed and left out: metric brier_score on 11 groups of rows: ...`, with the first group's error. The last line of the log counts the outputs that failed, and the full tracebacks are in the record's `failed_outputs.txt`, each after a line naming its output. With no failure there is no such line and no such file.
 - **A metric missing by rule is not a failure** and gets no line: rows that do not hold both classes, a segment's level below `min_segment_rows`, and precision at a threshold no row reaches.
 - **When the main metric is missing**, the log says so, as in `auc on the validation rows: missing (the main metric).`; a batch's [closing table](batch.md#the-closing-table) has the experiment `finished` with its value missing, and the [comparison table](comparison.md) puts the run last.
@@ -221,7 +221,7 @@ A level with fewer rows than `min_segment_rows` (30 unless the settings say), or
 
 ## Evaluation tables and plots
 
-Beside the metrics table, every experiment writes the same tables and plots, for every algorithm, with no setting to pick among them.
+Beside the metrics table, every experiment writes the same tables and plots, for every algorithm, with no setting to pick among them. A LightGBM experiment writes its built-in importance too (see [LightGBM's built-in importance](#lightgbms-built-in-importance)).
 
 **Deciles.** The lift and calibration tables put each row set's rows in deciles of the prediction: decile 1 holds its highest tenth of predictions and decile 10 its lowest. The row at place p from the highest, of n rows, is in decile `(p - 1) * 10 // n + 1`, so the deciles differ in size by at most one row. Rows with the same prediction are placed in their order in the table, so they can fall in two deciles; a model with few distinct predictions, such as the WoE model on few features, has deciles that split its ties. A row set of fewer than 10 rows leaves some deciles with none, and a decile with no rows has no row in the tables.
 
@@ -248,6 +248,23 @@ Only the calibration table and plot show the predictions after calibration. Ever
 
 The ROC and precision-recall plots leave out a row set that does not hold both classes, and the predictions plot a class with no rows in a row set; the checks before fitting make sure an experiment's row sets hold both. The plots are drawn on matplotlib figures made directly, never through pyplot, so no figure is opened or displayed, and a notebook, a test and a job with no screen write them the same way; a test holds that running an experiment leaves no figure open.
 
+### LightGBM's built-in importance
+
+A LightGBM experiment writes two more files: its built-in importance, what the model itself says about its features, beside the importance from shuffling. An experiment of any other algorithm writes neither, as what its model says about its features is in the record already: the coefficients of logistic regression and the scorecard, the scorecard's points, and the information values of the WoE and IV models in `model.json`.
+
+| File | Function | What it shows |
+| --- | --- | --- |
+| `lightgbm_importance.csv` | `lightgbm_importance_table(model, x, seed)` | A row per column the model was given, the largest gain first: its `gain`, the total gain of the splits on it; its `splits`, how many splits use it; and its `mean_abs_shap`, the mean absolute SHAP value of the test rows. |
+| `lightgbm_importance.png` | | Two panels, each with a bar per feature, in the table's order, the largest gain at the top: the gain on the left, the mean absolute SHAP value on the right, so the two views can be compared feature by feature. |
+
+- **The SHAP values** are LightGBM's own feature contributions (`pred_contrib`), so no package is added. `lightgbm_shap_values(model, x)` gives them for each row: a column per feature, then `expected_value`, on the log odds of the positive class, so a row's contributions and the expected value add up to the log odds of its prediction; a test holds this for gradient boosting and for a random forest. A random forest's prediction is the mean of its trees, while LightGBM adds up the trees' contributions, so for a random forest they are divided by the number of trees, which puts them on the same scale as gradient boosting's.
+- **The rows** are the test rows, treated as the model's rows are, or 10,000 of them drawn with the experiment's seed when there are more: SHAP values take time, and on one thread 99,560 rows took 35 seconds for the demo project's base model and 259 seconds for its random forest. The same data, settings and seed give the same table, with more than 10,000 test rows too; a test holds this.
+- **With early stopping**, the gain, the split counts and the SHAP values are of the trees the model kept; a test holds this.
+
+**How to read it.** The gain and the split counts come from fitting on the training rows, not from held-out rows, and they favour features with many distinct values, which offer more places to split: a feature can gain much from fitting noise. The mean absolute SHAP value says how much a feature moves the predictions, and not in which direction. The importance from shuffling, `importance.csv`, is the one to trust: it is worked out on the test rows, and says how far the model's score falls without the feature. The built-in importance shows what the model used in fitting; a feature high there and low in `importance.csv` was used more than it helps.
+
+A table or plot of the built-in importance that fails follows the rule of the other outputs: it is left out and logged, and the plot is not drawn when the table failed (see [What stops an experiment and what does not](#what-stops-an-experiment-and-what-does-not)).
+
 ## The record
 
 The record is one folder holding everything the experiment writes about itself:
@@ -258,6 +275,7 @@ The record is one folder holding everything the experiment writes about itself:
 | `metrics.csv` | the metrics table; a level whose text pandas reads as missing, such as an empty text, reads back as it was written with `pd.read_csv(path, keep_default_na=False, na_values={"value": [""]})` |
 | `lift_by_decile.csv`, `calibration_by_decile.csv`, `importance.csv` | the lift and calibration tables by decile of each row set, and the importance table on the test rows (see [Evaluation tables and plots](#evaluation-tables-and-plots)) |
 | `roc.png`, `precision_recall.png`, `calibration_by_decile.png`, `class_predictions.png`, `lift_by_decile.png`, `importance.png` | the six plots (see [Evaluation tables and plots](#evaluation-tables-and-plots)) |
+| `lightgbm_importance.csv`, `lightgbm_importance.png` | LightGBM only: its built-in importance, the gain, split counts and mean absolute SHAP value of each column the model was given, and their plot (see [LightGBM's built-in importance](#lightgbms-built-in-importance)) |
 | `model.pkl` | the fitted LightGBM model, logistic regression or the scorecard's logistic regression, as one file written with Python's pickle |
 | `model.json` | in place of `model.pkl`, the WoE model or the IV model as its readable tables: `baseline`, its `log_odds`, and for each feature its `weight` (1 in the WoE model, its share of the total IV in the IV model), its `iv` and its `woe` table |
 | `treatment.json` | the learned values of every treatment step, in order: a list of `{"step": name, "learned": values}` |

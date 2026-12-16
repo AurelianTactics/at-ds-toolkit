@@ -11,6 +11,10 @@ from lightgbm import LGBMClassifier
 
 # LightGBM's boosting type for gradient boosting, its default when the hyperparameters give no boosting_type.
 GRADIENT_BOOSTING = "gbdt"
+# LightGBM's boosting type for a random forest.
+RANDOM_FOREST = "rf"
+# The most test rows the SHAP values are worked out on: more are sampled down to this many, as they take time.
+SHAP_ROWS = 10_000
 
 
 def fit(
@@ -61,6 +65,46 @@ def fit(
 def predict(model: LGBMClassifier, x: pd.DataFrame) -> np.ndarray:
     """The model's predicted chance of the positive class for each row of ``x``."""
     return model.predict_proba(x)[:, 1]
+
+
+def lightgbm_importance_table(model: LGBMClassifier, x: pd.DataFrame, seed: int) -> pd.DataFrame:
+    """Return LightGBM's built-in importance: a row per column the model was given, the largest gain first.
+
+    ``gain`` is the total gain of the feature's splits and ``splits`` how
+    many splits use it, both from fitting on the training rows; with early
+    stopping, of the trees the model kept. ``mean_abs_shap`` is the mean
+    absolute SHAP value (``lightgbm_shap_values``) of the rows of ``x``, the
+    test rows, or of ``SHAP_ROWS`` of them drawn with ``seed`` when there
+    are more, so the same rows and seed give the same table.
+    """
+    if len(x) > SHAP_ROWS:
+        x = x.sample(n=SHAP_ROWS, random_state=seed)
+    shap_values = lightgbm_shap_values(model, x).drop(columns="expected_value")
+    table = pd.DataFrame(
+        {
+            "feature": list(x.columns),
+            "gain": model.booster_.feature_importance(importance_type="gain"),
+            "splits": model.booster_.feature_importance(importance_type="split"),
+            "mean_abs_shap": shap_values.abs().mean().to_numpy(),
+        }
+    )
+    return table.sort_values("gain", ascending=False, kind="stable").reset_index(drop=True)
+
+
+def lightgbm_shap_values(model: LGBMClassifier, x: pd.DataFrame) -> pd.DataFrame:
+    """Return LightGBM's own SHAP values of each row of ``x``: a column per feature, then ``expected_value``.
+
+    They are LightGBM's built-in feature contributions (``pred_contrib``),
+    on the log odds of the positive class, so a row's contributions and the
+    expected value add up to the log odds of its prediction. A random
+    forest's prediction is the mean of its trees, while LightGBM adds their
+    contributions, so for a random forest (``boosting_type: rf``) each is
+    divided by the number of trees. The rows keep the index of ``x``.
+    """
+    contributions = model.predict(x, pred_contrib=True)
+    if model.boosting_type == RANDOM_FOREST:
+        contributions = contributions / model.booster_.num_trees()
+    return pd.DataFrame(contributions, index=x.index, columns=[*x.columns, "expected_value"])
 
 
 def uses_early_stopping(hyperparameters: dict) -> bool:

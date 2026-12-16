@@ -32,6 +32,8 @@ from .record import (
     IMPORTANCE_PLOT_FILE,
     LIFT_FILE,
     LIFT_PLOT_FILE,
+    LIGHTGBM_IMPORTANCE_FILE,
+    LIGHTGBM_IMPORTANCE_PLOT_FILE,
     PRECISION_RECALL_PLOT_FILE,
     ROC_PLOT_FILE,
     first_line,
@@ -106,7 +108,8 @@ def run_experiment(
     8. the lift and calibration tables by decile (``lift_table``,
        ``calibration_table``) are worked out for each row set, the
        importance table (``importance_table``) on the test rows, and the
-       six plots are drawn, with no display.
+       six plots are drawn, with no display; for LightGBM, its built-in
+       importance (``lightgbm_importance_table``) and its plot too.
 
     In steps 7 and 8, each metric, table and plot is worked out through
     ``try_output``, so one that raises does not stop the experiment: a
@@ -127,7 +130,8 @@ def run_experiment(
     ``lift_by_decile.csv``, ``calibration_by_decile.csv``,
     ``importance.csv``, the plots ``roc.png``, ``precision_recall.png``,
     ``calibration_by_decile.png``, ``class_predictions.png``,
-    ``lift_by_decile.png`` and ``importance.png``, ``log.txt``, whose
+    ``lift_by_decile.png`` and ``importance.png``, for LightGBM
+    ``lightgbm_importance.csv`` and ``lightgbm_importance.png``, ``log.txt``, whose
     lines are printed as they are written, ``run_facts.yaml``: what is needed to repeat the
     experiment (both seeds, the git commit, the versions of Python and of the
     pinned runtime packages, the table and its row count, the features the
@@ -268,7 +272,8 @@ def _write_evaluation(
     learned_steps: list[dict],
     failures: list[dict],
 ) -> None:
-    """Write the lift, calibration and importance tables and the six plots into the record.
+    """Write the lift, calibration and importance tables and the six plots into the record, and LightGBM's built-in
+    importance for LightGBM.
 
     ``calibrated`` holds the calibrated predictions, or None with
     calibration off. Only the calibration table and plot show them, beside
@@ -329,6 +334,36 @@ def _write_evaluation(
         try_output(
             IMPORTANCE_PLOT_FILE,
             lambda: write_plot(folder, IMPORTANCE_PLOT_FILE, plots.importance_plot(importance)),
+            failures,
+        )
+    if settings["algorithm"] == "lightgbm":
+        _write_lightgbm_importance(folder, model, test_features, learned_steps, settings["seed"], failures)
+
+
+def _write_lightgbm_importance(
+    folder: Path,
+    model,
+    test_features: pd.DataFrame,
+    learned_steps: list[dict],
+    seed: int,
+    failures: list[dict],
+) -> None:
+    """Write LightGBM's built-in importance table and its plot into the record, of the test rows treated as the model's.
+
+    Each is worked out through ``try_output``: one that raises is not
+    written and is added to ``failures``, and the plot is not drawn when
+    the table failed.
+    """
+    importance = try_output(
+        LIGHTGBM_IMPORTANCE_FILE,
+        lambda: lightgbm_model.lightgbm_importance_table(model, apply_treatment(test_features, learned_steps), seed),
+        failures,
+    )
+    if importance is not None:
+        write_table(folder, LIGHTGBM_IMPORTANCE_FILE, importance)
+        try_output(
+            LIGHTGBM_IMPORTANCE_PLOT_FILE,
+            lambda: write_plot(folder, LIGHTGBM_IMPORTANCE_PLOT_FILE, plots.lightgbm_importance_plot(importance)),
             failures,
         )
 

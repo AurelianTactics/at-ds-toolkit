@@ -92,7 +92,7 @@ src/at_ds_toolkit/pipeline/             training pipeline package, pandas only
     checks.py                           the checks before fitting, of the table and of the row sets
     treatment.py                        the treatment steps: a learn and an apply function for each
     algorithms.py                       fits and predicts with the algorithm named, picked by name
-    lightgbm_model.py                   the LightGBM algorithm: fit, with early stopping and monotonic directions, predict, and its log lines
+    lightgbm_model.py                   the LightGBM algorithm: fit, with early stopping and monotonic directions, predict, its log lines, and its built-in importance
     logistic_model.py                   the logistic regression algorithm: check the features, fit, predict, coefficients
     woe_model.py                        the WoE model: fit and predict
     iv_model.py                         the IV model: fit and predict
@@ -100,7 +100,7 @@ src/at_ds_toolkit/pipeline/             training pipeline package, pandas only
     tuning.py                           the plain random search, the tuner outside Snowflake; the plain parts of Snowflake's tuner
     calibration.py                      calibration by sigmoid or isotonic: a fit and an apply function
     evaluation.py                       the long metrics table, and the lift, calibration and importance tables
-    plots.py                            the six plots of the record, drawn with no display
+    plots.py                            the six plots of the record, and LightGBM's built-in importance plot, drawn with no display
     record.py                           writes the files of the record folder; what of it is logged to a run, the run's name, and the statuses a run ends with
     project.py                          looks up a project's functions by name in its functions.py, and applies them
     pull.py                             the pull stage function, run_pull
@@ -145,6 +145,7 @@ tests/pipeline/test_experiment_scorecard.py  the scorecard's coefficients and po
 tests/pipeline/test_resolve_settings.py resolving a base file: each merge rule gives the resolved settings expected
 tests/pipeline/test_demo_project.py     runs the demo project's pull, features and experiments on the demo csv, the experiments one at a time and as one batch; it has an experiment for each algorithm
 tests/pipeline/test_lightgbm_model.py   early stopping, monotonic directions and random forest, through the experiment stage
+tests/pipeline/test_lightgbm_importance.py  LightGBM's built-in importance: SHAP values that add up to the log odds, the table and plot in the record
 tests/pipeline/test_experiment_tuning.py  tuning, through the experiment stage
 tests/pipeline/test_snowflake_tuner.py  the plain parts of Snowflake's tuner: its search space, a trial's rounding, its table of trials, a trial scored in a worker that cannot import the toolkit
 tests/pipeline/test_experiment_calibration.py  calibration, through the experiment stage, for every algorithm

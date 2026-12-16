@@ -12,6 +12,7 @@ from .comparison import comparison_table
 from .evaluation import calibration_table, importance_table, lift_table, metrics_table
 from .experiment import run_experiment
 from .features import run_features
+from .lightgbm_model import lightgbm_importance_table, lightgbm_shap_values
 from .pull import run_pull
 from .row_sets import assign_row_sets
 from .settings import (
@@ -60,6 +61,8 @@ __all__ = [
     "learn_scale",
     "learn_woe",
     "lift_table",
+    "lightgbm_importance_table",
+    "lightgbm_shap_values",
     "metrics_table",
     "random_search",
     "read_settings",

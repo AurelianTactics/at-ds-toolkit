@@ -39,6 +39,8 @@ CALIBRATION_PLOT_FILE = "calibration_by_decile.png"
 CLASS_PREDICTIONS_PLOT_FILE = "class_predictions.png"
 LIFT_PLOT_FILE = "lift_by_decile.png"
 IMPORTANCE_PLOT_FILE = "importance.png"
+LIGHTGBM_IMPORTANCE_FILE = "lightgbm_importance.csv"
+LIGHTGBM_IMPORTANCE_PLOT_FILE = "lightgbm_importance.png"
 # The name the hash of the resolved settings is logged under in a run, beside the settings.
 SETTINGS_HASH_NAME = "settings_hash"
 # The status of a run that ended as finished, and of one that ended as failed, as Snowflake writes them.
