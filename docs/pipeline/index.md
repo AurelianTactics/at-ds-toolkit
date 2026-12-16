@@ -13,6 +13,7 @@ The whole design is spec #133 (a GitHub issue), with its decisions in ADRs [0004
 - [The register stage](register.md): one finished run's exact fitted model registered in the Snowflake Model Registry, with no refit, as a job of its own; the steps to register the demo project's model.
 - [Settings](settings.md): every setting of a settings file, what it does and the values it allows, the project settings among them.
 - [Running a stage as a Snowflake job](jobs.md): the Snowflake module, the job entry and the submit command; the steps to load the demo csv once and to run the demo project's pull, features stage, experiment and end-to-end run as jobs; an experiment batch as one job, run again with `--skip-finished`; the tuned experiment with Snowflake's tuner; a refresh; and what to look for in Snowsight.
+- [Checking the outputs in Snowflake by hand](check-in-snowflake.md): one PowerShell block that runs the demo project's batch as a job and saves its log, the comparison table and each new run's files to a local folder, then a checklist of what to look for in each output spec #164 added.
 - [The comparison table](comparison.md): every run of a project's Snowflake experiment in one table, best first, read from a notebook; how to call it and how to read it.
 - [The proving job](proving-job.md): the job that settled, in the owner's Snowflake account, the five facts about Snowflake ML Jobs the pipeline is built on; the setup wizard, what to set up, the one command that submits it, and how to read its result.
 
@@ -174,6 +175,7 @@ docs/pipeline/batch.md                  the experiment batch
 docs/pipeline/register.md               the register stage
 docs/pipeline/settings.md               every setting of a settings file
 docs/pipeline/jobs.md                   running a stage as a Snowflake job, and what to look for in Snowsight
+docs/pipeline/check-in-snowflake.md     checking the outputs in Snowflake by hand: one PowerShell block, then a checklist
 docs/pipeline/comparison.md             the comparison table: how to call it from a notebook and how to read it
 docs/pipeline/proving-job.md            the proving job, which settles five facts about Snowflake ML Jobs
 ```
