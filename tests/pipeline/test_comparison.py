@@ -12,7 +12,7 @@ import pytest
 from at_ds_toolkit import pipeline
 from at_ds_toolkit.pipeline import snowflake
 
-from data.pipeline_comparison import BASE, DROP_INCOME, FEWER_LEAVES, METRICS, RUNS, SETTINGS, TYPO
+from data.pipeline_comparison import BASE, DROP_INCOME, FEWER_LEAVES, METRICS, NAN, RUNS, SETTINGS, TYPO
 from data.pipeline_snowflake import StandInSession, StandInTracking
 
 
@@ -53,6 +53,25 @@ def test_a_main_metric_that_is_better_low_orders_the_rows_lowest_first():
     table = pipeline.comparison_table(RUNS, settings, METRICS)
 
     assert table["run_name"].tolist() == [BASE, FEWER_LEAVES, DROP_INCOME, TYPO]
+
+
+@pytest.mark.parametrize(
+    ("main_metric", "values", "expected"),
+    [
+        # ECE: 0.02, 0.03, 0.05, then the failed run with none.
+        ("ece", [0.02, 0.05, NAN, 0.03], [BASE, FEWER_LEAVES, DROP_INCOME, TYPO]),
+        # Target rate rises: 0, 1, 2, then the failed run with none.
+        ("target_rate_rises", [1, 0, NAN, 2], [DROP_INCOME, BASE, FEWER_LEAVES, TYPO]),
+    ],
+)
+def test_a_main_metric_of_ece_or_target_rate_rises_orders_the_rows_lowest_first(main_metric, values, expected):
+    # The same values on the validation and the test rows, so the order holds whichever row set orders the table.
+    metrics = METRICS.assign(**{f"{main_metric}_test": values, f"{main_metric}_validation": values})
+    settings = SETTINGS.assign(main_metric=main_metric)
+
+    table = pipeline.comparison_table(RUNS, settings, metrics)
+
+    assert table["run_name"].tolist() == expected
 
 
 def test_runs_that_name_different_main_metrics_stop_with_a_line_naming_them_unless_one_is_given():

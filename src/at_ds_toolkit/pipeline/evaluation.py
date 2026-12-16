@@ -12,8 +12,20 @@ from sklearn.metrics import average_precision_score, brier_score_loss, log_loss,
 from ..eda.pandas_eda._helpers import ALL_ROWS, _auc, _column_levels
 from .row_sets import ROW_SETS
 
-# The metrics of the metrics table, in its order, before precision and recall at each threshold.
-METRICS = ["auc", "gini", "ks", "log_loss", "brier_score", "average_precision", "baseline", "mean_prediction"]
+# The metrics of the metrics table, in its order, before the metrics at each threshold.
+METRICS = [
+    "auc",
+    "gini",
+    "ks",
+    "log_loss",
+    "brier_score",
+    "average_precision",
+    "baseline",
+    "mean_prediction",
+    "accuracy_always_no",
+    "ece",
+    "target_rate_rises",
+]
 
 # The values of the metrics table's calibration column: which predictions a row's metric is of.
 BEFORE_CALIBRATION = "before"
@@ -41,6 +53,10 @@ HIGHER_IS_BETTER = {
     "brier_score": False,
     "average_precision": True,
 }
+
+# The metrics that are better low, which puts experiments in order lowest first, every other metric highest first: the
+# tuning metrics that are, and two metrics that cannot tune. Tuning reads HIGHER_IS_BETTER, never this list.
+LOWER_IS_BETTER = [metric for metric, higher in HIGHER_IS_BETTER.items() if not higher] + ["ece", "target_rate_rises"]
 
 
 def try_output(name: str, work_out: Callable, failures: list[dict] | None):
@@ -70,13 +86,16 @@ def try_output(name: str, work_out: Callable, failures: list[dict] | None):
 
 
 def metric_names(thresholds: list[float]) -> list[str]:
-    """Return the names of the metrics table's metrics, in its order, with precision and recall at each threshold.
+    """Return the names of the metrics table's metrics, in its order, with the metrics at each threshold.
 
-    The names are those of ``METRICS``, then ``precision_at_<threshold>``
-    and ``recall_at_<threshold>`` for each threshold, in the order given,
-    such as ``precision_at_0.5``.
+    The names are those of ``METRICS``, then ``precision_at_<threshold>``,
+    ``recall_at_<threshold>``, ``f1_at_<threshold>`` and
+    ``accuracy_at_<threshold>`` for each threshold, in the order given, such
+    as ``precision_at_0.5``.
     """
-    at_thresholds = [f"{metric}_at_{threshold}" for threshold in thresholds for metric in ["precision", "recall"]]
+    at_thresholds = [
+        f"{metric}_at_{threshold}" for threshold in thresholds for metric in ["precision", "recall", "f1", "accuracy"]
+    ]
     return METRICS + at_thresholds
 
 
@@ -98,9 +117,13 @@ def metrics_table(
     given, holds the calibrated predictions, matched by the index too: the
     table then gives every metric of the predictions before calibration,
     then every metric of the calibrated ones, in the same order. The metrics are those of
-    ``METRICS``, then precision and recall at each of ``thresholds``. A row
-    is predicted to be of the positive class when its prediction is at or
-    above the threshold.
+    ``METRICS``, then precision, recall, F1 and accuracy at each of
+    ``thresholds``. A row is predicted to be of the positive class when its
+    prediction is at or above the threshold; precision, recall and F1 are of
+    the positive class, and F1 is 0 at a threshold no row reaches. The ECE
+    and the target rate rises use the deciles (``deciles``) of the rows'
+    predictions before calibration, after calibration too, as the
+    calibration table does.
 
     The metrics are worked out for all the rows of each row set, the
     segment ``(all rows)``, then for each level of each column of
@@ -146,7 +169,15 @@ def metrics_table(
     rows = []
     for calibration, scored_predictions in scored.items():
         rows += _rows_of_predictions(
-            row_sets, target, scored_predictions, thresholds, segment_levels, min_rows, calibration, failures
+            row_sets,
+            target,
+            scored_predictions,
+            thresholds,
+            segment_levels,
+            min_rows,
+            calibration,
+            failures,
+            scored[BEFORE_CALIBRATION],
         )
     return pd.DataFrame(rows)
 
@@ -184,17 +215,20 @@ def _rows_of_predictions(
     min_rows: int,
     calibration: str,
     failures: list[dict] | None,
+    uncalibrated: pd.Series,
 ) -> list[dict]:
     """The metrics table's rows of one set of predictions, before or after calibration: each row set, segment and level.
 
     ``segment_levels`` maps each segment's column to its rows' levels and
-    the level order, as ``_column_levels`` gives them. A metric that raises
-    is added to ``failures`` and missing (``_metric_values``).
+    the level order, as ``_column_levels`` gives them. ``uncalibrated``
+    holds the predictions before calibration, whose deciles the ECE and the
+    target rate rises use. A metric that raises is added to ``failures`` and
+    missing (``_metric_values``).
     """
     rows = []
     for row_set in ROW_SETS:
         in_set = row_sets == row_set
-        values = _metric_values(target[in_set], predictions[in_set], thresholds, failures)
+        values = _metric_values(target[in_set], predictions[in_set], thresholds, failures, uncalibrated[in_set])
         rows += _rows_of(row_set, ALL_ROWS, ALL_ROWS, calibration, values, target[in_set])
         for name, (places, order) in segment_levels.items():
             for place, level in enumerate(order):
@@ -202,7 +236,9 @@ def _rows_of_predictions(
                 if in_level.sum() < min_rows:
                     values = dict.fromkeys(metric_names(thresholds), math.nan)
                 else:
-                    values = _metric_values(target[in_level], predictions[in_level], thresholds, failures)
+                    values = _metric_values(
+                        target[in_level], predictions[in_level], thresholds, failures, uncalibrated[in_level]
+                    )
                 rows += _rows_of(row_set, name, str(level), calibration, values, target[in_level])
     return rows
 
@@ -227,15 +263,25 @@ def _rows_of(
 
 
 def _metric_values(
-    target: pd.Series, predictions: pd.Series, thresholds: list[float], failures: list[dict] | None = None
+    target: pd.Series,
+    predictions: pd.Series,
+    thresholds: list[float],
+    failures: list[dict] | None = None,
+    uncalibrated: pd.Series | None = None,
 ) -> dict[str, float]:
     """Each metric of the predictions against the 0/1 target, by name: all missing unless the rows hold both classes.
 
-    Each metric is worked out through ``try_output``: one that raises is
-    added to ``failures`` and missing, or with ``failures`` None raises.
+    ``uncalibrated``, when given, holds the same rows' predictions before
+    calibration, whose deciles the ECE and the target rate rises use, as
+    the calibration table does; without it, the deciles are those of
+    ``predictions``. Each metric is worked out through ``try_output``: one
+    that raises is added to ``failures`` and missing, or with ``failures``
+    None raises.
     """
     if target.nunique() < 2:
         return dict.fromkeys(metric_names(thresholds), math.nan)
+    if uncalibrated is None:
+        uncalibrated = predictions
     work_out = {
         "auc": lambda: _auc(target, predictions),
         "gini": lambda: 2 * _auc(target, predictions) - 1,
@@ -245,10 +291,15 @@ def _metric_values(
         "average_precision": lambda: float(average_precision_score(target, predictions)),
         "baseline": lambda: float(target.mean()),
         "mean_prediction": lambda: float(predictions.mean()),
+        "accuracy_always_no": lambda: 1 - float(target.mean()),
+        "ece": partial(_ece, target, predictions, uncalibrated),
+        "target_rate_rises": partial(_target_rate_rises, target, uncalibrated),
     }
     for threshold in thresholds:
         work_out[f"precision_at_{threshold}"] = partial(_precision_at, target, predictions, threshold)
         work_out[f"recall_at_{threshold}"] = partial(_recall_at, target, predictions, threshold)
+        work_out[f"f1_at_{threshold}"] = partial(_f1_at, target, predictions, threshold)
+        work_out[f"accuracy_at_{threshold}"] = partial(_accuracy_at, target, predictions, threshold)
     values = {}
     for metric, work_out_metric in work_out.items():
         value = try_output(f"metric {metric}", work_out_metric, failures)
@@ -266,6 +317,48 @@ def _precision_at(target: pd.Series, predictions: pd.Series, threshold: float) -
 def _recall_at(target: pd.Series, predictions: pd.Series, threshold: float) -> float:
     """Of the positive class's rows, the share predicted at or above the threshold."""
     return int(target[predictions >= threshold].sum()) / int(target.sum())
+
+
+def _f1_at(target: pd.Series, predictions: pd.Series, threshold: float) -> float:
+    """The F1 of the positive class at the threshold: ``2 * TP / (2 * TP + FP + FN)``, 0 when no row reaches it.
+
+    A row is predicted positive when its prediction is at or above the
+    threshold. The rows hold both classes, so the denominator is never 0.
+    """
+    predicted_positive = predictions >= threshold
+    n_true_positive = int(target[predicted_positive].sum())
+    n_false_positive = int(predicted_positive.sum()) - n_true_positive
+    n_false_negative = int(target.sum()) - n_true_positive
+    return 2 * n_true_positive / (2 * n_true_positive + n_false_positive + n_false_negative)
+
+
+def _accuracy_at(target: pd.Series, predictions: pd.Series, threshold: float) -> float:
+    """The share of the rows whose class is predicted right at the threshold: positive at or above it, other below."""
+    return float(((predictions >= threshold) == (target == 1)).mean())
+
+
+def _ece(target: pd.Series, predictions: pd.Series, uncalibrated: pd.Series) -> float:
+    """The expected calibration error: the average, weighted by rows, of the absolute gap between a decile's mean
+    prediction and its target rate.
+
+    The deciles are those of ``uncalibrated``, the predictions before
+    calibration (``deciles``), so they are the calibration table's deciles
+    before and after calibration. A decile with no rows adds nothing.
+    """
+    by_decile = pd.DataFrame({"target": target, "prediction": predictions}).groupby(deciles(uncalibrated))
+    gaps = (by_decile["prediction"].mean() - by_decile["target"].mean()).abs()
+    return float((gaps * by_decile.size()).sum() / len(target))
+
+
+def _target_rate_rises(target: pd.Series, uncalibrated: pd.Series) -> int:
+    """How many deciles of ``uncalibrated`` (``deciles``) have a higher target rate than the decile before them.
+
+    Deciles with no rows are skipped: a decile is compared with the nearest
+    decile above it that has rows. 0 means the target rate never rises down
+    the deciles.
+    """
+    target_rates = target.groupby(deciles(uncalibrated)).mean()
+    return int((target_rates.diff() > 0).sum())
 
 
 def _metric(metric: str, target: pd.Series, predictions: pd.Series) -> float:

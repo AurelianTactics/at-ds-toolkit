@@ -190,7 +190,7 @@ Optional, 30 when not given: the fewest rows a level of a segment needs for its 
 
 ### `thresholds`
 
-Optional, `[]` when not given, so there are none: the thresholds to give precision and recall at, as a list of numbers above 0 and below 1, none named twice. A row is predicted to be of the positive class when its prediction is at or above the threshold. Each adds the metrics `precision_at_<threshold>` and `recall_at_<threshold>`, such as `precision_at_0.5`.
+Optional, `[]` when not given, so there are none: the thresholds to give precision, recall, F1 and accuracy at, as a list of numbers above 0 and below 1, none named twice. A row is predicted to be of the positive class when its prediction is at or above the threshold. Each adds the metrics `precision_at_<threshold>`, `recall_at_<threshold>`, `f1_at_<threshold>` and `accuracy_at_<threshold>`, such as `f1_at_0.5` (see [Metrics](experiment.md#metrics)).
 
 ### `tune`
 
@@ -208,7 +208,7 @@ The WoE model and the IV model have nothing to tune: a `tune` section with `algo
 
 ### `tune.metric`
 
-Required in the `tune` section. The metric that scores each trial on the validation rows: `auc`, `gini`, `ks` or `average_precision`, where higher is better, or `log_loss` or `brier_score`, where lower is better (see [Metrics](experiment.md#metrics)). The baseline and the mean prediction cannot score a trial, nor can precision or recall at a threshold. It may differ from `main_metric`.
+Required in the `tune` section. The metric that scores each trial on the validation rows: `auc`, `gini`, `ks` or `average_precision`, where higher is better, or `log_loss` or `brier_score`, where lower is better (see [Metrics](experiment.md#metrics)). The baseline, the mean prediction, `accuracy_always_no`, `ece` and `target_rate_rises` cannot score a trial, nor can any metric at a threshold. It may differ from `main_metric`.
 
 ### `tune.trials`
 
@@ -232,7 +232,7 @@ Optional, `sigmoid` when not given: how the calibration is fitted, `sigmoid`, a 
 
 ### `main_metric`
 
-Required. The metric the log reports on all the validation rows: one of the metrics table's metrics, `auc`, `gini`, `ks`, `log_loss`, `brier_score`, `average_precision`, `baseline` or `mean_prediction`, or precision or recall at a threshold the `thresholds` setting names, such as `precision_at_0.5`. Any other value stops the experiment with one line. With `calibrate` on, it is the metric of the predictions before calibration, which was fitted on the validation rows, so experiments with and without calibration compare on the same footing.
+Required. The metric the log reports on all the validation rows: one of the metrics table's metrics, `auc`, `gini`, `ks`, `log_loss`, `brier_score`, `average_precision`, `baseline`, `mean_prediction`, `accuracy_always_no`, `ece` or `target_rate_rises`, or precision, recall, F1 or accuracy at a threshold the `thresholds` setting names, such as `precision_at_0.5` or `f1_at_0.5`. Any other value stops the experiment with one line. The [comparison table](comparison.md) puts runs in order by it, lowest first for `log_loss`, `brier_score`, `ece` and `target_rate_rises`, which are better low. With `calibrate` on, it is the metric of the predictions before calibration, which was fitted on the validation rows, so experiments with and without calibration compare on the same footing.
 
 ### `hypothesis`
 

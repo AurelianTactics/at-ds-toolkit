@@ -7,7 +7,7 @@ with no connection.
 
 import pandas as pd
 
-from .evaluation import HIGHER_IS_BETTER
+from .evaluation import LOWER_IS_BETTER
 
 # The settings of a run the comparison table shows, beside its name and status.
 SHOWN_SETTINGS = ["hypothesis", "algorithm"]
@@ -31,8 +31,8 @@ def comparison_table(
 
     The rows are ordered by the main metric on all the validation rows,
     before any calibration, as in ``auc_validation``, best first: highest
-    first, or lowest first for a metric that is better low, such as log
-    loss. Runs with the metric missing come last. The main metric is the
+    first, or lowest first for a metric of ``LOWER_IS_BETTER``, such as log
+    loss or the ECE. Runs with the metric missing come last. The main metric is the
     runs' ``main_metric`` setting, unless ``main_metric`` gives another;
     runs that name more than one, with none given, raise a ValueError. When
     no run logged the main metric, the rows keep the order of ``runs``.
@@ -45,7 +45,7 @@ def comparison_table(
     column = f"{main_metric}_validation"
     if column not in table:
         return table
-    ascending = not HIGHER_IS_BETTER.get(main_metric, True)
+    ascending = main_metric in LOWER_IS_BETTER
     return table.sort_values(column, ascending=ascending, na_position="last", kind="stable").reset_index(drop=True)
 
 

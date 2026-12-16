@@ -13,10 +13,14 @@ from sklearn.linear_model import LogisticRegression
 
 from at_ds_toolkit import pipeline
 
+from data.pipeline_evaluation import METRIC_NAMES
 from data.pipeline_evaluation_tables import EVALUATION_FILES, LIGHTGBM_EVALUATION_FILES
 from data.pipeline_experiment import DATED_EXPERIMENT_SPLIT, dated_experiment_rows, experiment_rows
 from data.pipeline_runs import read_json, run
 from data.pipeline_settings import EXPERIMENT, LOGISTIC
+
+# How many metrics the metrics table gives each group of rows with no threshold named.
+N_METRICS = len(METRIC_NAMES)
 
 # The files of a LightGBM experiment's record folder.
 RECORD_FILES = sorted(
@@ -57,15 +61,14 @@ def test_run_experiment_gives_every_metric_of_all_rows_of_each_row_set(tmp_path)
 
     metrics = run(tmp_path, df=df)
 
-    assert metrics["row_set"].tolist() == ["training"] * 8 + ["validation"] * 8 + ["test"] * 8
-    metrics_names = ["auc", "gini", "ks", "log_loss", "brier_score", "average_precision", "baseline", "mean_prediction"]
-    assert metrics["metric"].tolist() == metrics_names * 3
+    assert metrics["row_set"].tolist() == ["training"] * N_METRICS + ["validation"] * N_METRICS + ["test"] * N_METRICS
+    assert metrics["metric"].tolist() == METRIC_NAMES * 3
     assert set(metrics["segment"]) == {"(all rows)"}
     assert set(metrics["level"]) == {"(all rows)"}
     for row_set in ["training", "validation", "test"]:
         in_set = metrics[metrics["row_set"] == row_set]
-        assert in_set["n"].tolist() == [(row_sets == row_set).sum()] * 8
-        assert in_set["n_positive"].tolist() == [df.loc[row_sets == row_set, "churned"].sum()] * 8
+        assert in_set["n"].tolist() == [(row_sets == row_set).sum()] * N_METRICS
+        assert in_set["n_positive"].tolist() == [df.loc[row_sets == row_set, "churned"].sum()] * N_METRICS
     assert metrics["value"].notna().all()
     # The target follows the features, so the model ranks the held-out rows better than chance.
     assert metrics.loc[(metrics["row_set"] == "test") & (metrics["metric"] == "auc"), "value"].item() > 0.6
@@ -403,7 +406,7 @@ def test_run_experiment_by_dates_scores_the_rows_of_each_range_and_leaves_out_th
     metrics = run(tmp_path, dates_experiment(), dated_experiment_rows())
 
     # 238 training, 61 validation and 61 test rows; the 5 rows with a missing date and the 35 in 2024 are left out.
-    assert metrics["n"].tolist() == [238] * 8 + [61] * 8 + [61] * 8
+    assert metrics["n"].tolist() == [238] * N_METRICS + [61] * N_METRICS + [61] * N_METRICS
 
 
 def test_run_experiment_by_dates_logs_the_rows_of_each_range_and_the_rows_left_out(tmp_path):
@@ -426,7 +429,7 @@ def test_run_experiment_by_dates_samples_the_validation_rows_from_the_training_r
 
     n_validation = (row_sets == "validation").sum()
     # The 238 rows of the training range are shared between the training and the validation rows.
-    assert metrics["n"].tolist() == [238 - n_validation] * 8 + [n_validation] * 8 + [61] * 8
+    assert metrics["n"].tolist() == [238 - n_validation] * N_METRICS + [n_validation] * N_METRICS + [61] * N_METRICS
     log = (tmp_path / "record" / "log.txt").read_text(encoding="utf-8")
     assert "The validation rows are a sample of the training range, by the hash of 'customer_id'." in log
 
