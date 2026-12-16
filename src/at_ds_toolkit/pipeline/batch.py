@@ -107,8 +107,7 @@ def _run_one(settings_file: Path, df: pd.DataFrame, record: Path, git_commit: st
         settings = resolve_experiment_settings(settings_file)
         metrics = run_experiment(settings, df, record, git_commit, tuner)
         main_metric = settings["main_metric"]
-        test_value = main_metric_value(metrics, main_metric, "test")
-        validation_value = main_metric_value(metrics, main_metric, "validation")
+        test_value, validation_value = main_metric_values(metrics, main_metric)
     # Any error fails this experiment only, so every exception is caught; an interrupt still stops the batch.
     except Exception as caught:  # noqa: BLE001
         write_traceback(record, traceback.format_exc())
@@ -117,6 +116,16 @@ def _run_one(settings_file: Path, df: pd.DataFrame, record: Path, git_commit: st
     status = "finished" if error is None else "failed"
     run_time_seconds = round(time.perf_counter() - started, 1)
     return closing_row(settings_file, status, main_metric, test_value, validation_value, run_time_seconds, error)
+
+
+def main_metric_values(metrics: pd.DataFrame | None, main_metric: str) -> tuple[float, float]:
+    """Return the main metric on all the test rows and on all the validation rows, before any calibration, as a closing
+    row gives them.
+
+    ``metrics`` is an experiment's metrics table, or None when its metrics
+    table failed: both values are then missing.
+    """
+    return main_metric_value(metrics, main_metric, "test"), main_metric_value(metrics, main_metric, "validation")
 
 
 def closing_row(

@@ -39,6 +39,7 @@ from .record import (
     LIFT_PLOT_FILE,
     LIGHTGBM_IMPORTANCE_FILE,
     LIGHTGBM_IMPORTANCE_PLOT_FILE,
+    METRICS_FILE,
     PRECISION_RECALL_PLOT_FILE,
     ROC_PLOT_FILE,
     TOP_SHARES_FILE,
@@ -88,8 +89,9 @@ def run_experiment(
     record_folder: str | Path,
     git_commit: str | None = None,
     tuner: Callable = random_search,
-) -> pd.DataFrame:
-    """Run one experiment on the rows of ``df``, write its record into ``record_folder``, and return its metrics table.
+) -> pd.DataFrame | None:
+    """Run one experiment on the rows of ``df``, write its record into ``record_folder``, and return its metrics table,
+    or None when the metrics table failed.
 
     ``settings`` is the experiment's resolved settings, checked first by
     ``check_experiment_settings``, and the table next by ``check_table``
@@ -139,7 +141,12 @@ def run_experiment(
     ``try_output``, so one that raises does not stop the experiment: a
     metric that fails is missing for the rows it failed on, a table or plot
     that fails is not written, nor a plot drawn from a table that failed,
-    and every other output is still written. The log has a line for each
+    and every other output is still written. The metrics table as a whole
+    is worked out and written through ``try_output`` too, named
+    ``metrics.csv``: when it raises outside a single metric, such as in
+    learning a segment's levels, or as it is written, ``metrics.csv`` is
+    not written, the main metric's line gives it as missing, and None is
+    returned in place of the table. The log has a line for each
     output that failed and ends with their count, and the record holds
     their tracebacks as ``failed_outputs.txt``. Everything before step 7
     still stops the experiment when it raises, and so does an interrupt.
@@ -190,11 +197,22 @@ def run_experiment(
     if settings.get("calibrate", False):
         calibrated = _calibrate(settings, predictions, y, validation, folder)
     failures = []
-    metrics = _metrics(settings, df, row_sets, y, predictions, calibrated, failures)
-    write_metrics(folder, metrics)
-    lift = _write_evaluation(folder, settings, df, row_sets, y, predictions, calibrated, model, learned_steps, failures)
-    if lift is not None:
-        _log_test_lift(folder, lift, calibrated is not None)
+    metrics = try_output(
+        METRICS_FILE,
+        lambda: _write_metrics_table(folder, settings, df, row_sets, y, predictions, calibrated, failures),
+        failures,
+    )
+    test_features = df.loc[row_sets == "test", settings["features"]]
+    tables = _evaluation_tables(
+        settings, row_sets, y, predictions, calibrated, model, learned_steps, test_features, failures
+    )
+    _write_tables(folder, tables)
+    _write_prediction_plots(folder, row_sets, y, predictions, failures)
+    _write_table_plots(folder, tables, failures)
+    if settings["algorithm"] == "lightgbm":
+        _write_lightgbm_importance(folder, model, test_features, learned_steps, settings["seed"], failures)
+    if tables[LIFT_FILE] is not None:
+        _log_test_lift(folder, tables[LIFT_FILE], calibrated is not None)
     log_line(folder, _main_metric_line(metrics, settings["main_metric"], calibrated is not None))
     _log_failures(folder, failures)
     write_run_facts(folder, _run_facts(settings, git_commit, table_rows, list(x.columns), row_sets, y, started))
@@ -276,7 +294,8 @@ def _fitted_model(
     return model
 
 
-def _metrics(
+def _write_metrics_table(
+    folder: Path,
     settings: dict,
     df: pd.DataFrame,
     row_sets: pd.Series,
@@ -285,67 +304,87 @@ def _metrics(
     calibrated: pd.Series | None,
     failures: list[dict],
 ) -> pd.DataFrame:
-    """The metrics table, with the thresholds, the top shares, the segments and the fewest rows of a segment's level the
-    settings give.
+    """Work out the metrics table, with the thresholds, the top shares, the segments and the fewest rows of a segment's
+    level the settings give, write it as ``metrics.csv`` and return it.
 
     A metric that raises is missing, and added to ``failures``.
     """
     thresholds, min_rows = settings.get("thresholds", []), settings.get("min_segment_rows", MIN_SEGMENT_ROWS)
     segments = df[settings.get("segments", [])]
     top_shares = settings.get("top_shares", DEFAULT_TOP_SHARES)
-    return metrics_table(row_sets, y, predictions, thresholds, segments, min_rows, calibrated, failures, top_shares)
+    metrics = metrics_table(row_sets, y, predictions, thresholds, segments, min_rows, calibrated, failures, top_shares)
+    write_metrics(folder, metrics)
+    return metrics
 
 
-def _write_evaluation(
-    folder: Path,
+def _evaluation_tables(
     settings: dict,
-    df: pd.DataFrame,
     row_sets: pd.Series,
     y: pd.Series,
     predictions: pd.Series,
     calibrated: pd.Series | None,
     model,
     learned_steps: list[dict],
+    test_features: pd.DataFrame,
     failures: list[dict],
-) -> pd.DataFrame | None:
-    """Write the lift, top shares, confusion matrix, calibration and importance tables and the plots into the record,
-    and LightGBM's built-in importance for LightGBM, and return the lift table, or None when it failed.
+) -> dict[str, pd.DataFrame | None]:
+    """Work out the lift, top shares, confusion matrix, calibration and importance tables, and return each by its file
+    name, or None for one that failed.
 
     ``calibrated`` holds the calibrated predictions, or None with
-    calibration off. Only the calibration table and plot show them, beside
-    the predictions before calibration; every other table and plot is of
-    the model's predictions before calibration.
+    calibration off. Only the calibration table shows them, beside the
+    predictions before calibration; every other table is of the model's
+    predictions before calibration.
 
-    The importance shuffles each feature of the test rows as the table holds
-    them, before the treatment steps, so a feature is shuffled whole however
-    many columns its treatment makes; the shuffled rows are treated and
-    scored as every row is.
+    The importance shuffles each feature of ``test_features``, the test
+    rows as the table holds them, before the treatment steps, so a feature
+    is shuffled whole however many columns its treatment makes; the
+    shuffled rows are treated and scored as every row is.
 
-    Each table and plot is worked out through ``try_output``, named by its
-    file: one that raises is not written and is added to ``failures``, and
-    a plot drawn from a table that failed is not drawn. Every other table
-    and plot is still written.
+    Each table is worked out through ``try_output``, named by its file: one
+    that raises is None and is added to ``failures``.
     """
+    thresholds, top_shares = settings.get("thresholds", []), settings.get("top_shares", DEFAULT_TOP_SHARES)
 
     def score_rows(rows: pd.DataFrame):
         return predict(settings["algorithm"], model, apply_treatment(rows, learned_steps))
 
-    test_features = df.loc[row_sets == "test", settings["features"]]
-    lift = try_output(LIFT_FILE, lambda: lift_table(row_sets, y, predictions), failures)
-    if lift is not None:
-        write_table(folder, LIFT_FILE, lift)
-    _write_top_shares_and_confusion_matrix(folder, settings, row_sets, y, predictions, failures)
-    calibration = try_output(
-        CALIBRATION_TABLE_FILE, lambda: calibration_table(row_sets, y, predictions, calibrated), failures
-    )
-    if calibration is not None:
-        write_table(folder, CALIBRATION_TABLE_FILE, calibration)
-    importance = try_output(
-        IMPORTANCE_FILE, lambda: importance_table(score_rows, test_features, y, settings["seed"]), failures
-    )
-    if importance is not None:
-        write_table(folder, IMPORTANCE_FILE, importance)
-    # Each plot is drawn and written inside try_output, so a plot that fails as it is written as a PNG fails alone too.
+    return {
+        LIFT_FILE: try_output(LIFT_FILE, lambda: lift_table(row_sets, y, predictions), failures),
+        TOP_SHARES_FILE: try_output(
+            TOP_SHARES_FILE, lambda: top_shares_table(row_sets, y, predictions, top_shares), failures
+        ),
+        CONFUSION_MATRIX_FILE: try_output(
+            CONFUSION_MATRIX_FILE,
+            lambda: confusion_matrix_table(row_sets, y, predictions, thresholds, top_shares),
+            failures,
+        ),
+        CALIBRATION_TABLE_FILE: try_output(
+            CALIBRATION_TABLE_FILE, lambda: calibration_table(row_sets, y, predictions, calibrated), failures
+        ),
+        IMPORTANCE_FILE: try_output(
+            IMPORTANCE_FILE, lambda: importance_table(score_rows, test_features, y, settings["seed"]), failures
+        ),
+    }
+
+
+def _write_tables(folder: Path, tables: dict[str, pd.DataFrame | None]) -> None:
+    """Write each table of ``tables`` into the record under its file name, leaving out a table that is None."""
+    for file_name, table in tables.items():
+        if table is not None:
+            write_table(folder, file_name, table)
+
+
+def _write_prediction_plots(
+    folder: Path, row_sets: pd.Series, y: pd.Series, predictions: pd.Series, failures: list[dict]
+) -> None:
+    """Draw the plots of the predictions before calibration, the ROC, precision-recall and class predictions plots,
+    and write them into the record.
+
+    Each plot is drawn and written inside ``try_output``, so a plot that
+    fails as it is written as a PNG fails alone too: it is not written and
+    is added to ``failures``.
+    """
     try_output(
         ROC_PLOT_FILE, lambda: write_plot(folder, ROC_PLOT_FILE, plots.roc_plot(row_sets, y, predictions)), failures
     )
@@ -359,6 +398,18 @@ def _write_evaluation(
         lambda: write_plot(folder, CLASS_PREDICTIONS_PLOT_FILE, plots.class_predictions_plot(row_sets, y, predictions)),
         failures,
     )
+
+
+def _write_table_plots(folder: Path, tables: dict[str, pd.DataFrame | None], failures: list[dict]) -> None:
+    """Draw the plots of the evaluation tables, the calibration, lift, cumulative gains and importance plots, and
+    write them into the record.
+
+    ``tables`` is what ``_evaluation_tables`` returns. A plot of a table
+    that failed (None) is not drawn. Each other plot is drawn and written
+    inside ``try_output``: one that raises is not written and is added to
+    ``failures``.
+    """
+    calibration, lift, importance = tables[CALIBRATION_TABLE_FILE], tables[LIFT_FILE], tables[IMPORTANCE_FILE]
     if calibration is not None:
         try_output(
             CALIBRATION_PLOT_FILE,
@@ -378,30 +429,6 @@ def _write_evaluation(
             lambda: write_plot(folder, IMPORTANCE_PLOT_FILE, plots.importance_plot(importance)),
             failures,
         )
-    if settings["algorithm"] == "lightgbm":
-        _write_lightgbm_importance(folder, model, test_features, learned_steps, settings["seed"], failures)
-    return lift
-
-
-def _write_top_shares_and_confusion_matrix(
-    folder: Path, settings: dict, row_sets: pd.Series, y: pd.Series, predictions: pd.Series, failures: list[dict]
-) -> None:
-    """Write the top shares table and the confusion matrix of the predictions before calibration into the record.
-
-    Each is worked out through ``try_output``: one that raises is not
-    written and is added to ``failures``.
-    """
-    thresholds, top_shares = settings.get("thresholds", []), settings.get("top_shares", DEFAULT_TOP_SHARES)
-    shares = try_output(TOP_SHARES_FILE, lambda: top_shares_table(row_sets, y, predictions, top_shares), failures)
-    if shares is not None:
-        write_table(folder, TOP_SHARES_FILE, shares)
-    confusion = try_output(
-        CONFUSION_MATRIX_FILE,
-        lambda: confusion_matrix_table(row_sets, y, predictions, thresholds, top_shares),
-        failures,
-    )
-    if confusion is not None:
-        write_table(folder, CONFUSION_MATRIX_FILE, confusion)
 
 
 def _write_lightgbm_importance(
@@ -641,7 +668,7 @@ def _log_test_lift(folder: Path, lift: pd.DataFrame, calibrated: bool) -> None:
         log_line(folder, line)
 
 
-def _main_metric_line(metrics: pd.DataFrame, main_metric: str, calibrated: bool) -> str:
+def _main_metric_line(metrics: pd.DataFrame | None, main_metric: str, calibrated: bool) -> str:
     """The log line that gives the main metric on all the test rows, then on all the validation rows, of the
     predictions before calibration.
 
@@ -649,7 +676,8 @@ def _main_metric_line(metrics: pd.DataFrame, main_metric: str, calibrated: bool)
     overfitting. The calibration is fitted on the validation rows, so its
     metrics there are not those an experiment is compared by. When
     ``calibrated``, the line says the metric is from before calibration. A
-    value that is missing, such as one that failed, is given as ``missing``.
+    value that is missing, such as one that failed, or both when the
+    metrics table failed (``metrics`` None), is given as ``missing``.
     """
     which = "the main metric, before calibration" if calibrated else "the main metric"
     test, validation = (

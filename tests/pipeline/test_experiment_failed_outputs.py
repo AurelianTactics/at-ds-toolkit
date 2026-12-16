@@ -216,6 +216,38 @@ def test_with_no_failure_the_log_has_no_failure_line_and_the_record_no_traceback
     assert not (tmp_path / "record" / "failed_outputs.txt").exists()
 
 
+def test_a_metrics_table_that_raises_outside_a_single_metric_is_not_written_and_every_other_output_is(
+    tmp_path, monkeypatch
+):
+    settings = copy.deepcopy(EXPERIMENT) | {"segments": ["contract_type"]}
+    # Learning a segment's levels raises: no single metric fails, the metrics table as a whole does.
+    monkeypatch.setattr(evaluation, "_column_levels", fail)
+
+    metrics = run(tmp_path, settings)
+
+    assert metrics is None
+    assert not (tmp_path / "record" / "metrics.csv").exists()
+    assert evaluation_files_written(tmp_path) == LIGHTGBM_EVALUATION_FILES
+    assert (tmp_path / "record" / "run_facts.yaml").is_file()
+    assert log_lines(tmp_path)[-3:] == [
+        "auc on the test rows: missing, on the validation rows: missing (the main metric).",
+        "Failed and left out: metrics.csv: ValueError: Made to fail.",
+        "Outputs of the evaluation that failed and were left out: 1. Their tracebacks are in failed_outputs.txt.",
+    ]
+
+
+def test_a_metrics_table_that_fails_as_it_is_written_is_left_out_and_logged(tmp_path, monkeypatch):
+    monkeypatch.setattr(experiment, "write_metrics", fail)
+
+    metrics = run(tmp_path)
+
+    assert metrics is None
+    assert not (tmp_path / "record" / "metrics.csv").exists()
+    assert evaluation_files_written(tmp_path) == LIGHTGBM_EVALUATION_FILES
+    assert "Failed and left out: metrics.csv: ValueError: Made to fail." in log_lines(tmp_path)
+    assert "auc on the test rows: missing, on the validation rows: missing (the main metric)." in log_lines(tmp_path)
+
+
 def test_a_main_metric_that_failed_is_logged_as_missing(tmp_path, monkeypatch):
     monkeypatch.setattr(evaluation, "_auc", fail)
 
@@ -241,6 +273,22 @@ def test_a_batch_records_an_experiment_whose_main_metric_failed_as_finished_with
 
     assert table["status"].tolist() == ["finished", "finished"]
     assert table["main_metric"].tolist() == ["auc", "auc"]
+    assert table[["test_value", "validation_value"]].isna().all().all()
+    assert table["error"].isna().all()
+
+
+def test_a_batch_records_an_experiment_whose_metrics_table_failed_as_finished_with_the_value_missing(
+    tmp_path, monkeypatch
+):
+    experiments = tmp_path / "experiments"
+    experiments.mkdir()
+    (experiments / "base.yaml").write_text(EXPERIMENT_YAML, encoding="utf-8")
+    monkeypatch.setattr(experiment, "metrics_table", fail)
+
+    table = pipeline.run_batch(experiments, experiment_rows(), tmp_path / "records")
+
+    assert table["status"].tolist() == ["finished"]
+    assert table["main_metric"].tolist() == ["auc"]
     assert table[["test_value", "validation_value"]].isna().all().all()
     assert table["error"].isna().all()
 

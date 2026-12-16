@@ -14,6 +14,7 @@ import pandas as pd
 import pytest
 
 from at_ds_toolkit import pipeline
+from at_ds_toolkit.pipeline import lightgbm_model
 
 from data.pipeline_evaluation_tables import LIGHTGBM_FILES, PNG_SIGNATURE
 from data.pipeline_experiment import experiment_rows
@@ -59,7 +60,7 @@ def test_each_rows_contributions_and_the_expected_value_add_up_to_the_log_odds_o
     model = saved_model(tmp_path / "record")
     x = treated_features(tmp_path, the_test_rows(experiment_rows()))
 
-    contributions = pipeline.lightgbm_shap_values(model, x)
+    contributions = lightgbm_model.lightgbm_shap_values(model, x)
 
     assert list(contributions.columns) == [*EXPERIMENT["features"], "expected_value"]
     assert contributions.index.equals(x.index)
@@ -84,7 +85,7 @@ def test_a_lightgbm_experiment_writes_the_gain_splits_and_mean_absolute_shap_of_
     assert importance["gain"].is_monotonic_decreasing
     assert (importance["splits"] > 0).all()
     # The test rows are fewer than 10,000, so the SHAP values are of every one of them.
-    mean_abs_shap = pipeline.lightgbm_shap_values(model, x).drop(columns="expected_value").abs().mean()
+    mean_abs_shap = lightgbm_model.lightgbm_shap_values(model, x).drop(columns="expected_value").abs().mean()
     np.testing.assert_allclose(importance["mean_abs_shap"], mean_abs_shap[importance["feature"]])
 
 

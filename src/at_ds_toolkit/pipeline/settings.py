@@ -243,9 +243,9 @@ def _check_evaluation(settings: dict) -> None:
     """Raise an error at the first fault of the thresholds, the top shares, the main metric, the segments or the min
     segment rows."""
     thresholds = settings.get("thresholds", [])
-    _check_shares(thresholds, "thresholds")
+    _check_numbers_above_0_and_below_1(thresholds, "thresholds")
     top_shares = settings.get("top_shares", DEFAULT_TOP_SHARES)
-    _check_shares(top_shares, "top_shares")
+    _check_numbers_above_0_and_below_1(top_shares, "top_shares")
     _check_one_of(settings["main_metric"], metric_names(thresholds, top_shares), "main_metric")
     _check_list_of_names(settings.get("segments", []), "segments", "column")
     _check_count(settings.get("min_segment_rows", MIN_SEGMENT_ROWS), "min_segment_rows")
@@ -391,7 +391,7 @@ def _check_features(features) -> None:
         raise ValueError("Setting 'features' must list one or more column names, not none.")
 
 
-def _check_shares(values, name: str) -> None:
+def _check_numbers_above_0_and_below_1(values, name: str) -> None:
     """Raise a TypeError naming the setting unless its value is a list of numbers, and a ValueError for one outside 0
     to 1 or named twice: the check of thresholds and of top_shares."""
     if not isinstance(values, list) or not all(_is_number(value) for value in values):

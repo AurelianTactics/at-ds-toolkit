@@ -19,7 +19,7 @@ from .evaluation import (
 )
 from .experiment import run_experiment
 from .features import run_features
-from .lightgbm_model import lightgbm_importance_table, lightgbm_shap_values
+from .lightgbm_model import lightgbm_importance_table
 from .pull import run_pull
 from .row_sets import assign_row_sets
 from .settings import (
@@ -70,7 +70,6 @@ __all__ = [
     "learn_woe",
     "lift_table",
     "lightgbm_importance_table",
-    "lightgbm_shap_values",
     "metrics_table",
     "random_search",
     "read_settings",

@@ -145,6 +145,37 @@ def test_a_settings_file_that_cannot_be_read_is_logged_failed_with_no_settings(t
     assert re.fullmatch(r"MISSING_\d{8}_\d{6}", logged["run_name"])
 
 
+def fail(*args, **kwargs):
+    """Stand in for the metrics table, and raise."""
+    raise ValueError("Made to fail.")
+
+
+def test_an_experiment_whose_metrics_table_failed_is_logged_finished_with_no_metrics(
+    tmp_path, snowflake_calls, monkeypatch
+):
+    monkeypatch.setattr(pipeline.experiment, "metrics_table", fail)
+    folder = project_folder(tmp_path, EXPERIMENT_YAML)
+
+    job.run_experiment_job(None, PROJECT, folder, "experiments/base.yaml", None, tmp_path / "record")
+
+    [logged] = snowflake_calls["log_record"]
+    assert (logged["failed"], logged["metrics"]) == (False, None)
+    assert "metrics.csv" not in logged["files"]
+
+
+def test_a_batch_job_row_of_an_experiment_whose_metrics_table_failed_is_finished_with_the_value_missing(
+    tmp_path, snowflake_calls, monkeypatch
+):
+    monkeypatch.setattr(pipeline.experiment, "metrics_table", fail)
+    folder = project_folder(tmp_path, EXPERIMENT_YAML)
+
+    table = job.run_batch_job(None, PROJECT, folder, "experiments", None, tmp_path / "records", skip_finished=False)
+
+    assert table["status"].tolist() == ["finished"]
+    assert table["main_metric"].tolist() == ["auc"]
+    assert table[["test_value", "validation_value"]].isna().all().all()
+
+
 def test_the_job_entry_tunes_an_experiment_with_snowflakes_tuner(tmp_path, snowflake_calls, monkeypatch):
     tuned = []
 

@@ -48,8 +48,7 @@ from at_ds_toolkit.pipeline import (
     run_pull,
     snowflake,
 )
-from at_ds_toolkit.pipeline.batch import closing_row, find_settings_files, finished_run
-from at_ds_toolkit.pipeline.evaluation import main_metric_value
+from at_ds_toolkit.pipeline.batch import closing_row, find_settings_files, finished_run, main_metric_values
 from at_ds_toolkit.pipeline.job_rules import (
     PROJECT_DIR,
     STAGES,
@@ -125,7 +124,8 @@ def run_experiment_job(
     into ``record_folder``, a new or empty folder on the job's disk, tuned by
     Snowflake's tuner (``snowflake.tuner``) when it has a ``tune`` section. The record is then logged
     to the run in the project's Snowflake experiment
-    (``snowflake.log_record``), which outlives the job.
+    (``snowflake.log_record``), which outlives the job. An experiment whose
+    metrics table failed still finishes, and its run gets no metrics.
 
     An experiment that fails, a settings file that fails its check among
     them, has its traceback written into the record as ``traceback.txt``
@@ -332,7 +332,9 @@ def batch_experiment_row(
     (``run_experiment_job``). ``settings`` is its resolved settings, or None
     when they could not be resolved, as then the experiment fails. The row
     gives the main metric on all the test rows and on all the validation
-    rows, read from the record's metrics, and the run's name. An error fails this experiment
+    rows, read from the record's metrics (``main_metric_values``), both
+    missing when the metrics table failed and the record holds no
+    ``metrics.csv``, and the run's name. An error fails this experiment
     only: its row holds the first line of the error, and the batch goes on.
     """
     started = datetime.now(UTC)
@@ -341,9 +343,9 @@ def batch_experiment_row(
     try:
         run_experiment_job(session, project, project_folder, settings_path, git_commit, record_folder, started)
         main_metric = settings["main_metric"]
-        metrics = pd.read_csv(record_folder / METRICS_FILE)
-        test_value = main_metric_value(metrics, main_metric, "test")
-        validation_value = main_metric_value(metrics, main_metric, "validation")
+        metrics_path = record_folder / METRICS_FILE
+        metrics = pd.read_csv(metrics_path) if metrics_path.is_file() else None
+        test_value, validation_value = main_metric_values(metrics, main_metric)
     # Any error fails this experiment only, so every exception is caught; an interrupt still stops the batch.
     except Exception as caught:  # noqa: BLE001
         error = first_line(caught)

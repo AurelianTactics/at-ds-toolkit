@@ -4,7 +4,6 @@ predictions."""
 import math
 import traceback
 from collections.abc import Callable
-from functools import partial
 
 import numpy as np
 import pandas as pd
@@ -85,9 +84,9 @@ HIGHER_IS_BETTER = {
     "average_precision": True,
 }
 
-# The metrics that are better low, which puts experiments in order lowest first, every other metric highest first: the
-# tuning metrics that are, and two metrics that cannot tune. Tuning reads HIGHER_IS_BETTER, never this list.
-LOWER_IS_BETTER = [metric for metric, higher in HIGHER_IS_BETTER.items() if not higher] + ["ece", "target_rate_rises"]
+# The metrics that are better low, which puts experiments in order lowest first, every other metric highest first: two
+# that can tune, as HIGHER_IS_BETTER says too, and two that cannot. Tuning reads HIGHER_IS_BETTER, never this list.
+LOWER_IS_BETTER = ["log_loss", "brier_score", "ece", "target_rate_rises"]
 
 
 def try_output(name: str, work_out: Callable, failures: list[dict] | None):
@@ -231,14 +230,17 @@ def _before_and_after(predictions: pd.Series, calibrated: pd.Series | None) -> l
     return scored
 
 
-def main_metric_value(metrics: pd.DataFrame, main_metric: str, row_set: str) -> float:
+def main_metric_value(metrics: pd.DataFrame | None, main_metric: str, row_set: str) -> float:
     """Return the main metric's value on all the rows of ``row_set``, such as ``"test"``, of the predictions before
     calibration.
 
-    ``metrics`` is a metrics table, as ``metrics_table`` returns it. The
-    calibration is fitted on the validation rows, so the metric before it is
-    the one experiments with and without calibration compare by.
+    ``metrics`` is a metrics table, as ``metrics_table`` returns it, or None
+    when an experiment's metrics table failed: the value is then missing.
+    The calibration is fitted on the validation rows, so the metric before
+    it is the one experiments with and without calibration compare by.
     """
+    if metrics is None:
+        return math.nan
     is_main = (
         (metrics["row_set"] == row_set)
         & (metrics["segment"] == ALL_ROWS)
@@ -333,32 +335,51 @@ def _metric_values(
         return dict.fromkeys(metric_names(thresholds, top_shares), math.nan)
     if uncalibrated is None:
         uncalibrated = predictions
-    work_out = {
-        "auc": lambda: _auc(target, predictions),
-        "gini": lambda: 2 * _auc(target, predictions) - 1,
-        "ks": lambda: _ks(target, predictions),
-        "log_loss": lambda: float(log_loss(target, predictions)),
-        "brier_score": lambda: float(brier_score_loss(target, predictions)),
-        "average_precision": lambda: float(average_precision_score(target, predictions)),
-        "baseline": lambda: float(target.mean()),
-        "mean_prediction": lambda: float(predictions.mean()),
-        "accuracy_always_no": lambda: 1 - float(target.mean()),
-        "ece": partial(_ece, target, predictions, uncalibrated),
-        "target_rate_rises": partial(_target_rate_rises, target, uncalibrated),
+    values = {
+        "auc": _value_or_missing("auc", failures, _auc, target, predictions),
+        # The Gini works the AUC out again rather than reading the auc above, so that it is worked out, and fails,
+        # on its own, as every other metric is.
+        "gini": _value_or_missing("gini", failures, lambda: 2 * _auc(target, predictions) - 1),
+        "ks": _value_or_missing("ks", failures, _ks, target, predictions),
+        "log_loss": _value_or_missing("log_loss", failures, lambda: float(log_loss(target, predictions))),
+        "brier_score": _value_or_missing("brier_score", failures, lambda: float(brier_score_loss(target, predictions))),
+        "average_precision": _value_or_missing(
+            "average_precision", failures, lambda: float(average_precision_score(target, predictions))
+        ),
+        "baseline": _value_or_missing("baseline", failures, lambda: float(target.mean())),
+        "mean_prediction": _value_or_missing("mean_prediction", failures, lambda: float(predictions.mean())),
+        "accuracy_always_no": _value_or_missing("accuracy_always_no", failures, lambda: 1 - float(target.mean())),
+        "ece": _value_or_missing("ece", failures, _ece, target, predictions, uncalibrated),
+        "target_rate_rises": _value_or_missing("target_rate_rises", failures, _target_rate_rises, target, uncalibrated),
     }
     for threshold in thresholds:
-        work_out[f"precision_at_{threshold}"] = partial(_precision_at, target, predictions, threshold)
-        work_out[f"recall_at_{threshold}"] = partial(_recall_at, target, predictions, threshold)
-        work_out[f"f1_at_{threshold}"] = partial(_f1_at, target, predictions, threshold)
-        work_out[f"accuracy_at_{threshold}"] = partial(_accuracy_at, target, predictions, threshold)
+        values[f"precision_at_{threshold}"] = _value_or_missing(
+            f"precision_at_{threshold}", failures, _precision_at, target, predictions, threshold
+        )
+        values[f"recall_at_{threshold}"] = _value_or_missing(
+            f"recall_at_{threshold}", failures, _recall_at, target, predictions, threshold
+        )
+        values[f"f1_at_{threshold}"] = _value_or_missing(
+            f"f1_at_{threshold}", failures, _f1_at, target, predictions, threshold
+        )
+        values[f"accuracy_at_{threshold}"] = _value_or_missing(
+            f"accuracy_at_{threshold}", failures, _accuracy_at, target, predictions, threshold
+        )
     for share in top_shares:
-        work_out[f"lift_top_{share}"] = partial(_lift_top, target, predictions, share)
-        work_out[f"capture_rate_top_{share}"] = partial(_capture_rate_top, target, predictions, share)
-    values = {}
-    for metric, work_out_metric in work_out.items():
-        value = try_output(f"metric {metric}", work_out_metric, failures)
-        values[metric] = math.nan if value is None else value
+        values[f"lift_top_{share}"] = _value_or_missing(
+            f"lift_top_{share}", failures, _lift_top, target, predictions, share
+        )
+        values[f"capture_rate_top_{share}"] = _value_or_missing(
+            f"capture_rate_top_{share}", failures, _capture_rate_top, target, predictions, share
+        )
     return values
+
+
+def _value_or_missing(metric: str, failures: list[dict] | None, work_out: Callable, *arguments) -> float:
+    """Work out one metric, ``work_out(*arguments)``, through ``try_output``, named as in ``metric auc``, and return its
+    value, or missing when it raised and was added to ``failures``."""
+    value = try_output(f"metric {metric}", lambda: work_out(*arguments), failures)
+    return math.nan if value is None else value
 
 
 def _precision_at(target: pd.Series, predictions: pd.Series, threshold: float) -> float:
@@ -483,21 +504,45 @@ def _lift_of_row_set(scored: pd.DataFrame) -> pd.DataFrame:
     """The lift table of one row set's scored rows (``_scored_rows``), without its row_set column."""
     table = scored.groupby("decile").agg(n=("target", "size"), n_positive=("target", "sum")).reset_index()
     n_rows, n_positive = len(scored), int(scored["target"].sum())
-    # Missing, not 0, when the row set has no positive rows, so that no lift or capture rate is divided by 0.
-    baseline = n_positive / n_rows if n_positive else math.nan
     table.insert(2, "share", table["n"] / n_rows)
-    table["target_rate"] = table["n_positive"] / table["n"]
-    table["lift"] = table["target_rate"] / baseline
-    low, high = wilson_interval(table["n_positive"], table["n"])
-    table["lift_low"] = low / baseline
-    table["lift_high"] = high / baseline
+    of_decile = _lift_columns(table["n"], table["n_positive"], n_rows, n_positive)
+    table["target_rate"] = of_decile["target_rate"]
+    table["lift"] = of_decile["lift"]
+    table["lift_low"] = of_decile["lift_low"]
+    table["lift_high"] = of_decile["lift_high"]
     table["cumulative_n"] = table["n"].cumsum()
     table["cumulative_share"] = table["cumulative_n"] / n_rows
     table["cumulative_n_positive"] = table["n_positive"].cumsum()
-    table["cumulative_target_rate"] = table["cumulative_n_positive"] / table["cumulative_n"]
-    table["cumulative_lift"] = table["cumulative_target_rate"] / baseline
-    table["capture_rate"] = table["cumulative_n_positive"] / (n_positive or math.nan)
+    down_to_decile = _lift_columns(table["cumulative_n"], table["cumulative_n_positive"], n_rows, n_positive)
+    table["cumulative_target_rate"] = down_to_decile["target_rate"]
+    table["cumulative_lift"] = down_to_decile["lift"]
+    table["capture_rate"] = down_to_decile["capture_rate"]
     return table
+
+
+def _lift_columns(n: pd.Series, n_positive: pd.Series, row_set_n: int, row_set_positive: int) -> pd.DataFrame:
+    """The target rate, lift, lift interval and capture rate of groups of one row set's rows, each group of ``n`` rows
+    and ``n_positive`` positive-class rows, of a row set of ``row_set_n`` rows and ``row_set_positive`` positive ones.
+
+    The columns are ``target_rate``, ``lift``, ``lift_low`` and ``lift_high``
+    (the ends of ``wilson_interval`` over the row set's baseline), and
+    ``capture_rate``, ``n_positive`` over the row set's positive rows. A row
+    set with no positive rows has every lift, its interval and the capture
+    rate missing.
+    """
+    # Missing, not 0, when the row set has no positive rows, so that no lift or capture rate is divided by 0.
+    baseline = row_set_positive / row_set_n if row_set_positive else math.nan
+    target_rate = n_positive / n
+    low, high = wilson_interval(n_positive, n)
+    return pd.DataFrame(
+        {
+            "target_rate": target_rate,
+            "lift": target_rate / baseline,
+            "lift_low": low / baseline,
+            "lift_high": high / baseline,
+            "capture_rate": n_positive / (row_set_positive or math.nan),
+        }
+    )
 
 
 def wilson_interval(n_positive: pd.Series, n: pd.Series) -> tuple[pd.Series, pd.Series]:
@@ -579,36 +624,30 @@ def _top_shares_of_row_set(target: pd.Series, predictions: pd.Series, top_shares
         }
     )
     n_rows, n_positive = len(target), int(target.sum())
-    # Missing, not 0, when the row set has no positive rows, so that no lift or capture rate is divided by 0.
-    baseline = n_positive / n_rows if n_positive else math.nan
     table["share"] = table["n"] / n_rows
-    table["target_rate"] = table["n_positive"] / table["n"]
-    table["lift"] = table["target_rate"] / baseline
-    low, high = wilson_interval(table["n_positive"], table["n"])
-    table["lift_low"] = low / baseline
-    table["lift_high"] = high / baseline
-    table["capture_rate"] = table["n_positive"] / (n_positive or math.nan)
-    return table
+    return pd.concat([table, _lift_columns(table["n"], table["n_positive"], n_rows, n_positive)], axis="columns")
 
 
 def confusion_matrix_table(
     row_sets: pd.Series, target: pd.Series, predictions: pd.Series, thresholds: list[float], top_shares: list[float]
 ) -> pd.DataFrame:
-    """Return the confusion matrix table: for each row set and cut, the true positives, false positives, false
-    negatives and true negatives.
+    """Return the confusion matrix table: for each row set and each threshold or top share, the true positives, false
+    positives, false negatives and true negatives.
 
     ``row_sets``, ``target`` (0/1 integers) and ``predictions`` are matched
-    by their index, as in ``lift_table``. A cut picks the rows predicted
-    positive, the leads that would be worked: at a threshold, the rows at
-    or above it, as for precision and recall in ``metrics_table``; at a top
-    share, the rows of that top share in ``top_shares_table``.
+    by their index, as in ``lift_table``. A threshold or a top share picks
+    the rows predicted positive, the leads that would be worked: at a
+    threshold, the rows at or above it, as for precision and recall in
+    ``metrics_table``; at a top share, the rows of that top share in
+    ``top_shares_table``.
 
-    The columns, a row per row set that has rows and cut, row sets in the
-    order training, validation, test, then each of ``thresholds`` and then
-    each of ``top_shares``, in the order given:
+    The columns, a row per row set that has rows and threshold or top
+    share, row sets in the order training, validation, test, then each of
+    ``thresholds`` and then each of ``top_shares``, in the order given:
     - ``row_set``;
-    - ``cut``: the kind of cut, ``threshold`` or ``top share``, and
-      ``cut_value``, the threshold or the top share asked for;
+    - ``cut``: whether the row is of a threshold or a top share,
+      ``threshold`` or ``top share``, and ``cut_value``, the threshold or
+      the top share asked for;
     - ``n``: the count of the row set's rows, which the four counts add up to;
     - ``true_positives``: positive-class rows predicted positive;
     - ``false_positives``: other rows predicted positive;

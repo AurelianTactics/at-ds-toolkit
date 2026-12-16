@@ -10,7 +10,7 @@ import pandas as pd
 import pytest
 
 from at_ds_toolkit import pipeline
-from at_ds_toolkit.pipeline import snowflake
+from at_ds_toolkit.pipeline import evaluation, snowflake
 
 from data.pipeline_comparison import BASE, DROP_INCOME, FEWER_LEAVES, METRICS, NAN, RUNS, SETTINGS, TYPO
 from data.pipeline_snowflake import StandInSession, StandInTracking
@@ -146,6 +146,20 @@ def test_a_main_metric_of_ece_or_target_rate_rises_orders_the_rows_lowest_first(
     table = pipeline.comparison_table(RUNS, settings, metrics)
 
     assert table["run_name"].tolist() == expected
+
+
+@pytest.mark.parametrize("main_metric", evaluation.metric_names([0.5], [0.1]))
+def test_each_metric_orders_the_rows_lowest_first_only_when_it_is_a_loss_an_error_or_a_count_of_rises(main_metric):
+    # Test values 0.2, 0.3, 0.1, then the failed run with none.
+    metrics = METRICS.assign(**{f"{main_metric}_test": [0.2, 0.3, NAN, 0.1]})
+    settings = SETTINGS.assign(main_metric=main_metric)
+
+    table = pipeline.comparison_table(RUNS, settings, metrics)
+
+    if main_metric in ["log_loss", "brier_score", "ece", "target_rate_rises"]:
+        assert table["run_name"].tolist() == [FEWER_LEAVES, BASE, DROP_INCOME, TYPO]
+    else:
+        assert table["run_name"].tolist() == [DROP_INCOME, BASE, FEWER_LEAVES, TYPO]
 
 
 def test_runs_that_name_different_main_metrics_stop_with_a_line_naming_them_unless_one_is_given():
