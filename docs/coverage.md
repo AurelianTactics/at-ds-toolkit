@@ -16,4 +16,12 @@ The command writes its data to `.coverage` in the repo root, which git ignores. 
 
 ## The last measurement
 
-2026-12-10, on the finished EDA v6 work with its review fixes (the package as at commit c89f28f): 100% (2,749 statements, 0 not run; 812 branches, 0 partly taken; 2,293 tests).
+2026-12-16, on the finished training pipeline v1 (spec #133, the package as on the branch `ticket-159`, built on commit 89c8711): 99% (4,296 statements, 57 not run; 1,294 branches, 8 partly taken; 3,062 tests). What is not run:
+
+- **The Snowflake module**, `pipeline/snowflake.py`: 48 statements, at 53%. Its calls need a connection, which CI never has ([ADR 0005](adr/0005-every-snowflake-call-sits-in-one-module.md)); its plain parts run with stand-ins, and the owner proves the rest by running the jobs (see [Running a stage as a Snowflake job](pipeline/jobs.md#what-the-owner-proves-by-running-it)).
+- **The register stage's extraction of the toolkit from a zip file**, `pipeline/register.py`, 3 statements: the toolkit is imported from a zip file only inside a job.
+- **The line that stops an unknown algorithm or treatment step**, `pipeline/algorithms.py` (2 statements) and `pipeline/treatment.py` (2): the settings check stops an unknown name first, so the stage functions never reach these lines.
+- **The statement that makes a numpy value a plain Python value**, `pipeline/treatment.py`, which no learned value of the tests reaches, and one branch of the `one_hot` step's settings check, `pipeline/settings.py`.
+- **`_numeric_levels` in the pandas EDA helpers**, `eda/pandas_eda/_helpers.py`, 1 statement: it is no longer called, since the levels of a numeric column are learned and assigned by `_learn_numeric_levels` and `_assign_numeric_levels`, which the pipeline's `woe` step reuses.
+
+The previous measurement, 2026-12-10, on the finished EDA v6 work with its review fixes (the package as at commit c89f28f): 100% (2,749 statements, 0 not run; 812 branches, 0 partly taken; 2,293 tests).

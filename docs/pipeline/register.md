@@ -23,7 +23,7 @@ A model fitted by logistic regression, the scorecard or LightGBM can be register
 
 ## Register the demo project's model
 
-Set up once, as for the experiment job (see [Run the demo project's experiment as a job](jobs.md#run-the-demo-projects-experiment-as-a-job)). The role also needs CREATE MODEL on the schema, which the setup wizard does not grant; in Snowsight, with the names the wizard offers:
+Set up once, as for the experiment job (see [Run the demo project as jobs](jobs.md#run-the-demo-project-as-jobs)). The role also needs CREATE MODEL on the schema, which the setup wizard does not grant; in Snowsight, with the names the wizard offers:
 
 ```sql
 USE ROLE ACCOUNTADMIN;
@@ -32,7 +32,7 @@ GRANT CREATE MODEL ON SCHEMA AT_DS_TOOLKIT.PIPELINE TO ROLE AT_DS_TOOLKIT_ROLE;
 
 Give your own database, schema and role if you named them otherwise.
 
-1. **Run an experiment as a job**, such as the base file, as [the experiment job's steps](jobs.md#run-the-demo-projects-experiment-as-a-job) say:
+1. **Run an experiment as a job**, such as the base file, as [the experiment job's steps](jobs.md#run-the-demo-project-as-jobs) say:
 
    ```bash
    uv run python scripts/submit_job.py projects/customer_churn experiment experiments/base.yaml --connection at_ds_toolkit
@@ -40,7 +40,7 @@ Give your own database, schema and role if you named them otherwise.
 
    Its log ends `Logged the record to the run BASE_... of the Snowflake experiment CUSTOMER_CHURN, finished.` Note the run's name; Snowsight shows it too, in the Snowflake experiment `CUSTOMER_CHURN`.
 
-2. **Name the run in the register settings.** In `projects/customer_churn/register.yaml`, replace the run's name by the one you noted. Leave `model_name: CUSTOMER_CHURN` and `version_name: V1`, or give your own; a second registration of the same model needs a new `version_name`, such as `V2`.
+2. **Name the run in the register settings.** In `projects/customer_churn/register.yaml`, replace the run's name, the owner's own `TUNED_20261216_185125`, by the one you noted. Leave `model_name: CUSTOMER_CHURN` and `version_name: V1`, or give your own; a second registration of the same model needs a new `version_name`, such as `V2`.
 
 3. **Submit the register stage.** From the repo root:
 

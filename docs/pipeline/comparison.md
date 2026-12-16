@@ -16,7 +16,7 @@ comparison_df = snowflake.read_comparison_table(session, project["snowflake_expe
 comparison_df
 ```
 
-Give your connection's name in place of `at_ds_toolkit`, or `None` for the default connection, as in [Running a stage as a Snowflake job](jobs.md#run-the-demo-projects-experiment-as-a-job). A Snowflake experiment that does not exist yet is created, with no run, and the table is empty.
+Give your connection's name in place of `at_ds_toolkit`, or `None` for the default connection, as in [Running a stage as a Snowflake job](jobs.md#run-the-demo-project-as-jobs). A Snowflake experiment that does not exist yet is created, with no run, and the table is empty.
 
 `read_comparison_table(session, snowflake_experiment, main_metric=None)` returns a pandas DataFrame and displays nothing.
 
@@ -29,7 +29,7 @@ For example, for four runs of the demo project:
 | FEWER_LEAVES_20261215_093000 | Smaller trees overfit less. | lightgbm | finished | 0.80 | 0.88 | 0.81 | 0.44 | ... |
 | BASE_20261215_090000 | | lightgbm | finished | 0.79 | 0.95 | 0.80 | 0.41 | ... |
 | DROP_INCOME_20261215_091000 | Income adds nothing. | lightgbm | finished | 0.73 | 0.90 | 0.74 | 0.52 | ... |
-| TYPO_20261215_092000 | A typo stops the run. | lightgbm | failed | | | | | ... |
+| TYPO_20261215_092000 | A typo stops the experiment. | lightgbm | failed | | | | | ... |
 
 - **One row per run** of the Snowflake experiment, each experiment ever run in it, so a settings file run twice has two rows. A run is named by its settings file and its start time, in UTC.
 - **`hypothesis`** is the experiment's `hypothesis` setting, missing for the base file, which has none. **`algorithm`** is its `algorithm` setting.

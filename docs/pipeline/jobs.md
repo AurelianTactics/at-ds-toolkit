@@ -2,7 +2,7 @@
 
 From their own machine, the owner submits one command naming a project folder, a stage and a settings file. Snowflake runs the stage as a job: the pull and the features stage write their table, and an experiment logs its record to a run of the project's Snowflake experiment, where it outlives the job and shows in Snowsight. An end-to-end run is one job given three settings files that runs the pull, the features stage and an experiment in order, and an experiment batch is one job given a folder of experiment settings files. The register stage, which registers one finished run's model, is always a job of its own, never part of an end-to-end run or a batch, and has its own page: [the register stage](register.md).
 
-Three pieces make it, and every Snowflake stage after this one uses them ([ADR 0005](../adr/0005-every-snowflake-call-sits-in-one-module.md)):
+Three pieces make it, and every stage run as a job uses them ([ADR 0005](../adr/0005-every-snowflake-call-sits-in-one-module.md)):
 
 | Piece | Where | What it does |
 | --- | --- | --- |
@@ -12,7 +12,7 @@ Three pieces make it, and every Snowflake stage after this one uses them ([ADR 0
 
 The plain rules the two scripts share sit in the package, in `src/at_ds_toolkit/pipeline/job_rules.py`, with no Snowflake: the stages a job runs, the number of settings files each takes, the overwrite rule and the end-to-end check, tested in `tests/pipeline/test_job_rules.py`.
 
-Each call in the Snowflake module is made as [the proving job](proving-job.md) made it in the owner's account, where all five facts passed, but for running SQL and checking that a table exists, which the proving job did not do. CI has no connection: its tests (`tests/test_pipeline_job.py`, `tests/test_pipeline_table_jobs.py`, `tests/pipeline/test_record.py`, `tests/pipeline/test_snowflake_tuner.py`) run what needs none, with stand-ins for the Snowflake module's calls, or, to run the Snowflake module's own logging and reading of runs, for the session and Snowflake's tracking (`tests/data/pipeline_snowflake.py`), and the owner proves the rest by running the steps below.
+Each call in the Snowflake module is made as [the proving job](proving-job.md) made it in the owner's account, where all five facts passed, but for running SQL, checking that a table exists, reading runs back and registering a model, which the proving job did not do (see [what the owner proves by running them](#what-the-owner-proves-by-running-it), [the comparison table's list](comparison.md#what-the-owner-proves-by-running-it) and [the register stage's](register.md#what-the-owner-proves-by-running-it)). CI has no connection: its tests (`tests/test_pipeline_job.py`, `tests/test_pipeline_table_jobs.py`, `tests/test_pipeline_register_job.py`, `tests/pipeline/test_record.py`, `tests/pipeline/test_comparison.py`, `tests/pipeline/test_snowflake_tuner.py`) run what needs none, with stand-ins for the Snowflake module's calls, or, to run the Snowflake module's own logging and reading of runs, for the session and Snowflake's tracking (`tests/data/pipeline_snowflake.py`), and the owner proves the rest by running the steps below.
 
 ## What a job does
 
@@ -171,17 +171,17 @@ An experiment with a `tune` section is tuned by Snowflake's tuner when it runs a
 
 With the table written (step 2 above):
 
-1. **Submit the tuned experiment**, `tuned.yaml`, an ablation of the base that tunes `num_leaves` and `learning_rate` with 20 trials of random search:
+1. **Submit the tuned experiment**, `tuned.yaml`, an ablation of the base that tunes `num_leaves` and `learning_rate` with 20 trials of Snowflake's Bayesian search (`search: bayes`):
 
    ```bash
    uv run python scripts/submit_job.py projects/customer_churn experiment experiments/tuned.yaml --connection at_ds_toolkit
    ```
 
-   The job's log has the line `Tuned with 20 trials of random search, each scored by auc on the validation rows: the best scored ..., with num_leaves ..., learning_rate ....`, and ends as for the base experiment.
+   The job's log has the line `Tuned with 20 trials of bayes search, each scored by auc on the validation rows: the best scored ..., with num_leaves ..., learning_rate ....`, and ends as for the base experiment.
 
-2. **Submit it with the Bayesian search.** Save a copy of `experiments/tuned.yaml` as `experiments/tuned_bayes.yaml` with `search: bayes` in place of `search: random`, and submit it as above, naming `experiments/tuned_bayes.yaml`. Delete `tuned_bayes.yaml` afterwards: the demo project's tests run every settings file of its `experiments/` folder, and outside a job the plain random search stops on `search: bayes`.
+2. **Submit it with the random search.** Save a copy of `experiments/tuned.yaml` as `experiments/tuned_random.yaml` with `search: random` in place of `search: bayes`, and submit it as above, naming `experiments/tuned_random.yaml`. Delete `tuned_random.yaml` afterwards: the demo project's tests run every settings file of its `experiments/` folder, and expect only `tuned.yaml` among them to be tuned. Outside a job the plain random search stops `tuned.yaml` itself, on `search: bayes`.
 
-In Snowsight, each run, `TUNED_<start time>` and `TUNED_BAYES_<start time>`, holds `record/trials.csv`: a row per trial, with its number (`trial`), `num_leaves` as a whole number from 2 to 63, `learning_rate` from 0.01 to 0.2, and its `score`, the same columns as the plain random search writes. Under the Bayesian search, `num_leaves` is the rounded value the trial was fitted with. The settings logged to the run (Snowsight's "Parameters") are the resolved settings as written, the `tune` section among them, not the best trial's values: those are in `trials.csv` and in the tuning line of `log.txt`, and the model in `record/model.pkl` is the pipeline's fit with them.
+In Snowsight, each run, `TUNED_<start time>` and `TUNED_RANDOM_<start time>`, holds `record/trials.csv`: a row per trial, with its number (`trial`), `num_leaves` as a whole number from 2 to 63, `learning_rate` from 0.01 to 0.2, and its `score`, the same columns as the plain random search writes. Under the Bayesian search, in the `TUNED_` run, `num_leaves` is the rounded value the trial was fitted with. The settings logged to the run (Snowsight's "Parameters") are the resolved settings as written, the `tune` section among them, not the best trial's values: those are in `trials.csv` and in the tuning line of `log.txt`, and the model in `record/model.pkl` is the pipeline's fit with them.
 
 ## Removing what the jobs create
 
