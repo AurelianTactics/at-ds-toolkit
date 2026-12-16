@@ -17,7 +17,7 @@ table = pipeline.run_batch("projects/customer_churn/experiments", data_df, "reco
 
 ## A failed experiment
 
-Each experiment runs inside its own `try`/`except`. An experiment that raises any error is failed, and the batch moves on to the next settings file. That includes a settings file that fails the [check of settings](experiment.md#what-it-does-in-order), a base file that cannot be read, and a [check before fitting](experiment.md#checks-before-fitting) that stops the experiment. An interrupt, such as Ctrl+C, still stops the whole batch.
+Each experiment runs inside its own `try`/`except`. An experiment that raises any error is failed, and the batch moves on to the next settings file. That includes a settings file that fails the [check of settings](experiment.md#what-it-does-in-order), a base file that cannot be read, and a [check before fitting](experiment.md#checks-before-fitting) that stops the experiment. An interrupt, such as Ctrl+C, still stops the whole batch. A metric, table or plot of the evaluation that fails does not fail the experiment: it is left out and logged, and the experiment is `finished`, with its `validation_value` missing when the main metric is what failed (see [What stops an experiment and what does not](experiment.md#what-stops-an-experiment-and-what-does-not)).
 
 A failed experiment's record folder holds what the experiment wrote before it failed, and two things more:
 

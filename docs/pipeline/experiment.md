@@ -21,7 +21,23 @@ metrics = pipeline.run_experiment(settings, data_df, "records/base")
 8. **Works out the metrics table** for each row set and each level of each segment, before and after calibration when it is on (see [Metrics](#metrics)).
 9. **Writes the evaluation tables and plots**: the lift and calibration tables by decile for each row set, the importance table on the test rows, and six plots (see [Evaluation tables and plots](#evaluation-tables-and-plots)).
 
-Steps 3 to 7 add lines to the log, and the main metric on the validation rows is its last line. Each line is printed as it is written.
+Steps 3 to 7 add lines to the log, then the main metric on the validation rows; when an output of the evaluation failed, a line for each and their count follow it (see [What stops an experiment and what does not](#what-stops-an-experiment-and-what-does-not)). Each line is printed as it is written.
+
+## What stops an experiment and what does not
+
+**Up to the scoring of the rows, any error stops the experiment**, as it always has: a fault in the settings, a [check before fitting](#checks-before-fitting) (a row set with a single class among them), learning the treatment steps, a tuning trial that cannot be scored, fitting, scoring the rows and calibration. Run alone, the experiment raises the error; in an [experiment batch](batch.md#a-failed-experiment), the experiment is failed and the batch moves on.
+
+**Once the model is fitted and every row scored, a metric, table or plot that raises does not stop the experiment** (steps 8 and 9). It is left out, and every other output is still worked out and written, so the experiment ends as finished:
+
+- **A metric that fails** is missing in the metrics table for the groups of rows it failed on: each row set, segment's level and calibration is a group. Every other metric of those rows, and every other group, is still given.
+- **A table or plot that fails** is not written. A plot drawn from a table that failed is not written either: `lift_by_decile.png` from `lift_by_decile.csv`, `calibration_by_decile.png` from `calibration_by_decile.csv` and `importance.png` from `importance.csv`. Every other table and plot is.
+- **It is never silent.** After the main metric, the log has one line per output that failed, naming it and giving the first line of its error, as in `Failed and left out: roc.png: ValueError: ...`. A metric is named as in `metric brier_score`, and one that failed on several groups of rows gets one line that counts them, as in `Failed and left out: metric brier_score on 11 groups of rows: ...`, with the first group's error. The last line of the log counts the outputs that failed, and the full tracebacks are in the record's `failed_outputs.txt`, each after a line naming its output. With no failure there is no such line and no such file.
+- **A metric missing by rule is not a failure** and gets no line: rows that do not hold both classes, a segment's level below `min_segment_rows`, and precision at a threshold no row reaches.
+- **When the main metric is missing**, the log says so, as in `auc on the validation rows: missing (the main metric).`; a batch's [closing table](batch.md#the-closing-table) has the experiment `finished` with its value missing, and the [comparison table](comparison.md) puts the run last.
+
+An interrupt, such as Ctrl+C, still stops the experiment wherever it is.
+
+In code, each output of the evaluation is worked out through one plain function of `evaluation.py`, `try_output(name, work_out, failures)`: it calls `work_out`, a function that takes no arguments, and returns what it returns; when that raises, it adds the output's name, the error and its traceback to the list `failures` and returns None. A new metric, table or plot of the evaluation goes through it too, named as the log names it: a table or plot by its file name, a metric as `metric <name>`. Called with `failures` None, as a table function called alone in a notebook calls it, the error is raised as it would be without it.
 
 ## Checks before fitting
 
@@ -247,7 +263,8 @@ The record is one folder holding everything the experiment writes about itself:
 | `treatment.json` | the learned values of every treatment step, in order: a list of `{"step": name, "learned": values}` |
 | `calibration.json` | with `calibrate` on only: the calibration fitted on the validation rows, applied after the model (see [Calibration](#calibration)) |
 | `trials.csv` | with a `tune` section only: the table of trials, a row per trial with its number (`trial`), the value of each tuned hyperparameter, and its `score` on the validation rows |
-| `log.txt` | the log: each row set's row count and target rate, the rows a split by dates left out, the treatment steps, the tuning (the number of trials, the best score and the best hyperparameters), the fit (with the monotonic directions enforced, the number of trees early stopping kept, and any setting not used), the calibration, and the main metric on all the validation rows, before calibration |
+| `log.txt` | the log: each row set's row count and target rate, the rows a split by dates left out, the treatment steps, the tuning (the number of trials, the best score and the best hyperparameters), the fit (with the monotonic directions enforced, the number of trees early stopping kept, and any setting not used), the calibration, and the main metric on all the validation rows, before calibration; then, when an output of the evaluation failed, a line for each and their count |
+| `failed_outputs.txt` | only when a metric, table or plot of the evaluation failed: the full traceback of each failure, after a line naming its output (see [What stops an experiment and what does not](#what-stops-an-experiment-and-what-does-not)). It is not the `traceback.txt` of a failed experiment |
 | `coefficients.csv` | logistic regression and the scorecard only: one row for the intercept, named `(intercept)`, then one per feature the model was given, with the columns `feature` and `coefficient` |
 | `points.csv` | the scorecard only: the points of each level of each feature, with the columns `feature`, `level`, `woe` and `points` (see [The scorecard's points](#the-scorecards-points)); read it with `pd.read_csv(path, keep_default_na=False)` so that a level such as an empty text reads back as it was written |
 | `run_facts.yaml` | the run facts: what is needed to repeat the experiment and to know what it ran on (see [The run facts](#the-run-facts)) |

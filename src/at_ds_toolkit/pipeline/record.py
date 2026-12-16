@@ -29,6 +29,7 @@ POINTS_FILE = "points.csv"
 RUN_FACTS_FILE = "run_facts.yaml"
 TRIALS_FILE = "trials.csv"
 TRACEBACK_FILE = "traceback.txt"
+FAILED_OUTPUTS_FILE = "failed_outputs.txt"
 LIFT_FILE = "lift_by_decile.csv"
 CALIBRATION_TABLE_FILE = "calibration_by_decile.csv"
 IMPORTANCE_FILE = "importance.csv"
@@ -172,6 +173,17 @@ def write_traceback(folder: Path, text: str) -> None:
     """Write the traceback of a failed experiment as the record's ``traceback.txt``, making the folder if need be."""
     folder.mkdir(parents=True, exist_ok=True)
     (folder / TRACEBACK_FILE).write_text(text, encoding="utf-8")
+
+
+def write_failed_outputs(folder: Path, failures: list[dict]) -> None:
+    """Write the full traceback of each output of the evaluation that failed as the record's ``failed_outputs.txt``.
+
+    ``failures`` is the list ``try_output`` filled, in the order the outputs
+    failed: each traceback follows a line naming its output. The file is
+    not ``traceback.txt``, which only a failed experiment has.
+    """
+    text = "".join(f"{failure['name']}:\n{failure['traceback']}\n" for failure in failures)
+    (folder / FAILED_OUTPUTS_FILE).write_text(text, encoding="utf-8")
 
 
 def flatten_settings(settings: dict, prefix: str = "") -> dict:

@@ -1,7 +1,9 @@
 """Evaluation: the metrics, lift, calibration and importance tables of an experiment's predictions."""
 
 import math
+import traceback
 from collections.abc import Callable
+from functools import partial
 
 import numpy as np
 import pandas as pd
@@ -38,6 +40,32 @@ HIGHER_IS_BETTER = {
 }
 
 
+def try_output(name: str, work_out: Callable, failures: list[dict] | None):
+    """Call ``work_out``, which takes no arguments, and return what it returns; when it raises, note the failure and
+    return None.
+
+    This is how an output of the evaluation, a metric, a table or a plot,
+    fails alone: the experiment goes on without it. ``name`` is how the log
+    names the output, such as ``lift_by_decile.csv`` or ``metric auc``. A
+    failure is added to ``failures`` as a dict of the output's ``name``, the
+    ``error`` raised and its full ``traceback`` as text; the experiment logs
+    them and writes the tracebacks into the record.
+
+    With ``failures`` None, as when a table function is called on its own
+    in a notebook, the error is raised as it would be without this
+    function. An interrupt is not an ``Exception``, so it always stops the
+    experiment.
+    """
+    if failures is None:
+        return work_out()
+    try:
+        return work_out()
+    # An output of the evaluation fails alone, so every exception is caught; an interrupt still stops the experiment.
+    except Exception as error:  # noqa: BLE001
+        failures.append({"name": name, "error": error, "traceback": traceback.format_exc()})
+        return None
+
+
 def metric_names(thresholds: list[float]) -> list[str]:
     """Return the names of the metrics table's metrics, in its order, with precision and recall at each threshold.
 
@@ -57,6 +85,7 @@ def metrics_table(
     segments: pd.DataFrame | None = None,
     min_rows: int = MIN_SEGMENT_ROWS,
     calibrated: pd.Series | None = None,
+    failures: list[dict] | None = None,
 ) -> pd.DataFrame:
     """Return the long metrics table of the predictions: one row per row set, segment, level, calibration and metric.
 
@@ -85,6 +114,12 @@ def metrics_table(
     reaches. A missing metric raises nothing, and its row counts are still
     given.
 
+    ``failures``, when given, is a list that a metric which raises is added
+    to (``try_output``), named as in ``metric auc``, once for each group of
+    rows it failed on; the metric is then missing for those rows, and every
+    other metric is still given. With ``failures`` None, such an error is
+    raised.
+
     The columns:
     - ``row_set``: ``training``, ``validation`` or ``test``, in that order;
     - ``segment`` and ``level``: the segment's column and level as text,
@@ -108,7 +143,7 @@ def metrics_table(
     rows = []
     for calibration, scored_predictions in scored.items():
         rows += _rows_of_predictions(
-            row_sets, target, scored_predictions, thresholds, segment_levels, min_rows, calibration
+            row_sets, target, scored_predictions, thresholds, segment_levels, min_rows, calibration, failures
         )
     return pd.DataFrame(rows)
 
@@ -145,23 +180,26 @@ def _rows_of_predictions(
     segment_levels: dict,
     min_rows: int,
     calibration: str,
+    failures: list[dict] | None,
 ) -> list[dict]:
     """The metrics table's rows of one set of predictions, before or after calibration: each row set, segment and level.
 
     ``segment_levels`` maps each segment's column to its rows' levels and
-    the level order, as ``_column_levels`` gives them.
+    the level order, as ``_column_levels`` gives them. A metric that raises
+    is added to ``failures`` and missing (``_metric_values``).
     """
     rows = []
     for row_set in ROW_SETS:
         in_set = row_sets == row_set
-        values = _metric_values(target[in_set], predictions[in_set], thresholds)
+        values = _metric_values(target[in_set], predictions[in_set], thresholds, failures)
         rows += _rows_of(row_set, ALL_ROWS, ALL_ROWS, calibration, values, target[in_set])
         for name, (places, order) in segment_levels.items():
             for place, level in enumerate(order):
                 in_level = in_set & (places == place)
-                values = _metric_values(target[in_level], predictions[in_level], thresholds)
                 if in_level.sum() < min_rows:
-                    values = dict.fromkeys(values, math.nan)
+                    values = dict.fromkeys(metric_names(thresholds), math.nan)
+                else:
+                    values = _metric_values(target[in_level], predictions[in_level], thresholds, failures)
                 rows += _rows_of(row_set, name, str(level), calibration, values, target[in_level])
     return rows
 
@@ -185,28 +223,46 @@ def _rows_of(
     ]
 
 
-def _metric_values(target: pd.Series, predictions: pd.Series, thresholds: list[float]) -> dict[str, float]:
-    """Each metric of the predictions against the 0/1 target, by name: all missing unless the rows hold both classes."""
+def _metric_values(
+    target: pd.Series, predictions: pd.Series, thresholds: list[float], failures: list[dict] | None = None
+) -> dict[str, float]:
+    """Each metric of the predictions against the 0/1 target, by name: all missing unless the rows hold both classes.
+
+    Each metric is worked out through ``try_output``: one that raises is
+    added to ``failures`` and missing, or with ``failures`` None raises.
+    """
     if target.nunique() < 2:
         return dict.fromkeys(metric_names(thresholds), math.nan)
-    auc = _auc(target, predictions)
-    values = {
-        "auc": auc,
-        "gini": 2 * auc - 1,
-        "ks": _ks(target, predictions),
-        "log_loss": float(log_loss(target, predictions)),
-        "brier_score": float(brier_score_loss(target, predictions)),
-        "average_precision": float(average_precision_score(target, predictions)),
-        "baseline": float(target.mean()),
-        "mean_prediction": float(predictions.mean()),
+    work_out = {
+        "auc": lambda: _auc(target, predictions),
+        "gini": lambda: 2 * _auc(target, predictions) - 1,
+        "ks": lambda: _ks(target, predictions),
+        "log_loss": lambda: float(log_loss(target, predictions)),
+        "brier_score": lambda: float(brier_score_loss(target, predictions)),
+        "average_precision": lambda: float(average_precision_score(target, predictions)),
+        "baseline": lambda: float(target.mean()),
+        "mean_prediction": lambda: float(predictions.mean()),
     }
     for threshold in thresholds:
-        predicted_positive = predictions >= threshold
-        n_true_positive = int(target[predicted_positive].sum())
-        n_predicted = int(predicted_positive.sum())
-        values[f"precision_at_{threshold}"] = n_true_positive / n_predicted if n_predicted else math.nan
-        values[f"recall_at_{threshold}"] = n_true_positive / int(target.sum())
+        work_out[f"precision_at_{threshold}"] = partial(_precision_at, target, predictions, threshold)
+        work_out[f"recall_at_{threshold}"] = partial(_recall_at, target, predictions, threshold)
+    values = {}
+    for metric, work_out_metric in work_out.items():
+        value = try_output(f"metric {metric}", work_out_metric, failures)
+        values[metric] = math.nan if value is None else value
     return values
+
+
+def _precision_at(target: pd.Series, predictions: pd.Series, threshold: float) -> float:
+    """Of the rows predicted at or above the threshold, the share of the positive class; missing when no row is."""
+    predicted_positive = predictions >= threshold
+    n_predicted = int(predicted_positive.sum())
+    return int(target[predicted_positive].sum()) / n_predicted if n_predicted else math.nan
+
+
+def _recall_at(target: pd.Series, predictions: pd.Series, threshold: float) -> float:
+    """Of the positive class's rows, the share predicted at or above the threshold."""
+    return int(target[predictions >= threshold].sum()) / int(target.sum())
 
 
 def _metric(metric: str, target: pd.Series, predictions: pd.Series) -> float:

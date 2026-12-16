@@ -1,0 +1,182 @@
+"""A metric, table or plot of the evaluation that fails is left out, logged, and stops nothing else of the experiment.
+
+Each fault is made by putting ``fail`` in place of one function the
+evaluation calls. What still stops an experiment, a fault in the settings,
+a check before fitting, an error in fitting and an interrupt, is held here too.
+"""
+
+import copy
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from at_ds_toolkit import pipeline
+from at_ds_toolkit.pipeline import evaluation, experiment, plots
+
+from data.pipeline_evaluation_tables import EVALUATION_FILES
+from data.pipeline_experiment import experiment_rows
+from data.pipeline_runs import run
+from data.pipeline_settings import EXPERIMENT, EXPERIMENT_YAML
+
+
+def fail(*args, **kwargs):
+    """Stand in for any function of the evaluation, and raise an error of two lines."""
+    raise ValueError("Made to fail.\nA second line the log leaves out.")
+
+
+def interrupt(*args, **kwargs):
+    """Stand in for any function of the evaluation, and raise an interrupt, as Ctrl+C does."""
+    raise KeyboardInterrupt
+
+
+def log_lines(tmp_path) -> list[str]:
+    """The lines of the log of the record at tmp_path / record."""
+    return (tmp_path / "record" / "log.txt").read_text(encoding="utf-8").splitlines()
+
+
+def evaluation_files_written(tmp_path) -> list[str]:
+    """The evaluation tables and plots the record at tmp_path / record holds, in name order."""
+    return sorted(path.name for path in (tmp_path / "record").iterdir() if path.name in EVALUATION_FILES)
+
+
+# --- a metric that fails -----------------------------------------------------
+
+
+def test_a_metric_that_raises_is_missing_and_every_other_metric_keeps_its_value(tmp_path, monkeypatch):
+    expected = run(tmp_path, name="without_fault")
+    monkeypatch.setattr(evaluation, "brier_score_loss", fail)
+
+    metrics = run(tmp_path)
+
+    assert metrics.loc[metrics["metric"] == "brier_score", "value"].isna().all()
+    expected.loc[expected["metric"] == "brier_score", "value"] = np.nan
+    pd.testing.assert_frame_equal(metrics, expected)
+    assert evaluation_files_written(tmp_path) == EVALUATION_FILES
+    assert (tmp_path / "record" / "run_facts.yaml").is_file()
+
+
+def test_a_metric_that_fails_on_several_levels_of_a_segment_gets_one_log_line_that_counts_them(tmp_path, monkeypatch):
+    settings = copy.deepcopy(EXPERIMENT) | {"segments": ["contract_type"], "min_segment_rows": 1}
+    monkeypatch.setattr(evaluation, "brier_score_loss", fail)
+
+    run(tmp_path, settings)
+
+    failed_lines = [line for line in log_lines(tmp_path) if line.startswith("Failed and left out:")]
+    # Each of the 3 row sets, all its rows and each of the 3 contract types: 12 groups of rows. The test rows on the
+    # two_year contract hold no churner, so their metrics are missing by rule, not failed: 11 groups failed.
+    assert failed_lines == ["Failed and left out: metric brier_score on 11 groups of rows: ValueError: Made to fail."]
+
+
+# --- a table or a plot that fails ----------------------------------------------
+
+
+def test_a_table_that_raises_is_not_written_nor_its_plot_and_every_other_table_and_plot_is(tmp_path, monkeypatch):
+    monkeypatch.setattr(experiment, "lift_table", fail)
+
+    run(tmp_path)
+
+    expected = sorted(set(EVALUATION_FILES) - {"lift_by_decile.csv", "lift_by_decile.png"})
+    assert evaluation_files_written(tmp_path) == expected
+    assert (tmp_path / "record" / "metrics.csv").is_file()
+
+
+def test_a_plot_that_raises_is_not_written_and_every_other_output_is(tmp_path, monkeypatch):
+    monkeypatch.setattr(plots, "roc_plot", fail)
+
+    run(tmp_path)
+
+    assert evaluation_files_written(tmp_path) == sorted(set(EVALUATION_FILES) - {"roc.png"})
+    assert (tmp_path / "record" / "metrics.csv").is_file()
+
+
+# --- the log and the record ----------------------------------------------------
+
+
+def test_the_log_names_each_failed_output_and_ends_with_the_count_and_the_record_holds_the_tracebacks(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(experiment, "lift_table", fail)
+    monkeypatch.setattr(plots, "roc_plot", fail)
+
+    run(tmp_path)
+
+    assert log_lines(tmp_path)[-3:] == [
+        "Failed and left out: lift_by_decile.csv: ValueError: Made to fail.",
+        "Failed and left out: roc.png: ValueError: Made to fail.",
+        "Outputs of the evaluation that failed and were left out: 2. Their tracebacks are in failed_outputs.txt.",
+    ]
+    tracebacks = (tmp_path / "record" / "failed_outputs.txt").read_text(encoding="utf-8")
+    assert tracebacks.startswith("lift_by_decile.csv:\nTraceback (most recent call last):")
+    assert "\nroc.png:\nTraceback (most recent call last):" in tracebacks
+    assert tracebacks.count("ValueError: Made to fail.\nA second line the log leaves out.") == 2
+    assert not (tmp_path / "record" / "traceback.txt").exists()
+
+
+def test_with_no_failure_the_log_has_no_failure_line_and_the_record_no_tracebacks(tmp_path):
+    run(tmp_path)
+
+    assert not any(line.startswith(("Failed", "Outputs of the evaluation")) for line in log_lines(tmp_path))
+    assert log_lines(tmp_path)[-1] == "auc on the validation rows: 0.7649 (the main metric)."
+    assert not (tmp_path / "record" / "failed_outputs.txt").exists()
+
+
+def test_a_main_metric_that_failed_is_logged_as_missing(tmp_path, monkeypatch):
+    monkeypatch.setattr(evaluation, "_auc", fail)
+
+    metrics = run(tmp_path)
+
+    assert metrics.loc[metrics["metric"] == "auc", "value"].isna().all()
+    assert "auc on the validation rows: missing (the main metric)." in log_lines(tmp_path)
+
+
+# --- the batch ---------------------------------------------------------------
+
+
+def test_a_batch_records_an_experiment_whose_main_metric_failed_as_finished_with_the_value_missing_and_goes_on(
+    tmp_path, monkeypatch
+):
+    experiments = tmp_path / "experiments"
+    experiments.mkdir()
+    (experiments / "a_base.yaml").write_text(EXPERIMENT_YAML, encoding="utf-8")
+    (experiments / "b_base.yaml").write_text(EXPERIMENT_YAML, encoding="utf-8")
+    monkeypatch.setattr(evaluation, "_auc", fail)
+
+    table = pipeline.run_batch(experiments, experiment_rows(), tmp_path / "records")
+
+    assert table["status"].tolist() == ["finished", "finished"]
+    assert table["main_metric"].tolist() == ["auc", "auc"]
+    assert table["validation_value"].isna().all()
+    assert table["error"].isna().all()
+
+
+# --- what still stops an experiment ------------------------------------------
+
+
+def test_a_fault_in_the_settings_still_stops_the_experiment(tmp_path):
+    settings = copy.deepcopy(EXPERIMENT) | {"seed": "7"}
+
+    with pytest.raises(TypeError, match="Setting 'seed' must be a whole number"):
+        run(tmp_path, settings)
+
+
+def test_a_failed_check_before_fitting_still_stops_the_experiment(tmp_path):
+    df = experiment_rows().assign(churned=0)
+
+    with pytest.raises(ValueError, match="single class"):
+        run(tmp_path, df=df)
+
+
+def test_an_error_in_fitting_still_stops_the_experiment(tmp_path):
+    settings = copy.deepcopy(EXPERIMENT)
+    settings["hyperparameters"]["num_leaves"] = 1
+
+    with pytest.raises(Exception, match="num_leaves"):
+        run(tmp_path, settings)
+
+
+def test_an_interrupt_in_the_evaluation_still_stops_the_experiment(tmp_path, monkeypatch):
+    monkeypatch.setattr(evaluation, "brier_score_loss", interrupt)
+
+    with pytest.raises(KeyboardInterrupt):
+        run(tmp_path)

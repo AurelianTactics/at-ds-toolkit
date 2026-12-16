@@ -21,22 +21,26 @@ from .evaluation import (
     lift_table,
     main_metric_value,
     metrics_table,
+    try_output,
 )
 from .record import (
     CALIBRATION_PLOT_FILE,
     CALIBRATION_TABLE_FILE,
     CLASS_PREDICTIONS_PLOT_FILE,
+    FAILED_OUTPUTS_FILE,
     IMPORTANCE_FILE,
     IMPORTANCE_PLOT_FILE,
     LIFT_FILE,
     LIFT_PLOT_FILE,
     PRECISION_RECALL_PLOT_FILE,
     ROC_PLOT_FILE,
+    first_line,
     log_line,
     package_versions,
     start_record,
     write_calibration,
     write_coefficients,
+    write_failed_outputs,
     write_metrics,
     write_model,
     write_plot,
@@ -104,6 +108,15 @@ def run_experiment(
        importance table (``importance_table``) on the test rows, and the
        six plots are drawn, with no display.
 
+    In steps 7 and 8, each metric, table and plot is worked out through
+    ``try_output``, so one that raises does not stop the experiment: a
+    metric that fails is missing for the rows it failed on, a table or plot
+    that fails is not written, nor a plot drawn from a table that failed,
+    and every other output is still written. The log has a line for each
+    output that failed and ends with their count, and the record holds
+    their tracebacks as ``failed_outputs.txt``. Everything before step 7
+    still stops the experiment when it raises, and so does an interrupt.
+
     The record folder then holds ``settings.yaml``, ``treatment.json``,
     the model (``model.pkl``, or for the WoE model and the IV model their
     readable tables, ``model.json``), for logistic regression and the
@@ -140,10 +153,12 @@ def run_experiment(
     calibrated = None
     if settings.get("calibrate", False):
         calibrated = _calibrate(settings, predictions, y, validation, folder)
-    metrics = _metrics(settings, df, row_sets, y, predictions, calibrated)
+    failures = []
+    metrics = _metrics(settings, df, row_sets, y, predictions, calibrated, failures)
     write_metrics(folder, metrics)
-    _write_evaluation(folder, settings, df, row_sets, y, predictions, calibrated, model, learned_steps)
+    _write_evaluation(folder, settings, df, row_sets, y, predictions, calibrated, model, learned_steps, failures)
     log_line(folder, _main_metric_line(metrics, settings["main_metric"], calibrated is not None))
+    _log_failures(folder, failures)
     write_run_facts(folder, _run_facts(settings, git_commit, table_rows, list(x.columns), row_sets, y, started))
     return metrics
 
@@ -230,11 +245,15 @@ def _metrics(
     y: pd.Series,
     predictions: pd.Series,
     calibrated: pd.Series | None,
+    failures: list[dict],
 ) -> pd.DataFrame:
-    """The metrics table, with the thresholds, the segments and the fewest rows of a segment's level the settings give."""
+    """The metrics table, with the thresholds, the segments and the fewest rows of a segment's level the settings give.
+
+    A metric that raises is missing, and added to ``failures``.
+    """
     thresholds, min_rows = settings.get("thresholds", []), settings.get("min_segment_rows", MIN_SEGMENT_ROWS)
     segments = df[settings.get("segments", [])]
-    return metrics_table(row_sets, y, predictions, thresholds, segments, min_rows, calibrated)
+    return metrics_table(row_sets, y, predictions, thresholds, segments, min_rows, calibrated, failures)
 
 
 def _write_evaluation(
@@ -247,6 +266,7 @@ def _write_evaluation(
     calibrated: pd.Series | None,
     model,
     learned_steps: list[dict],
+    failures: list[dict],
 ) -> None:
     """Write the lift, calibration and importance tables and the six plots into the record.
 
@@ -259,24 +279,58 @@ def _write_evaluation(
     them, before the treatment steps, so a feature is shuffled whole however
     many columns its treatment makes; the shuffled rows are treated and
     scored as every row is.
+
+    Each table and plot is worked out through ``try_output``, named by its
+    file: one that raises is not written and is added to ``failures``, and
+    a plot drawn from a table that failed is not drawn. Every other table
+    and plot is still written.
     """
-    lift = lift_table(row_sets, y, predictions)
-    calibration = calibration_table(row_sets, y, predictions, calibrated)
 
     def score_rows(rows: pd.DataFrame):
         return predict(settings["algorithm"], model, apply_treatment(rows, learned_steps))
 
     test_features = df.loc[row_sets == "test", settings["features"]]
-    importance = importance_table(score_rows, test_features, y, settings["seed"])
-    write_table(folder, LIFT_FILE, lift)
-    write_table(folder, CALIBRATION_TABLE_FILE, calibration)
-    write_table(folder, IMPORTANCE_FILE, importance)
-    write_plot(folder, ROC_PLOT_FILE, plots.roc_plot(row_sets, y, predictions))
-    write_plot(folder, PRECISION_RECALL_PLOT_FILE, plots.precision_recall_plot(row_sets, y, predictions))
-    write_plot(folder, CALIBRATION_PLOT_FILE, plots.calibration_plot(calibration))
-    write_plot(folder, CLASS_PREDICTIONS_PLOT_FILE, plots.class_predictions_plot(row_sets, y, predictions))
-    write_plot(folder, LIFT_PLOT_FILE, plots.lift_plot(lift))
-    write_plot(folder, IMPORTANCE_PLOT_FILE, plots.importance_plot(importance))
+    lift = try_output(LIFT_FILE, lambda: lift_table(row_sets, y, predictions), failures)
+    if lift is not None:
+        write_table(folder, LIFT_FILE, lift)
+    calibration = try_output(
+        CALIBRATION_TABLE_FILE, lambda: calibration_table(row_sets, y, predictions, calibrated), failures
+    )
+    if calibration is not None:
+        write_table(folder, CALIBRATION_TABLE_FILE, calibration)
+    importance = try_output(
+        IMPORTANCE_FILE, lambda: importance_table(score_rows, test_features, y, settings["seed"]), failures
+    )
+    if importance is not None:
+        write_table(folder, IMPORTANCE_FILE, importance)
+    # Each plot is drawn and written inside try_output, so a plot that fails as it is written as a PNG fails alone too.
+    try_output(
+        ROC_PLOT_FILE, lambda: write_plot(folder, ROC_PLOT_FILE, plots.roc_plot(row_sets, y, predictions)), failures
+    )
+    try_output(
+        PRECISION_RECALL_PLOT_FILE,
+        lambda: write_plot(folder, PRECISION_RECALL_PLOT_FILE, plots.precision_recall_plot(row_sets, y, predictions)),
+        failures,
+    )
+    try_output(
+        CLASS_PREDICTIONS_PLOT_FILE,
+        lambda: write_plot(folder, CLASS_PREDICTIONS_PLOT_FILE, plots.class_predictions_plot(row_sets, y, predictions)),
+        failures,
+    )
+    if calibration is not None:
+        try_output(
+            CALIBRATION_PLOT_FILE,
+            lambda: write_plot(folder, CALIBRATION_PLOT_FILE, plots.calibration_plot(calibration)),
+            failures,
+        )
+    if lift is not None:
+        try_output(LIFT_PLOT_FILE, lambda: write_plot(folder, LIFT_PLOT_FILE, plots.lift_plot(lift)), failures)
+    if importance is not None:
+        try_output(
+            IMPORTANCE_PLOT_FILE,
+            lambda: write_plot(folder, IMPORTANCE_PLOT_FILE, plots.importance_plot(importance)),
+            failures,
+        )
 
 
 def _fit(
@@ -479,7 +533,37 @@ def _main_metric_line(metrics: pd.DataFrame, main_metric: str, calibrated: bool)
 
     The calibration is fitted on the validation rows, so its metrics there
     are not those an experiment is compared by. When ``calibrated``, the
-    line says the metric is from before calibration.
+    line says the metric is from before calibration. A main metric that is
+    missing, such as one that failed, is given as ``missing``.
     """
     which = "the main metric, before calibration" if calibrated else "the main metric"
-    return f"{main_metric} on the validation rows: {main_metric_value(metrics, main_metric):.4f} ({which})."
+    value = main_metric_value(metrics, main_metric)
+    value_text = "missing" if pd.isna(value) else f"{value:.4f}"
+    return f"{main_metric} on the validation rows: {value_text} ({which})."
+
+
+def _log_failures(folder: Path, failures: list[dict]) -> None:
+    """Log each output of the evaluation that failed, then how many failed, and write their tracebacks into the record.
+
+    ``failures`` is the list ``try_output`` filled. Each output that failed
+    gets one line, with the first line of its error; a metric that failed
+    on several groups of rows (row sets, segments' levels, before and after
+    calibration) gets one line that counts them, with the first one's
+    error. The last line counts the outputs that failed, and the full
+    tracebacks go into ``failed_outputs.txt``. With no failure, nothing is
+    logged or written.
+    """
+    if not failures:
+        return
+    by_name = {}
+    for failure in failures:
+        by_name.setdefault(failure["name"], []).append(failure)
+    for name, failed in by_name.items():
+        groups = f" on {len(failed)} groups of rows" if len(failed) > 1 else ""
+        log_line(folder, f"Failed and left out: {name}{groups}: {first_line(failed[0]['error'])}")
+    write_failed_outputs(folder, failures)
+    log_line(
+        folder,
+        f"Outputs of the evaluation that failed and were left out: {len(by_name)}. "
+        f"Their tracebacks are in {FAILED_OUTPUTS_FILE}.",
+    )
