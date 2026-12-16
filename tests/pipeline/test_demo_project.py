@@ -13,7 +13,7 @@ import yaml
 from at_ds_toolkit import pipeline
 from at_ds_toolkit.pipeline.settings import ALGORITHMS
 
-from data.pipeline_evaluation_tables import EVALUATION_FILES
+from data.pipeline_evaluation_tables import EVALUATION_FILES, LIGHTGBM_EVALUATION_FILES
 
 REPO = Path(__file__).parent.parent.parent
 DEMO_PROJECT = REPO / "projects" / "customer_churn"
@@ -121,7 +121,7 @@ def test_the_demo_project_runs_from_the_demo_csv_through_its_pull_features_and_e
 
     assert set(DEMO_FEATURES) <= set(settings["features"])
     files = ["log.txt", "metrics.csv", "model.pkl", "run_facts.yaml", "settings.yaml", "treatment.json"]
-    assert sorted(path.name for path in demo_record.iterdir()) == sorted(files + EVALUATION_FILES)
+    assert sorted(path.name for path in demo_record.iterdir()) == sorted(files + LIGHTGBM_EVALUATION_FILES)
     assert pipeline.read_settings(demo_record / "settings.yaml") == settings
     all_rows = metrics[metrics["segment"] == "(all rows)"]
     assert all_rows.drop_duplicates("row_set")["n"].sum() == len(demo_table) == 4_978

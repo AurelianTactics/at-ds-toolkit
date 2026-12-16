@@ -12,9 +12,9 @@ import pandas as pd
 import pytest
 
 from at_ds_toolkit import pipeline
-from at_ds_toolkit.pipeline import evaluation, experiment, plots
+from at_ds_toolkit.pipeline import evaluation, experiment, lightgbm_model, plots
 
-from data.pipeline_evaluation_tables import EVALUATION_FILES
+from data.pipeline_evaluation_tables import EVALUATION_FILES, LIGHTGBM_EVALUATION_FILES
 from data.pipeline_experiment import experiment_rows
 from data.pipeline_runs import run
 from data.pipeline_settings import EXPERIMENT, EXPERIMENT_YAML
@@ -37,7 +37,7 @@ def log_lines(tmp_path) -> list[str]:
 
 def evaluation_files_written(tmp_path) -> list[str]:
     """The evaluation tables and plots the record at tmp_path / record holds, in name order."""
-    return sorted(path.name for path in (tmp_path / "record").iterdir() if path.name in EVALUATION_FILES)
+    return sorted(path.name for path in (tmp_path / "record").iterdir() if path.name in LIGHTGBM_EVALUATION_FILES)
 
 
 # --- a metric that fails -----------------------------------------------------
@@ -52,7 +52,7 @@ def test_a_metric_that_raises_is_missing_and_every_other_metric_keeps_its_value(
     assert metrics.loc[metrics["metric"] == "brier_score", "value"].isna().all()
     expected.loc[expected["metric"] == "brier_score", "value"] = np.nan
     pd.testing.assert_frame_equal(metrics, expected)
-    assert evaluation_files_written(tmp_path) == EVALUATION_FILES
+    assert evaluation_files_written(tmp_path) == LIGHTGBM_EVALUATION_FILES
     assert (tmp_path / "record" / "run_facts.yaml").is_file()
 
 
@@ -76,7 +76,9 @@ def test_a_table_that_raises_is_not_written_nor_its_plot_and_every_other_table_a
 
     run(tmp_path)
 
-    expected = sorted(set(EVALUATION_FILES) - {"lift_by_decile.csv", "lift_by_decile.png", "cumulative_gains.png"})
+    expected = sorted(
+        set(LIGHTGBM_EVALUATION_FILES) - {"lift_by_decile.csv", "lift_by_decile.png", "cumulative_gains.png"}
+    )
     assert evaluation_files_written(tmp_path) == expected
     assert (tmp_path / "record" / "metrics.csv").is_file()
 
@@ -86,7 +88,7 @@ def test_a_cumulative_gains_plot_that_raises_is_not_written_and_every_other_outp
 
     run(tmp_path)
 
-    assert evaluation_files_written(tmp_path) == sorted(set(EVALUATION_FILES) - {"cumulative_gains.png"})
+    assert evaluation_files_written(tmp_path) == sorted(set(LIGHTGBM_EVALUATION_FILES) - {"cumulative_gains.png"})
     assert "Failed and left out: cumulative_gains.png: ValueError: Made to fail." in log_lines(tmp_path)
 
 
@@ -95,8 +97,29 @@ def test_a_plot_that_raises_is_not_written_and_every_other_output_is(tmp_path, m
 
     run(tmp_path)
 
-    assert evaluation_files_written(tmp_path) == sorted(set(EVALUATION_FILES) - {"roc.png"})
+    assert evaluation_files_written(tmp_path) == sorted(set(LIGHTGBM_EVALUATION_FILES) - {"roc.png"})
     assert (tmp_path / "record" / "metrics.csv").is_file()
+
+
+def test_lightgbm_importance_that_raises_writes_neither_its_table_nor_its_plot_and_is_logged(tmp_path, monkeypatch):
+    monkeypatch.setattr(lightgbm_model, "lightgbm_importance_table", fail)
+
+    run(tmp_path)
+
+    assert evaluation_files_written(tmp_path) == EVALUATION_FILES
+    assert log_lines(tmp_path)[-2:] == [
+        "Failed and left out: lightgbm_importance.csv: ValueError: Made to fail.",
+        "Outputs of the evaluation that failed and were left out: 1. Their tracebacks are in failed_outputs.txt.",
+    ]
+
+
+def test_a_lightgbm_importance_plot_that_raises_is_not_written_and_its_table_is(tmp_path, monkeypatch):
+    monkeypatch.setattr(plots, "lightgbm_importance_plot", fail)
+
+    run(tmp_path)
+
+    assert evaluation_files_written(tmp_path) == sorted(set(LIGHTGBM_EVALUATION_FILES) - {"lightgbm_importance.png"})
+    assert "Failed and left out: lightgbm_importance.png: ValueError: Made to fail." in log_lines(tmp_path)
 
 
 # --- the log and the record ----------------------------------------------------

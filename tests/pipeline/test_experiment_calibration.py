@@ -9,7 +9,7 @@ import pytest
 from at_ds_toolkit import pipeline
 from at_ds_toolkit.pipeline import settings as pipeline_settings
 
-from data.pipeline_evaluation_tables import EVALUATION_FILES
+from data.pipeline_evaluation_tables import LIGHTGBM_EVALUATION_FILES
 from data.pipeline_experiment import experiment_rows
 from data.pipeline_runs import read_json, run
 from data.pipeline_settings import EXPERIMENT, LOGISTIC, SCORECARD_EXPERIMENT
@@ -24,7 +24,7 @@ CALIBRATED_RECORD_FILES = sorted(
         "run_facts.yaml",
         "settings.yaml",
         "treatment.json",
-        *EVALUATION_FILES,
+        *LIGHTGBM_EVALUATION_FILES,
     ]
 )
 

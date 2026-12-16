@@ -175,6 +175,25 @@ def importance_plot(importance: pd.DataFrame) -> Figure:
     return figure
 
 
+def lightgbm_importance_plot(importance: pd.DataFrame) -> Figure:
+    """Return the plot of LightGBM's built-in importance: a panel of each feature's gain, and one of its SHAP value.
+
+    ``importance`` is LightGBM's built-in importance table
+    (``lightgbm_importance_table``), the largest gain first. Both panels
+    keep its order, the largest gain at the top, so a feature is on the same
+    line in each: the left panel is its gain on the training rows, the right
+    its mean absolute SHAP value on the test rows.
+    """
+    figure = Figure(figsize=(1.6 * PLOT_SIZE[0], max(PLOT_SIZE[1], 0.3 * len(importance))), layout="constrained")
+    gain, shap = figure.subplots(1, 2)
+    features = importance["feature"][::-1]
+    gain.barh(features, importance["gain"][::-1])
+    gain.set(title="Gain, on the training rows", xlabel="Total gain of the feature's splits")
+    shap.barh(features, importance["mean_abs_shap"][::-1])
+    shap.set(title="Mean absolute SHAP value, on the test rows", xlabel="Mean absolute SHAP value (log odds)")
+    return figure
+
+
 def _row_set_rows(row_sets: pd.Series, target: pd.Series, predictions: pd.Series) -> list[tuple]:
     """Each row set, in order, with its rows' target and predictions; row sets that do not hold both classes left out."""
     rows = []

@@ -151,6 +151,27 @@ def test_the_importance_plot_draws_a_bar_for_each_feature_the_largest_at_the_top
     assert labels_top_to_bottom == ["signal", "ignored", "constant"]
 
 
+def test_the_lightgbm_importance_plot_has_a_panel_for_gain_and_one_for_shap_the_largest_gain_at_the_top():
+    importance = pd.DataFrame(
+        {
+            "feature": ["tenure", "contract", "region"],
+            "gain": [30.0, 20.0, 10.0],
+            "splits": [12, 8, 3],
+            "mean_abs_shap": [0.1, 0.5, 0.2],
+        }
+    )
+
+    figure = plots.lightgbm_importance_plot(importance)
+
+    gain, shap = figure.axes
+    assert gain.get_title() == "Gain, on the training rows"
+    assert shap.get_title() == "Mean absolute SHAP value, on the test rows"
+    for ax, widths in [(gain, [30.0, 20.0, 10.0]), (shap, [0.1, 0.5, 0.2])]:
+        labels_top_to_bottom = [label.get_text() for label in ax.get_yticklabels()][::-1]
+        assert labels_top_to_bottom == ["tenure", "contract", "region"]
+        assert [bar.get_width() for bar in ax.patches][::-1] == pytest.approx(widths)
+
+
 def test_the_plots_open_no_pyplot_figure_so_nothing_is_displayed(shown_figures):
     rows = scored()
     calibration = pipeline.calibration_table(rows["row_set"], rows["target"], rows["prediction"])

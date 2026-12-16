@@ -39,6 +39,9 @@ LIFT_COLUMNS = [
 ]
 # The evaluation tables and plots that every record holds beside its metrics, in name order.
 EVALUATION_FILES = sorted(["lift_by_decile.csv", "calibration_by_decile.csv", "importance.csv", *PLOT_FILES])
+# LightGBM's built-in importance, which only a LightGBM experiment writes, and every evaluation file of its record.
+LIGHTGBM_FILES = ["lightgbm_importance.csv", "lightgbm_importance.png"]
+LIGHTGBM_EVALUATION_FILES = sorted(EVALUATION_FILES + LIGHTGBM_FILES)
 
 # Training rows: 20 predictions from 1.00 down to 0.05, so each decile holds 2 rows. Of the 6 positive rows, two are
 # in decile 1 (1.00, 0.95) and one each in deciles 2 (0.90), 3 (0.80), 4 (0.65) and 6 (0.45). Baseline 6 / 20 = 0.3.
