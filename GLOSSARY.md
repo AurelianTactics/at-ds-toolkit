@@ -182,6 +182,34 @@ _Avoid_: Test set
 How far a model's score falls when one feature's values are shuffled.
 _Avoid_: Feature importance, split gain
 
+**Built-in importance**:
+What an algorithm itself reports about how much it used each feature in fitting on the training rows, such as LightGBM's gain and split counts. It is not the importance, which comes from shuffling.
+_Avoid_: Native importance, model importance
+
+**Decile**:
+About one tenth of a row set's rows when they are put in order of their prediction: decile 1 holds the highest predictions and decile 10 the lowest. Rows with the same prediction are always in the same decile, so a decile can hold more or less than a tenth.
+_Avoid_: Band, score band, tier
+
+**Lift**:
+The target rate of a group of rows over the baseline of their row set. A lift of 2 means the group holds twice the row set's share of the positive class.
+_Avoid_: Uplift, gain
+
+**Lift interval**:
+The range the lift of a group of rows plausibly lies in, given how few or many rows the group has. The fewer the rows, the wider it is.
+_Avoid_: Error bar, margin of error
+
+**Top share**:
+The rows with the highest predictions, down to a chosen share of a row set's rows, such as the top 10%. It stands for the leads that would be worked.
+_Avoid_: Top k, cut
+
+**Capture rate**:
+The share of a row set's positive-class rows that are among its highest predictions, down to a chosen share of its rows.
+_Avoid_: Recall @k, cumulative recall, hit rate
+
+**Cumulative gains**:
+The capture rate at every share of the rows, from the highest prediction down. A model no better than chance captures 10% of the positive class in the first 10% of the rows, 20% in the first 20%, and so on.
+_Avoid_: Gains, gain chart
+
 **Interaction**:
 Two features that together say more about the target than either says alone.
 _Avoid_: Synergy, feature cross, combined effect
@@ -274,6 +302,10 @@ _Avoid_: Iteration, tuning run
 **Calibration**:
 A final adjustment that makes a model's predicted probabilities match the target rates actually seen.
 _Avoid_: Recalibration, probability scaling
+
+**Expected calibration error (ECE)**:
+The average gap between the mean prediction and the target rate of each decile, weighted by the deciles' row counts. At 0, every decile's predictions match its target rate.
+_Avoid_: Calibration gap, calibration score
 
 **Hyperparameter**:
 An argument of an algorithm that is chosen before fitting, by the owner or by tuning, and not learned from the data.

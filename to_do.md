@@ -87,7 +87,10 @@
 * from the training pipeline grilling (2026-12-14), left out of training pipeline v1 (spec #133, finished 2026-12-16):
   * evaluation
     * bespoke metrics: project functions listed in the experiment settings, run for every row set and segment
-    * SHAP
+    * score a saved model on a new table, such as a new client or a later date range, with the full evaluation: the fresh test rows for a good candidate (near the top: choosing between experiments on the test rows depends on it)
+    * lead grades (A/B/C/D): cut-offs of the prediction fixed in the settings, and the target rate of each grade
+    * a test of whether one experiment's lift beats another's on the same rows (the lift interval is of one model at a time)
+    * SHAP beyond LightGBM's built-in mean absolute values: the summary plot with a dot per row, and SHAP for the other algorithms
     * drift between the row sets (PSI of each feature, training rows against test rows)
     * a finding for a feature that predicts the target too well
     * choosing a threshold by cost
