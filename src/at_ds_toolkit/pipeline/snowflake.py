@@ -245,9 +245,16 @@ def tuner(
     best hyperparameters and the table of trials come from the tuner's
     results (``tuner_outputs``), with the plain random search's columns.
     Run inside a job: the tuner ships only in the runtime image.
+
+    Each trial runs in a Ray worker process, which cannot import the
+    toolkit: a job imports it from a zip file, in the job's own process
+    only. So the toolkit's code is pickled whole into each trial
+    (``pickle_toolkit_by_value``), not named for the worker to import.
     """
     # Snowflake's tuner ships only in the runtime image, not in snowflake-ml-python, so it is imported here.
     from snowflake.ml.modeling import tune
+
+    pickle_toolkit_by_value()
 
     def train_func() -> None:
         context = tune.get_tuner_context()
@@ -265,6 +272,22 @@ def tuner(
     )
     results = tune.Tuner(train_func, tuner_sampled_space(ranges, search), config).run()
     return tuner_outputs(results.results, ranges, higher_is_better)
+
+
+def pickle_toolkit_by_value() -> None:
+    """Make Ray pickle the toolkit's functions whole, with their code, rather than by the name of their module.
+
+    Ray pickles each trial's function to run it in a worker process. A
+    function pickled by name is imported again in the worker, and a worker
+    cannot import the toolkit, so every trial would fail with
+    ``No module named 'at_ds_toolkit'``. Pickled whole, it needs no import.
+    Nothing in the toolkit imports the toolkit inside a function, which
+    would still fail in the worker. Run inside a job.
+    """
+    # Ray ships only in the runtime image, not in snowflake-ml-python, so it is imported here.
+    from ray import cloudpickle
+
+    cloudpickle.register_pickle_by_value(at_ds_toolkit)
 
 
 def tuner_sampled_space(ranges: dict, search: str) -> dict:

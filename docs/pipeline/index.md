@@ -113,7 +113,7 @@ tests/pipeline/test_resolve_settings.py resolving a base file: each merge rule g
 tests/pipeline/test_demo_project.py     runs the demo project's pull, features and experiments on the demo csv, the experiments one at a time and as one batch
 tests/pipeline/test_lightgbm_model.py   early stopping, monotonic directions and random forest, through the experiment stage
 tests/pipeline/test_experiment_tuning.py  tuning, through the experiment stage
-tests/pipeline/test_snowflake_tuner.py  the plain parts of Snowflake's tuner: its search space, a trial's rounding, its table of trials
+tests/pipeline/test_snowflake_tuner.py  the plain parts of Snowflake's tuner: its search space, a trial's rounding, its table of trials, a trial scored in a worker that cannot import the toolkit
 tests/pipeline/test_experiment_calibration.py  calibration, through the experiment stage, for every algorithm
 tests/pipeline/test_evaluation_tables.py  the lift, calibration and importance tables
 tests/pipeline/test_experiment_evaluation.py  the evaluation tables and plots in the record, through the experiment stage

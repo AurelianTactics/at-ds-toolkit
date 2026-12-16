@@ -409,7 +409,7 @@ def test_the_demo_logistic_regression_runs_on_the_demo_csv_and_writes_its_coeffi
     assert sorted(path.name for path in (tmp_path / "logistic").iterdir()) == sorted(files + EVALUATION_FILES)
     coefficients = pd.read_csv(tmp_path / "logistic" / "coefficients.csv")
     assert coefficients["feature"].iloc[0] == "(intercept)"
-    assert {"tenure_months", "days_to_last_update", "plan=(missing)"} <= set(coefficients["feature"])
+    assert {"tenure_months", "days_to_last_update", "plan__missing"} <= set(coefficients["feature"])
     all_rows = metrics[metrics["segment"] == "(all rows)"]
     assert all_rows["value"].notna().all()
     # A sum of one term per feature ranks the test rows less well than LightGBM, but well above chance.

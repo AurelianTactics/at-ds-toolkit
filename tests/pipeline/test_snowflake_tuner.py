@@ -5,16 +5,38 @@ never runs it (ADR 0005). It is built on these plain functions: the
 settings' ranges turned into the tuner's search space, a trial's drawn
 values turned into the hyperparameters the score function is handed, and
 the tuner's results turned into the table of trials of the plain random
-search.
+search. And each trial runs in a Ray worker process, which cannot import
+the toolkit, so the toolkit's code is pickled whole into each trial: that
+is shown here with cloudpickle, which Ray pickles with.
 """
 
+import copy
+import subprocess
+import sys
+
+import cloudpickle
 import numpy as np
 import pandas as pd
+import pytest
 
+import at_ds_toolkit
 from at_ds_toolkit.pipeline.tuning import random_search, tuner_outputs, tuner_search_space, tuner_trial
+
+from data.pipeline_runs import run
+from data.pipeline_settings import EXPERIMENT
 
 # One integer range and one number range, as a tune section's ranges.
 RANGES = {"num_leaves": [15, 255], "learning_rate": [0.01, 0.2]}
+
+# A Ray worker, as in a job: a process that cannot import the toolkit, handed a pickled score function and a trial,
+# that prints the trial's score, or fails.
+WORKER = """
+import pickle, sys
+from pathlib import Path
+sys.path = [folder for folder in sys.path if not (Path(folder) / "at_ds_toolkit").exists()]
+score, trial = pickle.loads(sys.stdin.buffer.read())
+print(repr(score(trial)))
+"""
 
 
 def test_random_search_draws_a_range_of_two_integers_as_integers_with_its_high_included_and_any_other_evenly():
@@ -95,3 +117,46 @@ def test_the_best_hyperparameters_are_the_trial_with_the_lowest_score_when_lower
     best, _ = tuner_outputs(results, RANGES, False)
 
     assert best == {"num_leaves": 31, "learning_rate": 0.12}
+
+
+def score_in_worker(score, trial: dict) -> float:
+    """Pickle score and trial with cloudpickle, as Ray does, score the trial in a WORKER process, and return its score.
+
+    A worker that fails raises a RuntimeError holding the worker's error.
+    """
+    done = subprocess.run(
+        [sys.executable, "-c", WORKER], input=cloudpickle.dumps((score, trial)), capture_output=True, check=False
+    )
+    if done.returncode != 0:
+        raise RuntimeError(done.stderr.decode())
+    return float(done.stdout.decode())
+
+
+def worker_search(score, ranges, trials, search, seed, higher_is_better):
+    """The plain random search, with each trial scored in a WORKER process (``score_in_worker``), as Ray scores it."""
+    return random_search(lambda trial: score_in_worker(score, trial), ranges, trials, search, seed, higher_is_better)
+
+
+def tuned_settings() -> dict:
+    """A deep copy of EXPERIMENT with a tune section of two trials."""
+    tune = {"metric": "auc", "trials": 2, "search": "random", "ranges": {"num_leaves": [2, 15]}}
+    return copy.deepcopy(EXPERIMENT) | {"tune": tune}
+
+
+def test_a_trial_pickled_by_the_name_of_its_module_fails_in_a_worker_that_cannot_import_the_toolkit(tmp_path):
+    # As every trial of the first tuned job on Snowflake failed.
+    with pytest.raises(RuntimeError, match="No module named 'at_ds_toolkit'"):
+        run(tmp_path, tuned_settings(), tuner=worker_search)
+
+
+def test_a_trial_with_the_toolkit_pickled_whole_scores_in_a_worker_as_it_scores_in_its_own_process(tmp_path):
+    # As pickle_toolkit_by_value does to Ray's copy of cloudpickle in a job.
+    cloudpickle.register_pickle_by_value(at_ds_toolkit)
+    try:
+        run(tmp_path, tuned_settings(), name="worker", tuner=worker_search)
+    finally:
+        cloudpickle.unregister_pickle_by_value(at_ds_toolkit)
+    run(tmp_path, tuned_settings(), name="here")
+
+    in_worker = pd.read_csv(tmp_path / "worker" / "trials.csv")
+    pd.testing.assert_frame_equal(in_worker, pd.read_csv(tmp_path / "here" / "trials.csv"))

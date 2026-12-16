@@ -8,7 +8,7 @@ hypothesis: Tuned tree sizes and learning rate beat the hand-set ones.
 tune:
   metric: auc
   trials: 20
-  search: random
+  search: bayes # random bayes
   ranges:
     num_leaves: [2, 63]          # two integers: a whole number of leaves from 2 to 63
     learning_rate: [0.01, 0.2]   # two numbers: any rate between

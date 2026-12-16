@@ -4,6 +4,8 @@ The learned values of a step are a plain dict that can be written as JSON
 (ADR 0006). Which features a step treats follows their dtype.
 """
 
+import re
+
 import numpy as np
 import pandas as pd
 
@@ -94,12 +96,22 @@ def learn_categories(training: pd.DataFrame) -> dict:
     level. The levels are plain Python values (a boolean feature's are True
     and False), so the dict can be written as JSON. A value whose text is
     one of the labels of the level rules, such as ``(other)``, raises a
-    ValueError naming the feature and the value.
+    ValueError naming the feature and the value. So do two levels whose
+    text is the same, such as the number 1 and the text "1": each level's
+    category is its text (``apply_categories``), so they would be one.
     """
     learned = {}
     for name in _categorical_columns(training):
         _check_no_reserved_labels(training[name])
-        learned[name] = [_plain(level) for level in _top_counts(training[name], top_n=len(training)).index]
+        levels = [_plain(level) for level in _top_counts(training[name], top_n=len(training)).index]
+        texts = [str(level) for level in levels]
+        for text in texts:
+            if texts.count(text) > 1:
+                raise ValueError(
+                    f"Feature {name!r} has two levels whose text is {text!r}, so the categories step cannot make a "
+                    "category of each."
+                )
+        learned[name] = levels
     return learned
 
 
@@ -107,15 +119,18 @@ def apply_categories(rows: pd.DataFrame, learned: dict) -> pd.DataFrame:
     """Return a copy of any rows in which each learned feature is a pandas category of its learned levels, then ``(other)``.
 
     ``learned`` is what ``learn_categories`` returned. A feature's
-    categories are its learned levels, in their order, then ``(other)``, so
-    a level means the same to the model in every row set. A value the
-    training rows never had becomes ``(other)``, a category the model knows,
-    and raises nothing; a missing value stays missing. Other columns are
-    left as they were.
+    categories are its learned levels' text, in their order, then
+    ``(other)``, so a level means the same to the model in every row set;
+    each value becomes its text too, as ``True`` becomes ``"True"``. The
+    Snowflake Model Registry takes a category column only when its
+    categories are text. A value the training rows never had becomes
+    ``(other)``, a category the model knows, and raises nothing; a missing
+    value stays missing. Other columns are left as they were.
     """
     treated = rows.copy()
     for name, levels in learned.items():
-        categories = pd.Categorical(rows[name], categories=[*levels, OTHER])
+        texts = rows[name].astype(object).map(str).where(rows[name].notna())
+        categories = pd.Categorical(texts, categories=[*(str(level) for level in levels), OTHER])
         # A value that is not one of the categories gets no code (-1), as a missing value does.
         unseen = (categories.codes == -1) & rows[name].notna().to_numpy()
         categories[unseen] = OTHER
@@ -293,32 +308,68 @@ def learn_one_hot(training: pd.DataFrame, top_n: int = 10) -> dict:
     are its ``top_n`` most frequent values in the training rows, most
     frequent first, equal counts going to the value whose text sorts
     first, by the EDA level rules; a missing value is not one. They are
-    plain Python values, so the dict can be written as JSON. Two top levels
-    of one feature whose text is the same, such as the number 1 and the
-    text "1", would name the same column, and raise a ValueError naming the
-    feature, as does a value that is one of the labels ``(other)`` and
-    ``(missing)``.
+    plain Python values, so the dict can be written as JSON. A value that
+    is one of the labels ``(other)`` and ``(missing)`` raises a ValueError.
+    So does a column name the step would give twice (``check_one_hot_columns``).
     """
     learned = {}
     for name in _categorical_columns(training):
-        top = _learn_categorical_levels(training[name], top_n)["top"]
-        texts = [str(level) for level in top]
-        for text in texts:
-            if texts.count(text) > 1:
-                raise ValueError(
-                    f"Feature {name!r} has two top levels whose text is {text!r}, so the one_hot step cannot "
-                    "name a column for each."
-                )
-        learned[name] = top
+        learned[name] = _learn_categorical_levels(training[name], top_n)["top"]
+    check_one_hot_columns(training.columns, learned)
     return learned
+
+
+def one_hot_column(feature: str, level) -> str:
+    """Return the name of the one_hot step's column for ``level`` of ``feature``: a plain Snowflake name.
+
+    A top level's column is ``feature_level``, with the level's text in
+    lower case and any character but a letter, a digit or an underscore
+    made an underscore, as ``tenure_band_1_2_years`` for the level
+    ``1-2 Years``. The column of ``(other)`` is ``feature__other``, and
+    that of ``(missing)`` ``feature__missing``: with two underscores, so a
+    level named other or missing keeps a column of its own. The Snowflake
+    Model Registry takes only plain names as a model's features.
+    """
+    if level == OTHER:
+        return f"{feature}__other"
+    if level == MISSING:
+        return f"{feature}__missing"
+    return f"{feature}_{re.sub(r'[^a-z0-9_]', '_', str(level).lower())}"
+
+
+def check_one_hot_columns(columns, learned: dict) -> None:
+    """Raise a ValueError naming the first column name the one_hot step would give twice, with case ignored.
+
+    ``columns`` are the columns of the rows, and ``learned`` what
+    ``learn_one_hot`` learned. The columns after the step are each
+    feature's one-hot columns (``one_hot_column``) and every other column
+    as it was. Two of them would be one column: two levels whose text
+    is the same, as the number 1 and the text "1", or that differ only in
+    case, since Snowflake reads a plain name in upper case; a level's
+    column and another column of that name; or the columns of two
+    features, as the level ``c`` of ``a_b`` and the level ``b_c`` of ``a``.
+    """
+    seen = {}
+    for name in columns:
+        if name in learned:
+            named = [(one_hot_column(name, level), f"the level {level!r} of {name!r}") for level in learned[name]]
+            named += [(one_hot_column(name, label), f"the label {label} of {name!r}") for label in [OTHER, MISSING]]
+        else:
+            named = [(name, f"the column {name!r}")]
+        for column, source in named:
+            if column.upper() in seen:
+                raise ValueError(
+                    f"The one_hot step would name two columns {column!r}: {seen[column.upper()]} and {source}."
+                )
+            seen[column.upper()] = source
 
 
 def apply_one_hot(rows: pd.DataFrame, learned: dict) -> pd.DataFrame:
     """Return any rows with each learned feature turned into 0/1 columns, one for each of its levels.
 
     ``learned`` is what ``learn_one_hot`` returned. A feature's columns
-    stand in its place, named ``feature=level``: one for each top level,
-    then ``feature=(other)`` and ``feature=(missing)``. Each row has a 1 in
+    stand in its place, named by ``one_hot_column``: one for each top
+    level, as ``plan_basic``, then ``plan__other`` and ``plan__missing``. Each row has a 1 in
     the column of its level and 0 in the others, by the EDA level rules: a
     value that is not a top level, a value the training rows never had
     among them, is ``(other)``, and a missing value is ``(missing)``. Every
@@ -333,5 +384,5 @@ def apply_one_hot(rows: pd.DataFrame, learned: dict) -> pd.DataFrame:
         places, order = _assign_categorical_levels(rows[name], {"rule": "categorical", "top": learned[name]})
         texts = pd.Series([str(order[place]) for place in places], index=rows.index)
         for level in [*learned[name], OTHER, MISSING]:
-            columns[f"{name}={level}"] = (texts == str(level)).astype("int64")
+            columns[one_hot_column(name, level)] = (texts == str(level)).astype("int64")
     return pd.DataFrame(columns, index=rows.index)

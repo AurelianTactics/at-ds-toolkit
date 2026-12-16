@@ -475,10 +475,10 @@ def test_run_experiment_fits_logistic_regression_with_the_hyperparameters_unchan
     assert params["random_state"] == 7
     assert list(model.feature_names_in_) == [
         "tenure_months",
-        "contract_type=monthly",
-        "contract_type=yearly",
-        "contract_type=(other)",
-        "contract_type=(missing)",
+        "contract_type_monthly",
+        "contract_type_yearly",
+        "contract_type__other",
+        "contract_type__missing",
     ]
 
 
@@ -510,7 +510,7 @@ def test_run_experiment_writes_the_coefficients_of_logistic_regression_as_csv(tm
     # Shorter tenure and the monthly contract both make churn more likely.
     by_feature = coefficients.set_index("feature")["coefficient"]
     assert by_feature["tenure_months"] < 0
-    assert by_feature["contract_type=monthly"] > 0
+    assert by_feature["contract_type_monthly"] > 0
 
 
 def test_run_experiment_writes_no_coefficients_for_lightgbm(tmp_path):
