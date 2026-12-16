@@ -7,7 +7,7 @@ from pathlib import Path
 import yaml
 
 from .calibration import CALIBRATION_METHODS
-from .evaluation import HIGHER_IS_BETTER, MIN_SEGMENT_ROWS, metric_names
+from .evaluation import DEFAULT_TOP_SHARES, HIGHER_IS_BETTER, MIN_SEGMENT_ROWS, metric_names
 
 # The experiment settings, each with whether it must be given. A split by dates needs the date.
 EXPERIMENT_SETTINGS = {
@@ -28,6 +28,7 @@ EXPERIMENT_SETTINGS = {
     "hypothesis": False,
     "tune": False,
     "thresholds": False,
+    "top_shares": False,
     "segments": False,
     "min_segment_rows": False,
     "calibrate": False,
@@ -239,10 +240,13 @@ def _check_split_names(split) -> None:
 
 
 def _check_evaluation(settings: dict) -> None:
-    """Raise an error at the first fault of the thresholds, the main metric, the segments or the min segment rows."""
+    """Raise an error at the first fault of the thresholds, the top shares, the main metric, the segments or the min
+    segment rows."""
     thresholds = settings.get("thresholds", [])
-    _check_thresholds(thresholds)
-    _check_one_of(settings["main_metric"], metric_names(thresholds), "main_metric")
+    _check_shares(thresholds, "thresholds")
+    top_shares = settings.get("top_shares", DEFAULT_TOP_SHARES)
+    _check_shares(top_shares, "top_shares")
+    _check_one_of(settings["main_metric"], metric_names(thresholds, top_shares), "main_metric")
     _check_list_of_names(settings.get("segments", []), "segments", "column")
     _check_count(settings.get("min_segment_rows", MIN_SEGMENT_ROWS), "min_segment_rows")
 
@@ -387,15 +391,16 @@ def _check_features(features) -> None:
         raise ValueError("Setting 'features' must list one or more column names, not none.")
 
 
-def _check_thresholds(thresholds) -> None:
-    """Raise a TypeError unless thresholds is a list of numbers, and a ValueError for one outside 0 to 1 or named twice."""
-    if not isinstance(thresholds, list) or not all(_is_number(value) for value in thresholds):
-        raise TypeError(f"Setting 'thresholds' must be a list of numbers, not {thresholds!r}.")
-    for place, threshold in enumerate(thresholds):
-        if not 0 < threshold < 1:
-            raise ValueError(f"Setting 'thresholds' must hold numbers above 0 and below 1, not {threshold!r}.")
-        if threshold in thresholds[:place]:
-            raise ValueError(f"Setting 'thresholds' names {threshold!r} twice.")
+def _check_shares(values, name: str) -> None:
+    """Raise a TypeError naming the setting unless its value is a list of numbers, and a ValueError for one outside 0
+    to 1 or named twice: the check of thresholds and of top_shares."""
+    if not isinstance(values, list) or not all(_is_number(value) for value in values):
+        raise TypeError(f"Setting {name!r} must be a list of numbers, not {values!r}.")
+    for place, value in enumerate(values):
+        if not 0 < value < 1:
+            raise ValueError(f"Setting {name!r} must hold numbers above 0 and below 1, not {value!r}.")
+        if value in values[:place]:
+            raise ValueError(f"Setting {name!r} names {value!r} twice.")
 
 
 def _is_number(value) -> bool:

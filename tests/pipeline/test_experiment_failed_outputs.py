@@ -83,6 +83,42 @@ def test_a_table_that_raises_is_not_written_nor_its_plot_and_every_other_table_a
     assert (tmp_path / "record" / "metrics.csv").is_file()
 
 
+@pytest.mark.parametrize(
+    ("table_function", "file_name"),
+    [("top_shares_table", "top_shares.csv"), ("confusion_matrix_table", "confusion_matrix.csv")],
+)
+def test_a_top_shares_table_or_confusion_matrix_that_raises_is_not_written_and_every_other_output_is(
+    tmp_path, monkeypatch, table_function, file_name
+):
+    expected = run(tmp_path, name="without_fault")
+    monkeypatch.setattr(experiment, table_function, fail)
+
+    metrics = run(tmp_path)
+
+    assert evaluation_files_written(tmp_path) == sorted(set(LIGHTGBM_EVALUATION_FILES) - {file_name})
+    assert f"Failed and left out: {file_name}: ValueError: Made to fail." in log_lines(tmp_path)
+    pd.testing.assert_frame_equal(metrics, expected)
+
+
+def test_a_top_share_metric_that_raises_is_missing_and_the_other_metrics_and_tables_keep_their_values(
+    tmp_path, monkeypatch
+):
+    expected = run(tmp_path, name="without_fault")
+    monkeypatch.setattr(evaluation, "_lift_top", fail)
+
+    metrics = run(tmp_path)
+
+    is_lift_top = metrics["metric"].str.startswith("lift_top_")
+    assert is_lift_top.any() and metrics.loc[is_lift_top, "value"].isna().all()
+    expected.loc[is_lift_top, "value"] = np.nan
+    pd.testing.assert_frame_equal(metrics, expected)
+    assert evaluation_files_written(tmp_path) == LIGHTGBM_EVALUATION_FILES
+    # Each of the 4 default top shares has a line; lift_top_0.1 failed on all the rows of each of the 3 row sets.
+    assert "Failed and left out: metric lift_top_0.1 on 3 groups of rows: ValueError: Made to fail." in log_lines(
+        tmp_path
+    )
+
+
 def test_a_cumulative_gains_plot_that_raises_is_not_written_and_every_other_output_is(tmp_path, monkeypatch):
     monkeypatch.setattr(plots, "cumulative_gains_plot", fail)
 

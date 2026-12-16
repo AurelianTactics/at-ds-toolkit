@@ -1,4 +1,5 @@
-"""Evaluation: the metrics, lift, calibration and importance tables of an experiment's predictions."""
+"""Evaluation: the metrics, lift, top shares, confusion matrix, calibration and importance tables of an experiment's
+predictions."""
 
 import math
 import traceback
@@ -27,6 +28,36 @@ SEGMENT_BUCKETS = 10
 
 # The z of a 95% interval, the lift interval's: 1.96 standard errors either side.
 WILSON_Z = 1.96
+
+# The top shares of an experiment whose top_shares setting names none, and the fewest rows a top share holds, unless
+# its row set has fewer.
+DEFAULT_TOP_SHARES = [0.01, 0.05, 0.1, 0.25]
+TOP_SHARE_FEWEST_ROWS = 10
+# The columns of the top shares table, in its order.
+TOP_SHARES_COLUMNS = [
+    "row_set",
+    "top_share",
+    "n",
+    "share",
+    "n_positive",
+    "target_rate",
+    "lift",
+    "lift_low",
+    "lift_high",
+    "capture_rate",
+    "mean_prediction",
+]
+# The columns of the confusion matrix table, in its order.
+CONFUSION_MATRIX_COLUMNS = [
+    "row_set",
+    "cut",
+    "cut_value",
+    "n",
+    "true_positives",
+    "false_positives",
+    "false_negatives",
+    "true_negatives",
+]
 
 # How many times the importance table shuffles each feature's values.
 IMPORTANCE_SHUFFLES = 5
@@ -69,15 +100,19 @@ def try_output(name: str, work_out: Callable, failures: list[dict] | None):
         return None
 
 
-def metric_names(thresholds: list[float]) -> list[str]:
-    """Return the names of the metrics table's metrics, in its order, with precision and recall at each threshold.
+def metric_names(thresholds: list[float], top_shares: list[float] | None = None) -> list[str]:
+    """Return the names of the metrics table's metrics, in its order, with precision and recall at each threshold,
+    and the lift and capture rate at each top share.
 
     The names are those of ``METRICS``, then ``precision_at_<threshold>``
     and ``recall_at_<threshold>`` for each threshold, in the order given,
-    such as ``precision_at_0.5``.
+    such as ``precision_at_0.5``, then ``lift_top_<share>`` and
+    ``capture_rate_top_<share>`` for each of ``top_shares``, in the order
+    given, such as ``lift_top_0.1``; none when ``top_shares`` is None.
     """
     at_thresholds = [f"{metric}_at_{threshold}" for threshold in thresholds for metric in ["precision", "recall"]]
-    return METRICS + at_thresholds
+    at_top_shares = [f"{metric}_top_{share}" for share in top_shares or [] for metric in ["lift", "capture_rate"]]
+    return METRICS + at_thresholds + at_top_shares
 
 
 def metrics_table(
@@ -89,6 +124,7 @@ def metrics_table(
     min_rows: int = MIN_SEGMENT_ROWS,
     calibrated: pd.Series | None = None,
     failures: list[dict] | None = None,
+    top_shares: list[float] | None = None,
 ) -> pd.DataFrame:
     """Return the long metrics table of the predictions: one row per row set, segment, level, calibration and metric.
 
@@ -98,9 +134,13 @@ def metrics_table(
     given, holds the calibrated predictions, matched by the index too: the
     table then gives every metric of the predictions before calibration,
     then every metric of the calibrated ones, in the same order. The metrics are those of
-    ``METRICS``, then precision and recall at each of ``thresholds``. A row
+    ``METRICS``, then precision and recall at each of ``thresholds``, then
+    the lift and the capture rate at each of ``top_shares``. A row
     is predicted to be of the positive class when its prediction is at or
-    above the threshold.
+    above the threshold. A top share holds the rows ``top_shares_table``
+    gives it, and its lift and capture rate are those of that table, but
+    missing when it holds more rows than the ``ceil(share * n)`` it asks
+    for: a top share raised to 10 rows or widened by a tie.
 
     The metrics are worked out for all the rows of each row set, the
     segment ``(all rows)``, then for each level of each column of
@@ -134,7 +174,7 @@ def metrics_table(
     - ``value``: the metric's value;
     - ``n`` and ``n_positive``: the count of rows and of positive-class rows.
     """
-    thresholds = thresholds or []
+    thresholds, top_shares = thresholds or [], top_shares or []
     target = target.loc[row_sets.index]
     scored = {
         calibration: chances.loc[row_sets.index] for calibration, chances in _before_and_after(predictions, calibrated)
@@ -146,7 +186,15 @@ def metrics_table(
     rows = []
     for calibration, scored_predictions in scored.items():
         rows += _rows_of_predictions(
-            row_sets, target, scored_predictions, thresholds, segment_levels, min_rows, calibration, failures
+            row_sets,
+            target,
+            scored_predictions,
+            thresholds,
+            top_shares,
+            segment_levels,
+            min_rows,
+            calibration,
+            failures,
         )
     return pd.DataFrame(rows)
 
@@ -180,6 +228,7 @@ def _rows_of_predictions(
     target: pd.Series,
     predictions: pd.Series,
     thresholds: list[float],
+    top_shares: list[float],
     segment_levels: dict,
     min_rows: int,
     calibration: str,
@@ -194,15 +243,15 @@ def _rows_of_predictions(
     rows = []
     for row_set in ROW_SETS:
         in_set = row_sets == row_set
-        values = _metric_values(target[in_set], predictions[in_set], thresholds, failures)
+        values = _metric_values(target[in_set], predictions[in_set], thresholds, top_shares, failures)
         rows += _rows_of(row_set, ALL_ROWS, ALL_ROWS, calibration, values, target[in_set])
         for name, (places, order) in segment_levels.items():
             for place, level in enumerate(order):
                 in_level = in_set & (places == place)
                 if in_level.sum() < min_rows:
-                    values = dict.fromkeys(metric_names(thresholds), math.nan)
+                    values = dict.fromkeys(metric_names(thresholds, top_shares), math.nan)
                 else:
-                    values = _metric_values(target[in_level], predictions[in_level], thresholds, failures)
+                    values = _metric_values(target[in_level], predictions[in_level], thresholds, top_shares, failures)
                 rows += _rows_of(row_set, name, str(level), calibration, values, target[in_level])
     return rows
 
@@ -227,7 +276,11 @@ def _rows_of(
 
 
 def _metric_values(
-    target: pd.Series, predictions: pd.Series, thresholds: list[float], failures: list[dict] | None = None
+    target: pd.Series,
+    predictions: pd.Series,
+    thresholds: list[float],
+    top_shares: list[float],
+    failures: list[dict] | None = None,
 ) -> dict[str, float]:
     """Each metric of the predictions against the 0/1 target, by name: all missing unless the rows hold both classes.
 
@@ -235,7 +288,7 @@ def _metric_values(
     added to ``failures`` and missing, or with ``failures`` None raises.
     """
     if target.nunique() < 2:
-        return dict.fromkeys(metric_names(thresholds), math.nan)
+        return dict.fromkeys(metric_names(thresholds, top_shares), math.nan)
     work_out = {
         "auc": lambda: _auc(target, predictions),
         "gini": lambda: 2 * _auc(target, predictions) - 1,
@@ -249,6 +302,9 @@ def _metric_values(
     for threshold in thresholds:
         work_out[f"precision_at_{threshold}"] = partial(_precision_at, target, predictions, threshold)
         work_out[f"recall_at_{threshold}"] = partial(_recall_at, target, predictions, threshold)
+    for share in top_shares:
+        work_out[f"lift_top_{share}"] = partial(_lift_top, target, predictions, share)
+        work_out[f"capture_rate_top_{share}"] = partial(_capture_rate_top, target, predictions, share)
     values = {}
     for metric, work_out_metric in work_out.items():
         value = try_output(f"metric {metric}", work_out_metric, failures)
@@ -268,9 +324,25 @@ def _recall_at(target: pd.Series, predictions: pd.Series, threshold: float) -> f
     return int(target[predictions >= threshold].sum()) / int(target.sum())
 
 
+def _lift_top(target: pd.Series, predictions: pd.Series, share: float) -> float:
+    """The lift of the top share of the rows; missing when it holds more rows than it asks for."""
+    in_top = _in_top_share(predictions, share)
+    if in_top.sum() > _asked_rows(share, len(predictions)):
+        return math.nan
+    return float(target[in_top].mean() / target.mean())
+
+
+def _capture_rate_top(target: pd.Series, predictions: pd.Series, share: float) -> float:
+    """The capture rate of the top share of the rows; missing when it holds more rows than it asks for."""
+    in_top = _in_top_share(predictions, share)
+    if in_top.sum() > _asked_rows(share, len(predictions)):
+        return math.nan
+    return int(target[in_top].sum()) / int(target.sum())
+
+
 def _metric(metric: str, target: pd.Series, predictions: pd.Series) -> float:
     """One metric of METRICS of the predictions against the 0/1 target: missing unless the rows hold both classes."""
-    return _metric_values(target, predictions, [])[metric]
+    return _metric_values(target, predictions, [], [])[metric]
 
 
 def lift_table(row_sets: pd.Series, target: pd.Series, predictions: pd.Series) -> pd.DataFrame:
@@ -350,6 +422,149 @@ def wilson_interval(n_positive: pd.Series, n: pd.Series) -> tuple[pd.Series, pd.
     centre = k + WILSON_Z**2 / 2
     spread = WILSON_Z * np.sqrt(k * (n - k) / n + WILSON_Z**2 / 4)
     return (centre - spread) / (n + WILSON_Z**2), (centre + spread) / (n + WILSON_Z**2)
+
+
+def top_shares_table(
+    row_sets: pd.Series, target: pd.Series, predictions: pd.Series, top_shares: list[float]
+) -> pd.DataFrame:
+    """Return the top shares table: for each row set and top share, its rows, target rate, lift, lift interval,
+    capture rate and mean prediction.
+
+    ``row_sets``, ``target`` (0/1 integers) and ``predictions`` are matched
+    by their index, as in ``lift_table``. A top share is the rows with the
+    highest predictions, down to a share of the row set's rows, such as
+    0.1 for the top 10% (``DEFAULT_TOP_SHARES`` are the experiment's when
+    its settings name none). Of n rows, it asks for ``ceil(share * n)``
+    rows, or 10 if that is more (or n, when n is below 10), and takes whole
+    tied groups of predictions from the top while they fit, so it can hold
+    fewer rows than it asks for. When that gives fewer than 10 rows (or n),
+    it takes in whole tied groups until it has them, so it can hold more.
+    The product is rounded before ``ceil``, so a floating-point error never
+    adds a row. Rows with the same prediction are always all in or all out,
+    so the order of the rows changes nothing.
+
+    The target rate of a top share is what is elsewhere called precision
+    @k, and its capture rate recall @k.
+
+    The columns, a row per row set that has rows and top share, row sets in
+    the order training, validation, test, top shares in the order given:
+    - ``row_set``;
+    - ``top_share``: the share asked for;
+    - ``n``: the count of the rows it holds, and ``share``, that over the
+      row set's rows: the share it actually holds;
+    - ``n_positive``: the count of its positive-class rows;
+    - ``target_rate``: ``n_positive / n``;
+    - ``lift``: the target rate over the row set's baseline;
+    - ``lift_low`` and ``lift_high``: the lift interval, the ends of the 95%
+      Wilson interval of the target rate (``wilson_interval``), each over
+      the baseline;
+    - ``capture_rate``: ``n_positive`` over the row set's positive rows;
+    - ``mean_prediction``: the mean of its predictions, to set beside the
+      target rate.
+
+    A row set with no positive rows has its lifts, their interval and the
+    capture rate missing, and raises nothing.
+    """
+    tables = []
+    for row_set in ROW_SETS:
+        in_set = row_sets.index[row_sets == row_set]
+        if not len(in_set):
+            continue
+        table = _top_shares_of_row_set(target.loc[in_set], predictions.loc[in_set], top_shares)
+        table.insert(0, "row_set", row_set)
+        tables.append(table)
+    return pd.concat(tables, ignore_index=True)[TOP_SHARES_COLUMNS]
+
+
+def _top_shares_of_row_set(target: pd.Series, predictions: pd.Series, top_shares: list[float]) -> pd.DataFrame:
+    """The top shares table of one row set's rows, without its row_set column."""
+    in_tops = [_in_top_share(predictions, share) for share in top_shares]
+    table = pd.DataFrame(
+        {
+            "top_share": pd.Series(top_shares, dtype="float64"),
+            "n": pd.Series([int(in_top.sum()) for in_top in in_tops], dtype="int64"),
+            "n_positive": pd.Series([int(target[in_top].sum()) for in_top in in_tops], dtype="int64"),
+            "mean_prediction": pd.Series([predictions[in_top].mean() for in_top in in_tops], dtype="float64"),
+        }
+    )
+    n_rows, n_positive = len(target), int(target.sum())
+    # Missing, not 0, when the row set has no positive rows, so that no lift or capture rate is divided by 0.
+    baseline = n_positive / n_rows if n_positive else math.nan
+    table["share"] = table["n"] / n_rows
+    table["target_rate"] = table["n_positive"] / table["n"]
+    table["lift"] = table["target_rate"] / baseline
+    low, high = wilson_interval(table["n_positive"], table["n"])
+    table["lift_low"] = low / baseline
+    table["lift_high"] = high / baseline
+    table["capture_rate"] = table["n_positive"] / (n_positive or math.nan)
+    return table
+
+
+def confusion_matrix_table(
+    row_sets: pd.Series, target: pd.Series, predictions: pd.Series, thresholds: list[float], top_shares: list[float]
+) -> pd.DataFrame:
+    """Return the confusion matrix table: for each row set and cut, the true positives, false positives, false
+    negatives and true negatives.
+
+    ``row_sets``, ``target`` (0/1 integers) and ``predictions`` are matched
+    by their index, as in ``lift_table``. A cut picks the rows predicted
+    positive, the leads that would be worked: at a threshold, the rows at
+    or above it, as for precision and recall in ``metrics_table``; at a top
+    share, the rows of that top share in ``top_shares_table``.
+
+    The columns, a row per row set that has rows and cut, row sets in the
+    order training, validation, test, then each of ``thresholds`` and then
+    each of ``top_shares``, in the order given:
+    - ``row_set``;
+    - ``cut``: the kind of cut, ``threshold`` or ``top share``, and
+      ``cut_value``, the threshold or the top share asked for;
+    - ``n``: the count of the row set's rows, which the four counts add up to;
+    - ``true_positives``: positive-class rows predicted positive;
+    - ``false_positives``: other rows predicted positive;
+    - ``false_negatives``: positive-class rows not predicted positive;
+    - ``true_negatives``: other rows not predicted positive.
+    """
+    rows = []
+    for row_set in ROW_SETS:
+        in_set = row_sets.index[row_sets == row_set]
+        if not len(in_set):
+            continue
+        set_target, set_predictions = target.loc[in_set], predictions.loc[in_set]
+        cuts = [("threshold", threshold, set_predictions >= threshold) for threshold in thresholds]
+        cuts += [("top share", share, _in_top_share(set_predictions, share)) for share in top_shares]
+        for cut, cut_value, predicted_positive in cuts:
+            counts = _confusion_counts(set_target, predicted_positive)
+            rows.append({"row_set": row_set, "cut": cut, "cut_value": cut_value, "n": len(set_target)} | counts)
+    return pd.DataFrame(rows, columns=CONFUSION_MATRIX_COLUMNS)
+
+
+def _confusion_counts(target: pd.Series, predicted_positive: pd.Series) -> dict[str, int]:
+    """The four counts of the confusion matrix of the 0/1 target against whether each row is predicted positive."""
+    positive = target == 1
+    return {
+        "true_positives": int((positive & predicted_positive).sum()),
+        "false_positives": int((~positive & predicted_positive).sum()),
+        "false_negatives": int((positive & ~predicted_positive).sum()),
+        "true_negatives": int((~positive & ~predicted_positive).sum()),
+    }
+
+
+def _in_top_share(predictions: pd.Series, share: float) -> pd.Series:
+    """Whether each row is in the top share of the predictions, matched by the index, by the rule of
+    ``top_shares_table``."""
+    fewest = min(TOP_SHARE_FEWEST_ROWS, len(predictions))
+    places = _places(predictions)
+    in_top = places <= max(_asked_rows(share, len(predictions)), fewest)
+    if in_top.sum() < fewest:
+        # Take in whole tied groups: down to the first group's last place at or past the fewest rows.
+        in_top = places <= places[places >= fewest].min()
+    return in_top
+
+
+def _asked_rows(share: float, n_rows: int) -> int:
+    """The rows a top share asks for, ``ceil(share * n_rows)``, the product rounded first so that a floating-point
+    error, such as 0.07 * 200 = 14.000000000000002, never adds a row."""
+    return math.ceil(round(share * n_rows, 9))
 
 
 def calibration_table(
@@ -459,8 +674,12 @@ def deciles(predictions: pd.Series) -> pd.Series:
     leaves some deciles with none too. The order of the rows changes
     nothing.
     """
-    places = predictions.rank(method="max", ascending=False).astype("int64")
-    return (places - 1) * 10 // len(predictions) + 1
+    return (_places(predictions) - 1) * 10 // len(predictions) + 1
+
+
+def _places(predictions: pd.Series) -> pd.Series:
+    """Each row's place in order of the prediction, 1 for the highest, a tied group all at the place of its last row."""
+    return predictions.rank(method="max", ascending=False).astype("int64")
 
 
 def _ks(target: pd.Series, predictions: pd.Series) -> float:

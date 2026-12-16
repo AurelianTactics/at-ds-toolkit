@@ -37,8 +37,42 @@ LIFT_COLUMNS = [
     "cumulative_lift",
     "capture_rate",
 ]
+# The columns of the top shares table, in its order.
+TOP_SHARES_COLUMNS = [
+    "row_set",
+    "top_share",
+    "n",
+    "share",
+    "n_positive",
+    "target_rate",
+    "lift",
+    "lift_low",
+    "lift_high",
+    "capture_rate",
+    "mean_prediction",
+]
+# The columns of the confusion matrix table, in its order.
+CONFUSION_MATRIX_COLUMNS = [
+    "row_set",
+    "cut",
+    "cut_value",
+    "n",
+    "true_positives",
+    "false_positives",
+    "false_negatives",
+    "true_negatives",
+]
 # The evaluation tables and plots that every record holds beside its metrics, in name order.
-EVALUATION_FILES = sorted(["lift_by_decile.csv", "calibration_by_decile.csv", "importance.csv", *PLOT_FILES])
+EVALUATION_FILES = sorted(
+    [
+        "lift_by_decile.csv",
+        "top_shares.csv",
+        "confusion_matrix.csv",
+        "calibration_by_decile.csv",
+        "importance.csv",
+        *PLOT_FILES,
+    ]
+)
 # LightGBM's built-in importance, which only a LightGBM experiment writes, and every evaluation file of its record.
 LIGHTGBM_FILES = ["lightgbm_importance.csv", "lightgbm_importance.png"]
 LIGHTGBM_EVALUATION_FILES = sorted(EVALUATION_FILES + LIGHTGBM_FILES)

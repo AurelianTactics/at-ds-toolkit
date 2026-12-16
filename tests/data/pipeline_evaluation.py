@@ -24,6 +24,10 @@ SCORED = {
 
 # The metrics of the metrics table, in its order, with no thresholds named.
 METRIC_NAMES = ["auc", "gini", "ks", "log_loss", "brier_score", "average_precision", "baseline", "mean_prediction"]
+# The metrics the default top shares add to an experiment's metrics table, after those above, in their order.
+DEFAULT_TOP_SHARE_METRICS = [
+    f"{metric}_top_{share}" for share in [0.01, 0.05, 0.1, 0.25] for metric in ["lift", "capture_rate"]
+]
 
 # Training rows: targets 0, 0, 1, 1 with predictions 0.1, 0.4, 0.35, 0.8.
 TRAINING = {

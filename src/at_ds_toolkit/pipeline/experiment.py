@@ -13,20 +13,24 @@ from .algorithms import check_features, fit_model, predict
 from .calibration import apply_calibration, fit_calibration
 from .checks import check_row_sets, check_table
 from .evaluation import (
+    DEFAULT_TOP_SHARES,
     HIGHER_IS_BETTER,
     MIN_SEGMENT_ROWS,
     _metric,
     calibration_table,
+    confusion_matrix_table,
     importance_table,
     lift_table,
     main_metric_value,
     metrics_table,
+    top_shares_table,
     try_output,
 )
 from .record import (
     CALIBRATION_PLOT_FILE,
     CALIBRATION_TABLE_FILE,
     CLASS_PREDICTIONS_PLOT_FILE,
+    CONFUSION_MATRIX_FILE,
     CUMULATIVE_GAINS_PLOT_FILE,
     FAILED_OUTPUTS_FILE,
     IMPORTANCE_FILE,
@@ -37,6 +41,7 @@ from .record import (
     LIGHTGBM_IMPORTANCE_PLOT_FILE,
     PRECISION_RECALL_PLOT_FILE,
     ROC_PLOT_FILE,
+    TOP_SHARES_FILE,
     first_line,
     log_line,
     package_versions,
@@ -103,11 +108,15 @@ def run_experiment(
        of every row;
     7. the metrics table (``metrics_table``) is worked out for each row
        set, and for each level of each column the ``segments`` setting
-       names, with precision and recall at each of the ``thresholds``;
-       with calibration on, before and after it. The log gives the main
+       names, with precision and recall at each of the ``thresholds``, and
+       the lift and capture rate at each of the ``top_shares``
+       (``DEFAULT_TOP_SHARES`` when the setting is not given); with
+       calibration on, before and after it. The log gives the main
        metric on all the validation rows before calibration;
     8. the lift and calibration tables by decile (``lift_table``,
-       ``calibration_table``) are worked out for each row set, the
+       ``calibration_table``), the top shares table (``top_shares_table``)
+       and the confusion matrix at each threshold and top share
+       (``confusion_matrix_table``) are worked out for each row set, the
        importance table (``importance_table``) on the test rows, and the
        plots are drawn, with no display; for LightGBM, its built-in
        importance (``lightgbm_importance_table``) and its plot too.
@@ -128,7 +137,8 @@ def run_experiment(
     points for each level of each feature, scaled by the ``scorecard``
     settings (``points.csv``), with calibration on the calibration
     beside it (``calibration.json``), ``metrics.csv``,
-    ``lift_by_decile.csv``, ``calibration_by_decile.csv``,
+    ``lift_by_decile.csv``, ``top_shares.csv``, ``confusion_matrix.csv``,
+    ``calibration_by_decile.csv``,
     ``importance.csv``, the plots ``roc.png``, ``precision_recall.png``,
     ``calibration_by_decile.png``, ``class_predictions.png``,
     ``lift_by_decile.png``, ``cumulative_gains.png`` and
@@ -253,13 +263,15 @@ def _metrics(
     calibrated: pd.Series | None,
     failures: list[dict],
 ) -> pd.DataFrame:
-    """The metrics table, with the thresholds, the segments and the fewest rows of a segment's level the settings give.
+    """The metrics table, with the thresholds, the top shares, the segments and the fewest rows of a segment's level the
+    settings give.
 
     A metric that raises is missing, and added to ``failures``.
     """
     thresholds, min_rows = settings.get("thresholds", []), settings.get("min_segment_rows", MIN_SEGMENT_ROWS)
     segments = df[settings.get("segments", [])]
-    return metrics_table(row_sets, y, predictions, thresholds, segments, min_rows, calibrated, failures)
+    top_shares = settings.get("top_shares", DEFAULT_TOP_SHARES)
+    return metrics_table(row_sets, y, predictions, thresholds, segments, min_rows, calibrated, failures, top_shares)
 
 
 def _write_evaluation(
@@ -274,8 +286,8 @@ def _write_evaluation(
     learned_steps: list[dict],
     failures: list[dict],
 ) -> None:
-    """Write the lift, calibration and importance tables and the plots into the record, and LightGBM's built-in
-    importance for LightGBM.
+    """Write the lift, top shares, confusion matrix, calibration and importance tables and the plots into the record,
+    and LightGBM's built-in importance for LightGBM.
 
     ``calibrated`` holds the calibrated predictions, or None with
     calibration off. Only the calibration table and plot show them, beside
@@ -300,6 +312,7 @@ def _write_evaluation(
     lift = try_output(LIFT_FILE, lambda: lift_table(row_sets, y, predictions), failures)
     if lift is not None:
         write_table(folder, LIFT_FILE, lift)
+    _write_top_shares_and_confusion_matrix(folder, settings, row_sets, y, predictions, failures)
     calibration = try_output(
         CALIBRATION_TABLE_FILE, lambda: calibration_table(row_sets, y, predictions, calibrated), failures
     )
@@ -345,6 +358,27 @@ def _write_evaluation(
         )
     if settings["algorithm"] == "lightgbm":
         _write_lightgbm_importance(folder, model, test_features, learned_steps, settings["seed"], failures)
+
+
+def _write_top_shares_and_confusion_matrix(
+    folder: Path, settings: dict, row_sets: pd.Series, y: pd.Series, predictions: pd.Series, failures: list[dict]
+) -> None:
+    """Write the top shares table and the confusion matrix of the predictions before calibration into the record.
+
+    Each is worked out through ``try_output``: one that raises is not
+    written and is added to ``failures``.
+    """
+    thresholds, top_shares = settings.get("thresholds", []), settings.get("top_shares", DEFAULT_TOP_SHARES)
+    shares = try_output(TOP_SHARES_FILE, lambda: top_shares_table(row_sets, y, predictions, top_shares), failures)
+    if shares is not None:
+        write_table(folder, TOP_SHARES_FILE, shares)
+    confusion = try_output(
+        CONFUSION_MATRIX_FILE,
+        lambda: confusion_matrix_table(row_sets, y, predictions, thresholds, top_shares),
+        failures,
+    )
+    if confusion is not None:
+        write_table(folder, CONFUSION_MATRIX_FILE, confusion)
 
 
 def _write_lightgbm_importance(
