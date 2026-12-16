@@ -209,6 +209,39 @@ def test_run_experiment_with_calibration_writes_the_calibration_table_before_and
         pd.testing.assert_series_equal(decile_mean_predictions(calibration, which), mean_prediction, check_names=False)
 
 
+def decile_ece(calibration: pd.DataFrame, which: str) -> pd.Series:
+    """Each row set's expected calibration error, before or after calibration, worked out from the calibration table."""
+    deciles = calibration[calibration["calibration"] == which].copy()
+    deciles["weighted_gap"] = deciles["n"] * (deciles["mean_prediction"] - deciles["target_rate"]).abs()
+    sums = deciles.groupby("row_set", sort=False)[["weighted_gap", "n"]].sum()
+    return sums["weighted_gap"] / sums["n"]
+
+
+def test_the_ece_of_each_row_set_before_and_after_calibration_is_the_one_worked_out_from_the_calibration_table(
+    tmp_path,
+):
+    settings = copy.deepcopy(EXPERIMENT) | {"calibrate": True, "calibration_method": "isotonic"}
+
+    metrics = run(tmp_path, settings)
+
+    calibration = pd.read_csv(tmp_path / "record" / "calibration_by_decile.csv")
+    for which in ["before", "after"]:
+        ece = all_rows_value(metrics, "value", "ece", which)
+        pd.testing.assert_series_equal(ece, decile_ece(calibration, which), check_names=False)
+
+
+def test_the_new_metrics_of_all_the_rows_are_logged_to_a_run_as_the_other_metrics_are(tmp_path):
+    settings = copy.deepcopy(EXPERIMENT) | {"calibrate": True, "thresholds": [0.5]}
+
+    metrics = run(tmp_path, settings)
+
+    logged = all_rows_metrics(metrics)
+    for metric in ["accuracy_always_no", "ece", "target_rate_rises", "f1_at_0.5", "accuracy_at_0.5"]:
+        for row_set in ["training", "validation", "test"]:
+            assert f"{metric}_{row_set}" in logged
+            assert f"{metric}_{row_set}_calibrated" in logged
+
+
 def test_run_experiment_writes_the_importance_of_each_feature_on_the_test_rows(tmp_path):
     df = experiment_rows()
     test_rows = pipeline.assign_row_sets(df, EXPERIMENT["split"], "customer_id") == "test"

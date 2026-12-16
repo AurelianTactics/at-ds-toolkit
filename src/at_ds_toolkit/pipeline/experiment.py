@@ -108,10 +108,10 @@ def run_experiment(
        of every row;
     7. the metrics table (``metrics_table``) is worked out for each row
        set, and for each level of each column the ``segments`` setting
-       names, with precision and recall at each of the ``thresholds``, and
-       the lift and capture rate at each of the ``top_shares``
-       (``DEFAULT_TOP_SHARES`` when the setting is not given); with
-       calibration on, before and after it. The log gives the main
+       names, with precision, recall, F1 and accuracy at each of the
+       ``thresholds``, and the lift and capture rate at each of the
+       ``top_shares`` (``DEFAULT_TOP_SHARES`` when the setting is not
+       given); with calibration on, before and after it. The log gives the main
        metric on all the validation rows before calibration;
     8. the lift and calibration tables by decile (``lift_table``,
        ``calibration_table``), the top shares table (``top_shares_table``)

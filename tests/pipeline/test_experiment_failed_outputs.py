@@ -56,6 +56,32 @@ def test_a_metric_that_raises_is_missing_and_every_other_metric_keeps_its_value(
     assert (tmp_path / "record" / "run_facts.yaml").is_file()
 
 
+@pytest.mark.parametrize(
+    ("function", "metric"),
+    [
+        ("_ece", "ece"),
+        ("_target_rate_rises", "target_rate_rises"),
+        ("_f1_at", "f1_at_0.5"),
+        ("_accuracy_at", "accuracy_at_0.5"),
+    ],
+)
+def test_a_metric_of_deciles_or_at_a_threshold_that_raises_is_missing_logged_and_stops_nothing_else(
+    tmp_path, monkeypatch, function, metric
+):
+    settings = copy.deepcopy(EXPERIMENT) | {"thresholds": [0.5]}
+    expected = run(tmp_path, settings, name="without_fault")
+    monkeypatch.setattr(evaluation, function, fail)
+
+    metrics = run(tmp_path, settings)
+
+    assert metrics.loc[metrics["metric"] == metric, "value"].isna().all()
+    expected.loc[expected["metric"] == metric, "value"] = np.nan
+    pd.testing.assert_frame_equal(metrics, expected)
+    failed_lines = [line for line in log_lines(tmp_path) if line.startswith("Failed and left out:")]
+    assert failed_lines == [f"Failed and left out: metric {metric} on 3 groups of rows: ValueError: Made to fail."]
+    assert evaluation_files_written(tmp_path) == LIGHTGBM_EVALUATION_FILES
+
+
 def test_a_metric_that_fails_on_several_levels_of_a_segment_gets_one_log_line_that_counts_them(tmp_path, monkeypatch):
     settings = copy.deepcopy(EXPERIMENT) | {"segments": ["contract_type"], "min_segment_rows": 1}
     monkeypatch.setattr(evaluation, "brier_score_loss", fail)

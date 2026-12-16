@@ -158,7 +158,8 @@ def test_a_tuned_experiment_with_the_plain_random_search_stops_on_a_bayesian_sea
         run(tmp_path, tuned(search="bayes"))
 
 
-def test_every_metric_but_the_baseline_and_the_mean_prediction_says_whether_a_higher_value_is_better_so_it_can_tune():
-    tuning_metrics = [name for name in evaluation.METRICS if name not in ["baseline", "mean_prediction"]]
+def test_the_metrics_that_can_tune_say_whether_a_higher_value_is_better_and_the_others_cannot_tune():
+    cannot_tune = ["baseline", "mean_prediction", "accuracy_always_no", "ece", "target_rate_rises"]
+    tuning_metrics = [name for name in evaluation.METRICS if name not in cannot_tune]
 
     assert list(evaluation.HIGHER_IS_BETTER) == tuning_metrics
