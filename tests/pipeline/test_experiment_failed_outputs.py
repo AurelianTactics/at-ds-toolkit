@@ -76,9 +76,18 @@ def test_a_table_that_raises_is_not_written_nor_its_plot_and_every_other_table_a
 
     run(tmp_path)
 
-    expected = sorted(set(EVALUATION_FILES) - {"lift_by_decile.csv", "lift_by_decile.png"})
+    expected = sorted(set(EVALUATION_FILES) - {"lift_by_decile.csv", "lift_by_decile.png", "cumulative_gains.png"})
     assert evaluation_files_written(tmp_path) == expected
     assert (tmp_path / "record" / "metrics.csv").is_file()
+
+
+def test_a_cumulative_gains_plot_that_raises_is_not_written_and_every_other_output_is(tmp_path, monkeypatch):
+    monkeypatch.setattr(plots, "cumulative_gains_plot", fail)
+
+    run(tmp_path)
+
+    assert evaluation_files_written(tmp_path) == sorted(set(EVALUATION_FILES) - {"cumulative_gains.png"})
+    assert "Failed and left out: cumulative_gains.png: ValueError: Made to fail." in log_lines(tmp_path)
 
 
 def test_a_plot_that_raises_is_not_written_and_every_other_output_is(tmp_path, monkeypatch):

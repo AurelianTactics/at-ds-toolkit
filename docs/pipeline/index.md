@@ -100,7 +100,7 @@ src/at_ds_toolkit/pipeline/             training pipeline package, pandas only
     tuning.py                           the plain random search, the tuner outside Snowflake; the plain parts of Snowflake's tuner
     calibration.py                      calibration by sigmoid or isotonic: a fit and an apply function
     evaluation.py                       the long metrics table, and the lift, calibration and importance tables
-    plots.py                            the six plots of the record, drawn with no display
+    plots.py                            the plots of the record, drawn with no display
     record.py                           writes the files of the record folder; what of it is logged to a run, the run's name, and the statuses a run ends with
     project.py                          looks up a project's functions by name in its functions.py, and applies them
     pull.py                             the pull stage function, run_pull

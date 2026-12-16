@@ -2,8 +2,8 @@
 
 Decile 1 holds a row set's highest predictions and decile 10 its lowest.
 A row set of n rows puts the row at place p (1 for the highest prediction)
-in decile (p - 1) * 10 // n + 1, rows with the same prediction placed in
-their order in the table.
+in decile (p - 1) * 10 // n + 1, and rows with the same prediction all take
+the place of the last of them.
 """
 
 import pandas as pd
@@ -15,9 +15,28 @@ PLOT_FILES = [
     "calibration_by_decile.png",
     "class_predictions.png",
     "lift_by_decile.png",
+    "cumulative_gains.png",
     "importance.png",
 ]
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+# The columns of the lift table, in its order.
+LIFT_COLUMNS = [
+    "row_set",
+    "decile",
+    "n",
+    "share",
+    "n_positive",
+    "target_rate",
+    "lift",
+    "lift_low",
+    "lift_high",
+    "cumulative_n",
+    "cumulative_share",
+    "cumulative_n_positive",
+    "cumulative_target_rate",
+    "cumulative_lift",
+    "capture_rate",
+]
 # The evaluation tables and plots that every record holds beside its metrics, in name order.
 EVALUATION_FILES = sorted(["lift_by_decile.csv", "calibration_by_decile.csv", "importance.csv", *PLOT_FILES])
 
@@ -31,8 +50,8 @@ TRAINING_TARGET = [1, 1, 1, 0, 1, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0]
 VALIDATION_PREDICTIONS = [0.9, 0.7, 0.5, 0.3, 0.1]
 VALIDATION_TARGET = [1, 0, 1, 0, 0]
 
-# Test rows: 10 rows that all have the same prediction, so they are placed in their order in the table, one a decile:
-# the first is in decile 1 and the last in decile 10, both positive. Baseline 2 / 10 = 0.2.
+# Test rows: 10 rows that all have the same prediction, so all take place 10, the place of the last of them, and are in
+# decile (10 - 1) * 10 // 10 + 1 = 10; deciles 1 to 9 have no rows. Two are positive. Baseline 2 / 10 = 0.2.
 TEST_PREDICTIONS = [0.6] * 10
 TEST_TARGET = [1, 0, 0, 0, 0, 0, 0, 0, 0, 1]
 
@@ -47,15 +66,15 @@ SCORED_DECILES = {
 DECILE_COUNTS = (
     [("training", decile, 2, n_positive) for decile, n_positive in zip(range(1, 11), [2, 1, 1, 1, 0, 1, 0, 0, 0, 0])]
     + [("validation", decile, 1, n_positive) for decile, n_positive in zip([1, 3, 5, 7, 9], [1, 0, 1, 0, 0])]
-    + [("test", decile, 1, n_positive) for decile, n_positive in zip(range(1, 11), [1, 0, 0, 0, 0, 0, 0, 0, 0, 1])]
+    + [("test", 10, 10, 2)]
 )
 
 # Each row set's baseline, the target rate of all its rows.
 BASELINES = {"training": 0.3, "validation": 0.4, "test": 0.2}
 
 # Each decile's mean prediction, in the order of DECILE_COUNTS. Training: the mean of each pair, (1.00 + 0.95) / 2 =
-# 0.975 down to (0.10 + 0.05) / 2 = 0.075. Validation: each decile's one prediction. Test: 0.6 in every decile.
-MEAN_PREDICTIONS = [0.975 - 0.1 * place for place in range(10)] + VALIDATION_PREDICTIONS + TEST_PREDICTIONS
+# 0.975 down to (0.10 + 0.05) / 2 = 0.075. Validation: each decile's one prediction. Test: 0.6 in its one decile.
+MEAN_PREDICTIONS = [0.975 - 0.1 * place for place in range(10)] + VALIDATION_PREDICTIONS + [0.6]
 
 
 def expected_lift_table() -> pd.DataFrame:

@@ -25,6 +25,9 @@ MIN_SEGMENT_ROWS = 30
 SEGMENT_TOP_N = 10
 SEGMENT_BUCKETS = 10
 
+# The z of a 95% interval, the lift interval's: 1.96 standard errors either side.
+WILSON_Z = 1.96
+
 # How many times the importance table shuffles each feature's values.
 IMPORTANCE_SHUFFLES = 5
 
@@ -271,32 +274,82 @@ def _metric(metric: str, target: pd.Series, predictions: pd.Series) -> float:
 
 
 def lift_table(row_sets: pd.Series, target: pd.Series, predictions: pd.Series) -> pd.DataFrame:
-    """Return the lift table: for each row set, the rows, positive rows, target rate and lift of each decile.
+    """Return the lift table: for each row set and decile, its rows, target rate, lift and lift interval, and the
+    same counted down from decile 1, with the capture rate.
 
     ``row_sets``, ``target`` (0/1 integers) and ``predictions`` are matched
     by their index, as in ``metrics_table``. Each row set's rows are put in
-    deciles of its predictions (``_deciles``): decile 1 holds its highest
-    predictions and decile 10 its lowest. A lift is the decile's target rate
-    over the row set's baseline, the target rate of all its rows: a lift of
-    2 means the decile holds twice the row set's share of positive rows.
+    deciles of its predictions (``deciles``): decile 1 holds its highest
+    predictions and decile 10 its lowest, and rows with the same prediction
+    are always in the same decile, so the order of the rows changes
+    nothing. A lift is a target rate over the row set's baseline, the
+    target rate of all its rows: a lift of 2 means the rows hold twice the
+    row set's share of positive rows.
 
     The columns, a row per decile that has rows, row sets in the order
     training, validation, test, deciles from 1:
     - ``row_set`` and ``decile``;
-    - ``n`` and ``n_positive``: the count of rows and of positive-class rows;
+    - ``n``: the count of the decile's rows, and ``share``, that over the
+      row set's rows, a tenth unless ties moved rows between deciles;
+    - ``n_positive``: the count of its positive-class rows;
     - ``target_rate``: ``n_positive / n``;
-    - ``lift``: the target rate over the row set's baseline, missing when
-      the row set has no positive rows.
+    - ``lift``: the target rate over the row set's baseline;
+    - ``lift_low`` and ``lift_high``: the lift interval, the ends of the 95%
+      Wilson interval of the target rate (``wilson_interval``), each over
+      the baseline;
+    - ``cumulative_n``, ``cumulative_share``, ``cumulative_n_positive``,
+      ``cumulative_target_rate`` and ``cumulative_lift``: the same of all
+      the rows from decile 1 down to this one;
+    - ``capture_rate``: ``cumulative_n_positive`` over the row set's
+      positive rows, the share of them reached down to this decile.
+
+    The last decile of a row set reaches all its rows, so its capture rate
+    and its cumulative lift are 1. A row set with no positive rows has
+    every lift, its interval and the capture rate missing, and raises
+    nothing.
     """
     tables = []
     for row_set in ROW_SETS:
-        scored = _scored_rows(row_sets, target, predictions, row_set)
-        table = scored.groupby("decile").agg(n=("target", "size"), n_positive=("target", "sum")).reset_index()
-        table["target_rate"] = table["n_positive"] / table["n"]
-        table["lift"] = table["target_rate"] / scored["target"].mean()
+        table = _lift_of_row_set(_scored_rows(row_sets, target, predictions, row_set))
         table.insert(0, "row_set", row_set)
         tables.append(table)
     return pd.concat(tables, ignore_index=True)
+
+
+def _lift_of_row_set(scored: pd.DataFrame) -> pd.DataFrame:
+    """The lift table of one row set's scored rows (``_scored_rows``), without its row_set column."""
+    table = scored.groupby("decile").agg(n=("target", "size"), n_positive=("target", "sum")).reset_index()
+    n_rows, n_positive = len(scored), int(scored["target"].sum())
+    # Missing, not 0, when the row set has no positive rows, so that no lift or capture rate is divided by 0.
+    baseline = n_positive / n_rows if n_positive else math.nan
+    table.insert(2, "share", table["n"] / n_rows)
+    table["target_rate"] = table["n_positive"] / table["n"]
+    table["lift"] = table["target_rate"] / baseline
+    low, high = wilson_interval(table["n_positive"], table["n"])
+    table["lift_low"] = low / baseline
+    table["lift_high"] = high / baseline
+    table["cumulative_n"] = table["n"].cumsum()
+    table["cumulative_share"] = table["cumulative_n"] / n_rows
+    table["cumulative_n_positive"] = table["n_positive"].cumsum()
+    table["cumulative_target_rate"] = table["cumulative_n_positive"] / table["cumulative_n"]
+    table["cumulative_lift"] = table["cumulative_target_rate"] / baseline
+    table["capture_rate"] = table["cumulative_n_positive"] / (n_positive or math.nan)
+    return table
+
+
+def wilson_interval(n_positive: pd.Series, n: pd.Series) -> tuple[pd.Series, pd.Series]:
+    """Return the low and high ends of the 95% Wilson interval of each target rate ``n_positive / n``.
+
+    With k positive-class rows of n and z = 1.96, the ends are
+    ``(k + z**2 / 2 -/+ z * sqrt(k * (n - k) / n + z**2 / 4)) / (n + z**2)``.
+    It is worked out by that formula, with no random draws, and stays
+    between 0 and 1 even when k is 0 or n, where the plain interval would
+    not. A group of rows with no rows has both ends missing.
+    """
+    k, n = n_positive.astype("float64"), n.astype("float64")
+    centre = k + WILSON_Z**2 / 2
+    spread = WILSON_Z * np.sqrt(k * (n - k) / n + WILSON_Z**2 / 4)
+    return (centre - spread) / (n + WILSON_Z**2), (centre + spread) / (n + WILSON_Z**2)
 
 
 def calibration_table(
@@ -381,23 +434,32 @@ def importance_table(
 
 
 def _scored_rows(row_sets: pd.Series, target: pd.Series, predictions: pd.Series, row_set: str) -> pd.DataFrame:
-    """The rows of one row set, in their order, with columns target, prediction and decile (``_deciles``)."""
+    """The rows of one row set, the highest prediction first, with columns target, prediction and decile (``deciles``).
+
+    Rows with the same prediction keep their order among themselves, which
+    changes no number of the tables: they share a decile and a prediction.
+    """
     in_set = row_sets.index[row_sets == row_set]
     scored = pd.DataFrame({"target": target.loc[in_set], "prediction": predictions.loc[in_set]})
-    scored["decile"] = _deciles(scored["prediction"])
+    scored = scored.sort_values("prediction", ascending=False, kind="stable")
+    scored["decile"] = deciles(scored["prediction"])
     return scored
 
 
-def _deciles(predictions: pd.Series) -> pd.Series:
-    """Each row's decile of the predictions: 1 holds the highest tenth, 10 the lowest.
+def deciles(predictions: pd.Series) -> pd.Series:
+    """Return each row's decile of the predictions, matched by the index: 1 holds the highest tenth, 10 the lowest.
 
-    The row at place p from the highest prediction, of n rows, is in decile
-    (p - 1) * 10 // n + 1, so the deciles differ in size by at most one row,
-    and a row set of fewer than 10 rows leaves some deciles with none. Rows
-    with the same prediction are placed in their order, so they can fall in
-    two deciles.
+    The rows are put in order of the prediction, the highest first. Rows
+    with the same prediction, a tied group, all take the place of the
+    group's last row, so a tied group is always in one decile. With that
+    place p, of n rows, the decile is ``(p - 1) * 10 // n + 1``. With no
+    tied predictions the deciles differ in size by at most one row; a tied
+    group that would cross a decile's edge goes whole into the later decile,
+    which can leave a decile with no rows. A row set of fewer than 10 rows
+    leaves some deciles with none too. The order of the rows changes
+    nothing.
     """
-    places = predictions.rank(method="first", ascending=False).astype("int64")
+    places = predictions.rank(method="max", ascending=False).astype("int64")
     return (places - 1) * 10 // len(predictions) + 1
 
 

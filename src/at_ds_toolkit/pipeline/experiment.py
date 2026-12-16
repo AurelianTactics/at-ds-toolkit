@@ -27,6 +27,7 @@ from .record import (
     CALIBRATION_PLOT_FILE,
     CALIBRATION_TABLE_FILE,
     CLASS_PREDICTIONS_PLOT_FILE,
+    CUMULATIVE_GAINS_PLOT_FILE,
     FAILED_OUTPUTS_FILE,
     IMPORTANCE_FILE,
     IMPORTANCE_PLOT_FILE,
@@ -106,7 +107,7 @@ def run_experiment(
     8. the lift and calibration tables by decile (``lift_table``,
        ``calibration_table``) are worked out for each row set, the
        importance table (``importance_table``) on the test rows, and the
-       six plots are drawn, with no display.
+       plots are drawn, with no display.
 
     In steps 7 and 8, each metric, table and plot is worked out through
     ``try_output``, so one that raises does not stop the experiment: a
@@ -127,7 +128,8 @@ def run_experiment(
     ``lift_by_decile.csv``, ``calibration_by_decile.csv``,
     ``importance.csv``, the plots ``roc.png``, ``precision_recall.png``,
     ``calibration_by_decile.png``, ``class_predictions.png``,
-    ``lift_by_decile.png`` and ``importance.png``, ``log.txt``, whose
+    ``lift_by_decile.png``, ``cumulative_gains.png`` and
+    ``importance.png``, ``log.txt``, whose
     lines are printed as they are written, ``run_facts.yaml``: what is needed to repeat the
     experiment (both seeds, the git commit, the versions of Python and of the
     pinned runtime packages, the table and its row count, the features the
@@ -268,7 +270,7 @@ def _write_evaluation(
     learned_steps: list[dict],
     failures: list[dict],
 ) -> None:
-    """Write the lift, calibration and importance tables and the six plots into the record.
+    """Write the lift, calibration and importance tables and the plots into the record.
 
     ``calibrated`` holds the calibrated predictions, or None with
     calibration off. Only the calibration table and plot show them, beside
@@ -325,6 +327,11 @@ def _write_evaluation(
         )
     if lift is not None:
         try_output(LIFT_PLOT_FILE, lambda: write_plot(folder, LIFT_PLOT_FILE, plots.lift_plot(lift)), failures)
+        try_output(
+            CUMULATIVE_GAINS_PLOT_FILE,
+            lambda: write_plot(folder, CUMULATIVE_GAINS_PLOT_FILE, plots.cumulative_gains_plot(lift)),
+            failures,
+        )
     if importance is not None:
         try_output(
             IMPORTANCE_PLOT_FILE,

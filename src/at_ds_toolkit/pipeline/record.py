@@ -38,6 +38,7 @@ PRECISION_RECALL_PLOT_FILE = "precision_recall.png"
 CALIBRATION_PLOT_FILE = "calibration_by_decile.png"
 CLASS_PREDICTIONS_PLOT_FILE = "class_predictions.png"
 LIFT_PLOT_FILE = "lift_by_decile.png"
+CUMULATIVE_GAINS_PLOT_FILE = "cumulative_gains.png"
 IMPORTANCE_PLOT_FILE = "importance.png"
 # The name the hash of the resolved settings is logged under in a run, beside the settings.
 SETTINGS_HASH_NAME = "settings_hash"

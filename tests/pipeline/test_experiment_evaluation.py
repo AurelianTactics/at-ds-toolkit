@@ -1,4 +1,4 @@
-"""The experiment stage writes the lift, calibration and importance tables and the six plots into the record."""
+"""The experiment stage writes the lift, calibration and importance tables and the plots into the record."""
 
 import copy
 import json
@@ -6,10 +6,11 @@ import pickle
 
 import matplotlib.pyplot as plt
 import pandas as pd
+import pytest
 
 from at_ds_toolkit import pipeline
 
-from data.pipeline_evaluation_tables import PLOT_FILES, PNG_SIGNATURE
+from data.pipeline_evaluation_tables import LIFT_COLUMNS, PLOT_FILES, PNG_SIGNATURE
 from data.pipeline_experiment import experiment_rows
 from data.pipeline_runs import run
 from data.pipeline_settings import EXPERIMENT
@@ -34,12 +35,27 @@ def test_run_experiment_writes_a_lift_table_whose_deciles_hold_every_row_of_each
 
     lift = pd.read_csv(tmp_path / "record" / "lift_by_decile.csv")
 
-    assert list(lift.columns) == ["row_set", "decile", "n", "n_positive", "target_rate", "lift"]
+    assert list(lift.columns) == LIFT_COLUMNS
     assert lift["decile"].tolist() == list(range(1, 11)) * 3
     by_row_set = lift.groupby("row_set", sort=False)[["n", "n_positive"]].sum()
     assert by_row_set.index.tolist() == ["training", "validation", "test"]
     pd.testing.assert_series_equal(by_row_set["n"], all_rows_value(metrics, "n"), check_names=False)
     pd.testing.assert_series_equal(by_row_set["n_positive"], all_rows_value(metrics, "n_positive"), check_names=False)
+
+
+def test_the_last_decile_of_each_row_set_in_the_record_reaches_all_its_rows_with_capture_rate_and_lift_1(tmp_path):
+    metrics = run(tmp_path)
+
+    lift = pd.read_csv(tmp_path / "record" / "lift_by_decile.csv")
+
+    last = lift.groupby("row_set", sort=False).tail(1).set_index("row_set")
+    pd.testing.assert_series_equal(last["cumulative_n"], all_rows_value(metrics, "n"), check_names=False)
+    pd.testing.assert_series_equal(
+        last["cumulative_n_positive"], all_rows_value(metrics, "n_positive"), check_names=False
+    )
+    assert last["capture_rate"].tolist() == pytest.approx([1, 1, 1])
+    assert last["cumulative_lift"].tolist() == pytest.approx([1, 1, 1])
+    assert (lift["lift_low"] <= lift["lift"]).all() and (lift["lift"] <= lift["lift_high"]).all()
 
 
 def test_run_experiment_writes_a_calibration_table_whose_deciles_average_to_the_mean_prediction(tmp_path):
@@ -99,7 +115,7 @@ def test_run_experiment_gives_the_same_importance_table_for_the_same_data_settin
     pd.testing.assert_frame_equal(first, second)
 
 
-def test_run_experiment_writes_the_six_plots_as_png_without_opening_a_figure(tmp_path, shown_figures):
+def test_run_experiment_writes_the_plots_as_png_without_opening_a_figure(tmp_path, shown_figures):
     run(tmp_path)
 
     for name in PLOT_FILES:
