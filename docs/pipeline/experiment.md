@@ -267,7 +267,7 @@ The ROC and precision-recall plots leave out a row set that does not hold both c
 | `n_positive` | the decile's positive-class rows |
 | `target_rate` | `n_positive / n` |
 | `lift` | the target rate over the baseline. A lift of 2 in decile 1 means the highest tenth of predictions holds twice the row set's share of the positive class; a model that ranks well has lifts that fall from decile 1 to decile 10 |
-| `lift_low`, `lift_high` | the lift interval: the low and high ends of the 95% Wilson interval of the decile's target rate, each divided by the baseline |
+| `lift_low`, `lift_high` | the lift interval: the low and high ends of the 95% Wilson interval of the decile's target rate, each divided by the baseline (see [The Wilson interval behind the lift interval](#the-wilson-interval-behind-the-lift-interval)) |
 | `cumulative_n`, `cumulative_share` | the rows from decile 1 down to this decile, and their share of the row set's rows |
 | `cumulative_n_positive` | the positive-class rows from decile 1 down to this decile |
 | `cumulative_target_rate` | `cumulative_n_positive / cumulative_n` |
@@ -291,6 +291,64 @@ The columns keep general names, because the toolkit is not only for leads.
 
 **The lift interval** is the range a decile's lift plausibly lies in, given how few or many rows it has: the fewer the rows, the wider it is. With k positive-class rows of n and z = 1.96, the ends of the 95% Wilson interval of the target rate are `(k + z**2 / 2 - z * sqrt(k * (n - k) / n + z**2 / 4)) / (n + z**2)` and the same with `+` for the high end. Each is divided by the row set's baseline, which is taken as known, and both are missing when the lift is. It is worked out by that formula, with no random draws, so it is the same every time and can be checked by hand; `wilson_interval(n_positive, n)` in `evaluation.py` works it out.
 
+### The Wilson interval behind the lift interval
+
+**The question it answers.** A decile's rows are a sample: the leads of another month, scored by the same model, would give a somewhat different target rate in decile 1, and so a different lift. The lift interval answers "how far from the lift seen could this model's lift in this decile plausibly be?" A small group's lift is less sure than a large one's: 3 positive-class rows of 10 and 30 of 100 are both a target rate of 0.3, but one positive-class row more or fewer moves the first by 0.1 and the second by 0.01. So the fewer the rows, the wider the interval.
+
+**The formula.** For a group of rows, such as a decile:
+
+- `n` is the group's rows, and `k` its positive-class rows;
+- `k / n` is its target rate;
+- `z` is 1.96, the number of standard errors either side that gives a 95% interval;
+- `b` is the row set's baseline, the target rate of all its rows.
+
+The ends of the 95% Wilson interval of the target rate are
+
+`(k + z**2 / 2 - z * sqrt(k * (n - k) / n + z**2 / 4)) / (n + z**2)` and `(k + z**2 / 2 + z * sqrt(k * (n - k) / n + z**2 / 4)) / (n + z**2)`
+
+and the lift interval is each end divided by `b`. The middle of the interval, `(k + z**2 / 2) / (n + z**2)`, is the target rate pulled a little towards 0.5, the more so the fewer the rows.
+
+**Why not the target rate plus or minus a margin.** The simple interval, `k / n` plus or minus `z * sqrt((k / n) * (1 - k / n) / n)`, fails for small groups and for target rates near 0 or 1:
+
+- With no positive-class rows, or all of them, its margin is 0: 0 of 10 rows gives an interval of 0 to 0, as if 10 rows made the target rate certain. The Wilson interval of 0 of 10 is 0 to 0.2775.
+- Near 0 its low end falls below 0, a target rate that cannot be: 1 of 10 gives -0.0859 to 0.2859. The Wilson interval of 1 of 10 is 0.0179 to 0.4042.
+- For a small group, it holds the true target rate less often than the 95 times in 100 it claims.
+
+The Wilson interval always stays between 0 and 1 and holds the true target rate about as often as it claims, even for small groups. For a large group with a target rate away from 0 and 1, the two give nearly the same ends.
+
+**A worked example.** A row set of 100 rows holds 10 positive-class rows. Its decile 1, the 10 rows with the highest predictions, holds 3 of them. Each number below is worked out from the ones above it; a test hands these rows to the lift table and holds its target rate, lift, the ends of the Wilson interval and the lift interval to the numbers in the last column.
+
+| Symbol | What it is | Worked out | Value |
+| --- | --- | --- | --- |
+| `N` | the row set's rows | given | 100 |
+| `K` | the row set's positive-class rows | given | 10 |
+| `b` | the baseline | `K / N` = 10 / 100 | 0.1 |
+| `n` | decile 1's rows | given | 10 |
+| `k` | decile 1's positive-class rows | given | 3 |
+| `p` | decile 1's target rate | `k / n` = 3 / 10 | 0.3 |
+| `lift` | decile 1's lift | `p / b` = 0.3 / 0.1 | 3 |
+| `z**2` | z squared | 1.96 * 1.96 | 3.8416 |
+| `middle` | the top of the middle | `k + z**2 / 2` = 3 + 1.9208 | 4.9208 |
+| `margin` | the top of the margin | `z * sqrt(k * (n - k) / n + z**2 / 4)` = 1.96 * sqrt(2.1 + 0.9604) = 1.96 * 1.74940 | 3.42882 |
+| `bottom` | the bottom of both ends | `n + z**2` = 10 + 3.8416 | 13.8416 |
+| `low` | the low end of the Wilson interval | `(middle - margin) / bottom` = 1.49198 / 13.8416 | 0.10779 |
+| `high` | the high end of the Wilson interval | `(middle + margin) / bottom` = 8.34962 / 13.8416 | 0.60323 |
+| `lift_low` | the low end of the lift interval | `low / b` = 0.10779 / 0.1 | 1.0779 |
+| `lift_high` | the high end of the lift interval | `high / b` = 0.60323 / 0.1 | 6.0323 |
+
+So decile 1's lift is 3, with a lift interval of 1.08 to 6.03: with only 10 rows, the model's lift in decile 1 could plausibly be anywhere from about 1, no better than chance, to about 6. The interval is not even about the lift, 1.92 below it and 3.03 above, because a target rate cannot fall below 0 and the Wilson interval is pulled towards 0.5.
+
+**How to read it.**
+
+- **The baseline is taken as known.** Only the group's rows are treated as a sample; both ends are divided by the row set's baseline as if it were exact. Its own noise is left out, so the interval is a little narrower than it would be with it, most for a small row set.
+- **The interval is of one model at a time.** It says how sure one model's lift in one group is, not whether one model's lift is higher than another's.
+- **Overlapping intervals do not show two models to be equal.** Two intervals can overlap while one model is truly better: the gap between two lifts is surer than each lift alone suggests, and two models scored on the same rows share those rows, so their lifts are not independent. Telling whether one model's lift beats another's on the same rows needs a test of the gap, which the pipeline does not give.
+- **95% is of the method, not of one interval.** Worked out this way on many samples, about 95 intervals in 100 hold the true target rate; any one interval either holds it or not.
+
+On the demo project, the base experiment's lift in the top 10% of its 966 validation rows is 2.29, with a lift interval of 1.84 to 2.74; drawing the rows again with replacement 1,000 times (a bootstrap) gives 1.87 to 2.79, so the formula and the draws nearly agree at that size.
+
+**Read more:** [the Wilson score interval](https://en.wikipedia.org/wiki/Binomial_proportion_confidence_interval#Wilson_score_interval), in Wikipedia's "Binomial proportion confidence interval" article, with the other intervals it is compared with.
+
 ### Top shares and the confusion matrix
 
 A top share is the rows with the highest predictions, down to a share of a row set's rows: the leads a team would work. The `top_shares` setting names the shares, the top 1%, 5%, 10% and 25% when not given, so the model can be read at the size a sales team works: how good the top leads are, and what is caught and missed.
@@ -308,7 +366,7 @@ A top share is the rows with the highest predictions, down to a share of a row s
 | `n_positive` | its positive-class rows |
 | `target_rate` | `n_positive / n`: what is elsewhere called **precision @k** |
 | `lift` | the target rate over the row set's baseline |
-| `lift_low`, `lift_high` | the lift interval, worked out as in the lift table |
+| `lift_low`, `lift_high` | the lift interval, worked out as in the lift table (see [The Wilson interval behind the lift interval](#the-wilson-interval-behind-the-lift-interval)) |
 | `capture_rate` | `n_positive` over the row set's positive-class rows: what is elsewhere called **recall @k** |
 | `mean_prediction` | the mean prediction of its rows. Set beside the target rate, it says whether the chances given to the best leads can be believed |
 

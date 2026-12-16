@@ -48,6 +48,15 @@ setting the notebooks no longer have, ``no_text_df`` or ``date_column``.
 No text file git tracks holds a merge-conflict marker line, which a merge
 can leave in a page unnoticed: ``<<<<<<<`` or ``>>>>>>>`` and a space at the
 start of a line, or ``=======`` alone on one.
+
+The experiment page's section on the Wilson interval works one example by
+hand, in a table with a row per number: its first cell the number's symbol,
+such as ``k``, and its last cell the number. The table's rows, positive-class
+rows and decile are handed to the lift table, and the target rate, lift,
+ends of the Wilson interval and lift interval it gives must be the table's,
+to the decimals the table shows, so the docs and the code cannot disagree.
+The section links to the Wilson score interval in Wikipedia, and the
+description of the lift interval's columns links to the section.
 """
 
 import ast
@@ -56,11 +65,13 @@ import re
 import subprocess
 from pathlib import Path
 
+import pandas as pd
 import pytest
 
-from at_ds_toolkit import modelling
+from at_ds_toolkit import modelling, pipeline
 from at_ds_toolkit.eda import pandas_eda, polars_eda
 from at_ds_toolkit.pipeline import settings as pipeline_settings
+from at_ds_toolkit.pipeline.evaluation import wilson_interval
 
 DOCS_DIR = Path(__file__).parent.parent / "docs"
 
@@ -170,6 +181,16 @@ REPO_DIR = DOCS_DIR.parent
 # The lines git writes around a merge conflict: the start of ours and of theirs, and the line between the two.
 CONFLICT_MARKER_STARTS = ("<" * 7 + " ", ">" * 7 + " ")
 CONFLICT_MARKER_MIDDLE = "=" * 7
+
+# The experiment page's section on the Wilson interval, the anchor that links to it, the row of the lift table's
+# columns that must link to it, and the Wikipedia section it must link to.
+EXPERIMENT_PAGE = DOCS_DIR / "pipeline" / "experiment.md"
+WILSON_SECTION_HEADING = "### The Wilson interval behind the lift interval"
+WILSON_SECTION_ANCHOR = "#the-wilson-interval-behind-the-lift-interval"
+LIFT_INTERVAL_COLUMNS_ROW = "| `lift_low`, `lift_high` |"
+WILSON_SCORE_INTERVAL_LINK = (
+    "https://en.wikipedia.org/wiki/Binomial_proportion_confidence_interval#Wilson_score_interval"
+)
 
 
 def tracked_text_files() -> list[Path]:
@@ -474,6 +495,41 @@ def workflow_commands() -> list[str]:
     ]
 
 
+def wilson_section_lines() -> list[str]:
+    """The experiment page's lines under the Wilson interval's heading, to the next heading of its level or above."""
+    lines = []
+    in_section = False
+    for line in page_lines(EXPERIMENT_PAGE):
+        if line.startswith(("# ", "## ", "### ")):
+            in_section = line == WILSON_SECTION_HEADING
+        elif in_section:
+            lines.append(line)
+    return lines
+
+
+def wilson_worked_example() -> dict[str, str]:
+    """The numbers of the Wilson section's worked example as written: each table row's last cell by its first cell.
+
+    The first cell is a symbol, such as ``k``, its backticks taken off.
+    """
+    rows = [line.strip().strip("|").split("|") for line in wilson_section_lines() if line.startswith("|")]
+    return {cells[0].strip().strip("`"): cells[-1].strip() for cells in rows}
+
+
+def worked_example_rows(n_rows: int, n_positive: int, n: int, k: int) -> pd.DataFrame:
+    """Scored test rows, n_rows of them with n_positive positive: distinct predictions, the n highest with k positive."""
+    target = [1] * k + [0] * (n - k) + [1] * (n_positive - k) + [0] * (n_rows - n - (n_positive - k))
+    return pd.DataFrame(
+        {"row_set": "test", "target": target, "prediction": [1 - place / n_rows for place in range(n_rows)]}
+    )
+
+
+def half_the_last_decimal(written: str) -> float:
+    """Half of one in the last decimal place of a number as written: 0.00005 for ``1.0779``, 0.5 for ``3``."""
+    decimals = len(written.split(".")[1]) if "." in written else 0
+    return 0.5 * 10**-decimals
+
+
 @pytest.mark.parametrize("page_set", PAGE_SETS)
 @pytest.mark.parametrize(("area", "function_name"), PUBLIC_FUNCTIONS, ids=PUBLIC_FUNCTION_IDS)
 def test_public_function_has_one_entry_on_its_topic_page(page_set, area, function_name):
@@ -642,3 +698,44 @@ def test_pipeline_settings_page_has_one_entry_for_each_setting_the_check_of_a_st
     assert sorted(entries) == sorted(STAGE_SETTINGS[heading]), (
         f"the entries under {heading} differ from the settings its check accepts"
     )
+
+
+def test_the_wilson_sections_worked_example_gives_the_lift_interval_the_lift_table_gives():
+    example = wilson_worked_example()
+    n_rows, n_positive, n, k = (int(example[symbol]) for symbol in ["N", "K", "n", "k"])
+    rows = worked_example_rows(n_rows, n_positive, n, k)
+
+    decile_1 = pipeline.lift_table(rows["row_set"], rows["target"], rows["prediction"]).iloc[0]
+    low, high = wilson_interval(pd.Series([k]), pd.Series([n]))
+
+    assert (decile_1["decile"], decile_1["n"], decile_1["n_positive"]) == (1, n, k)
+    worked_out = {
+        "p": decile_1["target_rate"],
+        "lift": decile_1["lift"],
+        "low": low.iloc[0],
+        "high": high.iloc[0],
+        "lift_low": decile_1["lift_low"],
+        "lift_high": decile_1["lift_high"],
+    }
+    wrong = {
+        symbol: (example[symbol], value)
+        for symbol, value in worked_out.items()
+        if abs(value - float(example[symbol])) > half_the_last_decimal(example[symbol])
+    }
+    assert wrong == {}, "the worked example's numbers, as written, differ from the code's"
+
+
+def test_the_wilson_section_links_to_the_wilson_score_interval_in_wikipedia():
+    assert WILSON_SCORE_INTERVAL_LINK in "\n".join(wilson_section_lines()), (
+        "the Wilson interval's section does not link to the Wilson score interval in Wikipedia"
+    )
+
+
+def test_the_description_of_the_lift_intervals_columns_links_to_the_wilson_section():
+    # The lift table and the top shares table each have a row for the lift interval's columns.
+    rows = [line for line in page_lines(EXPERIMENT_PAGE) if line.startswith(LIFT_INTERVAL_COLUMNS_ROW)]
+
+    assert len(rows) == 2 and all(f"]({WILSON_SECTION_ANCHOR})" in row for row in rows), (
+        "the lift interval's columns do not link to the Wilson interval's section"
+    )
+    assert WILSON_SECTION_HEADING in page_lines(EXPERIMENT_PAGE), "the experiment page has no Wilson interval section"
