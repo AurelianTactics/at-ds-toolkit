@@ -1,0 +1,155 @@
+"""Submit a stage of a project to Snowflake as a job, wait for it, and print its log.
+
+    uv run python scripts/submit_job.py PROJECT_FOLDER STAGE SETTINGS [--connection NAME] [--skip-finished]
+    uv run python scripts/submit_job.py projects/customer_churn experiment experiments/base.yaml
+    uv run python scripts/submit_job.py projects/customer_churn experiment experiments --skip-finished
+    uv run python scripts/submit_job.py projects/customer_churn end_to_end pull.yaml features.yaml experiments/base.yaml
+
+Run on the owner's machine, from the repo root. ``SETTINGS`` is the path of
+the settings file in the project folder; an end-to-end run is given three,
+the pull's, the features stage's and the experiment's. The experiment stage
+may be given a folder of experiment settings files instead, which runs as an
+experiment batch in one job; ``--skip-finished``, given only with such a
+folder, skips each settings file that already has a finished run with the
+same resolved settings. The project settings file,
+``project.yaml`` in the project folder, names the database and schema, the
+compute pool, the Snowflake stage the job's code is uploaded to, and the
+runtime. The connection comes from the owner's own Snowflake connection
+file (the connection named by ``--connection``, or the default one), so no
+account and no credential is in a settings file.
+
+The command checks the project settings and that each settings file is in
+the project folder, reads the project folder's git commit, and builds the
+job's directory: the job entry, scripts/job_entry.py, beside a copy of the
+project folder. It submits that directory, with the toolkit as an import,
+passing the job entry the stage, the settings path and the git commit; then
+it waits for the job, prints its log, and ends with its status. The steps
+are in docs/pipeline/jobs.md.
+"""
+
+import argparse
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+
+from at_ds_toolkit.pipeline import snowflake
+from at_ds_toolkit.pipeline.job_rules import PROJECT_DIR, STAGES, settings_count_fault
+from at_ds_toolkit.pipeline.settings import read_project_settings
+
+# The job entry, copied into the job's directory under this name, beside the project folder copied into PROJECT_DIR.
+JOB_ENTRY = Path(__file__).parent / "job_entry.py"
+ENTRYPOINT = "job_entry.py"
+# What of the project folder is not copied: Python's caches, and hidden files and folders such as .git.
+NOT_COPIED = shutil.ignore_patterns("__pycache__", ".*")
+
+
+def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
+    """Read the project folder, the stage, the settings file's path in the project folder, and the connection.
+
+    An end-to-end run takes three settings files, the pull's, the features
+    stage's and the experiment's: the first is ``settings`` and the other
+    two ``more_settings``. Any other stage takes one. The wrong number
+    stops with one line (``settings_count_fault``), as in the job entry.
+    """
+    parser = argparse.ArgumentParser(description="Submit a stage of a project to Snowflake as a job.")
+    parser.add_argument("project", help="the project folder")
+    parser.add_argument("stage", choices=STAGES, help="the stage to run")
+    parser.add_argument("settings", help="the path of the settings file, relative to the project folder")
+    parser.add_argument("more_settings", nargs="*", help="end_to_end only: the features and experiment settings files")
+    parser.add_argument("--connection", default=None, help="the connection of the connection file to use")
+    parser.add_argument(
+        "--skip-finished", action="store_true", help="in a batch, skip a settings file whose settings already finished"
+    )
+    arguments = parser.parse_args(argv)
+    fault = settings_count_fault(arguments.stage, arguments.more_settings)
+    if fault is not None:
+        parser.error(fault)
+    if arguments.skip_finished and arguments.stage != "experiment":
+        parser.error("--skip-finished is for the experiment stage, given a folder of settings files")
+    return arguments
+
+
+def check_settings_path(project_folder: str | Path, settings: str | Path) -> None:
+    """Raise a ValueError naming the settings path when it is neither a file nor a folder of the project folder."""
+    if not (Path(project_folder) / settings).exists():
+        raise ValueError(
+            f"No settings file or folder {Path(settings).as_posix()} in the project folder {project_folder}."
+        )
+
+
+def check_skip_finished(project_folder: str | Path, settings: str | Path, skip_finished: bool) -> None:
+    """Raise a ValueError when ``--skip-finished`` is given with one settings file, not a folder of them."""
+    if skip_finished and not (Path(project_folder) / settings).is_dir():
+        raise ValueError(
+            f"--skip-finished skips settings files of a batch: give a folder of settings files, not {settings}."
+        )
+
+
+def read_git_commit(project_folder: str | Path) -> str | None:
+    """Return the git commit the project folder is at, or None, with a line saying so, when it is not in git."""
+    result = subprocess.run(
+        ["git", "-C", str(project_folder), "rev-parse", "HEAD"], capture_output=True, text=True, check=False
+    )
+    if result.returncode != 0:
+        print(f"The project folder {project_folder} is not in a git repository: the job is passed no git commit.")
+        return None
+    return result.stdout.strip()
+
+
+def job_arguments(
+    stage: str,
+    settings: str | Path,
+    git_commit: str | None,
+    more_settings: list[str | Path] = (),
+    skip_finished: bool = False,
+) -> list[str]:
+    """Return the arguments the job entry is passed: the stage, the settings paths with forward slashes, the git commit.
+
+    ``more_settings`` is an end-to-end run's features and experiment
+    settings files, passed after ``settings``, the pull's.
+    ``--skip-finished`` is passed last when ``skip_finished`` is true.
+    """
+    arguments = [stage, Path(settings).as_posix()] + [Path(path).as_posix() for path in more_settings]
+    if git_commit is not None:
+        arguments += ["--git-commit", git_commit]
+    if skip_finished:
+        arguments += ["--skip-finished"]
+    return arguments
+
+
+def job_directory(project_folder: str | Path, directory: str | Path) -> None:
+    """Build the job's directory in ``directory``: the job entry, beside a copy of the project folder as ``project``.
+
+    Python's caches and hidden files and folders, such as ``.git``, are
+    not copied.
+    """
+    shutil.copyfile(JOB_ENTRY, Path(directory) / ENTRYPOINT)
+    shutil.copytree(project_folder, Path(directory) / PROJECT_DIR, ignore=NOT_COPIED)
+
+
+def main(argv: list[str] | None = None) -> None:
+    """Submit the stage the command line names as a job, wait for it to end, and print its log and its status."""
+    arguments = parse_arguments(argv)
+    project = read_project_settings(arguments.project)
+    for settings in [arguments.settings, *arguments.more_settings]:
+        check_settings_path(arguments.project, settings)
+    check_skip_finished(arguments.project, arguments.settings, arguments.skip_finished)
+    git_commit = read_git_commit(arguments.project)
+    session = snowflake.connect(arguments.connection, project["database"], project["schema"])
+    args = job_arguments(
+        arguments.stage, arguments.settings, git_commit, arguments.more_settings, arguments.skip_finished
+    )
+    with tempfile.TemporaryDirectory() as directory:
+        job_directory(arguments.project, directory)
+        job = snowflake.submit_job(session, directory, ENTRYPOINT, args, project, f"PIPELINE_{arguments.stage.upper()}")
+    print(
+        f"Submitted the {arguments.stage} stage as job {job.id} on runtime {project['runtime']}; waiting for it to end."
+    )
+    status = job.wait()
+    print(job.get_logs())
+    print(f"Job {job.id} ended with status {status}.")
+
+
+if __name__ == "__main__":
+    main()

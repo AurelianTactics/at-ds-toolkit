@@ -1,5 +1,6 @@
 """The experiment batch: every experiment settings file of a folder run one after another, a failure stopping none."""
 
+import re
 import time
 import traceback
 from collections.abc import Callable
@@ -9,7 +10,15 @@ import pandas as pd
 
 from .evaluation import main_metric_value
 from .experiment import run_experiment
-from .record import log_line, make_new_or_empty_folder, write_traceback
+from .record import (
+    FINISHED_STATUS,
+    SETTINGS_HASH_NAME,
+    first_line,
+    log_line,
+    make_new_or_empty_folder,
+    run_name_stem,
+    write_traceback,
+)
 from .settings import resolve_experiment_settings
 from .tuning import random_search
 
@@ -55,7 +64,7 @@ def run_batch(
     into a new or empty folder, so no record mixes with an earlier one.
     """
     records_folder = Path(records_folder)
-    settings_files = _settings_files(Path(path))
+    settings_files = find_settings_files(Path(path))
     make_new_or_empty_folder(
         records_folder, f"Records folder {records_folder} already holds files: give each batch a new one."
     )
@@ -69,8 +78,8 @@ def run_batch(
     return table
 
 
-def _settings_files(path: Path) -> list[Path]:
-    """The experiment settings files at ``path``: the file itself, or every ``.yaml`` file of the folder, in name order.
+def find_settings_files(path: Path) -> list[Path]:
+    """Return the experiment settings files at ``path``: the file itself, or every ``.yaml`` file of the folder, in name order.
 
     A path with nothing at it, or a folder with no ``.yaml`` file, raises a
     ValueError.
@@ -101,18 +110,68 @@ def _run_one(settings_file: Path, df: pd.DataFrame, record: Path, git_commit: st
     # Any error fails this experiment only, so every exception is caught; an interrupt still stops the batch.
     except Exception as caught:  # noqa: BLE001
         write_traceback(record, traceback.format_exc())
-        error = _first_line(caught)
+        error = first_line(caught)
         log_line(record, f"The experiment failed: {error}")
+    status = "finished" if error is None else "failed"
+    run_time_seconds = round(time.perf_counter() - started, 1)
+    return closing_row(settings_file, status, main_metric, validation_value, run_time_seconds, error)
+
+
+def closing_row(
+    settings_file: str | Path,
+    status: str,
+    main_metric: str | None = None,
+    validation_value: float = float("nan"),
+    run_time_seconds: float = 0.0,
+    error: str | None = None,
+) -> dict:
+    """Return one settings file's row of a batch's closing table, its columns in the table's order.
+
+    ``settings_file`` is the settings file's path, of which the row keeps
+    the name. The columns are those ``run_batch`` lists; a batch run as a
+    job adds ``run_name`` after them.
+    """
     return {
-        "settings_file": settings_file.name,
-        "status": "finished" if error is None else "failed",
+        "settings_file": Path(settings_file).name,
+        "status": status,
         "main_metric": main_metric,
         "validation_value": validation_value,
-        "run_time_seconds": round(time.perf_counter() - started, 1),
+        "run_time_seconds": run_time_seconds,
         "error": error,
     }
 
 
-def _first_line(error: Exception) -> str:
-    """The first line of an error, after the name of its type, as in ``"ValueError: Missing experiment setting 'seed'."``."""
-    return f"{type(error).__name__}: {error}".splitlines()[0]
+def finished_run(
+    statuses: pd.DataFrame, settings: pd.DataFrame, settings_path: str | Path, resolved_hash: str
+) -> str | None:
+    """Return the name of the latest finished run of a settings file with the same hash of resolved settings, or None.
+
+    This is the decision ``skip_finished`` makes for each settings file of a
+    batch run as a job: a settings file with such a run is skipped, and one
+    without is run. It is kept with the batch, though only the job entry
+    calls it, because it decides which settings files of a batch run; it
+    reads runs the Snowflake module has already read, and imports no
+    Snowflake. ``resolved_hash`` is the hash of the settings file's
+    resolved settings (``settings_hash``). ``statuses`` and ``settings`` are the runs of the
+    project's Snowflake experiment as the Snowflake module reads them:
+    each run's ``run_name`` and ``status`` (``read_run_statuses``), and each
+    run's ``run_name`` and logged settings, ``settings_hash`` among them
+    (``read_run_settings``). A run whose settings were not read back, or
+    that logged no hash, never skips.
+
+    A run is of the settings file when its name is the file's
+    ``run_name_stem`` then a start time, as in ``DROP_INCOME_20261215_150427``
+    for ``experiments/drop_income.yaml``; a run of ``drop_income_v2.yaml``
+    is not. It counts only when its status is ``FINISHED`` and its
+    ``settings_hash`` is ``resolved_hash``, so a settings file whose resolved
+    settings changed, or whose only runs failed, is run again. Of several,
+    the latest is named, by the start time in its name.
+    """
+    if SETTINGS_HASH_NAME not in settings.columns:
+        return None
+    runs = statuses.merge(settings[["run_name", SETTINGS_HASH_NAME]], on="run_name", how="left")
+    of_file = runs["run_name"].str.fullmatch(re.escape(run_name_stem(settings_path)) + r"_\d{8}_\d{6}")
+    finished = runs[of_file & (runs["status"] == FINISHED_STATUS) & (runs[SETTINGS_HASH_NAME] == resolved_hash)]
+    if finished.empty:
+        return None
+    return max(finished["run_name"])

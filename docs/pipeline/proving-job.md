@@ -1,6 +1,6 @@
 # The proving job
 
-The training pipeline is built for Snowflake first ([ADR 0005](../adr/0005-every-snowflake-call-sits-in-one-module.md)), on five facts about Snowflake ML Jobs that no Snowflake doc confirmed. The proving job settles them in the owner's account before any pipeline code is written against them. If a fact fails, ADR 0005 changes first.
+The training pipeline is built for Snowflake first ([ADR 0005](../adr/0005-every-snowflake-call-sits-in-one-module.md)), on five facts about Snowflake ML Jobs that no Snowflake doc confirmed. The proving job settled them in the owner's account before any pipeline code was written against them, and all five passed. Run it again to check a new account or a new runtime: if a fact fails, ADR 0005 changes first.
 
 1. A job submitted from a directory, with its runtime named, can import both the toolkit and a project folder.
 2. Code in a job writes a DataFrame back as a table and reads a table into a pandas DataFrame.
@@ -63,7 +63,7 @@ Fact 5 (the tuner with Bayesian search) passed: ...
 Fact 4 (a later job reads a logged file back) passed: ...
 ```
 
-A fact that fails prints `failed:`, then the error's type and message on one line, and the facts after it still run. The error's traceback follows that line in the job's log, but not in the list of facts at the end. When a job stops before any fact, for example because the runtime is refused, the line of no fact is printed; the job's log above says why. Keep the whole output: the details in each passed line are what the pipeline's Snowflake tickets are written from.
+A fact that fails prints `failed:`, then the error's type and message on one line, and the facts after it still run. The error's traceback follows that line in the job's log, but not in the list of facts at the end. When a job stops before any fact, for example because the runtime is refused, the line of no fact is printed; the job's log above says why. Keep the whole output: the details in each passed line are the evidence the Snowflake module's calls rest on.
 
 ## What a pass and a failure look like
 
@@ -103,12 +103,13 @@ Running the proving job again needs no removal first: the table is overwritten, 
 
 ## What was checked, and what was not
 
-The jobs, experiment and tuner calls were checked against `snowflake-ml-python` 2.10.0 as installed, and against Snowflake's docs, in December 2026. These were not confirmed, and are what the job proves or the owner checks:
+The jobs, experiment and tuner calls were checked against `snowflake-ml-python` 2.10.0 as installed, and against Snowflake's docs, in December 2026. These were not confirmed before the job ran, and the job settled them:
 
 - The value that names runtime 3.1 to a job: Snowflake's docs show `2.3.0` and `2.3` in their examples and name no 3.x value.
 - That `snowflake.ml.modeling.tune` is in runtime 3.1: it is not in `snowflake-ml-python`. Snowflake's cookbook runs the tuner inside a job, but names no runtime.
 - That a tuner's trial may be a plain function that uses data it closes over, with no `dataset_map`: Snowflake's examples hand the data to the trials through `dataset_map`, as `DataConnector`s over Snowpark DataFrames.
-- The tuner in the runtime requires `TunerConfig.uses_snowflake_trainer`, which was learned from the first proving job, not from the docs. The trials fit LightGBM themselves, not through a distributed Snowflake trainer, so the job sets it to `False`. The pipeline's Snowflake tuner will need the same setting.
-- The tuner in the runtime requires each trial to report its fitted model with its metrics: `context.report(metrics=..., model=model)`. The docs list the model as optional, but when the trials end the tuner opens the best trial's model file, and with no model reported it fails with `TypeError: expected str, bytes or os.PathLike object, not NoneType`. This was learned from the second proving job. The pipeline's Snowflake tuner will need to report its model too.
+- The tuner in the runtime requires `TunerConfig.uses_snowflake_trainer`, which was learned from the first proving job, not from the docs. The trials fit LightGBM themselves, not through a distributed Snowflake trainer, so the job sets it to `False`. The pipeline's Snowflake tuner, `snowflake.tuner`, sets it to `False` too.
+- The tuner in the runtime requires each trial to report its fitted model with its metrics: `context.report(metrics=..., model=model)`. The docs list the model as optional, but when the trials end the tuner opens the best trial's model file, and with no model reported it fails with `TypeError: expected str, bytes or os.PathLike object, not NoneType`. This was learned from the second proving job. The pipeline's Snowflake tuner reports each trial's hyperparameters as its model, since the pipeline makes the final fit itself.
+- Not shown by the proving job, whose trial function was in its own script, which Ray pickles whole: a trial that calls the toolkit's own functions fails in Ray's worker process with `No module named 'at_ds_toolkit'`, unless the toolkit is pickled whole too. The first tuned job of the pipeline found this, and `snowflake.tuner` now pickles it whole (see [Running a stage as a Snowflake job](jobs.md#what-the-owner-proves-by-running-it)).
 - That a setting with a dot in its name can be logged to a run.
 - That `SHOW SERVICES` lists finished jobs.

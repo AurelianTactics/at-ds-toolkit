@@ -1,0 +1,465 @@
+"""The job entry, scripts/job_entry.py, and the submit command, scripts/submit_job.py, of the training pipeline.
+
+CI has no Snowflake connection (ADR 0005), so these tests run what needs
+none: the arguments of each script, the job's directory the submit command
+builds, the git commit it reads, and the job entry's experiment with the
+Snowflake module's reading and logging replaced by stand-ins that hand over
+a table and keep what would be logged. Each script is loaded from its file,
+as the job and the owner run it.
+"""
+
+import re
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+from at_ds_toolkit import pipeline
+from at_ds_toolkit.pipeline import random_search
+from at_ds_toolkit.pipeline.record import settings_hash
+
+from data.pipeline_experiment import experiment_rows
+from data.pipeline_runs import load_script
+from data.pipeline_settings import EXPERIMENT, EXPERIMENT_YAML
+from data.pipeline_snowflake import StandInSession, StandInTracking
+
+REPO_DIR = Path(__file__).parent.parent
+DEMO_PROJECT = REPO_DIR / "projects" / "customer_churn"
+
+job = load_script(REPO_DIR / "scripts" / "job_entry.py")
+submit = load_script(REPO_DIR / "scripts" / "submit_job.py")
+
+# The project settings the job entry is handed: only the Snowflake experiment is read by the experiment.
+PROJECT = {"snowflake_experiment": "CHURN"}
+
+
+# --- the job entry's arguments ------------------------------------------------
+
+
+def test_job_entry_takes_a_stage_a_settings_path_and_the_git_commit():
+    arguments = job.parse_arguments(["experiment", "experiments/base.yaml", "--git-commit", "abc123"])
+
+    assert (arguments.stage, arguments.settings, arguments.git_commit) == (
+        "experiment",
+        "experiments/base.yaml",
+        "abc123",
+    )
+
+
+def test_job_entry_runs_with_no_git_commit_when_none_is_passed():
+    assert job.parse_arguments(["experiment", "experiments/base.yaml"]).git_commit is None
+
+
+def test_job_entry_refuses_a_stage_it_does_not_run(capsys):
+    with pytest.raises(SystemExit):
+        job.parse_arguments(["deploy", "deploy.yaml"])
+    assert "invalid choice: 'deploy'" in capsys.readouterr().err
+
+
+# --- the job entry's experiment, with stand-ins for the Snowflake module ---
+
+
+@pytest.fixture
+def snowflake_calls(monkeypatch):
+    """Replace the Snowflake module's read_table and log_record in the job entry, and return what each was called with.
+
+    read_table hands back the shared experiment rows. log_record keeps its
+    arguments, with the names of the record folder's files as they were
+    when it was called.
+    """
+    calls = {"read_table": [], "log_record": []}
+
+    def read_table(session, name):
+        calls["read_table"].append(name)
+        return experiment_rows()
+
+    def log_record(session, snowflake_experiment, run_name, record_folder, settings, metrics, failed):
+        files = sorted(path.name for path in Path(record_folder).iterdir())
+        calls["log_record"].append(
+            {
+                "snowflake_experiment": snowflake_experiment,
+                "run_name": run_name,
+                "files": files,
+                "record_folder": Path(record_folder),
+                "settings": settings,
+                "metrics": metrics,
+                "failed": failed,
+            }
+        )
+
+    monkeypatch.setattr(job.snowflake, "read_table", read_table)
+    monkeypatch.setattr(job.snowflake, "log_record", log_record)
+    return calls
+
+
+def project_folder(tmp_path: Path, settings_text: str) -> Path:
+    """A project folder in tmp_path whose experiments folder holds one settings file, base.yaml, of settings_text."""
+    (tmp_path / "experiments").mkdir()
+    (tmp_path / "experiments" / "base.yaml").write_text(settings_text, encoding="utf-8")
+    return tmp_path
+
+
+def test_the_job_entry_reads_the_table_runs_the_experiment_and_logs_its_record_to_a_run(tmp_path, snowflake_calls):
+    folder = project_folder(tmp_path, EXPERIMENT_YAML)
+
+    name = job.run_experiment_job(None, PROJECT, folder, "experiments/base.yaml", "abc123", tmp_path / "record")
+
+    assert snowflake_calls["read_table"] == ["CHURN_FEATURES_V1"]
+    [logged] = snowflake_calls["log_record"]
+    assert logged["snowflake_experiment"] == "CHURN"
+    assert logged["run_name"] == name
+    assert re.fullmatch(r"BASE_\d{8}_\d{6}", name)
+    assert logged["settings"] == EXPERIMENT
+    assert isinstance(logged["metrics"], pd.DataFrame)
+    assert logged["failed"] is False
+    assert {"settings.yaml", "metrics.csv", "model.pkl", "log.txt", "run_facts.yaml"} <= set(logged["files"])
+    assert "git_commit: abc123" in (logged["record_folder"] / "run_facts.yaml").read_text(encoding="utf-8")
+
+
+def test_a_failed_experiment_logs_its_record_with_its_traceback_to_a_run_marked_failed_and_fails_the_job(
+    tmp_path, snowflake_calls
+):
+    folder = project_folder(tmp_path, EXPERIMENT_YAML + "sed: 8\n")
+
+    with pytest.raises(ValueError, match="Unknown experiment setting 'sed'"):
+        job.run_experiment_job(None, PROJECT, folder, "experiments/base.yaml", None, tmp_path / "record")
+
+    assert snowflake_calls["read_table"] == []
+    [logged] = snowflake_calls["log_record"]
+    assert logged["failed"] is True
+    assert logged["metrics"] is None
+    assert logged["settings"] == EXPERIMENT | {"sed": 8}
+    assert "traceback.txt" in logged["files"]
+    log = (logged["record_folder"] / "log.txt").read_text(encoding="utf-8")
+    assert log.splitlines()[-1] == "The experiment failed: ValueError: Unknown experiment setting 'sed'."
+
+
+def test_a_settings_file_that_cannot_be_read_is_logged_failed_with_no_settings(tmp_path, snowflake_calls):
+    folder = project_folder(tmp_path, EXPERIMENT_YAML)
+
+    with pytest.raises(FileNotFoundError):
+        job.run_experiment_job(None, PROJECT, folder, "experiments/missing.yaml", None, tmp_path / "record")
+
+    [logged] = snowflake_calls["log_record"]
+    assert (logged["failed"], logged["settings"], logged["metrics"]) == (True, None, None)
+    assert re.fullmatch(r"MISSING_\d{8}_\d{6}", logged["run_name"])
+
+
+def test_the_job_entry_tunes_an_experiment_with_snowflakes_tuner(tmp_path, snowflake_calls, monkeypatch):
+    tuned = []
+
+    def tuner(score, ranges, trials, search, seed, higher_is_better):
+        tuned.append((ranges, trials, search))
+        return random_search(score, ranges, trials, "random", seed, higher_is_better)
+
+    monkeypatch.setattr(job.snowflake, "tuner", tuner)
+    tune = "tune:\n  metric: auc\n  trials: 3\n  search: bayes\n  ranges: {num_leaves: [2, 15]}\n"
+    folder = project_folder(tmp_path, EXPERIMENT_YAML + tune)
+
+    job.run_experiment_job(None, PROJECT, folder, "experiments/base.yaml", None, tmp_path / "record")
+
+    assert tuned == [({"num_leaves": [2, 15]}, 3, "bayes")]
+    [logged] = snowflake_calls["log_record"]
+    assert logged["failed"] is False
+    assert "trials.csv" in logged["files"]
+
+
+# --- the job entry's experiment batch: a folder of settings files, in one job ---
+
+
+def test_job_entry_takes_skip_finished_and_runs_without_it_by_default():
+    assert job.parse_arguments(["experiment", "experiments"]).skip_finished is False
+    assert job.parse_arguments(["experiment", "experiments", "--skip-finished"]).skip_finished is True
+
+
+# An ablation of base.yaml that runs, and one that fails the check of settings; its name sorts it first.
+FEWER_TREES_YAML = "base: base.yaml\nhypothesis: Ten trees do as well as twenty.\nhyperparameters: {n_estimators: 10}\n"
+BAD_SEED_YAML = 'base: base.yaml\nseed: "7"\n'
+FEWER_TREES = EXPERIMENT | {
+    "hypothesis": "Ten trees do as well as twenty.",
+    "hyperparameters": EXPERIMENT["hyperparameters"] | {"n_estimators": 10},
+}
+
+
+def batch_project(tmp_path: Path) -> Path:
+    """A project folder whose experiments folder holds a_bad_seed.yaml, base.yaml and fewer_trees.yaml."""
+    folder = project_folder(tmp_path, EXPERIMENT_YAML)
+    (folder / "experiments" / "a_bad_seed.yaml").write_text(BAD_SEED_YAML, encoding="utf-8")
+    (folder / "experiments" / "fewer_trees.yaml").write_text(FEWER_TREES_YAML, encoding="utf-8")
+    return folder
+
+
+def test_a_batch_job_logs_each_experiment_to_its_own_run_as_it_ends_and_a_failure_stops_none(
+    tmp_path, snowflake_calls, monkeypatch
+):
+    folder = batch_project(tmp_path)
+    records = tmp_path / "records"
+    folders_when_logged = []
+    log_record = job.snowflake.log_record
+
+    def log_record_noting_the_records_written(session, snowflake_experiment, run_name, record_folder, **logged):
+        folders_when_logged.append(sorted(path.name for path in records.iterdir()))
+        log_record(session, snowflake_experiment, run_name, record_folder, **logged)
+
+    monkeypatch.setattr(job.snowflake, "log_record", log_record_noting_the_records_written)
+
+    job.run_batch_job(None, PROJECT, folder, "experiments", "abc123", records, skip_finished=False)
+
+    logged = snowflake_calls["log_record"]
+    assert [call["run_name"][: -len("_20261215_150427")] for call in logged] == ["A_BAD_SEED", "BASE", "FEWER_TREES"]
+    assert [call["failed"] for call in logged] == [True, False, False]
+    # Each run is logged when its experiment ends, before the next experiment starts.
+    assert folders_when_logged == [["a_bad_seed"], ["a_bad_seed", "base"], ["a_bad_seed", "base", "fewer_trees"]]
+    assert [call["settings"] for call in logged[1:]] == [EXPERIMENT, FEWER_TREES]
+    assert snowflake_calls["read_table"] == ["CHURN_FEATURES_V1", "CHURN_FEATURES_V1"]
+
+
+def test_a_batch_job_ends_with_a_closing_table_of_each_experiment_and_its_run(tmp_path, snowflake_calls, capsys):
+    folder = batch_project(tmp_path)
+
+    table = job.run_batch_job(None, PROJECT, folder, "experiments", None, tmp_path / "records", skip_finished=False)
+
+    run_names = [call["run_name"] for call in snowflake_calls["log_record"]]
+    assert table.columns.tolist() == [
+        "settings_file",
+        "status",
+        "main_metric",
+        "validation_value",
+        "run_time_seconds",
+        "error",
+        "run_name",
+    ]
+    assert table["settings_file"].tolist() == ["a_bad_seed.yaml", "base.yaml", "fewer_trees.yaml"]
+    assert table["status"].tolist() == ["failed", "finished", "finished"]
+    assert table["main_metric"].tolist() == [None, "auc", "auc"]
+    assert table["error"].tolist() == ["TypeError: Setting 'seed' must be a whole number, not '7'.", None, None]
+    assert table["run_name"].tolist() == run_names
+    assert capsys.readouterr().out.endswith(table.to_string(index=False) + "\n")
+    # The same experiments run as a plain experiment batch, on the rows the stand-in read_table hands over.
+    plain = pipeline.run_batch(folder / "experiments", experiment_rows(), tmp_path / "plain_records")
+    pd.testing.assert_series_equal(table["validation_value"], plain["validation_value"])
+
+
+def test_a_log_call_that_raises_ends_its_run_failed_so_the_next_experiment_of_the_batch_still_logs(
+    tmp_path, monkeypatch
+):
+    # The Snowflake module's own log_record runs, against stand-ins: the tracking holds one active run for the whole
+    # job, and its first log_metrics raises, while base.yaml is logged.
+    monkeypatch.setattr(job.snowflake, "read_table", lambda session, name: experiment_rows())
+    monkeypatch.setattr(job.snowflake, "ExperimentTracking", StandInTracking)
+    session = StandInSession(raise_in="log_metrics")
+    folder = batch_project(tmp_path)
+
+    table = job.run_batch_job(session, PROJECT, folder, "experiments", None, tmp_path / "records", skip_finished=False)
+
+    assert table["status"].tolist() == ["failed", "failed", "finished"]
+    assert table["error"].tolist()[1:] == ["RuntimeError: log_metrics failed.", None]
+    statuses = {name[: -len("_20261215_150427")]: status for name, status in session.runs["CHURN"].items()}
+    assert statuses == {"A_BAD_SEED": "FAILED", "BASE": "FAILED", "FEWER_TREES": "FINISHED"}
+    assert session.active is None
+
+
+def test_a_batch_job_with_a_failed_experiment_fails_the_job_after_its_closing_table():
+    table = pd.DataFrame({"settings_file": ["a.yaml", "b.yaml", "c.yaml"], "status": ["failed", "skipped", "finished"]})
+
+    with pytest.raises(RuntimeError, match=r"^1 of the 3 experiments of the batch failed: see the closing table\.$"):
+        job.fail_when_any_failed(table)
+
+    job.fail_when_any_failed(table.iloc[1:])
+
+
+def test_a_batch_job_reads_no_runs_without_skip_finished(tmp_path, snowflake_calls, monkeypatch):
+    def read_runs(session, snowflake_experiment):
+        raise AssertionError("The runs were read without skip_finished.")
+
+    monkeypatch.setattr(job.snowflake, "read_run_statuses", read_runs)
+    monkeypatch.setattr(job.snowflake, "read_run_settings", read_runs)
+    folder = project_folder(tmp_path, EXPERIMENT_YAML)
+
+    table = job.run_batch_job(None, PROJECT, folder, "experiments", None, tmp_path / "records", skip_finished=False)
+
+    assert table["status"].tolist() == ["finished"]
+
+
+def test_with_skip_finished_a_batch_job_skips_a_settings_file_with_a_finished_run_of_the_same_settings(
+    tmp_path, snowflake_calls, monkeypatch
+):
+    # base.yaml finished with the same settings; fewer_trees.yaml finished with settings since changed, and failed
+    # with its settings as they are; a_bad_seed.yaml has never run.
+    run_names = ["BASE_20261214_090000", "FEWER_TREES_20261214_090500", "FEWER_TREES_20261214_091000"]
+    statuses = pd.DataFrame({"run_name": run_names, "status": ["FINISHED", "FINISHED", "FAILED"]})
+    settings = pd.DataFrame(
+        {
+            "run_name": run_names,
+            "settings_hash": [settings_hash(EXPERIMENT), "an earlier hash", settings_hash(FEWER_TREES)],
+        }
+    )
+    read = []
+
+    def read_run_statuses(session, snowflake_experiment):
+        read.append(("statuses", snowflake_experiment))
+        return statuses
+
+    def read_run_settings(session, snowflake_experiment):
+        read.append(("settings", snowflake_experiment))
+        return settings
+
+    monkeypatch.setattr(job.snowflake, "read_run_statuses", read_run_statuses)
+    monkeypatch.setattr(job.snowflake, "read_run_settings", read_run_settings)
+    folder = batch_project(tmp_path)
+
+    table = job.run_batch_job(None, PROJECT, folder, "experiments", None, tmp_path / "records", skip_finished=True)
+
+    # The runs are read once, before the first experiment.
+    assert read == [("settings", "CHURN"), ("statuses", "CHURN")]
+    logged = [call["run_name"][: -len("_20261215_150427")] for call in snowflake_calls["log_record"]]
+    assert logged == ["A_BAD_SEED", "FEWER_TREES"]
+    assert table["status"].tolist() == ["failed", "skipped", "finished"]
+    skipped = table.iloc[1]
+    assert (skipped["run_name"], skipped["main_metric"], skipped["error"]) == ("BASE_20261214_090000", None, None)
+    assert not (tmp_path / "records" / "base").exists()
+
+
+def test_a_batch_job_tunes_each_experiment_with_a_tune_section_with_snowflakes_tuner(
+    tmp_path, snowflake_calls, monkeypatch
+):
+    tuned = []
+
+    def tuner(score, ranges, trials, search, seed, higher_is_better):
+        tuned.append((ranges, trials, search))
+        return random_search(score, ranges, trials, "random", seed, higher_is_better)
+
+    monkeypatch.setattr(job.snowflake, "tuner", tuner)
+    folder = project_folder(tmp_path, EXPERIMENT_YAML)
+    tuned_yaml = "base: base.yaml\ntune: {metric: auc, trials: 3, search: bayes, ranges: {num_leaves: [2, 15]}}\n"
+    (folder / "experiments" / "tuned.yaml").write_text(tuned_yaml, encoding="utf-8")
+
+    table = job.run_batch_job(None, PROJECT, folder, "experiments", None, tmp_path / "records", skip_finished=False)
+
+    assert table["status"].tolist() == ["finished", "finished"]
+    assert tuned == [({"num_leaves": [2, 15]}, 3, "bayes")]
+    assert "trials.csv" in snowflake_calls["log_record"][1]["files"]
+
+
+# --- the submit command's arguments -----------------------------------------
+
+
+def test_submit_takes_a_project_folder_a_stage_and_a_settings_path_and_the_default_connection():
+    arguments = submit.parse_arguments(["projects/customer_churn", "experiment", "experiments/base.yaml"])
+
+    assert (arguments.project, arguments.stage, arguments.settings) == (
+        "projects/customer_churn",
+        "experiment",
+        "experiments/base.yaml",
+    )
+    assert arguments.connection is None
+    given = ["projects/customer_churn", "experiment", "experiments/base.yaml", "--connection", "at_ds_toolkit"]
+    assert submit.parse_arguments(given).connection == "at_ds_toolkit"
+
+
+def test_submit_offers_the_stages_the_job_entry_runs(capsys):
+    assert submit.STAGES == job.STAGES
+
+    with pytest.raises(SystemExit):
+        submit.parse_arguments(["projects/customer_churn", "deploy", "deploy.yaml"])
+    assert "invalid choice: 'deploy'" in capsys.readouterr().err
+
+
+def test_the_job_entry_reads_back_the_arguments_the_submit_command_passes():
+    passed = submit.job_arguments("experiment", "experiments/base.yaml", "abc123")
+    arguments = job.parse_arguments(passed)
+
+    assert passed == ["experiment", "experiments/base.yaml", "--git-commit", "abc123"]
+    assert (arguments.stage, arguments.settings, arguments.git_commit) == (
+        "experiment",
+        "experiments/base.yaml",
+        "abc123",
+    )
+
+
+def test_the_submit_command_takes_skip_finished_and_passes_it_to_the_job_entry():
+    given = ["projects/customer_churn", "experiment", "experiments", "--skip-finished"]
+    assert submit.parse_arguments(given).skip_finished is True
+    assert submit.parse_arguments(given[:-1]).skip_finished is False
+
+    passed = submit.job_arguments("experiment", "experiments", "abc123", skip_finished=True)
+
+    assert passed == ["experiment", "experiments", "--git-commit", "abc123", "--skip-finished"]
+    assert job.parse_arguments(passed).skip_finished is True
+    assert "--skip-finished" not in submit.job_arguments("experiment", "experiments", "abc123")
+
+
+def test_submit_refuses_skip_finished_for_any_stage_but_the_experiment(capsys):
+    with pytest.raises(SystemExit):
+        submit.parse_arguments(["projects/customer_churn", "pull", "pull.yaml", "--skip-finished"])
+    assert "--skip-finished is for the experiment stage" in capsys.readouterr().err
+
+
+def test_with_no_git_commit_the_submit_command_passes_none():
+    assert submit.job_arguments("experiment", "experiments/base.yaml", None) == ["experiment", "experiments/base.yaml"]
+
+
+def test_the_settings_path_is_passed_with_forward_slashes_whatever_the_owners_machine():
+    assert submit.job_arguments("experiment", Path("experiments") / "base.yaml", None)[1] == "experiments/base.yaml"
+
+
+# --- what the submit command checks and reads on the owner's machine ---------
+
+
+def test_submit_stops_before_connecting_when_the_settings_file_is_not_in_the_project_folder():
+    with pytest.raises(
+        ValueError, match=r"^No settings file or folder experiments/nothing\.yaml in the project folder "
+    ):
+        submit.check_settings_path(DEMO_PROJECT, "experiments/nothing.yaml")
+
+    submit.check_settings_path(DEMO_PROJECT, "experiments/base.yaml")
+
+
+def test_submit_takes_a_folder_of_settings_files_as_well_as_one_file():
+    submit.check_settings_path(DEMO_PROJECT, "experiments")
+
+    with pytest.raises(ValueError, match=r"^No settings file or folder nothing in the project folder "):
+        submit.check_settings_path(DEMO_PROJECT, "nothing")
+
+
+def test_submit_stops_before_connecting_when_skip_finished_is_given_with_one_settings_file():
+    with pytest.raises(ValueError, match=r"^--skip-finished skips settings files of a batch: give a folder"):
+        submit.check_skip_finished(DEMO_PROJECT, "experiments/base.yaml", True)
+
+    submit.check_skip_finished(DEMO_PROJECT, "experiments", True)
+    submit.check_skip_finished(DEMO_PROJECT, "experiments/base.yaml", False)
+
+
+def test_submit_reads_the_git_commit_of_the_project_folder():
+    assert re.fullmatch(r"[0-9a-f]{40}", submit.read_git_commit(DEMO_PROJECT))
+
+
+def test_submit_reads_no_git_commit_for_a_project_folder_outside_git(tmp_path, capsys):
+    assert submit.read_git_commit(tmp_path) is None
+    assert "no git commit" in capsys.readouterr().out
+
+
+# --- the job's directory ------------------------------------------------------
+
+
+def test_the_jobs_directory_holds_the_job_entry_and_the_project_folder_without_its_caches(tmp_path):
+    project = tmp_path / "my_project"
+    (project / "experiments").mkdir(parents=True)
+    (project / "__pycache__").mkdir()
+    for name in ["project.yaml", "functions.py", "pull.sql", "experiments/base.yaml", "__pycache__/functions.pyc"]:
+        (project / name).write_text("x", encoding="utf-8")
+    directory = tmp_path / "job"
+    directory.mkdir()
+
+    submit.job_directory(project, directory)
+
+    files = sorted(path.relative_to(directory).as_posix() for path in directory.rglob("*") if path.is_file())
+    assert files == [
+        "job_entry.py",
+        "project/experiments/base.yaml",
+        "project/functions.py",
+        "project/project.yaml",
+        "project/pull.sql",
+    ]
+    assert (directory / "job_entry.py").read_bytes() == (REPO_DIR / "scripts" / "job_entry.py").read_bytes()
+    assert (submit.ENTRYPOINT, job.PROJECT_DIR) == ("job_entry.py", "project")

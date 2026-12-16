@@ -7,7 +7,7 @@ settings = pipeline.read_settings("projects/customer_churn/features.yaml")
 featured_df = pipeline.run_features(settings, pulled_df, "projects/customer_churn")
 ```
 
-`run_features(settings, df, project_folder)` takes the features settings (a plain dict), the table they name to read as a pandas DataFrame, and the project folder, and returns the table with its features. It imports no Snowflake. Reading and writing the tables belong to the Snowflake module and the job that runs the stage, which are not built yet; until they are, hand `run_features` the table yourself. Every setting it reads is on [the settings page](settings.md#features-settings).
+`run_features(settings, df, project_folder)` takes the features settings (a plain dict), the table they name to read as a pandas DataFrame, and the project folder, and returns the table with its features. It imports no Snowflake. Reading and writing the tables belong to the Snowflake module and the job entry, which run the stage as a Snowflake job (see [Running a stage as a Snowflake job](jobs.md)); in a notebook, hand `run_features` the table yourself. Every setting it reads is on [the settings page](settings.md#features-settings).
 
 ## The rule: the features stage never fits anything
 
@@ -21,7 +21,7 @@ featured_df = pipeline.run_features(settings, pulled_df, "projects/customer_chur
 2. **Looks up each feature function by name** in the project's one Python file, `functions.py` in the project folder. Every name is looked up before the first function is applied, so a name that is not a function of the file stops the stage with one line that names it, and nothing is applied.
 3. **Applies the functions in the order the settings list them**, each to what the one before it returned, and prints a line for each with the rows and columns it was given and returned. A function that returns something other than a DataFrame stops the stage with one line that names it.
 
-When the stage writes its table, the overwrite rule is the pull's: it stops if a table of that name already exists, unless the settings say `overwrite: true`. A new set of features is best given a new table name, such as `CUSTOMER_CHURN_FEATURES_V2`, so that the experiments run on the old one can still be repeated.
+As a job, the overwrite rule is the pull's: the stage stops with one line if a table of the name `write_table` gives already exists, unless the settings say `overwrite: true`, and it checks this before it reads its table. A new set of features is best given a new table name, such as `CUSTOMER_CHURN_FEATURES_V2`, so that the experiments run on the old one can still be repeated.
 
 ## Feature functions
 

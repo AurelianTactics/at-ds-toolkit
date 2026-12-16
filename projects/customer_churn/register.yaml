@@ -1,0 +1,5 @@
+# The register settings: the finished run whose fitted model is registered, and the name and version it is registered
+# under. Give the name of your own run, as Snowsight shows it in the Snowflake experiment CUSTOMER_CHURN.
+run: TUNED_20261216_185125
+model_name: CUSTOMER_CHURN
+version_name: V1

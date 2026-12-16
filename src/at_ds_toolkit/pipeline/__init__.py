@@ -8,6 +8,7 @@ package's rules for targets and levels, so every area agrees.
 
 from .batch import run_batch
 from .calibration import apply_calibration, fit_calibration
+from .comparison import comparison_table
 from .evaluation import calibration_table, importance_table, lift_table, metrics_table
 from .experiment import run_experiment
 from .features import run_features
@@ -16,7 +17,9 @@ from .row_sets import assign_row_sets
 from .settings import (
     check_experiment_settings,
     check_features_settings,
+    check_project_settings,
     check_pull_settings,
+    check_register_settings,
     read_settings,
     resolve_experiment_settings,
 )
@@ -45,7 +48,10 @@ __all__ = [
     "calibration_table",
     "check_experiment_settings",
     "check_features_settings",
+    "check_project_settings",
     "check_pull_settings",
+    "check_register_settings",
+    "comparison_table",
     "fit_calibration",
     "importance_table",
     "learn_categories",

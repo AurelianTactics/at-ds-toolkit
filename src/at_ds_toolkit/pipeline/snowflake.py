@@ -1,0 +1,399 @@
+"""The Snowflake module: every Snowflake call of the training pipeline, as plain functions (ADR 0005).
+
+No other module of the pipeline imports Snowflake: the rest take and return
+DataFrames and local paths, so leaving Snowflake means rewriting this one
+module. Each call here is one the proving job proved in the owner's account
+(docs/pipeline/proving-job.md), made the same way, but for ``run_sql`` and
+``table_exists``, which the pull job proves. CI has no connection, so
+nothing here is run by the tests; the owner proves it by running a job
+(docs/pipeline/jobs.md).
+
+Two callers use it: the submit command, on the owner's machine, connects
+and submits a job; the job entry, inside the job, runs the pull's SQL,
+checks that a table exists, reads and writes tables, tunes with Snowflake's
+tuner, logs a record to a run, and reads the runs' statuses and settings
+back for ``--skip-finished``. The owner also calls it from a notebook to
+read the runs back into the comparison table; the proving job did not
+prove reading a run's settings, metrics and status back
+(docs/pipeline/comparison.md). For the register stage, the job entry reads
+a run's file back and registers a model; registering was not proved either
+(docs/pipeline/register.md).
+"""
+
+import json
+from collections.abc import Callable
+from pathlib import Path
+
+import pandas as pd
+from snowflake.ml import jobs
+from snowflake.ml.experiment import ExperimentTracking
+from snowflake.ml.registry import Registry
+from snowflake.snowpark import Session
+
+import at_ds_toolkit
+
+from .comparison import comparison_table
+from .record import FAILED_STATUS, SETTINGS_HASH_NAME, all_rows_metrics, flatten_settings, settings_hash
+from .tuning import TUNER_SCORE, tuner_outputs, tuner_search_space, tuner_trial
+
+# The folder of a run the record folder's files are logged under, as in record/metrics.csv.
+RECORD_ARTIFACT_PATH = "record"
+
+
+def connect(connection: str | None, database: str, schema: str) -> Session:
+    """Return a session from the owner's own Snowflake connection file, working in ``database`` and ``schema``.
+
+    The connection is the one named ``connection`` in the connection file
+    (``~/.snowflake/connections.toml``), or its default one when None, so
+    no account and no credential is ever in a settings file. Run on the
+    owner's machine.
+    """
+    if connection is None:
+        session = Session.builder.create()
+    else:
+        session = Session.builder.config("connection_name", connection).create()
+    session.use_database(database)
+    session.use_schema(schema)
+    return session
+
+
+def job_session(database: str, schema: str) -> Session:
+    """Return the session a job runs with, working in ``database`` and ``schema``. Run inside a job."""
+    session = Session.builder.getOrCreate()
+    session.use_database(database)
+    session.use_schema(schema)
+    return session
+
+
+def read_table(session: Session, name: str) -> pd.DataFrame:
+    """Read the table ``name``, in the session's database and schema, into a pandas DataFrame and return it."""
+    return session.table(name).to_pandas()
+
+
+def run_sql(session: Session, sql: str) -> pd.DataFrame:
+    """Run the query ``sql``, one select statement, in the session's database and schema, and return its rows."""
+    return session.sql(sql).to_pandas()
+
+
+def write_table(session: Session, df: pd.DataFrame, name: str) -> None:
+    """Write ``df`` as the table ``name``, in the session's database and schema, replacing a table of that name.
+
+    Written as the proving job's fact 2 wrote its table, so the column names
+    keep their case and a date column stays a date. Whether a table of that
+    name may be replaced is the caller's to check first (``table_exists``).
+    """
+    session.write_pandas(df, name, auto_create_table=True, overwrite=True, use_logical_type=True)
+
+
+def table_exists(session: Session, name: str) -> bool:
+    """Return whether the table ``name`` exists in the session's database and schema.
+
+    The name is matched exactly, as ``write_table`` writes it: a name in
+    capitals, such as ``CUSTOMER_CHURN``, is the table Snowflake shows.
+    """
+    query = "select count(*) from information_schema.tables where table_schema = current_schema() and table_name = ?"
+    return session.sql(query, params=[name]).collect()[0][0] > 0
+
+
+def experiment_tracking(session: Session, snowflake_experiment: str) -> ExperimentTracking:
+    """Return Snowflake's experiment tracking, working in the Snowflake experiment ``snowflake_experiment``.
+
+    The Snowflake experiment is created when it is missing, with no run.
+    """
+    tracking = ExperimentTracking(session)
+    tracking.set_experiment(snowflake_experiment)
+    return tracking
+
+
+def log_record(
+    session: Session,
+    snowflake_experiment: str,
+    run_name: str,
+    record_folder: str | Path,
+    settings: dict | None,
+    metrics: pd.DataFrame | None,
+    failed: bool,
+) -> None:
+    """Log an experiment's record to the run ``run_name`` of the Snowflake experiment ``snowflake_experiment``.
+
+    The Snowflake experiment, which holds one project, is created when it is
+    missing. The run is logged:
+
+    - the resolved settings, flattened to dotted names (``flatten_settings``),
+      and their hash under ``settings_hash`` (``settings_hash``), unless
+      ``settings`` is None, as when the settings file could not be read;
+    - the metrics of all the rows of each row set (``all_rows_metrics``),
+      unless ``metrics`` is None, as when the experiment failed;
+    - every file of ``record_folder``, under ``record``.
+
+    The run then ends as finished, or with ``failed`` as failed. A log call
+    that raises ends the run as failed before its error is raised again:
+    the tracking holds one active run for the whole job, so a run left
+    running would stop every later run of a batch job at its start.
+    """
+    tracking = experiment_tracking(session, snowflake_experiment)
+    tracking.start_run(run_name)
+    try:
+        log_to_run(tracking, record_folder, settings, metrics)
+    except Exception:
+        tracking.end_run(status=FAILED_STATUS)
+        raise
+    if failed:
+        tracking.end_run(status=FAILED_STATUS)
+    else:
+        tracking.end_run()
+    status = "failed" if failed else "finished"
+    print(f"Logged the record to the run {run_name} of the Snowflake experiment {snowflake_experiment}, {status}.")
+
+
+def log_to_run(
+    tracking: ExperimentTracking, record_folder: str | Path, settings: dict | None, metrics: pd.DataFrame | None
+) -> None:
+    """Log the settings, unless None, the metrics, unless None, and the files of ``record_folder`` to the active run.
+
+    As ``log_record`` says: the settings flattened, with their hash; the
+    metrics of all the rows of each row set; the files under ``record``.
+    """
+    if settings is not None:
+        tracking.log_params(flatten_settings(settings) | {SETTINGS_HASH_NAME: settings_hash(settings)})
+    if metrics is not None:
+        tracking.log_metrics(all_rows_metrics(metrics))
+    tracking.log_artifact(str(record_folder), artifact_path=RECORD_ARTIFACT_PATH)
+
+
+def read_run_statuses(session: Session, snowflake_experiment: str) -> pd.DataFrame:
+    """Return each run of the Snowflake experiment ``snowflake_experiment``: its ``run_name`` and ``status``.
+
+    The status is as Snowflake writes it: ``RUNNING``, ``FINISHED`` or
+    ``FAILED``, among others. snowflake-ml-python has no public call for a
+    run's status, so it is read from ``SHOW RUNS``, as the library reads it.
+    ``SHOW RUNS`` fails on a Snowflake experiment that does not exist, so
+    the Snowflake experiment is created first when it is missing
+    (``experiment_tracking``), and a new one gives no run. Both columns are
+    text, with no run too.
+    """
+    experiment_tracking(session, snowflake_experiment)
+    rows = session.sql(f"SHOW RUNS IN EXPERIMENT {snowflake_experiment}").collect()
+    return pd.DataFrame(
+        {
+            "run_name": [row["name"] for row in rows],
+            "status": [json.loads(row["metadata"])["status"] for row in rows],
+        },
+        columns=["run_name", "status"],
+        dtype=object,
+    )
+
+
+def read_run_settings(session: Session, snowflake_experiment: str) -> pd.DataFrame:
+    """Return the settings logged to each run of the Snowflake experiment ``snowflake_experiment``.
+
+    A row per run: its ``run_name``, then one column per setting by its
+    dotted name, as ``log_record`` logged them, each read back as text. A
+    setting a run did not log is missing. The Snowflake experiment is
+    created when it is missing, with no run.
+    """
+    return experiment_tracking(session, snowflake_experiment).list_params().to_pandas()
+
+
+def read_run_metrics(session: Session, snowflake_experiment: str) -> pd.DataFrame:
+    """Return the metrics logged to each run of the Snowflake experiment ``snowflake_experiment``.
+
+    A row per run: its ``run_name``, then one column per metric, named by
+    metric and row set as ``log_record`` logged them, such as
+    ``auc_validation``. A metric a run did not log, as a failed run logs
+    none, is missing. The Snowflake experiment is created when it is
+    missing, with no run.
+    """
+    return experiment_tracking(session, snowflake_experiment).list_metrics().to_pandas()
+
+
+def read_comparison_table(session: Session, snowflake_experiment: str, main_metric: str | None = None) -> pd.DataFrame:
+    """Read every run of the Snowflake experiment ``snowflake_experiment`` and return the comparison table.
+
+    One row per run, best first by the main metric on the validation rows,
+    as ``comparison_table`` builds it from the runs' statuses, settings and
+    metrics; ``main_metric`` is passed to it. Call it from a notebook on the
+    owner's machine, with a session from ``connect``.
+    """
+    runs = read_run_statuses(session, snowflake_experiment)
+    settings = read_run_settings(session, snowflake_experiment)
+    metrics = read_run_metrics(session, snowflake_experiment)
+    return comparison_table(runs, settings, metrics, main_metric)
+
+
+def tuner(
+    score: Callable[[dict], float],
+    ranges: dict,
+    trials: int,
+    search: str,
+    seed: int,
+    higher_is_better: bool,
+) -> tuple[dict, pd.DataFrame]:
+    """Run ``trials`` trials of Snowflake's tuner, and return the best hyperparameters and the table of trials.
+
+    It takes and returns what the plain random search (``random_search``)
+    does, so either can tune an experiment. The search space comes from
+    ``ranges`` (``tuner_search_space``): with ``search`` ``random``,
+    Snowflake's random search, seeded with ``seed``, draws a range of two
+    integers as integers and any other evenly; with ``search`` ``bayes``,
+    Snowflake's Bayesian search, which takes no seed, draws every range
+    evenly, and a hyperparameter whose range is two integers is rounded
+    inside the trial (``tuner_trial``). Each trial hands its hyperparameters
+    to ``score`` and reports the score it returns, with the trial's
+    hyperparameters as its model, because the tuner opens the best trial's
+    model when the trials end; the pipeline makes the final fit itself. The
+    best hyperparameters and the table of trials come from the tuner's
+    results (``tuner_outputs``), with the plain random search's columns.
+    Run inside a job: the tuner ships only in the runtime image.
+
+    Each trial runs in a Ray worker process, which cannot import the
+    toolkit: a job imports it from a zip file, in the job's own process
+    only. So the toolkit's code is pickled whole into each trial
+    (``pickle_toolkit_by_value``), not named for the worker to import.
+    """
+    # Snowflake's tuner ships only in the runtime image, not in snowflake-ml-python, so it is imported here.
+    from snowflake.ml.modeling import tune
+
+    pickle_toolkit_by_value()
+
+    def train_func() -> None:
+        context = tune.get_tuner_context()
+        trial = tuner_trial(context.get_hyper_params(), ranges)
+        context.report(metrics={TUNER_SCORE: float(score(trial))}, model=trial)
+
+    # Each trial fits in its own process, not through a distributed Snowflake trainer, so uses_snowflake_trainer is
+    # False, as in the proving job.
+    config = tune.TunerConfig(
+        metric=TUNER_SCORE,
+        mode="max" if higher_is_better else "min",
+        search_alg=tuner_search_algorithm(search, seed),
+        num_trials=trials,
+        uses_snowflake_trainer=False,
+    )
+    results = tune.Tuner(train_func, tuner_sampled_space(ranges, search), config).run()
+    return tuner_outputs(results.results, ranges, higher_is_better)
+
+
+def pickle_toolkit_by_value() -> None:
+    """Make Ray pickle the toolkit's functions whole, with their code, rather than by the name of their module.
+
+    Ray pickles each trial's function to run it in a worker process. A
+    function pickled by name is imported again in the worker, and a worker
+    cannot import the toolkit, so every trial would fail with
+    ``No module named 'at_ds_toolkit'``. Pickled whole, it needs no import.
+    Nothing in the toolkit imports the toolkit inside a function, which
+    would still fail in the worker. Run inside a job.
+    """
+    # Ray ships only in the runtime image, not in snowflake-ml-python, so it is imported here.
+    from ray import cloudpickle
+
+    cloudpickle.register_pickle_by_value(at_ds_toolkit)
+
+
+def tuner_sampled_space(ranges: dict, search: str) -> dict:
+    """Return the search space Snowflake's tuner draws from: each range as ``tune.randint`` or ``tune.uniform``.
+
+    Which one each range takes, and with what values, comes from
+    ``tuner_search_space``. Run inside a job.
+    """
+    # Snowflake's tuner ships only in the runtime image, not in snowflake-ml-python, so it is imported here.
+    from snowflake.ml.modeling import tune
+
+    search_space = {}
+    for name, (sampling, low, high) in tuner_search_space(ranges, search).items():
+        if sampling == "randint":
+            search_space[name] = tune.randint(low, high)
+        else:
+            search_space[name] = tune.uniform(low, high)
+    return search_space
+
+
+def tuner_search_algorithm(search: str, seed: int):
+    """Return the search Snowflake's tuner runs: for ``search`` ``random``, its random search, else its Bayesian search.
+
+    The random search is seeded with ``seed``; the Bayesian search takes no
+    seed. Run inside a job.
+    """
+    # Snowflake's tuner ships only in the runtime image, not in snowflake-ml-python, so it is imported here.
+    from snowflake.ml.modeling.tune.search import BayesOpt, RandomSearch
+
+    if search == "random":
+        return RandomSearch(random_state=seed)
+    return BayesOpt()
+
+
+def submit_job(
+    session: Session, directory: str | Path, entrypoint: str, args: list[str], project: dict, name: str
+) -> jobs.MLJob:
+    """Submit the folder ``directory`` as a job that runs its script ``entrypoint`` with ``args``, and return the job.
+
+    ``project`` is the project settings: the job runs on its
+    ``compute_pool``, in its ``database`` and ``schema``, on the runtime its
+    ``runtime`` names, and the directory is uploaded to its
+    ``snowflake_stage``, created when it is missing. The toolkit is uploaded
+    with it as an import, so the job imports it. The job is named ``name``,
+    to which Snowflake adds a unique suffix. Run on the owner's machine.
+    """
+    return jobs.submit_directory(
+        str(directory),
+        project["compute_pool"],
+        entrypoint=entrypoint,
+        stage_name=project["snowflake_stage"],
+        args=args,
+        session=session,
+        database=project["database"],
+        schema=project["schema"],
+        imports=[at_ds_toolkit],
+        runtime_environment=project["runtime"],
+        name=name,
+    )
+
+
+def download_run_file(
+    session: Session, snowflake_experiment: str, run_name: str, file_name: str, folder: str | Path
+) -> Path:
+    """Download the record's file ``file_name`` logged to the run ``run_name`` into ``folder``, and return its path.
+
+    The file is the one logged under ``record``, as in ``record/model.pkl``,
+    downloaded as the proving job's fact 4 downloaded a file back. A file
+    the run does not hold raises a FileNotFoundError naming it.
+    """
+    tracking = experiment_tracking(session, snowflake_experiment)
+    tracking.download_artifacts(run_name, artifact_path=f"{RECORD_ARTIFACT_PATH}/{file_name}", target_path=str(folder))
+    found = sorted(Path(folder).rglob(file_name))
+    if not found:
+        raise FileNotFoundError(f"The run {run_name} holds no file {RECORD_ARTIFACT_PATH}/{file_name}.")
+    print(f"Read {RECORD_ARTIFACT_PATH}/{file_name} back from the run {run_name}.")
+    return found[0]
+
+
+def register_model(
+    session: Session,
+    model,
+    model_name: str,
+    version_name: str,
+    sample_rows: pd.DataFrame,
+    files: list[str | Path],
+    code_folder: str | Path,
+    comment: str,
+) -> None:
+    """Register ``model`` in the Snowflake Model Registry as the version ``version_name`` of the model ``model_name``.
+
+    The Model Registry is the one in the session's database and schema.
+    ``sample_rows``, a few rows as the model sees them, show it the columns
+    and dtypes the model takes. Each of ``files``, such as the learned
+    treatment values (``treatment.json``), is saved with the model under
+    ``record``, and ``code_folder``, the pipeline's code, is saved with it
+    as code. The proving job did not prove this call.
+    """
+    registry = Registry(session)
+    registry.log_model(
+        model,
+        model_name=model_name,
+        version_name=version_name,
+        comment=comment,
+        sample_input_data=sample_rows,
+        user_files={RECORD_ARTIFACT_PATH: [str(file) for file in files]},
+        code_paths=[str(code_folder)],
+    )
+    print(f"Registered the model as version {version_name} of {model_name} in the Snowflake Model Registry.")

@@ -11,6 +11,7 @@ import pytest
 import yaml
 
 from at_ds_toolkit import pipeline
+from at_ds_toolkit.pipeline.settings import ALGORITHMS
 
 from data.pipeline_evaluation_tables import EVALUATION_FILES
 
@@ -69,6 +70,7 @@ def test_the_demo_settings_files_pass_their_checks():
     pipeline.check_pull_settings(pipeline.read_settings(PULL_SETTINGS))
     pipeline.check_features_settings(pipeline.read_settings(FEATURES_SETTINGS))
     pipeline.check_experiment_settings(pipeline.read_settings(BASE_SETTINGS))
+    pipeline.check_project_settings(pipeline.read_settings(DEMO_PROJECT / "project.yaml"))
 
 
 def test_the_demo_project_has_its_sql_file():
@@ -151,6 +153,18 @@ def test_the_demo_project_has_a_base_file_and_ablations_of_it():
 def test_every_demo_experiment_settings_file_resolves_to_settings_that_pass_the_check():
     for path in sorted(EXPERIMENTS.glob("*.yaml")):
         pipeline.check_experiment_settings(pipeline.resolve_experiment_settings(path))
+
+
+def test_the_demo_project_has_an_experiment_for_each_algorithm_and_each_lightgbm_boosting_type():
+    resolved = [pipeline.resolve_experiment_settings(path) for path in sorted(EXPERIMENTS.glob("*.yaml"))]
+    algorithms = {settings["algorithm"] for settings in resolved}
+    boosting_types = {
+        settings["hyperparameters"]["boosting_type"] for settings in resolved if settings["algorithm"] == "lightgbm"
+    }
+
+    assert algorithms == set(ALGORITHMS)
+    # LightGBM is two of the spec's algorithms: gradient boosting and random forest.
+    assert boosting_types == {"gbdt", "rf"}
 
 
 def test_the_drop_income_ablation_is_the_base_without_income():
@@ -354,6 +368,9 @@ def test_the_demo_woe_and_iv_experiments_run_on_the_demo_csv_and_save_their_mode
 
 # --- the demo project's tuned experiment ---------------------------------------
 
+# The line with which the plain random search stops tuned.yaml, which asks for Snowflake's Bayesian search.
+NO_BAYES_SEARCH = "The plain random search has no search 'bayes'"
+
 
 def test_the_tuned_ablation_is_the_base_with_a_tune_section():
     base = pipeline.read_settings(BASE_SETTINGS)
@@ -363,15 +380,43 @@ def test_the_tuned_ablation_is_the_base_with_a_tune_section():
     tune = {
         "metric": "auc",
         "trials": 20,
-        "search": "random",
+        "search": "bayes",
         "ranges": {"num_leaves": [2, 63], "learning_rate": [0.01, 0.2]},
     }
     hypothesis = "Tuned tree sizes and learning rate beat the hand-set ones."
     assert settings == {**base, "hypothesis": hypothesis, "tune": tune}
 
 
-def test_the_demo_tuned_experiment_runs_its_trials_and_fits_its_model_with_the_best(tmp_path, demo_table):
+def test_the_demo_tuned_experiment_asks_for_snowflake_s_bayesian_search_so_stops_outside_snowflake(
+    tmp_path, demo_table
+):
     settings = pipeline.resolve_experiment_settings(EXPERIMENTS / "tuned.yaml")
+
+    with pytest.raises(ValueError, match=NO_BAYES_SEARCH):
+        pipeline.run_experiment(settings, demo_table, tmp_path / "tuned")
+
+
+def test_the_jobs_page_s_copy_of_tuned_yaml_beside_project_yaml_is_tuned_yaml_with_the_random_search(tmp_path):
+    # As docs/pipeline/jobs.md has the owner save it: in the project folder, outside experiments/, whose every file
+    # the tests run, so its base is experiments/base.yaml.
+    (tmp_path / "experiments").mkdir()
+    (tmp_path / "experiments" / "base.yaml").write_bytes(BASE_SETTINGS.read_bytes())
+    text = (EXPERIMENTS / "tuned.yaml").read_text(encoding="utf-8")
+    text = text.replace("base: base.yaml", "base: experiments/base.yaml").replace("search: bayes", "search: random")
+    (tmp_path / "tuned_random.yaml").write_text(text, encoding="utf-8")
+
+    settings = pipeline.resolve_experiment_settings(tmp_path / "tuned_random.yaml")
+
+    tuned = pipeline.resolve_experiment_settings(EXPERIMENTS / "tuned.yaml")
+    assert settings == tuned | {"tune": tuned["tune"] | {"search": "random"}}
+
+
+def test_the_demo_tuned_experiment_with_random_search_runs_its_trials_and_fits_its_model_with_the_best(
+    tmp_path, demo_table
+):
+    # As the docs say: give search random to run the tuned experiment outside Snowflake.
+    settings = pipeline.resolve_experiment_settings(EXPERIMENTS / "tuned.yaml")
+    settings["tune"]["search"] = "random"
 
     metrics = pipeline.run_experiment(settings, demo_table, tmp_path / "tuned")
 
@@ -408,7 +453,7 @@ def test_the_demo_logistic_regression_runs_on_the_demo_csv_and_writes_its_coeffi
     assert sorted(path.name for path in (tmp_path / "logistic").iterdir()) == sorted(files + EVALUATION_FILES)
     coefficients = pd.read_csv(tmp_path / "logistic" / "coefficients.csv")
     assert coefficients["feature"].iloc[0] == "(intercept)"
-    assert {"tenure_months", "days_to_last_update", "plan=(missing)"} <= set(coefficients["feature"])
+    assert {"tenure_months", "days_to_last_update", "plan__missing"} <= set(coefficients["feature"])
     all_rows = metrics[metrics["segment"] == "(all rows)"]
     assert all_rows["value"].notna().all()
     # A sum of one term per feature ranks the test rows less well than LightGBM, but well above chance.
@@ -451,7 +496,11 @@ def test_the_demo_scorecard_runs_on_the_demo_csv_and_writes_its_coefficients_and
 # --- the demo project's experiments as one batch -----------------------------
 
 
-def test_the_demo_project_s_experiments_run_as_one_batch_the_base_file_among_them(tmp_path, demo_table):
+def test_the_demo_project_s_experiments_run_as_one_batch_the_base_file_among_them_and_only_the_bayesian_one_fails(
+    tmp_path, demo_table
+):
+    # Outside Snowflake the plain random search stops tuned.yaml, which asks for Snowflake's Bayesian search; the
+    # experiments after it still run.
     table = pipeline.run_batch(EXPERIMENTS, demo_table, tmp_path / "records")
 
     names = [
@@ -468,10 +517,13 @@ def test_the_demo_project_s_experiments_run_as_one_batch_the_base_file_among_the
         "woe",
     ]
     assert table["settings_file"].tolist() == [f"{name}.yaml" for name in names]
-    assert table["status"].tolist() == ["finished"] * 11
-    assert table["error"].isna().all()
+    assert table["status"].tolist() == ["failed" if name == "tuned" else "finished" for name in names]
+    tuned = table[table["settings_file"] == "tuned.yaml"].iloc[0]
+    assert tuned["error"].startswith(f"ValueError: {NO_BAYES_SEARCH}")
+    finished = table[table["status"] == "finished"]
+    assert finished["error"].isna().all()
     assert (tmp_path / "records" / "calibrated" / "calibration.json").is_file()
-    for name, value in zip(names, table["validation_value"]):
+    for name, value in zip(finished["settings_file"].str.removesuffix(".yaml"), finished["validation_value"]):
         metrics = pd.read_csv(tmp_path / "records" / name / "metrics.csv")
         is_main = (metrics["row_set"] == "validation") & (metrics["segment"] == "(all rows)")
         is_main &= (metrics["metric"] == "auc") & (metrics["calibration"] == "before")

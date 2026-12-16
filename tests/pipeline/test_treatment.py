@@ -1,6 +1,7 @@
 """Each treatment step learns its values from the training rows and applies them to any rows: categories and woe."""
 
 import json
+import re
 
 import numpy as np
 import pandas as pd
@@ -8,6 +9,7 @@ import pytest
 
 from at_ds_toolkit import pipeline
 from at_ds_toolkit.eda import pandas_eda
+from at_ds_toolkit.pipeline.treatment import one_hot_column_name
 
 from data.pipeline_treatment import (
     CATEGORIES,
@@ -49,11 +51,11 @@ def test_learn_categories_returns_values_that_survive_json():
     assert json.loads(json.dumps(learned)) == CATEGORIES
 
 
-def test_apply_categories_makes_each_learned_feature_a_category_of_the_learned_levels_then_other():
+def test_apply_categories_makes_each_learned_feature_a_category_of_the_learned_levels_text_then_other():
     treated = pipeline.apply_categories(pd.DataFrame(TRAINING), CATEGORIES)
 
     for name, levels in CATEGORIES.items():
-        assert treated[name].cat.categories.tolist() == [*levels, "(other)"]
+        assert treated[name].cat.categories.tolist() == [*(str(level) for level in levels), "(other)"]
     assert treated["contract_type"].tolist()[:6] == TRAINING["contract_type"][:6]
     assert pd.isna(treated["contract_type"].iloc[6])
 
@@ -64,7 +66,27 @@ def test_apply_categories_makes_a_level_the_training_rows_never_had_other_and_le
     assert treated["contract_type"].tolist() == ["yearly", "(other)", np.nan]
     assert treated["plan"].tolist() == ["(other)", "a", "c"]
     assert treated["plan"].cat.categories.tolist() == ["c", "a", "b", "(other)"]
-    assert treated["autopay"].tolist() == [False, True, True]
+    assert treated["autopay"].tolist() == ["False", "True", "True"]
+
+
+def test_apply_categories_gives_every_category_as_text_which_the_snowflake_model_registry_needs():
+    # The registry takes a category column only when its categories are text: a boolean feature's True failed.
+    rows = pd.DataFrame({"autopay": [True, False, None], "seats": pd.Series([1, 2, 2], dtype="category")})
+
+    treated = pipeline.apply_categories(rows, {"autopay": [True, False], "seats": [2, 1]})
+
+    assert treated["autopay"].cat.categories.tolist() == ["True", "False", "(other)"]
+    assert treated["seats"].cat.categories.tolist() == ["2", "1", "(other)"]
+    assert treated["autopay"].tolist()[:2] == ["True", "False"] and pd.isna(treated["autopay"].iloc[2])
+    assert treated["seats"].tolist() == ["1", "2", "2"]
+
+
+def test_learn_categories_says_two_levels_of_a_feature_have_the_same_text():
+    # The category of each level is its text, so 1 and "1" would be one category.
+    training = pd.DataFrame({"plan": [1, "1", 1, "1", "2"]})
+
+    with pytest.raises(ValueError, match=r"^Feature 'plan' has two levels whose text is '1', so the categories step"):
+        pipeline.learn_categories(training)
 
 
 def test_learn_categories_says_a_value_that_is_a_label_of_the_level_rules_cannot_be_a_level():
@@ -189,10 +211,54 @@ def test_apply_one_hot_leaves_the_rows_given_as_they_were():
     pd.testing.assert_frame_equal(rows, pd.DataFrame(OTHER_ROWS))
 
 
+def test_a_one_hot_column_is_named_by_its_feature_and_its_level_made_a_plain_name():
+    assert one_hot_column_name("plan", "basic") == "plan_basic"
+    assert one_hot_column_name("tenure_band", "1-2 Years") == "tenure_band_1_2_years"
+    assert one_hot_column_name("autopay", True) == "autopay_true"
+    assert one_hot_column_name("discount", 0.5) == "discount_0_5"
+
+
+def test_the_other_and_missing_columns_have_two_underscores_so_a_level_named_other_keeps_its_own():
+    assert one_hot_column_name("plan", "(other)") == "plan__other"
+    assert one_hot_column_name("plan", "(missing)") == "plan__missing"
+    assert one_hot_column_name("plan", "Other") == "plan_other"
+
+
+def test_every_one_hot_column_is_a_name_the_snowflake_model_registry_takes_as_a_feature():
+    # The registry's pattern for a plain name; plan=basic, the first name tried, failed it.
+    plain_name = re.compile(r"^[A-Za-z_][A-Za-z0-9_$]*$")
+    levels = ["basic", "1-2 Years", "a/b (c)", "café", "", " ", True, 3, 0.5, "(other)", "(missing)"]
+
+    columns = [one_hot_column_name("plan", level) for level in levels]
+    assert [column for column in columns if not plain_name.match(column)] == []
+
+
 def test_learn_one_hot_says_two_top_levels_of_a_feature_have_the_same_text():
     training = pd.DataFrame({"plan": [1, "1", 1, "1", "2"]})
 
-    with pytest.raises(ValueError, match=r"^Feature 'plan' has two top levels whose text is '1', so the one_hot step"):
+    with pytest.raises(ValueError, match=r"^The one_hot step would name two columns 'plan_1'"):
+        pipeline.learn_one_hot(training)
+
+
+def test_learn_one_hot_says_two_top_levels_of_a_feature_differ_only_in_case():
+    # Snowflake reads a plain name in upper case, so plan_Basic and plan_basic would be one column there.
+    training = pd.DataFrame({"plan": ["Basic", "basic", "Basic", "basic", "pro"]})
+
+    with pytest.raises(ValueError, match=r"^The one_hot step would name two columns 'plan_basic'"):
+        pipeline.learn_one_hot(training)
+
+
+def test_learn_one_hot_says_a_one_hot_column_would_take_the_name_of_another_column():
+    training = pd.DataFrame({"plan": ["basic", "basic", "pro"], "plan_basic": [1.0, 2.0, 3.0]})
+
+    with pytest.raises(ValueError, match=r"^The one_hot step would name two columns 'plan_basic'"):
+        pipeline.learn_one_hot(training)
+
+
+def test_learn_one_hot_says_the_one_hot_columns_of_two_features_would_take_the_same_name():
+    training = pd.DataFrame({"a_b": ["c", "c", "d"], "a": ["b_c", "b_c", "e"]})
+
+    with pytest.raises(ValueError, match=r"^The one_hot step would name two columns 'a_b_c'"):
         pipeline.learn_one_hot(training)
 
 

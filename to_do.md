@@ -84,7 +84,7 @@
 * cross tables: confirm there is a target version for this
 * demo explanations should focus on teaching and key techniques, then maybe what the nonsense data says rather than focusing on nonsense findings. Like no explanation of Cramer's V or WOE or IV but plenty of fake analysis
 * better FI parts: explain AUC_drop, get the model feature importance, SHAP
-* from the training pipeline grilling (2026-12-14), left out of that spec:
+* from the training pipeline grilling (2026-12-14), left out of training pipeline v1 (spec #133, finished 2026-12-16):
   * evaluation
     * bespoke metrics: project functions listed in the experiment settings, run for every row set and segment
     * SHAP
@@ -111,6 +111,8 @@
   * storage
     * the record's files in a Snowflake database, once one is set up
     * running with no Snowflake at all (rewrite the one Snowflake module, ADR 0005)
+  * polars
+    * a polars version of the pipeline (it is pandas only, as ADR 0001 provides for every area but EDA)
 * from the blank notebooks grilling (2026-12-10), left out of that spec:
   * a `Decimal` column (a Snowflake `NUMBER`) is categorical in pandas and in neither `numeric_summary` nor `categorical_summary` in polars
   * a finding for numbers stored as text (a VARCHAR column that holds numbers)

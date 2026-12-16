@@ -1,0 +1,62 @@
+"""The comparison table: every run of a project's Snowflake experiment in one table, to compare dozens of experiments.
+
+The Snowflake module reads the runs, their settings and their metrics; the
+plain function here builds the table from them, so it runs and is tested
+with no connection.
+"""
+
+import pandas as pd
+
+from .evaluation import HIGHER_IS_BETTER
+
+# The settings of a run the comparison table shows, beside its name and status.
+SHOWN_SETTINGS = ["hypothesis", "algorithm"]
+
+
+def comparison_table(
+    runs: pd.DataFrame, settings: pd.DataFrame, metrics: pd.DataFrame, main_metric: str | None = None
+) -> pd.DataFrame:
+    """Return the comparison table: one row per run of a Snowflake experiment, with its settings shown and metrics.
+
+    ``runs`` has a row per run, its ``run_name`` and its ``status`` as
+    Snowflake writes it, such as ``FINISHED``. ``settings`` has a row per run,
+    its ``run_name`` and one column per logged setting, by its dotted name.
+    ``metrics`` has a row per run, its ``run_name`` and one column per logged
+    metric, named by metric and row set, such as ``auc_validation``.
+
+    The table's columns are ``run_name``, ``hypothesis``, ``algorithm``,
+    ``status``, lower-cased, as in ``finished`` or ``failed``, then each
+    metric. A setting or a metric a run did not log, as a failed run logs no
+    metric, is missing.
+
+    The rows are ordered by the main metric on all the validation rows,
+    before any calibration, as in ``auc_validation``, best first: highest
+    first, or lowest first for a metric that is better low, such as log
+    loss. Runs with the metric missing come last. The main metric is the
+    runs' ``main_metric`` setting, unless ``main_metric`` gives another;
+    runs that name more than one, with none given, raise a ValueError. When
+    no run logged the main metric, the rows keep the order of ``runs``.
+    """
+    main_metric = main_metric or _runs_main_metric(settings)
+    shown = settings.reindex(columns=["run_name", *SHOWN_SETTINGS])
+    table = runs[["run_name"]].merge(shown, on="run_name", how="left")
+    table["status"] = runs["status"].str.lower().to_numpy()
+    table = table.merge(metrics, on="run_name", how="left")
+    column = f"{main_metric}_validation"
+    if column not in table:
+        return table
+    ascending = not HIGHER_IS_BETTER.get(main_metric, True)
+    return table.sort_values(column, ascending=ascending, na_position="last", kind="stable").reset_index(drop=True)
+
+
+def _runs_main_metric(settings: pd.DataFrame) -> str | None:
+    """The one ``main_metric`` setting the runs name, or None when no run logged one.
+
+    Runs that name more than one raise a ValueError naming them.
+    """
+    named = sorted(settings.reindex(columns=["main_metric"])["main_metric"].dropna().unique())
+    if len(named) > 1:
+        raise ValueError(
+            f"The runs name more than one main_metric: {', '.join(named)}. Give one to order the table by."
+        )
+    return named[0] if named else None

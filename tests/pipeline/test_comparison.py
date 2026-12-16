@@ -1,0 +1,93 @@
+"""The comparison table: one row per run of a project's Snowflake experiment, built from hand-built runs.
+
+The Snowflake module reads the runs, their settings and their metrics; the
+plain function tested here builds the table from them, with no connection.
+The Snowflake module's reading is run once, against stand-ins for the
+session and the tracking.
+"""
+
+import pandas as pd
+import pytest
+
+from at_ds_toolkit import pipeline
+from at_ds_toolkit.pipeline import snowflake
+
+from data.pipeline_comparison import BASE, DROP_INCOME, FEWER_LEAVES, METRICS, RUNS, SETTINGS, TYPO
+from data.pipeline_snowflake import StandInSession, StandInTracking
+
+
+def test_the_table_has_one_row_per_run_with_its_name_hypothesis_algorithm_and_status():
+    table = pipeline.comparison_table(RUNS, SETTINGS, METRICS).set_index("run_name")
+
+    assert sorted(table.index) == sorted([BASE, DROP_INCOME, TYPO, FEWER_LEAVES])
+    assert table.loc[DROP_INCOME, "hypothesis"] == "Income adds nothing."
+    assert table.loc[DROP_INCOME, "algorithm"] == "lightgbm"
+    assert table.loc[DROP_INCOME, "status"] == "finished"
+    assert table.loc[TYPO, "status"] == "failed"
+    assert table.loc[BASE, "hypothesis"] is None
+
+
+def test_each_row_has_the_all_rows_metrics_of_each_row_set_and_a_failed_run_has_them_missing():
+    table = pipeline.comparison_table(RUNS, SETTINGS, METRICS).set_index("run_name")
+
+    assert table.loc[DROP_INCOME, ["auc_training", "auc_validation", "auc_test"]].tolist() == [0.90, 0.74, 0.73]
+    assert table.loc[DROP_INCOME, "log_loss_validation"] == 0.52
+    assert table.loc[TYPO, ["auc_training", "auc_validation", "auc_test", "log_loss_validation"]].isna().all()
+
+
+# --- the order of the rows ----------------------------------------------------
+
+
+def test_the_rows_are_ordered_by_the_main_metric_on_the_validation_rows_best_first_with_missing_ones_last():
+    # The runs' main_metric is auc: 0.81, 0.80, 0.74, then the failed run with none.
+    table = pipeline.comparison_table(RUNS, SETTINGS, METRICS)
+
+    assert table["run_name"].tolist() == [FEWER_LEAVES, BASE, DROP_INCOME, TYPO]
+    assert table.index.tolist() == [0, 1, 2, 3]
+
+
+def test_a_main_metric_that_is_better_low_orders_the_rows_lowest_first():
+    # log_loss_validation: 0.41, 0.44, 0.52, then the failed run with none.
+    settings = SETTINGS.assign(main_metric="log_loss")
+
+    table = pipeline.comparison_table(RUNS, settings, METRICS)
+
+    assert table["run_name"].tolist() == [BASE, FEWER_LEAVES, DROP_INCOME, TYPO]
+
+
+def test_runs_that_name_different_main_metrics_stop_with_a_line_naming_them_unless_one_is_given():
+    settings = SETTINGS.assign(main_metric=["auc", "auc", "auc", "log_loss"])
+
+    with pytest.raises(ValueError, match=r"The runs name more than one main_metric: auc, log_loss\. Give one"):
+        pipeline.comparison_table(RUNS, settings, METRICS)
+
+    table = pipeline.comparison_table(RUNS, settings, METRICS, main_metric="log_loss")
+
+    assert table["run_name"].tolist() == [BASE, FEWER_LEAVES, DROP_INCOME, TYPO]
+
+
+def test_runs_that_logged_no_setting_and_no_metric_are_listed_in_the_order_given():
+    # Two runs whose settings files could not be read: Snowflake gives a run_name column and nothing else.
+    runs = pd.DataFrame({"run_name": [TYPO, BASE], "status": ["FAILED", "FAILED"]})
+    nothing_logged = pd.DataFrame({"run_name": [TYPO, BASE]})
+
+    table = pipeline.comparison_table(runs, nothing_logged, nothing_logged)
+
+    assert table.columns.tolist() == ["run_name", "hypothesis", "algorithm", "status"]
+    assert table["run_name"].tolist() == [TYPO, BASE]
+    assert table["status"].tolist() == ["failed", "failed"]
+    assert table[["hypothesis", "algorithm"]].isna().all().all()
+
+
+# --- read from Snowflake, with stand-ins for the session and the tracking ---
+
+
+def test_a_snowflake_experiment_that_does_not_exist_yet_reads_back_as_an_empty_table(monkeypatch):
+    monkeypatch.setattr(snowflake, "ExperimentTracking", StandInTracking)
+    session = StandInSession()
+
+    table = snowflake.read_comparison_table(session, "NEW_PROJECT")
+
+    assert table.empty
+    assert table.columns.tolist() == ["run_name", "hypothesis", "algorithm", "status"]
+    assert session.runs == {"NEW_PROJECT": {}}

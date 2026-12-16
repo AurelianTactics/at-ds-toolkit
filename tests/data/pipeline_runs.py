@@ -1,6 +1,8 @@
-"""Helpers the training pipeline's tests share: run an experiment into a record folder, and read its files back."""
+"""Helpers the training pipeline's tests share: run an experiment into a record folder, read its files back, and
+load a script of the pipeline from its file."""
 
 import copy
+import importlib.util
 import json
 import pickle
 from pathlib import Path
@@ -31,3 +33,11 @@ def saved_model(folder: Path):
     """The model a record folder saved as model.pkl."""
     with open(folder / "model.pkl", "rb") as file:
         return pickle.load(file)
+
+
+def load_script(path: Path):
+    """The module of a script, such as scripts/job_entry.py, loaded from its file, as the job and the owner run it."""
+    spec = importlib.util.spec_from_file_location(path.stem, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module

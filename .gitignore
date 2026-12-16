@@ -14,5 +14,8 @@ __pycache__/
 # Notebook checkpoints
 .ipynb_checkpoints/
 
+# The record folders the training pipeline's demo writes when run from a notebook (docs/pipeline/index.md)
+records/
+
 # The demo notebooks written as HTML, with their outputs, by: uv run python scripts/nb.py run --html
 notebooks/eda/html/
