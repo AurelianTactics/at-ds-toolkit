@@ -127,7 +127,7 @@ Open the Snowflake experiment `CUSTOMER_CHURN` in Snowsight's experiments page (
 - **Its metrics**: the metrics of all the rows of each row set, such as `auc_training`, `auc_validation` and `auc_test`, `log_loss_validation`, and `precision_at_0.5_validation` for a threshold of 0.5. The gap between `auc_training` and `auc_test` shows overfitting. Select runs to compare them side by side.
 - **Its files**, which Snowsight labels "Artifacts", under `record/`: every file of the record (see [The record](experiment.md#the-record)), `settings.yaml`, `metrics.csv`, the tables, the six plots, `model.pkl`, `treatment.json`, `log.txt` and `run_facts.yaml`, whose `git_commit` is the commit the submit command read.
 
-To see a failed run, save a copy of `experiments/base.yaml` as `experiments/typo.yaml` with a misspelt setting added, such as `sed: 8`, and submit it. The job ends failed; the run `TYPO_<start time>` has the status failed, its settings, and `record/traceback.txt` and `record/log.txt`, whose last line is `The experiment failed: ValueError: Unknown experiment setting 'sed'.` Delete `typo.yaml` afterwards: the demo project's tests run every settings file of its `experiments/` folder.
+To see a failed run, save a copy of `experiments/base.yaml` as `typo.yaml` in the project folder, beside `project.yaml` and outside `experiments/`, with a misspelt setting added, such as `sed: 8`, and submit it, naming `typo.yaml`. The job ends failed; the run `TYPO_<start time>` has the status failed, its settings, and `record/traceback.txt` and `record/log.txt`, whose last line is `The experiment failed: ValueError: Unknown experiment setting 'sed'.` The copy stays out of `experiments/` because the demo project's tests run every settings file of that folder, and a misspelt one would fail them; outside it, no test reads it.
 
 ## Run an experiment batch as a job
 
@@ -179,7 +179,13 @@ With the table written (step 2 above):
 
    The job's log has the line `Tuned with 20 trials of bayes search, each scored by auc on the validation rows: the best scored ..., with num_leaves ..., learning_rate ....`, and ends as for the base experiment.
 
-2. **Submit it with the random search.** Save a copy of `experiments/tuned.yaml` as `experiments/tuned_random.yaml` with `search: random` in place of `search: bayes`, and submit it as above, naming `experiments/tuned_random.yaml`. Delete `tuned_random.yaml` afterwards: the demo project's tests run every settings file of its `experiments/` folder, and expect only `tuned.yaml` among them to be tuned. Outside a job the plain random search stops `tuned.yaml` itself, on `search: bayes`.
+2. **Submit it with the random search.** Save a copy of `experiments/tuned.yaml` as `tuned_random.yaml` in the project folder, beside `project.yaml` and outside `experiments/`, with `search: random` in place of `search: bayes` and `base: experiments/base.yaml` in place of `base: base.yaml`, since a base file is found from the folder of the file that names it. Submit it as above, naming `tuned_random.yaml`:
+
+   ```bash
+   uv run python scripts/submit_job.py projects/customer_churn experiment tuned_random.yaml --connection at_ds_toolkit
+   ```
+
+   The copy stays out of `experiments/` because the demo project's tests run every settings file of that folder and expect only `tuned.yaml` among them to be tuned; outside it, no test reads it, so keep it or delete it. A test checks that such a copy is `tuned.yaml` with the random search. Outside a job the plain random search stops `tuned.yaml` itself, on `search: bayes`.
 
 In Snowsight, each run, `TUNED_<start time>` and `TUNED_RANDOM_<start time>`, holds `record/trials.csv`: a row per trial, with its number (`trial`), `num_leaves` as a whole number from 2 to 63, `learning_rate` from 0.01 to 0.2, and its `score`, the same columns as the plain random search writes. Under the Bayesian search, in the `TUNED_` run, `num_leaves` is the rounded value the trial was fitted with. The settings logged to the run (Snowsight's "Parameters") are the resolved settings as written, the `tune` section among them, not the best trial's values: those are in `trials.csv` and in the tuning line of `log.txt`, and the model in `record/model.pkl` is the pipeline's fit with them.
 

@@ -368,6 +368,9 @@ def test_the_demo_woe_and_iv_experiments_run_on_the_demo_csv_and_save_their_mode
 
 # --- the demo project's tuned experiment ---------------------------------------
 
+# The line with which the plain random search stops tuned.yaml, which asks for Snowflake's Bayesian search.
+NO_BAYES_SEARCH = "The plain random search has no search 'bayes'"
+
 
 def test_the_tuned_ablation_is_the_base_with_a_tune_section():
     base = pipeline.read_settings(BASE_SETTINGS)
@@ -389,8 +392,23 @@ def test_the_demo_tuned_experiment_asks_for_snowflake_s_bayesian_search_so_stops
 ):
     settings = pipeline.resolve_experiment_settings(EXPERIMENTS / "tuned.yaml")
 
-    with pytest.raises(ValueError, match="The plain random search has no search 'bayes'"):
+    with pytest.raises(ValueError, match=NO_BAYES_SEARCH):
         pipeline.run_experiment(settings, demo_table, tmp_path / "tuned")
+
+
+def test_the_jobs_page_s_copy_of_tuned_yaml_beside_project_yaml_is_tuned_yaml_with_the_random_search(tmp_path):
+    # As docs/pipeline/jobs.md has the owner save it: in the project folder, outside experiments/, whose every file
+    # the tests run, so its base is experiments/base.yaml.
+    (tmp_path / "experiments").mkdir()
+    (tmp_path / "experiments" / "base.yaml").write_bytes(BASE_SETTINGS.read_bytes())
+    text = (EXPERIMENTS / "tuned.yaml").read_text(encoding="utf-8")
+    text = text.replace("base: base.yaml", "base: experiments/base.yaml").replace("search: bayes", "search: random")
+    (tmp_path / "tuned_random.yaml").write_text(text, encoding="utf-8")
+
+    settings = pipeline.resolve_experiment_settings(tmp_path / "tuned_random.yaml")
+
+    tuned = pipeline.resolve_experiment_settings(EXPERIMENTS / "tuned.yaml")
+    assert settings == tuned | {"tune": tuned["tune"] | {"search": "random"}}
 
 
 def test_the_demo_tuned_experiment_with_random_search_runs_its_trials_and_fits_its_model_with_the_best(
@@ -501,7 +519,7 @@ def test_the_demo_project_s_experiments_run_as_one_batch_the_base_file_among_the
     assert table["settings_file"].tolist() == [f"{name}.yaml" for name in names]
     assert table["status"].tolist() == ["failed" if name == "tuned" else "finished" for name in names]
     tuned = table[table["settings_file"] == "tuned.yaml"].iloc[0]
-    assert tuned["error"].startswith("ValueError: The plain random search has no search 'bayes'")
+    assert tuned["error"].startswith(f"ValueError: {NO_BAYES_SEARCH}")
     finished = table[table["status"] == "finished"]
     assert finished["error"].isna().all()
     assert (tmp_path / "records" / "calibrated" / "calibration.json").is_file()
