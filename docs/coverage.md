@@ -16,7 +16,7 @@ The command writes its data to `.coverage` in the repo root, which git ignores. 
 
 ## The last measurement
 
-2026-12-16, on the finished training pipeline v1 (spec #133, the package as on the branch `ticket-159`, built on commit 89c8711): 99% (4,296 statements, 57 not run; 1,294 branches, 8 partly taken; 3,062 tests). What is not run:
+2026-12-16, on the finished training pipeline v1 with its review fixes (spec #133, the package as at commit af620a9): 99% (4,300 statements, 57 not run; 1,294 branches, 8 partly taken; 3,063 tests). What is not run:
 
 - **The Snowflake module**, `pipeline/snowflake.py`: 48 statements, at 53%. Its calls need a connection, which CI never has ([ADR 0005](adr/0005-every-snowflake-call-sits-in-one-module.md)); its plain parts run with stand-ins, and the owner proves the rest by running the jobs (see [Running a stage as a Snowflake job](pipeline/jobs.md#what-the-owner-proves-by-running-it)).
 - **The register stage's extraction of the toolkit from a zip file**, `pipeline/register.py`, 3 statements: the toolkit is imported from a zip file only inside a job.
