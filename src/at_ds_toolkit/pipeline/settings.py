@@ -9,7 +9,7 @@ import yaml
 from .calibration import CALIBRATION_METHODS
 from .evaluation import HIGHER_IS_BETTER, MIN_SEGMENT_ROWS, metric_names
 
-# The experiment settings known so far, each with whether it must be given. A split by dates needs the date.
+# The experiment settings, each with whether it must be given. A split by dates needs the date.
 EXPERIMENT_SETTINGS = {
     "table": True,
     "target": True,
@@ -88,7 +88,7 @@ TUNE_SETTINGS = {
     "ranges": True,
 }
 
-# The values some settings may take, so far; main_metric takes one of the metrics table's metric_names.
+# The values some settings may take; main_metric takes one of the metrics table's metric_names.
 ALGORITHMS = ["lightgbm", "logistic", "woe", "iv", "scorecard"]
 TREATMENT_STEPS = ["categories", "impute", "scale", "one_hot", "woe"]
 SPLIT_METHODS = ["random", "dates"]

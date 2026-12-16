@@ -389,6 +389,46 @@ def accepted_experiment_settings() -> list[str]:
     ]
 
 
+def required_settings() -> dict[str, bool]:
+    """Each setting of the settings page, named as its entry is, with whether its check requires it.
+
+    A split setting is required when either split method requires it, and a tune or scorecard setting when its section
+    is given. ``base``, ``drop_features`` and ``add_features`` are never required.
+    """
+    split_settings = (
+        pipeline_settings.RANDOM_SPLIT_SETTINGS,
+        pipeline_settings.DATE_SPLIT_SETTINGS,
+        pipeline_settings.SAMPLE_SPLIT_SETTINGS,
+    )
+    required = dict(pipeline_settings.EXPERIMENT_SETTINGS)
+    for section in split_settings:
+        for name, must in section.items():
+            required[f"split.{name}"] = required.get(f"split.{name}", False) or must
+    for step, names in pipeline_settings.TREATMENT_STEP_SETTINGS.items():
+        required |= {f"treatment_settings.{step}.{name}": must for name, must in names.items()}
+    required |= {f"tune.{name}": must for name, must in pipeline_settings.TUNE_SETTINGS.items()}
+    required |= {f"scorecard.{name}": must for name, must in pipeline_settings.SCORECARD_SETTINGS.items()}
+    required |= dict.fromkeys(["base", *pipeline_settings.FEATURE_CHANGES], False)
+    required |= pipeline_settings.PULL_SETTINGS | pipeline_settings.FEATURES_SETTINGS
+    required |= dict.fromkeys([*pipeline_settings.PROJECT_SETTINGS, *pipeline_settings.REGISTER_SETTINGS], True)
+    return required
+
+
+def settings_page_first_paragraphs() -> dict[str, str]:
+    """The first paragraph of each entry of the pipeline settings page, by the entry's setting name."""
+    paragraphs = {}
+    name = None
+    for line in page_lines(PIPELINE_SETTINGS_PAGE):
+        if match := SETTING_HEADING.match(line):
+            name = match.group(1)
+        elif line.startswith("#"):
+            name = None
+        elif name is not None and line.strip():
+            paragraphs[name] = line
+            name = None
+    return paragraphs
+
+
 def guardrail_commands() -> list[str]:
     """The commands in the code block of the guardrails page's section that lists them, in page order."""
     return section_commands(GUARDRAIL_COMMANDS_HEADING)
@@ -559,6 +599,19 @@ def test_pipeline_settings_page_has_one_entry_per_setting_and_none_for_a_setting
     assert [name for name in entries if name not in accepted_experiment_settings()] == [], (
         "the settings page has entries for settings the check refuses"
     )
+
+
+def test_each_pipeline_settings_entry_starts_by_saying_whether_it_is_required_and_its_default_when_it_is_not():
+    paragraphs = settings_page_first_paragraphs()
+
+    unsaid = [name for name, paragraph in paragraphs.items() if not paragraph.startswith(("Required", "Optional"))]
+    assert unsaid == [], "these entries do not start with Required or Optional"
+    wrong = [name for name, must in required_settings().items() if must and not paragraphs[name].startswith("Required")]
+    assert wrong == [], "these entries are of settings the check requires, but do not start with Required"
+    no_default = [
+        name for name, paragraph in paragraphs.items() if "ptional" in paragraph and "when not given" not in paragraph
+    ]
+    assert no_default == [], "these entries of optional settings do not say what is used when not given"
 
 
 @pytest.mark.parametrize("heading", STAGE_SETTINGS)
