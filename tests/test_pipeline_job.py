@@ -224,6 +224,7 @@ def test_a_batch_job_ends_with_a_closing_table_of_each_experiment_and_its_run(tm
         "settings_file",
         "status",
         "main_metric",
+        "test_value",
         "validation_value",
         "run_time_seconds",
         "error",
@@ -237,7 +238,8 @@ def test_a_batch_job_ends_with_a_closing_table_of_each_experiment_and_its_run(tm
     assert capsys.readouterr().out.endswith(table.to_string(index=False) + "\n")
     # The same experiments run as a plain experiment batch, on the rows the stand-in read_table hands over.
     plain = pipeline.run_batch(folder / "experiments", experiment_rows(), tmp_path / "plain_records")
-    pd.testing.assert_series_equal(table["validation_value"], plain["validation_value"])
+    pd.testing.assert_frame_equal(table[["test_value", "validation_value"]], plain[["test_value", "validation_value"]])
+    assert table.loc[0, ["test_value", "validation_value"]].isna().all()
 
 
 def test_a_log_call_that_raises_ends_its_run_failed_so_the_next_experiment_of_the_batch_still_logs(

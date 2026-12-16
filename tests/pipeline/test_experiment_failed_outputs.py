@@ -195,7 +195,8 @@ def test_the_log_names_each_failed_output_and_ends_with_the_count_and_the_record
 
     run(tmp_path)
 
-    assert log_lines(tmp_path)[-3:] == [
+    assert log_lines(tmp_path)[-4:] == [
+        "auc on the test rows: 0.6949, on the validation rows: 0.7649 (the main metric).",
         "Failed and left out: lift_by_decile.csv: ValueError: Made to fail.",
         "Failed and left out: roc.png: ValueError: Made to fail.",
         "Outputs of the evaluation that failed and were left out: 2. Their tracebacks are in failed_outputs.txt.",
@@ -211,7 +212,7 @@ def test_with_no_failure_the_log_has_no_failure_line_and_the_record_no_traceback
     run(tmp_path)
 
     assert not any(line.startswith(("Failed", "Outputs of the evaluation")) for line in log_lines(tmp_path))
-    assert log_lines(tmp_path)[-1] == "auc on the validation rows: 0.7649 (the main metric)."
+    assert log_lines(tmp_path)[-1] == "auc on the test rows: 0.6949, on the validation rows: 0.7649 (the main metric)."
     assert not (tmp_path / "record" / "failed_outputs.txt").exists()
 
 
@@ -221,7 +222,7 @@ def test_a_main_metric_that_failed_is_logged_as_missing(tmp_path, monkeypatch):
     metrics = run(tmp_path)
 
     assert metrics.loc[metrics["metric"] == "auc", "value"].isna().all()
-    assert "auc on the validation rows: missing (the main metric)." in log_lines(tmp_path)
+    assert "auc on the test rows: missing, on the validation rows: missing (the main metric)." in log_lines(tmp_path)
 
 
 # --- the batch ---------------------------------------------------------------
@@ -240,7 +241,7 @@ def test_a_batch_records_an_experiment_whose_main_metric_failed_as_finished_with
 
     assert table["status"].tolist() == ["finished", "finished"]
     assert table["main_metric"].tolist() == ["auc", "auc"]
-    assert table["validation_value"].isna().all()
+    assert table[["test_value", "validation_value"]].isna().all().all()
     assert table["error"].isna().all()
 
 

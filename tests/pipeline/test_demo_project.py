@@ -523,8 +523,9 @@ def test_the_demo_project_s_experiments_run_as_one_batch_the_base_file_among_the
     finished = table[table["status"] == "finished"]
     assert finished["error"].isna().all()
     assert (tmp_path / "records" / "calibrated" / "calibration.json").is_file()
-    for name, value in zip(finished["settings_file"].str.removesuffix(".yaml"), finished["validation_value"]):
-        metrics = pd.read_csv(tmp_path / "records" / name / "metrics.csv")
-        is_main = (metrics["row_set"] == "validation") & (metrics["segment"] == "(all rows)")
-        is_main &= (metrics["metric"] == "auc") & (metrics["calibration"] == "before")
-        assert value == metrics.loc[is_main, "value"].item()
+    for _, row in finished.iterrows():
+        metrics = pd.read_csv(tmp_path / "records" / row["settings_file"].removesuffix(".yaml") / "metrics.csv")
+        is_main = (metrics["segment"] == "(all rows)") & (metrics["metric"] == "auc")
+        is_main &= metrics["calibration"] == "before"
+        for row_set in ["test", "validation"]:
+            assert row[f"{row_set}_value"] == metrics.loc[is_main & (metrics["row_set"] == row_set), "value"].item()

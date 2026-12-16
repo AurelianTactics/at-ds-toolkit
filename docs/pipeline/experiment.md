@@ -21,7 +21,7 @@ metrics = pipeline.run_experiment(settings, data_df, "records/base")
 8. **Works out the metrics table** for each row set and each level of each segment, before and after calibration when it is on (see [Metrics](#metrics)).
 9. **Writes the evaluation tables and plots**: the lift and calibration tables by decile for each row set, the top shares table and the confusion matrix for each row set, the importance table on the test rows, and the plots (see [Evaluation tables and plots](#evaluation-tables-and-plots)); for LightGBM, its built-in importance too (see [LightGBM's built-in importance](#lightgbms-built-in-importance)).
 
-Steps 3 to 7 add lines to the log, then the main metric on the validation rows; when an output of the evaluation failed, a line for each and their count follow it (see [What stops an experiment and what does not](#what-stops-an-experiment-and-what-does-not)). Each line is printed as it is written.
+Steps 3 to 7 add lines to the log. It then ends with the lift table of the test rows and one line with the main metric on the test rows and on the validation rows (see [Reading the results on the test rows](#reading-the-results-on-the-test-rows)); when an output of the evaluation failed, a line for each and their count follow them (see [What stops an experiment and what does not](#what-stops-an-experiment-and-what-does-not)). Each line is printed as it is written.
 
 ## What stops an experiment and what does not
 
@@ -33,7 +33,7 @@ Steps 3 to 7 add lines to the log, then the main metric on the validation rows; 
 - **A table or plot that fails** is not written. A plot drawn from a table that failed is not written either: `lift_by_decile.png` and `cumulative_gains.png` from `lift_by_decile.csv`, `calibration_by_decile.png` from `calibration_by_decile.csv`, `importance.png` from `importance.csv` and `lightgbm_importance.png` from `lightgbm_importance.csv`. Every other table and plot is.
 - **It is never silent.** After the main metric, the log has one line per output that failed, naming it and giving the first line of its error, as in `Failed and left out: roc.png: ValueError: ...`. A metric is named as in `metric brier_score`, and one that failed on several groups of rows gets one line that counts them, as in `Failed and left out: metric brier_score on 11 groups of rows: ...`, with the first group's error. The last line of the log counts the outputs that failed, and the full tracebacks are in the record's `failed_outputs.txt`, each after a line naming its output. With no failure there is no such line and no such file.
 - **A metric missing by rule is not a failure** and gets no line: rows that do not hold both classes, a segment's level below `min_segment_rows`, precision at a threshold no row reaches (F1 there is 0), and the lift and capture rate of a top share that holds more rows than it asks for.
-- **When the main metric is missing**, the log says so, as in `auc on the validation rows: missing (the main metric).`; a batch's [closing table](batch.md#the-closing-table) has the experiment `finished` with its value missing, and the [comparison table](comparison.md) puts the run last.
+- **When the main metric is missing**, the log says so, as in `auc on the test rows: missing, on the validation rows: missing (the main metric).`; a batch's [closing table](batch.md#the-closing-table) has the experiment `finished` with its values missing, and the [comparison table](comparison.md) puts the run last. When the lift table failed, the log has no lift table before the main metric.
 
 An interrupt, such as Ctrl+C, still stops the experiment wherever it is.
 
@@ -183,7 +183,7 @@ An experiment with `calibrate: true` calibrates its model: one decision per expe
 
 Either way, the mean calibrated prediction of the validation rows is their target rate; a test holds this for every algorithm. The calibration is saved in the record beside the model as `calibration.json`, a readable dict: `{"method": "sigmoid", "slope": ..., "intercept": ...}`, or `{"method": "isotonic", "predictions": [...], "calibrated": [...]}`, the corners of the step line. Every algorithm can be calibrated, as the calibration sees only the model's predictions.
 
-**The validation rows are used for tuning, early stopping and calibration, so only the test rows judge a model** ([ADR 0006](../adr/0006-fitted-treatment-is-plain-functions-inside-an-experiment.md)). Every trial is scored on them, early stopping picks the number of trees on them, and the calibration is fitted on them, so the metrics of the validation rows lean towards the model, and those after calibration most. Read the test rows' metrics, before and after calibration, to judge it. The trials of tuning are scored before calibration, and the main metric in the log and in an [experiment batch](batch.md)'s closing table is the one before calibration, so experiments with and without calibration compare on the same footing.
+**The validation rows are used for tuning, early stopping and calibration, so only the test rows judge a model** ([ADR 0006](../adr/0006-fitted-treatment-is-plain-functions-inside-an-experiment.md)). Every trial is scored on them, early stopping picks the number of trees on them, and the calibration is fitted on them, so the metrics of the validation rows lean towards the model, and those after calibration most. Read the test rows' metrics, before and after calibration, to judge it; the log, a batch's closing table and the comparison table give the test rows first (see [Reading the results on the test rows](#reading-the-results-on-the-test-rows)). The trials of tuning are scored before calibration, and the main metric in the log, in an [experiment batch](batch.md)'s closing table and in the [comparison table](comparison.md)'s order is the one before calibration, so experiments with and without calibration compare on the same footing.
 
 ## Metrics
 
@@ -413,6 +413,42 @@ A LightGBM experiment writes two more files: its built-in importance, what the m
 
 A table or plot of the built-in importance that fails follows the rule of the other outputs: it is left out and logged, and the plot is not drawn when the table failed (see [What stops an experiment and what does not](#what-stops-an-experiment-and-what-does-not)).
 
+## Reading the results on the test rows
+
+The test rows judge a model, so wherever the results are read, the test rows come first, with the validation rows beside them so that overfitting shows. The validation rows chose the trials, the trees and the calibration, so a model fits them a little better than new rows; a value on the validation rows well above the one on the test rows says it fits them much better, which is overfitting.
+
+- **The log ends with the lift table of the test rows**, then one line with the main metric on the test rows and on the validation rows. The lift table gives each decile's rows, positive-class rows, target rate and lift, its lift interval, then the cumulative share of the rows, the capture rate and the cumulative lift, every rate, lift and share to three decimals: the values of `lift_by_decile.csv` (see [The lift table](#the-lift-table), whose sales terms read the same columns). With `calibrate` on, both name themselves as before calibration, as in `The lift table of the test rows, before calibration:` and `auc on the test rows: 0.7970, on the validation rows: 0.7902 (the main metric, before calibration).` When an output of the evaluation failed, its lines and their count still come after them, the count last.
+- **A batch's closing table** has `test_value`, then `validation_value`, in a notebook and in a job (see [The closing table](batch.md#the-closing-table)).
+- **The comparison table** is ordered by the main metric on the test rows, and after `status` come the main metric, the lift at the top 10% and the capture rate at the top 10%, each on the test and then the validation rows (see [The comparison table](comparison.md#how-to-read-it)).
+
+For the demo project's base experiment, the log ends:
+
+```text
+The lift table of the test rows:
+ decile   n  n_positive  target_rate  lift  lift_low  lift_high  cumulative_share  capture_rate  cumulative_lift
+      1 104          65        0.625 2.498     2.114      2.845             0.100         0.250            2.498
+      2 104          48        0.462 1.844     1.474      2.226             0.200         0.435            2.171
+      3 104          54        0.519 2.075     1.695      2.449             0.300         0.642            2.139
+      4 104          29        0.279 1.114     0.806      1.485             0.400         0.754            1.883
+      5 104          27        0.260 1.037     0.739      1.404             0.500         0.858            1.714
+      6 104          10        0.096 0.384     0.212      0.671             0.601         0.896            1.492
+      7 104           9        0.087 0.346     0.185      0.625             0.701         0.931            1.328
+      8 104           7        0.067 0.269     0.132      0.529             0.801         0.958            1.196
+      9 104           6        0.058 0.231     0.107      0.480             0.901         0.981            1.089
+     10 103           5        0.049 0.194     0.084      0.434             1.000         1.000            1.000
+auc on the test rows: 0.7970, on the validation rows: 0.7902 (the main metric).
+```
+
+Working the top 10% of these test rows reaches 25% of the positive class, at 2.5 times the baseline's target rate; the top 30% reaches 64%.
+
+Every one of these is of the predictions before calibration. Tuning, early stopping and calibration stay on the validation rows, so the test rows are still never used to choose anything inside an experiment: changing only the test rows leaves the trials and the calibration unchanged, and tests hold both.
+
+### Choosing between experiments
+
+Inside an experiment the test rows choose nothing, but the owner who keeps the best of many experiments by their scores on the same test rows uses those rows to choose. Each score holds some luck of the rows drawn, and the best of many scores is more likely than the others to hold good luck, so **the winner looks a little too good**: its test value is a little higher than it would score on new rows. The more experiments compared, and the nearer their scores, as when their lift intervals overlap, the more of the winner's lead may be luck. The order is still worth reading; it is the winning number that leans high.
+
+To check a candidate on fresh rows, a [split by dates](#the-split-by-dates) can name a later test range: run the candidate again with only `split.test` changed to a range after every row the experiments were compared on (see [`split.test`](settings.md#splittest)). Its training and validation rows are as they were, so the model is fitted as before, and the later range's rows are ones no choice was made on. Scoring a saved model on a new table, with the full evaluation, is on the backlog.
+
 ## The record
 
 The record is one folder holding everything the experiment writes about itself:
@@ -430,7 +466,7 @@ The record is one folder holding everything the experiment writes about itself:
 | `treatment.json` | the learned values of every treatment step, in order: a list of `{"step": name, "learned": values}` |
 | `calibration.json` | with `calibrate` on only: the calibration fitted on the validation rows, applied after the model (see [Calibration](#calibration)) |
 | `trials.csv` | with a `tune` section only: the table of trials, a row per trial with its number (`trial`), the value of each tuned hyperparameter, and its `score` on the validation rows |
-| `log.txt` | the log: each row set's row count and target rate, the rows a split by dates left out, the treatment steps, the tuning (the number of trials, the best score and the best hyperparameters), the fit (with the monotonic directions enforced, the number of trees early stopping kept, and any setting not used), the calibration, and the main metric on all the validation rows, before calibration; then, when an output of the evaluation failed, a line for each and their count |
+| `log.txt` | the log: each row set's row count and target rate, the rows a split by dates left out, the treatment steps, the tuning (the number of trials, the best score and the best hyperparameters), the fit (with the monotonic directions enforced, the number of trees early stopping kept, and any setting not used), the calibration, then the lift table of the test rows and the main metric on all the test rows and on all the validation rows, before calibration (see [Reading the results on the test rows](#reading-the-results-on-the-test-rows)); then, when an output of the evaluation failed, a line for each and their count |
 | `failed_outputs.txt` | only when a metric, table or plot of the evaluation failed: the full traceback of each failure, after a line naming its output (see [What stops an experiment and what does not](#what-stops-an-experiment-and-what-does-not)). It is not the `traceback.txt` of a failed experiment |
 | `coefficients.csv` | logistic regression and the scorecard only: one row for the intercept, named `(intercept)`, then one per feature the model was given, with the columns `feature` and `coefficient` |
 | `points.csv` | the scorecard only: the points of each level of each feature, with the columns `feature`, `level`, `woe` and `points` (see [The scorecard's points](#the-scorecards-points)); read it with `pd.read_csv(path, keep_default_na=False)` so that a level such as an empty text reads back as it was written |

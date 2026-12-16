@@ -66,6 +66,21 @@ from .tuning import random_search
 # What the run facts give as the git commit when none was passed in.
 NO_GIT_COMMIT = "(none passed)"
 
+# The columns of the lift table the log ends with, of the test rows: the decile, its rows, positive-class rows, target
+# rate and lift, the lift interval, then the cumulative share of the rows, the capture rate and the cumulative lift.
+LOGGED_LIFT_COLUMNS = [
+    "decile",
+    "n",
+    "n_positive",
+    "target_rate",
+    "lift",
+    "lift_low",
+    "lift_high",
+    "cumulative_share",
+    "capture_rate",
+    "cumulative_lift",
+]
+
 
 def run_experiment(
     settings: dict,
@@ -111,8 +126,7 @@ def run_experiment(
        names, with precision, recall, F1 and accuracy at each of the
        ``thresholds``, and the lift and capture rate at each of the
        ``top_shares`` (``DEFAULT_TOP_SHARES`` when the setting is not
-       given); with calibration on, before and after it. The log gives the main
-       metric on all the validation rows before calibration;
+       given); with calibration on, before and after it;
     8. the lift and calibration tables by decile (``lift_table``,
        ``calibration_table``), the top shares table (``top_shares_table``)
        and the confusion matrix at each threshold and top share
@@ -129,6 +143,12 @@ def run_experiment(
     output that failed and ends with their count, and the record holds
     their tracebacks as ``failed_outputs.txt``. Everything before step 7
     still stops the experiment when it raises, and so does an interrupt.
+
+    After step 8, the log gives the lift table of the test rows (the
+    ``LOGGED_LIFT_COLUMNS`` of ``lift_by_decile.csv``), then one line with
+    the main metric on all the test rows and on all the validation rows,
+    both before calibration. Only the lines of the outputs that failed, if
+    any, come after them, their count last.
 
     The record folder then holds ``settings.yaml``, ``treatment.json``,
     the model (``model.pkl``, or for the WoE model and the IV model their
@@ -172,7 +192,9 @@ def run_experiment(
     failures = []
     metrics = _metrics(settings, df, row_sets, y, predictions, calibrated, failures)
     write_metrics(folder, metrics)
-    _write_evaluation(folder, settings, df, row_sets, y, predictions, calibrated, model, learned_steps, failures)
+    lift = _write_evaluation(folder, settings, df, row_sets, y, predictions, calibrated, model, learned_steps, failures)
+    if lift is not None:
+        _log_test_lift(folder, lift, calibrated is not None)
     log_line(folder, _main_metric_line(metrics, settings["main_metric"], calibrated is not None))
     _log_failures(folder, failures)
     write_run_facts(folder, _run_facts(settings, git_commit, table_rows, list(x.columns), row_sets, y, started))
@@ -285,9 +307,9 @@ def _write_evaluation(
     model,
     learned_steps: list[dict],
     failures: list[dict],
-) -> None:
+) -> pd.DataFrame | None:
     """Write the lift, top shares, confusion matrix, calibration and importance tables and the plots into the record,
-    and LightGBM's built-in importance for LightGBM.
+    and LightGBM's built-in importance for LightGBM, and return the lift table, or None when it failed.
 
     ``calibrated`` holds the calibrated predictions, or None with
     calibration off. Only the calibration table and plot show them, beside
@@ -358,6 +380,7 @@ def _write_evaluation(
         )
     if settings["algorithm"] == "lightgbm":
         _write_lightgbm_importance(folder, model, test_features, learned_steps, settings["seed"], failures)
+    return lift
 
 
 def _write_top_shares_and_confusion_matrix(
@@ -604,18 +627,40 @@ def _calibrate(settings: dict, predictions: pd.Series, y: pd.Series, validation:
     return pd.Series(apply_calibration(predictions, calibration), index=predictions.index)
 
 
-def _main_metric_line(metrics: pd.DataFrame, main_metric: str, calibrated: bool) -> str:
-    """The log line that gives the main metric on all the validation rows, of the predictions before calibration.
+def _log_test_lift(folder: Path, lift: pd.DataFrame, calibrated: bool) -> None:
+    """Log the lift table of the test rows: a line that names it, then a line per decile, with the columns of
+    ``LOGGED_LIFT_COLUMNS`` and every rate, lift and share to three decimals.
 
-    The calibration is fitted on the validation rows, so its metrics there
-    are not those an experiment is compared by. When ``calibrated``, the
-    line says the metric is from before calibration. A main metric that is
-    missing, such as one that failed, is given as ``missing``.
+    The values are those of ``lift_by_decile.csv``, of the predictions before
+    calibration; when ``calibrated``, the first line says so.
+    """
+    which = ", before calibration" if calibrated else ""
+    log_line(folder, f"The lift table of the test rows{which}:")
+    test = lift.loc[lift["row_set"] == "test", LOGGED_LIFT_COLUMNS]
+    for line in test.to_string(index=False, float_format="{:.3f}".format, na_rep="missing").splitlines():
+        log_line(folder, line)
+
+
+def _main_metric_line(metrics: pd.DataFrame, main_metric: str, calibrated: bool) -> str:
+    """The log line that gives the main metric on all the test rows, then on all the validation rows, of the
+    predictions before calibration.
+
+    The test rows judge a model; the validation rows beside them show
+    overfitting. The calibration is fitted on the validation rows, so its
+    metrics there are not those an experiment is compared by. When
+    ``calibrated``, the line says the metric is from before calibration. A
+    value that is missing, such as one that failed, is given as ``missing``.
     """
     which = "the main metric, before calibration" if calibrated else "the main metric"
-    value = main_metric_value(metrics, main_metric)
-    value_text = "missing" if pd.isna(value) else f"{value:.4f}"
-    return f"{main_metric} on the validation rows: {value_text} ({which})."
+    test, validation = (
+        _metric_text(main_metric_value(metrics, main_metric, row_set)) for row_set in ["test", "validation"]
+    )
+    return f"{main_metric} on the test rows: {test}, on the validation rows: {validation} ({which})."
+
+
+def _metric_text(value: float) -> str:
+    """A metric's value to four decimals for the log, or ``missing``."""
+    return "missing" if pd.isna(value) else f"{value:.4f}"
 
 
 def _log_failures(folder: Path, failures: list[dict]) -> None:

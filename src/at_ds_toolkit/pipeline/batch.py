@@ -54,7 +54,8 @@ def run_batch(
     - ``settings_file``: the settings file's name
     - ``status``: ``finished`` or ``failed``
     - ``main_metric``: the ``main_metric`` setting, missing when failed
-    - ``validation_value``: the main metric on all the validation rows, before any calibration, missing when failed
+    - ``test_value``: the main metric on all the test rows, before any calibration, missing when failed
+    - ``validation_value``: the same on all the validation rows, beside it so that overfitting shows
     - ``run_time_seconds``: the seconds the experiment took, to a tenth of a second
     - ``error``: the first line of the error, missing when finished
 
@@ -101,12 +102,13 @@ def _run_one(settings_file: Path, df: pd.DataFrame, record: Path, git_commit: st
     first line logged, so the batch goes on.
     """
     started = time.perf_counter()
-    main_metric, validation_value, error = None, float("nan"), None
+    main_metric, test_value, validation_value, error = None, float("nan"), float("nan"), None
     try:
         settings = resolve_experiment_settings(settings_file)
         metrics = run_experiment(settings, df, record, git_commit, tuner)
         main_metric = settings["main_metric"]
-        validation_value = main_metric_value(metrics, main_metric)
+        test_value = main_metric_value(metrics, main_metric, "test")
+        validation_value = main_metric_value(metrics, main_metric, "validation")
     # Any error fails this experiment only, so every exception is caught; an interrupt still stops the batch.
     except Exception as caught:  # noqa: BLE001
         write_traceback(record, traceback.format_exc())
@@ -114,13 +116,14 @@ def _run_one(settings_file: Path, df: pd.DataFrame, record: Path, git_commit: st
         log_line(record, f"The experiment failed: {error}")
     status = "finished" if error is None else "failed"
     run_time_seconds = round(time.perf_counter() - started, 1)
-    return closing_row(settings_file, status, main_metric, validation_value, run_time_seconds, error)
+    return closing_row(settings_file, status, main_metric, test_value, validation_value, run_time_seconds, error)
 
 
 def closing_row(
     settings_file: str | Path,
     status: str,
     main_metric: str | None = None,
+    test_value: float = float("nan"),
     validation_value: float = float("nan"),
     run_time_seconds: float = 0.0,
     error: str | None = None,
@@ -135,6 +138,7 @@ def closing_row(
         "settings_file": Path(settings_file).name,
         "status": status,
         "main_metric": main_metric,
+        "test_value": test_value,
         "validation_value": validation_value,
         "run_time_seconds": run_time_seconds,
         "error": error,

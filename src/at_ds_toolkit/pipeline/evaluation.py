@@ -231,15 +231,16 @@ def _before_and_after(predictions: pd.Series, calibrated: pd.Series | None) -> l
     return scored
 
 
-def main_metric_value(metrics: pd.DataFrame, main_metric: str) -> float:
-    """Return the main metric's value on all the validation rows, of the predictions before calibration.
+def main_metric_value(metrics: pd.DataFrame, main_metric: str, row_set: str) -> float:
+    """Return the main metric's value on all the rows of ``row_set``, such as ``"test"``, of the predictions before
+    calibration.
 
     ``metrics`` is a metrics table, as ``metrics_table`` returns it. The
     calibration is fitted on the validation rows, so the metric before it is
     the one experiments with and without calibration compare by.
     """
     is_main = (
-        (metrics["row_set"] == "validation")
+        (metrics["row_set"] == row_set)
         & (metrics["segment"] == ALL_ROWS)
         & (metrics["calibration"] == BEFORE_CALIBRATION)
         & (metrics["metric"] == main_metric)

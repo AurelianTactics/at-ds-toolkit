@@ -2,6 +2,7 @@
 into the record."""
 
 import copy
+import io
 import json
 import math
 import pickle
@@ -23,6 +24,21 @@ from data.pipeline_evaluation_tables import (
 from data.pipeline_experiment import experiment_rows
 from data.pipeline_runs import run
 from data.pipeline_settings import EXPERIMENT
+
+# The columns of the lift table the log gives for the test rows, in its order: the owner's, the lift interval and the
+# cumulative share of the rows.
+LOGGED_LIFT_COLUMNS = [
+    "decile",
+    "n",
+    "n_positive",
+    "target_rate",
+    "lift",
+    "lift_low",
+    "lift_high",
+    "cumulative_share",
+    "capture_rate",
+    "cumulative_lift",
+]
 
 
 def all_rows_value(metrics: pd.DataFrame, column: str, metric: str = "auc", calibration: str = "before") -> pd.Series:
@@ -65,6 +81,20 @@ def test_the_last_decile_of_each_row_set_in_the_record_reaches_all_its_rows_with
     assert last["capture_rate"].tolist() == pytest.approx([1, 1, 1])
     assert last["cumulative_lift"].tolist() == pytest.approx([1, 1, 1])
     assert (lift["lift_low"] <= lift["lift"]).all() and (lift["lift"] <= lift["lift_high"]).all()
+
+
+def test_the_log_ends_with_the_lift_table_of_the_test_rows_as_in_the_record_then_the_main_metric(tmp_path):
+    run(tmp_path)
+
+    lines = (tmp_path / "record" / "log.txt").read_text(encoding="utf-8").splitlines()
+    lift = pd.read_csv(tmp_path / "record" / "lift_by_decile.csv")
+
+    header = lines.index("The lift table of the test rows:")
+    assert lines[-1].startswith("auc on the test rows: ")
+    logged = pd.read_csv(io.StringIO("\n".join(lines[header + 1 : -1])), sep=r"\s+")
+    assert logged.columns.tolist() == LOGGED_LIFT_COLUMNS
+    expected = lift.loc[lift["row_set"] == "test", LOGGED_LIFT_COLUMNS].reset_index(drop=True)
+    pd.testing.assert_frame_equal(logged, expected, check_dtype=False, check_exact=False, atol=0.0005)
 
 
 def all_rows_metric(metrics: pd.DataFrame, metric: str, row_set: str, calibration: str = "before") -> float:
@@ -166,7 +196,7 @@ def test_the_top_share_metrics_are_logged_to_a_run_before_and_after_calibration(
                 assert logged.get(f"{metric}_{row_set}{suffix}", math.nan) == pytest.approx(value, nan_ok=True)
     assert "lift_top_0.25_test" in logged
     log = (tmp_path / "record" / "log.txt").read_text(encoding="utf-8")
-    assert "lift_top_0.25 on the validation rows:" in log
+    assert "lift_top_0.25 on the test rows:" in log
 
 
 def test_a_fault_of_top_shares_stops_the_experiment_before_any_file_is_written(tmp_path):

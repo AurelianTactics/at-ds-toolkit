@@ -150,10 +150,14 @@ def test_run_experiment_writes_a_log_of_the_row_sets_the_fit_and_the_main_metric
 
     log = (tmp_path / "record" / "log.txt").read_text(encoding="utf-8")
     n_training = metrics.loc[0, "n"]
-    validation_auc = metrics.loc[(metrics["row_set"] == "validation") & (metrics["metric"] == "auc"), "value"].item()
+    is_auc = (metrics["segment"] == "(all rows)") & (metrics["metric"] == "auc")
+    test_auc = metrics.loc[is_auc & (metrics["row_set"] == "test"), "value"].item()
+    validation_auc = metrics.loc[is_auc & (metrics["row_set"] == "validation"), "value"].item()
     assert f"{n_training:,} training rows" in log
     assert "Fitted lightgbm" in log
-    assert f"auc on the validation rows: {validation_auc:.4f}" in log
+    assert log.splitlines()[-1] == (
+        f"auc on the test rows: {test_auc:.4f}, on the validation rows: {validation_auc:.4f} (the main metric)."
+    )
     assert capsys.readouterr().out == log
 
 
@@ -261,14 +265,17 @@ def test_run_experiment_gives_missing_metrics_to_a_level_with_fewer_rows_than_mi
     assert all_rows["value"].notna().all()
 
 
-def test_run_experiment_logs_the_main_metric_of_all_the_validation_rows_when_there_are_segments(tmp_path):
+def test_run_experiment_logs_the_main_metric_of_all_the_test_and_validation_rows_when_there_are_segments(tmp_path):
     settings = copy.deepcopy(EXPERIMENT) | {"segments": ["contract_type"], "main_metric": "ks"}
 
     metrics = run(tmp_path, settings=settings)
 
-    is_main = (metrics["row_set"] == "validation") & (metrics["segment"] == "(all rows)") & (metrics["metric"] == "ks")
+    is_main = (metrics["segment"] == "(all rows)") & (metrics["metric"] == "ks")
+    test_ks, validation_ks = (
+        metrics.loc[is_main & (metrics["row_set"] == r), "value"].item() for r in ["test", "validation"]
+    )
     log = (tmp_path / "record" / "log.txt").read_text(encoding="utf-8")
-    assert f"ks on the validation rows: {metrics.loc[is_main, 'value'].item():.4f}" in log
+    assert f"ks on the test rows: {test_ks:.4f}, on the validation rows: {validation_ks:.4f}" in log
 
 
 def test_run_experiment_says_a_segment_is_not_in_the_dataframe(tmp_path):

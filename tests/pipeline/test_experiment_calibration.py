@@ -177,7 +177,11 @@ def test_run_experiment_logs_the_calibration_and_the_main_metric_before_it(tmp_p
 
     log = (tmp_path / "record" / "log.txt").read_text(encoding="utf-8")
     n_validation = metrics.loc[metrics["row_set"] == "validation", "n"].iloc[0]
-    before = value(metrics, "validation", "auc", "before")
+    test_before, validation_before = (value(metrics, row_set, "auc", "before") for row_set in ["test", "validation"])
     assert f"Calibrated by isotonic, fitted on the model's predictions for the {n_validation:,} validation rows" in log
-    assert f"auc on the validation rows: {before:.4f} (the main metric, before calibration)." in log
+    assert "The lift table of the test rows, before calibration:" in log
+    assert log.splitlines()[-1] == (
+        f"auc on the test rows: {test_before:.4f}, on the validation rows: {validation_before:.4f} "
+        "(the main metric, before calibration)."
+    )
     assert capsys.readouterr().out == log

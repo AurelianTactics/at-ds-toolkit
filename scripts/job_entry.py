@@ -331,23 +331,25 @@ def batch_experiment_row(
     The experiment runs and is logged as one settings file runs alone
     (``run_experiment_job``). ``settings`` is its resolved settings, or None
     when they could not be resolved, as then the experiment fails. The row
-    gives the main metric on all the validation rows, read from the
-    record's metrics, and the run's name. An error fails this experiment
+    gives the main metric on all the test rows and on all the validation
+    rows, read from the record's metrics, and the run's name. An error fails this experiment
     only: its row holds the first line of the error, and the batch goes on.
     """
     started = datetime.now(UTC)
     timer = time.perf_counter()
-    main_metric, validation_value, error = None, float("nan"), None
+    main_metric, test_value, validation_value, error = None, float("nan"), float("nan"), None
     try:
         run_experiment_job(session, project, project_folder, settings_path, git_commit, record_folder, started)
         main_metric = settings["main_metric"]
-        validation_value = main_metric_value(pd.read_csv(record_folder / METRICS_FILE), main_metric)
+        metrics = pd.read_csv(record_folder / METRICS_FILE)
+        test_value = main_metric_value(metrics, main_metric, "test")
+        validation_value = main_metric_value(metrics, main_metric, "validation")
     # Any error fails this experiment only, so every exception is caught; an interrupt still stops the batch.
     except Exception as caught:  # noqa: BLE001
         error = first_line(caught)
     status = "finished" if error is None else "failed"
     run_time_seconds = round(time.perf_counter() - timer, 1)
-    row = closing_row(settings_path, status, main_metric, validation_value, run_time_seconds, error)
+    row = closing_row(settings_path, status, main_metric, test_value, validation_value, run_time_seconds, error)
     return row | {"run_name": run_name(settings_path, started)}
 
 

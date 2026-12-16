@@ -30,29 +30,103 @@ def test_the_table_has_one_row_per_run_with_its_name_hypothesis_algorithm_and_st
 def test_each_row_has_the_all_rows_metrics_of_each_row_set_and_a_failed_run_has_them_missing():
     table = pipeline.comparison_table(RUNS, SETTINGS, METRICS).set_index("run_name")
 
-    assert table.loc[DROP_INCOME, ["auc_training", "auc_validation", "auc_test"]].tolist() == [0.90, 0.74, 0.73]
+    assert table.loc[DROP_INCOME, ["auc_training", "auc_validation", "auc_test"]].tolist() == [0.90, 0.74, 0.80]
     assert table.loc[DROP_INCOME, "log_loss_validation"] == 0.52
     assert table.loc[TYPO, ["auc_training", "auc_validation", "auc_test", "log_loss_validation"]].isna().all()
+
+
+def test_a_run_logged_before_the_top_share_metrics_has_them_missing():
+    table = pipeline.comparison_table(RUNS, SETTINGS, METRICS).set_index("run_name")
+
+    assert table.loc[BASE, ["lift_top_0.1_test", "capture_rate_top_0.1_test"]].isna().all()
+    assert table.loc[BASE, "auc_test"] == 0.79
+
+
+# --- the order of the columns -------------------------------------------------
+
+
+def test_after_status_come_the_main_metric_lift_and_capture_rate_at_the_top_10_percent_test_first_then_the_rest():
+    table = pipeline.comparison_table(RUNS, SETTINGS, METRICS)
+
+    assert table.columns.tolist() == [
+        "run_name",
+        "hypothesis",
+        "algorithm",
+        "status",
+        "auc_test",
+        "auc_validation",
+        "lift_top_0.1_test",
+        "lift_top_0.1_validation",
+        "capture_rate_top_0.1_test",
+        "capture_rate_top_0.1_validation",
+        "auc_training",
+        "log_loss_test",
+        "log_loss_validation",
+    ]
+
+
+def test_a_main_metric_that_is_the_lift_at_the_top_10_percent_has_its_columns_once():
+    settings = SETTINGS.assign(main_metric="lift_top_0.1")
+
+    table = pipeline.comparison_table(RUNS, settings, METRICS)
+
+    assert table.columns.tolist() == [
+        "run_name",
+        "hypothesis",
+        "algorithm",
+        "status",
+        "lift_top_0.1_test",
+        "lift_top_0.1_validation",
+        "capture_rate_top_0.1_test",
+        "capture_rate_top_0.1_validation",
+        "auc_test",
+        "auc_training",
+        "auc_validation",
+        "log_loss_test",
+        "log_loss_validation",
+    ]
+    # Best first by the test rows, then the run logged before the top share metrics, and the failed run.
+    assert table["run_name"].tolist() == [DROP_INCOME, FEWER_LEAVES, BASE, TYPO]
+
+
+def test_a_column_that_no_run_logged_is_left_out():
+    # Every run was logged before the top share metrics, so none has them.
+    metrics = METRICS.drop(columns=[column for column in METRICS if "_top_" in column])
+
+    table = pipeline.comparison_table(RUNS, SETTINGS, metrics)
+
+    assert table.columns.tolist() == [
+        "run_name",
+        "hypothesis",
+        "algorithm",
+        "status",
+        "auc_test",
+        "auc_validation",
+        "auc_training",
+        "log_loss_test",
+        "log_loss_validation",
+    ]
 
 
 # --- the order of the rows ----------------------------------------------------
 
 
-def test_the_rows_are_ordered_by_the_main_metric_on_the_validation_rows_best_first_with_missing_ones_last():
-    # The runs' main_metric is auc: 0.81, 0.80, 0.74, then the failed run with none.
+def test_the_rows_are_ordered_by_the_main_metric_on_the_test_rows_best_first_with_missing_ones_last():
+    # The runs' main_metric is auc. On the test rows: 0.80, 0.79, 0.77, then the failed run with none. The validation
+    # rows would give another order: FEWER_LEAVES, BASE, DROP_INCOME.
     table = pipeline.comparison_table(RUNS, SETTINGS, METRICS)
 
-    assert table["run_name"].tolist() == [FEWER_LEAVES, BASE, DROP_INCOME, TYPO]
+    assert table["run_name"].tolist() == [DROP_INCOME, BASE, FEWER_LEAVES, TYPO]
     assert table.index.tolist() == [0, 1, 2, 3]
 
 
 def test_a_main_metric_that_is_better_low_orders_the_rows_lowest_first():
-    # log_loss_validation: 0.41, 0.44, 0.52, then the failed run with none.
+    # log_loss_test: 0.42, 0.45, 0.50, then the failed run with none.
     settings = SETTINGS.assign(main_metric="log_loss")
 
     table = pipeline.comparison_table(RUNS, settings, METRICS)
 
-    assert table["run_name"].tolist() == [BASE, FEWER_LEAVES, DROP_INCOME, TYPO]
+    assert table["run_name"].tolist() == [BASE, DROP_INCOME, FEWER_LEAVES, TYPO]
 
 
 @pytest.mark.parametrize(
@@ -82,7 +156,7 @@ def test_runs_that_name_different_main_metrics_stop_with_a_line_naming_them_unle
 
     table = pipeline.comparison_table(RUNS, settings, METRICS, main_metric="log_loss")
 
-    assert table["run_name"].tolist() == [BASE, FEWER_LEAVES, DROP_INCOME, TYPO]
+    assert table["run_name"].tolist() == [BASE, DROP_INCOME, FEWER_LEAVES, TYPO]
 
 
 def test_runs_that_logged_no_setting_and_no_metric_are_listed_in_the_order_given():
