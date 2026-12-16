@@ -9,7 +9,7 @@ import pytest
 
 from at_ds_toolkit import pipeline
 from at_ds_toolkit.eda import pandas_eda
-from at_ds_toolkit.pipeline.treatment import one_hot_column
+from at_ds_toolkit.pipeline.treatment import one_hot_column_name
 
 from data.pipeline_treatment import (
     CATEGORIES,
@@ -212,16 +212,16 @@ def test_apply_one_hot_leaves_the_rows_given_as_they_were():
 
 
 def test_a_one_hot_column_is_named_by_its_feature_and_its_level_made_a_plain_name():
-    assert one_hot_column("plan", "basic") == "plan_basic"
-    assert one_hot_column("tenure_band", "1-2 Years") == "tenure_band_1_2_years"
-    assert one_hot_column("autopay", True) == "autopay_true"
-    assert one_hot_column("discount", 0.5) == "discount_0_5"
+    assert one_hot_column_name("plan", "basic") == "plan_basic"
+    assert one_hot_column_name("tenure_band", "1-2 Years") == "tenure_band_1_2_years"
+    assert one_hot_column_name("autopay", True) == "autopay_true"
+    assert one_hot_column_name("discount", 0.5) == "discount_0_5"
 
 
 def test_the_other_and_missing_columns_have_two_underscores_so_a_level_named_other_keeps_its_own():
-    assert one_hot_column("plan", "(other)") == "plan__other"
-    assert one_hot_column("plan", "(missing)") == "plan__missing"
-    assert one_hot_column("plan", "Other") == "plan_other"
+    assert one_hot_column_name("plan", "(other)") == "plan__other"
+    assert one_hot_column_name("plan", "(missing)") == "plan__missing"
+    assert one_hot_column_name("plan", "Other") == "plan_other"
 
 
 def test_every_one_hot_column_is_a_name_the_snowflake_model_registry_takes_as_a_feature():
@@ -229,7 +229,7 @@ def test_every_one_hot_column_is_a_name_the_snowflake_model_registry_takes_as_a_
     plain_name = re.compile(r"^[A-Za-z_][A-Za-z0-9_$]*$")
     levels = ["basic", "1-2 Years", "a/b (c)", "café", "", " ", True, 3, 0.5, "(other)", "(missing)"]
 
-    columns = [one_hot_column("plan", level) for level in levels]
+    columns = [one_hot_column_name("plan", level) for level in levels]
     assert [column for column in columns if not plain_name.match(column)] == []
 
 

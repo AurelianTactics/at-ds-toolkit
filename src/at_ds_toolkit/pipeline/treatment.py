@@ -104,13 +104,15 @@ def learn_categories(training: pd.DataFrame) -> dict:
     for name in _categorical_columns(training):
         _check_no_reserved_labels(training[name])
         levels = [_plain(level) for level in _top_counts(training[name], top_n=len(training)).index]
-        texts = [str(level) for level in levels]
-        for text in texts:
-            if texts.count(text) > 1:
+        seen = set()
+        for level in levels:
+            text = str(level)
+            if text in seen:
                 raise ValueError(
                     f"Feature {name!r} has two levels whose text is {text!r}, so the categories step cannot make a "
                     "category of each."
                 )
+            seen.add(text)
         learned[name] = levels
     return learned
 
@@ -319,7 +321,7 @@ def learn_one_hot(training: pd.DataFrame, top_n: int = 10) -> dict:
     return learned
 
 
-def one_hot_column(feature: str, level) -> str:
+def one_hot_column_name(feature: str, level) -> str:
     """Return the name of the one_hot step's column for ``level`` of ``feature``: a plain Snowflake name.
 
     A top level's column is ``feature_level``, with the level's text in
@@ -342,7 +344,7 @@ def check_one_hot_columns(columns, learned: dict) -> None:
 
     ``columns`` are the columns of the rows, and ``learned`` what
     ``learn_one_hot`` learned. The columns after the step are each
-    feature's one-hot columns (``one_hot_column``) and every other column
+    feature's one-hot columns (``one_hot_column_name``) and every other column
     as it was. Two of them would be one column: two levels whose text
     is the same, as the number 1 and the text "1", or that differ only in
     case, since Snowflake reads a plain name in upper case; a level's
@@ -352,23 +354,26 @@ def check_one_hot_columns(columns, learned: dict) -> None:
     seen = {}
     for name in columns:
         if name in learned:
-            named = [(one_hot_column(name, level), f"the level {level!r} of {name!r}") for level in learned[name]]
-            named += [(one_hot_column(name, label), f"the label {label} of {name!r}") for label in [OTHER, MISSING]]
+            columns_after = [
+                (one_hot_column_name(name, level), f"the level {level!r} of {name!r}") for level in learned[name]
+            ]
+            columns_after += [
+                (one_hot_column_name(name, label), f"the label {label} of {name!r}") for label in [OTHER, MISSING]
+            ]
         else:
-            named = [(name, f"the column {name!r}")]
-        for column, source in named:
-            if column.upper() in seen:
-                raise ValueError(
-                    f"The one_hot step would name two columns {column!r}: {seen[column.upper()]} and {source}."
-                )
-            seen[column.upper()] = source
+            columns_after = [(name, f"the column {name!r}")]
+        for column, description in columns_after:
+            key = column.upper()
+            if key in seen:
+                raise ValueError(f"The one_hot step would name two columns {column!r}: {seen[key]} and {description}.")
+            seen[key] = description
 
 
 def apply_one_hot(rows: pd.DataFrame, learned: dict) -> pd.DataFrame:
     """Return any rows with each learned feature turned into 0/1 columns, one for each of its levels.
 
     ``learned`` is what ``learn_one_hot`` returned. A feature's columns
-    stand in its place, named by ``one_hot_column``: one for each top
+    stand in its place, named by ``one_hot_column_name``: one for each top
     level, as ``plan_basic``, then ``plan__other`` and ``plan__missing``. Each row has a 1 in
     the column of its level and 0 in the others, by the EDA level rules: a
     value that is not a top level, a value the training rows never had
@@ -382,7 +387,8 @@ def apply_one_hot(rows: pd.DataFrame, learned: dict) -> pd.DataFrame:
             columns[name] = rows[name]
             continue
         places, order = _assign_categorical_levels(rows[name], {"rule": "categorical", "top": learned[name]})
-        texts = pd.Series([str(order[place]) for place in places], index=rows.index)
+        text_by_place = {place: str(level) for place, level in enumerate(order)}
+        texts = places.map(text_by_place)
         for level in [*learned[name], OTHER, MISSING]:
-            columns[one_hot_column(name, level)] = (texts == str(level)).astype("int64")
+            columns[one_hot_column_name(name, level)] = (texts == str(level)).astype("int64")
     return pd.DataFrame(columns, index=rows.index)
