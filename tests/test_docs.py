@@ -392,25 +392,47 @@ def accepted_experiment_settings() -> list[str]:
 def required_settings() -> dict[str, bool]:
     """Each setting of the settings page, named as its entry is, with whether its check requires it.
 
-    A split setting is required when either split method requires it, and a tune or scorecard setting when its section
-    is given. ``base``, ``drop_features`` and ``add_features`` are never required.
+    ``base``, ``drop_features`` and ``add_features`` are never required, and every project and register setting is.
     """
-    split_settings = (
+    return (
+        pipeline_settings.EXPERIMENT_SETTINGS
+        | required_split_settings()
+        | required_treatment_step_settings()
+        | with_section("tune", pipeline_settings.TUNE_SETTINGS)
+        | with_section("scorecard", pipeline_settings.SCORECARD_SETTINGS)
+        | dict.fromkeys(["base", *pipeline_settings.FEATURE_CHANGES], False)
+        | pipeline_settings.PULL_SETTINGS
+        | pipeline_settings.FEATURES_SETTINGS
+        | dict.fromkeys([*pipeline_settings.PROJECT_SETTINGS, *pipeline_settings.REGISTER_SETTINGS], True)
+    )
+
+
+def with_section(section: str, settings: dict[str, bool]) -> dict[str, bool]:
+    """A section's settings, each named with the section first, as ``tune.metric``, with whether its check requires it.
+
+    A section's setting is required only when the section is given.
+    """
+    return {f"{section}.{name}": must for name, must in settings.items()}
+
+
+def required_split_settings() -> dict[str, bool]:
+    """Each split setting, named as ``split.seed``, with whether either split method's check requires it."""
+    required = {}
+    for method_settings in [
         pipeline_settings.RANDOM_SPLIT_SETTINGS,
         pipeline_settings.DATE_SPLIT_SETTINGS,
         pipeline_settings.SAMPLE_SPLIT_SETTINGS,
-    )
-    required = dict(pipeline_settings.EXPERIMENT_SETTINGS)
-    for section in split_settings:
-        for name, must in section.items():
-            required[f"split.{name}"] = required.get(f"split.{name}", False) or must
-    for step, names in pipeline_settings.TREATMENT_STEP_SETTINGS.items():
-        required |= {f"treatment_settings.{step}.{name}": must for name, must in names.items()}
-    required |= {f"tune.{name}": must for name, must in pipeline_settings.TUNE_SETTINGS.items()}
-    required |= {f"scorecard.{name}": must for name, must in pipeline_settings.SCORECARD_SETTINGS.items()}
-    required |= dict.fromkeys(["base", *pipeline_settings.FEATURE_CHANGES], False)
-    required |= pipeline_settings.PULL_SETTINGS | pipeline_settings.FEATURES_SETTINGS
-    required |= dict.fromkeys([*pipeline_settings.PROJECT_SETTINGS, *pipeline_settings.REGISTER_SETTINGS], True)
+    ]:
+        for name, must in with_section("split", method_settings).items():
+            required[name] = required.get(name, False) or must
+    return required
+
+
+def required_treatment_step_settings() -> dict[str, bool]:
+    """Each treatment step's setting, named as ``treatment_settings.woe.top_n``, with whether its check requires it."""
+    required = {}
+    for step, settings in pipeline_settings.TREATMENT_STEP_SETTINGS.items():
+        required |= with_section(f"treatment_settings.{step}", settings)
     return required
 
 
@@ -608,9 +630,8 @@ def test_each_pipeline_settings_entry_starts_by_saying_whether_it_is_required_an
     assert unsaid == [], "these entries do not start with Required or Optional"
     wrong = [name for name, must in required_settings().items() if must and not paragraphs[name].startswith("Required")]
     assert wrong == [], "these entries are of settings the check requires, but do not start with Required"
-    no_default = [
-        name for name, paragraph in paragraphs.items() if "ptional" in paragraph and "when not given" not in paragraph
-    ]
+    optional = [name for name, paragraph in paragraphs.items() if "Optional" in paragraph or "optional" in paragraph]
+    no_default = [name for name in optional if "when not given" not in paragraphs[name]]
     assert no_default == [], "these entries of optional settings do not say what is used when not given"
 
 

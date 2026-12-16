@@ -19,6 +19,8 @@ The job entry, `scripts/job_entry.py`, inside the job:
 
 A model fitted by logistic regression, the scorecard or LightGBM can be registered. The WoE model and the IV model, whose models are their learned tables, cannot in this version.
 
+A run recorded before the `one_hot` step named its columns as plain names, such as `plan_basic`, has features named like `plan=basic`, which fail the Model Registry's name check, so the register job fails: run its experiment again, and register the new run.
+
 **A registered model that needs treatment cannot score raw rows by itself in this version.** The registered model takes rows already treated: its learned treatment values and the code that applies them are saved with it, but nothing applies them when the model scores. Every algorithm the stage registers takes a treatment step in the demo project (LightGBM the `categories` step, logistic regression `impute`, `scale` and `one_hot`, the scorecard `woe`), so a row must be treated with `apply_treatment` and the saved `treatment.json` before it is scored. A calibrated run's model is registered before calibration, so its scores are those before calibration; the saved `calibration.json` is applied after it with `apply_calibration`. A wrapper that treats and calibrates raw rows inside the registered model is on the backlog.
 
 ## Register the demo project's model

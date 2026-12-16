@@ -13,6 +13,7 @@ is shown here with cloudpickle, which Ray pickles with.
 import copy
 import subprocess
 import sys
+from collections.abc import Callable
 
 import cloudpickle
 import numpy as np
@@ -119,7 +120,7 @@ def test_the_best_hyperparameters_are_the_trial_with_the_lowest_score_when_lower
     assert best == {"num_leaves": 31, "learning_rate": 0.12}
 
 
-def score_in_worker(score, trial: dict) -> float:
+def score_in_worker(score: Callable[[dict], float], trial: dict) -> float:
     """Pickle score and trial with cloudpickle, as Ray does, score the trial in a WORKER process, and return its score.
 
     A worker that fails raises a RuntimeError holding the worker's error.
@@ -132,7 +133,14 @@ def score_in_worker(score, trial: dict) -> float:
     return float(done.stdout.decode())
 
 
-def worker_search(score, ranges, trials, search, seed, higher_is_better):
+def worker_search(
+    score: Callable[[dict], float],
+    ranges: dict,
+    trials: int,
+    search: str,
+    seed: int,
+    higher_is_better: bool,
+) -> tuple[dict, pd.DataFrame]:
     """The plain random search, with each trial scored in a WORKER process (``score_in_worker``), as Ray scores it."""
     return random_search(lambda trial: score_in_worker(score, trial), ranges, trials, search, seed, higher_is_better)
 
