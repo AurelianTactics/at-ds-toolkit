@@ -153,7 +153,7 @@ Open the test rows (`row_set` `test`) of a LightGBM run, such as `BASE_...`, the
 
 ### The confusion matrix: `confusion_matrix.csv`
 
-- [ ] A row per row set and cut: the thresholds `0.3` and `0.5` (`cut` `threshold`), then the four top shares (`cut` `top share`), with the columns `row_set, cut, cut_value, n, true_positives, false_positives, false_negatives, true_negatives`.
+- [ ] A row per row set and threshold or top share: the thresholds `0.3` and `0.5` (`cut` `threshold`), then the four top shares (`cut` `top share`), with the columns `row_set, cut, cut_value, n, true_positives, false_positives, false_negatives, true_negatives`.
 - [ ] In every row, the four counts add up to `n`.
 - [ ] At `top share` 0.1, `true_positives` is `n_positive` of the top share 0.1 in `top_shares.csv`, and `true_positives + false_positives` is its `n`.
 - [ ] At `threshold` 0.5, `true_positives / (true_positives + false_positives)` is `precision_at_0.5` in `metrics.csv` for the same row set.
