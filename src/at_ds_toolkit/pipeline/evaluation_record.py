@@ -4,24 +4,20 @@ built-in importance, and the evaluation's log lines, each output failing alone.
 A module of its own, not part of the evaluation module, because the record
 module imports the evaluation module, so the evaluation module cannot import
 the record's file names.
+
+Each function that works out or writes an output is called through the
+module that does the work, as in ``evaluation.lift_table``,
+``plots.roc_plot`` or ``record.write_metrics``, so a test makes an output
+fail by replacing the function in that module.
 """
 
 from pathlib import Path
 
 import pandas as pd
 
-from . import lightgbm_model, plots
+from . import evaluation, lightgbm_model, plots, record
 from .algorithms import predict
-from .evaluation import (
-    calibration_table,
-    confusion_matrix_table,
-    importance_table,
-    lift_table,
-    main_metric_value,
-    metrics_table,
-    top_shares_table,
-    try_output,
-)
+from .evaluation import main_metric_value, try_output
 from .record import (
     CALIBRATION_PLOT_FILE,
     CALIBRATION_TABLE_FILE,
@@ -42,7 +38,6 @@ from .record import (
     first_line,
     log_line,
     write_failed_outputs,
-    write_metrics,
     write_plot,
     write_table,
 )
@@ -150,7 +145,7 @@ def _write_metrics_table(
 
     A metric that raises is missing, and added to ``failures``.
     """
-    metrics = metrics_table(
+    metrics = evaluation.metrics_table(
         row_sets,
         y,
         predictions,
@@ -161,7 +156,7 @@ def _write_metrics_table(
         calibrated,
         failures,
     )
-    write_metrics(folder, metrics)
+    record.write_metrics(folder, metrics)
     return metrics
 
 
@@ -198,20 +193,22 @@ def _evaluation_tables(
         return predict(settings["algorithm"], model, apply_treatment(rows, learned_steps))
 
     return {
-        LIFT_FILE: try_output(LIFT_FILE, lambda: lift_table(row_sets, y, predictions), failures),
+        LIFT_FILE: try_output(LIFT_FILE, lambda: evaluation.lift_table(row_sets, y, predictions), failures),
         TOP_SHARES_FILE: try_output(
-            TOP_SHARES_FILE, lambda: top_shares_table(row_sets, y, predictions, top_shares), failures
+            TOP_SHARES_FILE, lambda: evaluation.top_shares_table(row_sets, y, predictions, top_shares), failures
         ),
         CONFUSION_MATRIX_FILE: try_output(
             CONFUSION_MATRIX_FILE,
-            lambda: confusion_matrix_table(row_sets, y, predictions, thresholds, top_shares),
+            lambda: evaluation.confusion_matrix_table(row_sets, y, predictions, thresholds, top_shares),
             failures,
         ),
         CALIBRATION_TABLE_FILE: try_output(
-            CALIBRATION_TABLE_FILE, lambda: calibration_table(row_sets, y, predictions, calibrated), failures
+            CALIBRATION_TABLE_FILE, lambda: evaluation.calibration_table(row_sets, y, predictions, calibrated), failures
         ),
         IMPORTANCE_FILE: try_output(
-            IMPORTANCE_FILE, lambda: importance_table(score_rows, test_features, y, settings["seed"]), failures
+            IMPORTANCE_FILE,
+            lambda: evaluation.importance_table(score_rows, test_features, y, settings["seed"]),
+            failures,
         ),
     }
 

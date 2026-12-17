@@ -169,7 +169,7 @@ def fail(*args, **kwargs):
 def test_an_experiment_whose_metrics_table_failed_is_logged_finished_with_no_metrics(
     tmp_path, snowflake_calls, monkeypatch
 ):
-    monkeypatch.setattr(pipeline.evaluation_record, "metrics_table", fail)
+    monkeypatch.setattr(pipeline.evaluation, "metrics_table", fail)
     folder = project_folder(tmp_path, EXPERIMENT_YAML)
 
     job.run_experiment_job(None, PROJECT, folder, "experiments/base.yaml", None, tmp_path / "record")
@@ -182,7 +182,7 @@ def test_an_experiment_whose_metrics_table_failed_is_logged_finished_with_no_met
 def test_a_batch_job_row_of_an_experiment_whose_metrics_table_failed_is_finished_with_the_value_missing(
     tmp_path, snowflake_calls, monkeypatch
 ):
-    monkeypatch.setattr(pipeline.evaluation_record, "metrics_table", fail)
+    monkeypatch.setattr(pipeline.evaluation, "metrics_table", fail)
     folder = project_folder(tmp_path, EXPERIMENT_YAML)
 
     table = job.run_batch_job(None, PROJECT, folder, "experiments", None, tmp_path / "records", skip_finished=False)

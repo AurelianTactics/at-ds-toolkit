@@ -42,6 +42,8 @@ In code, the failure handling lives in one module, `evaluation_record.py`, whose
 
 Each output is worked out through one plain function of `evaluation.py`, `try_output(name, work_out, failures)`: it calls `work_out`, a function that takes no arguments, and returns what it returns; when that raises, it adds the output's name, the error and its traceback to the list `failures` and returns None. A new metric, table or plot of the evaluation goes through it too, in `evaluation_record.py`, named as the log names it: a table or plot by its file name, a metric as `metric <name>`. Called with `failures` None, as a table function called alone in a notebook calls it, the error is raised as it would be without it.
 
+`write_evaluation` calls each function that works out or writes an output through the module that does the work, as in `evaluation.lift_table`, `plots.roc_plot` or `record.write_metrics`. The tests that check an output fails alone call `write_evaluation` directly on hand-built scored rows, and make one output fail by replacing its function in that module.
+
 ## Checks before fitting
 
 Before anything is fitted, the experiment checks its data. Each check stops it with a ValueError of one line that names the column or the row set at fault, so a fault in the data is found before any time is spent and before any metric is worked out on nothing. They run in this order, and the first fault stops the experiment.
