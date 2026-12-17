@@ -27,6 +27,7 @@ LIFT_COLUMNS = [
     "share",
     "n_positive",
     "target_rate",
+    "baseline",
     "lift",
     "lift_low",
     "lift_high",
@@ -45,6 +46,7 @@ TOP_SHARES_COLUMNS = [
     "share",
     "n_positive",
     "target_rate",
+    "baseline",
     "lift",
     "lift_low",
     "lift_high",
@@ -61,6 +63,10 @@ CONFUSION_MATRIX_COLUMNS = [
     "false_positives",
     "false_negatives",
     "true_negatives",
+    "true_positives_share",
+    "false_positives_share",
+    "false_negatives_share",
+    "true_negatives_share",
 ]
 # The evaluation tables and plots that every record holds beside its metrics, in name order.
 EVALUATION_FILES = sorted(

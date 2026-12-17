@@ -224,7 +224,7 @@ Every experiment writes the same metrics, worked out on the predicted chance of 
 | `accuracy_always_no` | The accuracy of always predicting the other class: `1 - baseline`, the share of the rows of the other class. Read every `accuracy_at_<t>` beside it. |
 | `ece` | The expected calibration error: the average, weighted by rows, of the gap between each decile's mean prediction and its target rate, the gap taken without its sign. 0 is a model whose chances are the target rates seen in every decile. Lower is better. It can be worked out by hand from the [calibration table](#evaluation-tables-and-plots): `sum(n * abs(mean_prediction - target_rate)) / sum(n)` over a row set's deciles. It uses the deciles of the model's own predictions, as the calibration table does: for a calibrated experiment, the calibrated model's. |
 | `target_rate_rises` | How many deciles have a higher target rate than the decile before them, deciles with no rows skipped. 0 means the target rate never rises down the deciles, as for a model that puts the rows in a good order; each rise is a place where a lower decile holds more of the positive class than the one above it. Lower is better. It uses the deciles of the model's own predictions, for a calibrated experiment the calibrated model's; isotonic calibration ties many rows, and a tied group goes whole into one decile, so it can differ from the `calibrate: false` twin's. |
-| `precision_at_<t>` | For each threshold `t` the `thresholds` setting names: of the rows predicted at or above `t`, the share of the positive class. Missing when no row is at or above `t`. |
+| `precision_at_<t>` | For each threshold `t` the `thresholds` setting names: of the rows predicted at or above `t`, the share of the positive class. Missing when no row is at or above `t`. It, and the three below, are worked out by scikit-learn's `precision_score`, `recall_score`, `f1_score` and `accuracy_score`. |
 | `recall_at_<t>` | Of the positive class's rows, the share predicted at or above `t`. |
 | `f1_at_<t>` | The F1 of the positive class at `t`: `2 * TP / (2 * TP + FP + FN)`, where TP are the positive-class rows at or above `t`, FP the other-class rows at or above it and FN the positive-class rows below it. It is the harmonic mean of precision and recall, and 0, not missing, when no row is at or above `t`. |
 | `accuracy_at_<t>` | The share of all the rows whose class `t` gets right: positive-class rows at or above it and other-class rows below it. |
@@ -263,9 +263,9 @@ Beside the metrics table, every experiment writes the same tables and plots, for
 
 | Table | Function | What it shows |
 | --- | --- | --- |
-| `lift_by_decile.csv` | `lift_table(row_sets, target, predictions)` | For each row set and decile: its rows, positive-class rows, target rate and lift, the lift interval, and the same counted from decile 1 down to it, with the capture rate (see [The lift table](#the-lift-table)). |
-| `top_shares.csv` | `top_shares_table(row_sets, target, predictions, top_shares)` | For each row set and top share: the share asked for, its rows and the share of the rows it actually holds, its positive-class rows, target rate, lift and lift interval, capture rate and mean prediction (see [Top shares and the confusion matrix](#top-shares-and-the-confusion-matrix)). |
-| `confusion_matrix.csv` | `confusion_matrix_table(row_sets, target, predictions, thresholds, top_shares)` | For each row set, at each threshold and each top share: the true positives, false positives, false negatives and true negatives (see [Top shares and the confusion matrix](#top-shares-and-the-confusion-matrix)). |
+| `lift_by_decile.csv` | `lift_table(row_sets, target, predictions)` | For each row set and decile: its rows, positive-class rows, target rate, the row set's baseline and the lift, the lift interval, and the same counted from decile 1 down to it, with the capture rate (see [The lift table](#the-lift-table)). |
+| `top_shares.csv` | `top_shares_table(row_sets, target, predictions, top_shares)` | For each row set and top share: the share asked for, its rows and the share of the rows it actually holds, its positive-class rows, target rate, the row set's baseline, lift and lift interval, capture rate and mean prediction (see [Top shares and the confusion matrix](#top-shares-and-the-confusion-matrix)). |
+| `confusion_matrix.csv` | `confusion_matrix_table(row_sets, target, predictions, thresholds, top_shares)` | For each row set, at each threshold and each top share: the true positives, false positives, false negatives and true negatives, and the share of the row set's rows in each (see [Top shares and the confusion matrix](#top-shares-and-the-confusion-matrix)). |
 | `calibration_by_decile.csv` | `calibration_table(row_sets, target, predictions)` | For each row set and decile: its rows (`n`), its `mean_prediction` beside its `target_rate`. Where the two are near, the model's chances are the target rates seen; a target rate above the mean prediction means the chances are too low there. The deciles are those of the model's predictions, the calibrated model's when calibration is on. |
 | `importance.csv` | `importance_table(score_rows, features, target, seed)` | For each feature, how far the AUC on the test rows falls when its values are shuffled (`auc_drop`), and the spread of that fall (`auc_drop_std`), the largest fall first. |
 
@@ -298,6 +298,7 @@ The ROC and precision-recall plots leave out a row set that does not hold both c
 | `share` | `n` over the row set's rows: a tenth, unless ties moved rows into or out of the decile |
 | `n_positive` | the decile's positive-class rows |
 | `target_rate` | `n_positive / n` |
+| `baseline` | the row set's baseline, its positive-class rows over its rows, the same on every row of the row set: what each lift is divided by. 0 for a row set with no positive-class rows |
 | `lift` | the target rate over the baseline. A lift of 2 in decile 1 means the highest tenth of predictions holds twice the row set's share of the positive class; a model that ranks well has lifts that fall from decile 1 to decile 10 |
 | `lift_low`, `lift_high` | the lift interval: the low and high ends of the 95% Wilson interval of the decile's target rate, each divided by the baseline (see [The Wilson interval behind the lift interval](#the-wilson-interval-behind-the-lift-interval)) |
 | `cumulative_n`, `cumulative_share` | the rows from decile 1 down to this decile, and their share of the row set's rows |
@@ -306,7 +307,7 @@ The ROC and precision-recall plots leave out a row set that does not hold both c
 | `cumulative_lift` | the cumulative target rate over the baseline: the lift of working every row from decile 1 down to this one |
 | `capture_rate` | `cumulative_n_positive` over the row set's positive-class rows: the share of all the positive class reached by working the rows from decile 1 down to this one |
 
-The last decile of a row set reaches all of it: its `cumulative_n` and `cumulative_n_positive` are all the row set's rows and positive-class rows, its capture rate is 1 and its cumulative lift is 1. A row set with no positive-class rows has every lift, its interval, the cumulative lift and the capture rate missing, and raises nothing.
+The last decile of a row set reaches all of it: its `cumulative_n` and `cumulative_n_positive` are all the row set's rows and positive-class rows, its capture rate is 1 and its cumulative lift is 1. A row set with no positive-class rows has a baseline of 0 and every lift, its interval, the cumulative lift and the capture rate missing, and raises nothing.
 
 **In sales terms**, for a model that scores leads, where a lead that converts is a positive-class row, the columns read:
 
@@ -397,7 +398,8 @@ A top share is the rows with the highest predictions, down to a share of a row s
 | `share` | `n` over the row set's rows: the share it actually holds, as `share` is in the lift table. It differs from `top_share` when the 10-row minimum raised it or a tie narrowed or widened it |
 | `n_positive` | its positive-class rows |
 | `target_rate` | `n_positive / n`: what is elsewhere called **precision @k** |
-| `lift` | the target rate over the row set's baseline |
+| `baseline` | the row set's baseline, as in the lift table: the same on every row of the row set, and 0 for a row set with no positive-class rows, whose lifts, lift interval and capture rate are missing |
+| `lift` | the target rate over the baseline |
 | `lift_low`, `lift_high` | the lift interval, worked out as in the lift table (see [The Wilson interval behind the lift interval](#the-wilson-interval-behind-the-lift-interval)) |
 | `capture_rate` | `n_positive` over the row set's positive-class rows: what is elsewhere called **recall @k** |
 | `mean_prediction` | the mean prediction of its rows. Set beside the target rate, it says whether the chances given to the best leads can be believed |
@@ -416,6 +418,7 @@ The metrics table repeats the lift and the capture rate of each top share as `li
 | `false_positives` | other rows predicted positive | non-converters worked |
 | `false_negatives` | positive-class rows not predicted positive | converters missed |
 | `true_negatives` | other rows not predicted positive | non-converters left alone |
+| `true_positives_share`, `false_positives_share`, `false_negatives_share`, `true_negatives_share` | each of the four counts over `n`: the share of the row set's rows in that cell, so the four add up to 1. A true positives share is over all the rows, so it is not the true positive rate (recall) | the share of all the leads in each cell |
 
 So "if we work the top 10%, how many converters do we miss?" is `false_negatives` in the row whose `cut` is `top share` and whose `cut_value` is 0.1. At a threshold, `true_positives / (true_positives + false_positives)` is `precision_at_<t>` and `true_positives / (true_positives + false_negatives)` is `recall_at_<t>`; a test holds this.
 

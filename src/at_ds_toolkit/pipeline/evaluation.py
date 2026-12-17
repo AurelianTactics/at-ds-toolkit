@@ -7,7 +7,16 @@ from collections.abc import Callable
 
 import numpy as np
 import pandas as pd
-from sklearn.metrics import average_precision_score, brier_score_loss, log_loss, roc_curve
+from sklearn.metrics import (
+    accuracy_score,
+    average_precision_score,
+    brier_score_loss,
+    f1_score,
+    log_loss,
+    precision_score,
+    recall_score,
+    roc_curve,
+)
 
 from ..eda.pandas_eda._helpers import ALL_ROWS, _auc, _column_levels
 from .row_sets import ROW_SETS
@@ -63,6 +72,7 @@ TOP_SHARES_COLUMNS = [
     "share",
     "n_positive",
     "target_rate",
+    "baseline",
     "lift",
     "lift_low",
     "lift_high",
@@ -79,6 +89,10 @@ CONFUSION_MATRIX_COLUMNS = [
     "false_positives",
     "false_negatives",
     "true_negatives",
+    "true_positives_share",
+    "false_positives_share",
+    "false_negatives_share",
+    "true_negatives_share",
 ]
 
 # How many times the importance table shuffles each feature's values.
@@ -193,7 +207,10 @@ def metrics_table(
     resolved settings, which hold every default (ADR 0007). A row is
     predicted to be of the positive class when its prediction is at or above
     the threshold; precision, recall and F1 are of the positive class, and
-    F1 is 0 at a threshold no row reaches. The ECE and the target rate rises
+    F1 is 0 at a threshold no row reaches. Precision, recall, F1 and
+    accuracy at a threshold are worked out by scikit-learn's
+    ``precision_score``, ``recall_score``, ``f1_score`` and
+    ``accuracy_score``. The ECE and the target rate rises
     use the deciles (``deciles``) of the rows' predictions, as the
     calibration table does. A top share holds the rows ``top_shares_table``
     gives it, and its lift and capture rate are those of that table, but
@@ -339,33 +356,37 @@ def _value_or_missing(metric: str, failures: list[dict] | None, work_out: Callab
 
 
 def _precision_at(target: pd.Series, predictions: pd.Series, threshold: float) -> float:
-    """Of the rows predicted at or above the threshold, the share of the positive class; missing when no row is."""
-    predicted_positive = predictions >= threshold
-    n_predicted = int(predicted_positive.sum())
-    return int(target[predicted_positive].sum()) / n_predicted if n_predicted else math.nan
+    """Of the rows predicted at or above the threshold, the share of the positive class; missing when no row is.
+
+    Worked out by scikit-learn's ``precision_score``.
+    """
+    return float(precision_score(target, predictions >= threshold, average="binary", pos_label=1, zero_division=np.nan))
 
 
 def _recall_at(target: pd.Series, predictions: pd.Series, threshold: float) -> float:
-    """Of the positive class's rows, the share predicted at or above the threshold."""
-    return int(target[predictions >= threshold].sum()) / int(target.sum())
+    """Of the positive class's rows, the share predicted at or above the threshold.
+
+    Worked out by scikit-learn's ``recall_score``. The rows hold both
+    classes, so there is always a positive-class row to divide by.
+    """
+    return float(recall_score(target, predictions >= threshold, average="binary", pos_label=1))
 
 
 def _f1_at(target: pd.Series, predictions: pd.Series, threshold: float) -> float:
-    """The F1 of the positive class at the threshold: ``2 * TP / (2 * TP + FP + FN)``, 0 when no row reaches it.
+    """The F1 of the positive class at the threshold, 0 when no row reaches it.
 
-    A row is predicted positive when its prediction is at or above the
-    threshold. The rows hold both classes, so the denominator is never 0.
+    Worked out by scikit-learn's ``f1_score``. A row is predicted positive
+    when its prediction is at or above the threshold.
     """
-    predicted_positive = predictions >= threshold
-    n_true_positive = int(target[predicted_positive].sum())
-    n_false_positive = int(predicted_positive.sum()) - n_true_positive
-    n_false_negative = int(target.sum()) - n_true_positive
-    return 2 * n_true_positive / (2 * n_true_positive + n_false_positive + n_false_negative)
+    return float(f1_score(target, predictions >= threshold, average="binary", pos_label=1, zero_division=0.0))
 
 
 def _accuracy_at(target: pd.Series, predictions: pd.Series, threshold: float) -> float:
-    """The share of the rows whose class is predicted right at the threshold: positive at or above it, other below."""
-    return float(((predictions >= threshold) == (target == 1)).mean())
+    """The share of the rows whose class is predicted right at the threshold: positive at or above it, other below.
+
+    Worked out by scikit-learn's ``accuracy_score``.
+    """
+    return float(accuracy_score(target, predictions >= threshold))
 
 
 def _ece(target: pd.Series, predictions: pd.Series) -> float:
@@ -438,7 +459,9 @@ def lift_table(row_sets: pd.Series, target: pd.Series, predictions: pd.Series) -
       row set's rows, a tenth unless ties moved rows between deciles;
     - ``n_positive``: the count of its positive-class rows;
     - ``target_rate``: ``n_positive / n``;
-    - ``lift``: the target rate over the row set's baseline;
+    - ``baseline``: the row set's baseline, its positive-class rows over its
+      rows, the same on every row of the row set: what each lift is divided by;
+    - ``lift``: the target rate over the baseline;
     - ``lift_low`` and ``lift_high``: the lift interval, the ends of the 95%
       Wilson interval of the target rate (``wilson_interval``), each over
       the baseline;
@@ -449,9 +472,9 @@ def lift_table(row_sets: pd.Series, target: pd.Series, predictions: pd.Series) -
       positive rows, the share of them reached down to this decile.
 
     The last decile of a row set reaches all its rows, so its capture rate
-    and its cumulative lift are 1. A row set with no positive rows has
-    every lift, its interval and the capture rate missing, and raises
-    nothing.
+    and its cumulative lift are 1. A row set with no positive rows has a
+    baseline of 0 and every lift, its interval and the capture rate
+    missing, and raises nothing.
     """
     tables = []
     for row_set in ROW_SETS:
@@ -468,6 +491,7 @@ def _lift_of_row_set(scored: pd.DataFrame) -> pd.DataFrame:
     table.insert(2, "share", table["n"] / n_rows)
     of_decile = _lift_columns(table["n"], table["n_positive"], n_rows, n_positive)
     table["target_rate"] = of_decile["target_rate"]
+    table["baseline"] = of_decile["baseline"]
     table["lift"] = of_decile["lift"]
     table["lift_low"] = of_decile["lift_low"]
     table["lift_high"] = of_decile["lift_high"]
@@ -485,22 +509,25 @@ def _lift_columns(n: pd.Series, n_positive: pd.Series, row_set_n: int, row_set_p
     """The target rate, lift, lift interval and capture rate of groups of one row set's rows, each group of ``n`` rows
     and ``n_positive`` positive-class rows, of a row set of ``row_set_n`` rows and ``row_set_positive`` positive ones.
 
-    The columns are ``target_rate``, ``lift``, ``lift_low`` and ``lift_high``
-    (the ends of ``wilson_interval`` over the row set's baseline), and
-    ``capture_rate``, ``n_positive`` over the row set's positive rows. A row
-    set with no positive rows has every lift, its interval and the capture
-    rate missing.
+    The columns are ``target_rate``, ``baseline`` (the row set's
+    ``row_set_positive / row_set_n``, the same on every row), ``lift``,
+    ``lift_low`` and ``lift_high`` (the ends of ``wilson_interval`` over the
+    baseline), and ``capture_rate``, ``n_positive`` over the row set's
+    positive rows. A row set with no positive rows has a baseline of 0 and
+    every lift, its interval and the capture rate missing.
     """
+    baseline = row_set_positive / row_set_n if row_set_positive else 0.0
     # Missing, not 0, when the row set has no positive rows, so that no lift or capture rate is divided by 0.
-    baseline = row_set_positive / row_set_n if row_set_positive else math.nan
+    divide_by = baseline if row_set_positive else math.nan
     target_rate = n_positive / n
     low, high = wilson_interval(n_positive, n)
     return pd.DataFrame(
         {
             "target_rate": target_rate,
-            "lift": target_rate / baseline,
-            "lift_low": low / baseline,
-            "lift_high": high / baseline,
+            "baseline": baseline,
+            "lift": target_rate / divide_by,
+            "lift_low": low / divide_by,
+            "lift_high": high / divide_by,
             "capture_rate": n_positive / (row_set_positive or math.nan),
         }
     )
@@ -551,7 +578,9 @@ def top_shares_table(
       row set's rows: the share it actually holds;
     - ``n_positive``: the count of its positive-class rows;
     - ``target_rate``: ``n_positive / n``;
-    - ``lift``: the target rate over the row set's baseline;
+    - ``baseline``: the row set's baseline, its positive-class rows over its
+      rows, the same on every row of the row set: what each lift is divided by;
+    - ``lift``: the target rate over the baseline;
     - ``lift_low`` and ``lift_high``: the lift interval, the ends of the 95%
       Wilson interval of the target rate (``wilson_interval``), each over
       the baseline;
@@ -559,8 +588,8 @@ def top_shares_table(
     - ``mean_prediction``: the mean of its predictions, to set beside the
       target rate.
 
-    A row set with no positive rows has its lifts, their interval and the
-    capture rate missing, and raises nothing.
+    A row set with no positive rows has a baseline of 0 and its lifts, their
+    interval and the capture rate missing, and raises nothing.
     """
     tables = []
     for row_set in ROW_SETS:
@@ -613,7 +642,12 @@ def confusion_matrix_table(
     - ``true_positives``: positive-class rows predicted positive;
     - ``false_positives``: other rows predicted positive;
     - ``false_negatives``: positive-class rows not predicted positive;
-    - ``true_negatives``: other rows not predicted positive.
+    - ``true_negatives``: other rows not predicted positive;
+    - ``true_positives_share``, ``false_positives_share``,
+      ``false_negatives_share`` and ``true_negatives_share``: each of the
+      four counts over ``n``, the share of the row set's rows in that cell,
+      so the four add up to 1. A true positives share is not the true
+      positive rate (recall): it is over all the rows, not the positive ones.
     """
     rows = []
     for row_set in ROW_SETS:
@@ -625,7 +659,9 @@ def confusion_matrix_table(
         cuts += [("top share", share, _in_top_share(set_predictions, share)) for share in top_shares]
         for cut, cut_value, predicted_positive in cuts:
             counts = _confusion_counts(set_target, predicted_positive)
-            rows.append({"row_set": row_set, "cut": cut, "cut_value": cut_value, "n": len(set_target)} | counts)
+            n = len(set_target)
+            shares = {f"{cell}_share": count / n for cell, count in counts.items()}
+            rows.append({"row_set": row_set, "cut": cut, "cut_value": cut_value, "n": n} | counts | shares)
     return pd.DataFrame(rows, columns=CONFUSION_MATRIX_COLUMNS)
 
 
