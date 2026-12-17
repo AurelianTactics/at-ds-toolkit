@@ -311,6 +311,10 @@ _Avoid_: Iteration, tuning run
 A final adjustment that makes a model's predicted probabilities match the target rates actually seen.
 _Avoid_: Recalibration, probability scaling
 
+**Base model**:
+The fitted model inside a calibrated experiment's model, as it was before its calibration.
+_Avoid_: Base estimator, uncalibrated model, inner model
+
 **Expected calibration error (ECE)**:
 The average gap between the mean prediction and the target rate of each decile, weighted by the deciles' row counts. At 0, every decile's predictions match its target rate.
 _Avoid_: Calibration gap, calibration score
