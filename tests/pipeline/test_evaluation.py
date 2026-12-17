@@ -54,9 +54,9 @@ def test_metrics_table_adds_precision_and_recall_at_each_threshold_named():
     missing = dict.fromkeys([*METRIC_NAMES, *TRAINING_AT_THRESHOLDS], math.nan)
     expected = pd.concat(
         [
+            metric_rows("test", "(all rows)", "(all rows)", missing, 2, 0),
             metric_rows("training", "(all rows)", "(all rows)", TRAINING | TRAINING_AT_THRESHOLDS, 4, 2),
             metric_rows("validation", "(all rows)", "(all rows)", VALIDATION | VALIDATION_AT_THRESHOLDS, 3, 2),
-            metric_rows("test", "(all rows)", "(all rows)", missing, 2, 0),
         ],
         ignore_index=True,
     )
@@ -141,7 +141,7 @@ def test_metrics_table_repeats_every_metric_for_each_level_of_a_segment_in_each_
     assert plan.loc[~plan.index.isin(training.index), "value"].isna().all()
 
 
-def test_metrics_table_gives_each_row_set_its_all_rows_metrics_before_its_segments():
+def test_metrics_table_gives_the_all_rows_metrics_of_every_row_set_before_any_segment():
     scored = pd.DataFrame(SCORED)
 
     metrics = metrics_table(
@@ -150,9 +150,9 @@ def test_metrics_table_gives_each_row_set_its_all_rows_metrics_before_its_segmen
 
     without_segments = metrics[metrics["segment"] == "(all rows)"].reset_index(drop=True)
     pd.testing.assert_frame_equal(without_segments, expected_metrics())
-    blocks = metrics[["row_set", "segment"]].drop_duplicates()
+    blocks = metrics[["segment", "row_set"]].drop_duplicates()
     assert list(blocks.itertuples(index=False, name=None)) == [
-        (row_set, segment) for row_set in ["training", "validation", "test"] for segment in ["(all rows)", "plan"]
+        (segment, row_set) for segment in ["(all rows)", "plan"] for row_set in ["test", "training", "validation"]
     ]
 
 

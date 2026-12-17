@@ -4,12 +4,15 @@ into the record."""
 import copy
 import io
 import math
+import re
 
 import matplotlib.pyplot as plt
 import pandas as pd
 import pytest
+import yaml
 
 from at_ds_toolkit import pipeline
+from at_ds_toolkit.pipeline import evaluation
 from at_ds_toolkit.pipeline.record import all_rows_metrics
 
 from data.pipeline_evaluation_tables import (
@@ -43,6 +46,9 @@ LOGGED_LIFT_COLUMNS = [
 # the base model.
 CALIBRATED = {"calibrate": True, "calibration_method": "isotonic"}
 
+# The row sets in the order every output lists them: the test rows, which a model is judged by, first.
+ROW_SET_ORDER = ["test", "training", "validation"]
+
 
 def all_rows_value(metrics: pd.DataFrame, column: str, metric: str = "auc") -> pd.Series:
     """One column of the metrics table's rows of all the rows of each row set, for one metric."""
@@ -66,7 +72,7 @@ def test_run_experiment_writes_a_lift_table_whose_deciles_hold_every_row_of_each
     assert list(lift.columns) == LIFT_COLUMNS
     assert lift["decile"].tolist() == list(range(1, 11)) * 3
     by_row_set = lift.groupby("row_set", sort=False)[["n", "n_positive"]].sum()
-    assert by_row_set.index.tolist() == ["training", "validation", "test"]
+    assert by_row_set.index.tolist() == ROW_SET_ORDER
     pd.testing.assert_series_equal(by_row_set["n"], all_rows_value(metrics, "n"), check_names=False)
     pd.testing.assert_series_equal(by_row_set["n_positive"], all_rows_value(metrics, "n_positive"), check_names=False)
 
@@ -100,6 +106,69 @@ def test_the_log_ends_with_the_lift_table_of_the_test_rows_as_in_the_record_then
     pd.testing.assert_frame_equal(logged, expected, check_dtype=False, check_exact=False, atol=0.0005)
 
 
+# --- the order of the row sets ----------------------------------------------------
+
+# The evaluation tables of the record, each of which lists the row sets.
+EVALUATION_CSVS = [
+    "metrics.csv",
+    "lift_by_decile.csv",
+    "top_shares.csv",
+    "confusion_matrix.csv",
+    "calibration_by_decile.csv",
+]
+
+
+def runs_of(values: pd.Series) -> list:
+    """The values of a column with each run of equal neighbours written once, such as a, b, a for a, a, b, a."""
+    return values[values != values.shift()].tolist()
+
+
+def test_every_evaluation_csv_lists_the_test_rows_then_the_training_rows_then_the_validation_rows(tmp_path):
+    run(tmp_path)
+
+    record = tmp_path / "record"
+    for name in EVALUATION_CSVS:
+        table = pd.read_csv(record / name)
+        assert runs_of(table["row_set"]) == ROW_SET_ORDER, name
+
+
+def test_metrics_csv_gives_every_all_rows_row_then_the_segments_by_row_set_segment_level_and_metric(tmp_path):
+    settings = copy.deepcopy(EXPERIMENT) | {
+        "segments": ["tenure_months", "contract_type"],
+        "thresholds": [0.5],
+        "top_shares": [0.1],
+    }
+    run(tmp_path, settings)
+
+    metrics = pd.read_csv(tmp_path / "record" / "metrics.csv", keep_default_na=False)
+
+    names = evaluation.metric_names([0.5], [0.1])
+    in_test = metrics[metrics["row_set"] == "test"]
+    tenure_levels = runs_of(in_test.loc[in_test["segment"] == "tenure_months", "level"])
+    levels = {"tenure_months": tenure_levels, "contract_type": ["monthly", "yearly", "two_year"]}
+    all_rows = [[row_set, "(all rows)", "(all rows)", metric] for row_set in ROW_SET_ORDER for metric in names]
+    segment_rows = [
+        [row_set, segment, level, metric]
+        for row_set in ROW_SET_ORDER
+        for segment in ["tenure_months", "contract_type"]
+        for level in levels[segment]
+        for metric in names
+    ]
+    assert len(tenure_levels) > 1
+    assert metrics[["row_set", "segment", "level", "metric"]].values.tolist() == all_rows + segment_rows
+
+
+def test_the_log_and_the_run_facts_list_the_test_rows_then_the_training_rows_then_the_validation_rows(tmp_path):
+    run(tmp_path)
+
+    record = tmp_path / "record"
+    log = (record / "log.txt").read_text(encoding="utf-8")
+    line = next(line for line in log.splitlines() if line.startswith("Row sets by the hash of"))
+    assert re.findall(r"[\d,]+ (\w+) rows \(target rate", line) == ROW_SET_ORDER
+    facts = yaml.safe_load((record / "run_facts.yaml").read_text(encoding="utf-8"))
+    assert list(facts["row_sets"]) == ROW_SET_ORDER
+
+
 def all_rows_metric(metrics: pd.DataFrame, metric: str, row_set: str) -> float:
     """One metric's value on all the rows of one row set."""
     return all_rows_value(metrics, "value", metric)[row_set]
@@ -115,7 +184,7 @@ def test_a_settings_file_without_top_shares_writes_the_top_shares_table_of_the_d
 
     assert list(top_shares.columns) == TOP_SHARES_COLUMNS
     assert top_shares[["row_set", "top_share"]].values.tolist() == [
-        [row_set, share] for row_set in ["training", "validation", "test"] for share in [0.01, 0.05, 0.1, 0.25]
+        [row_set, share] for row_set in ROW_SET_ORDER for share in [0.01, 0.05, 0.1, 0.25]
     ]
     rows = all_rows_value(metrics, "n")
     assert top_shares["share"].tolist() == pytest.approx((top_shares["n"] / top_shares["row_set"].map(rows)).tolist())
@@ -153,7 +222,7 @@ def test_run_experiment_writes_a_confusion_matrix_whose_counts_add_up_and_agree_
     assert list(confusion.columns) == CONFUSION_MATRIX_COLUMNS
     assert confusion[["row_set", "cut", "cut_value"]].values.tolist() == [
         [row_set, cut, value]
-        for row_set in ["training", "validation", "test"]
+        for row_set in ROW_SET_ORDER
         for cut, value in [("threshold", 0.2), ("threshold", 0.5), ("top share", 0.1), ("top share", 0.25)]
     ]
     counts = confusion[["true_positives", "false_positives", "false_negatives", "true_negatives"]].sum(axis="columns")

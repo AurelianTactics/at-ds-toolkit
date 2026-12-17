@@ -104,19 +104,19 @@ SCORED_DECILES = {
 # the positive class.
 SCORED_PLANS = ["basic", "plus"] * 17 + ["basic"]
 
-# Each decile's row set, decile, rows and positive rows.
+# Each decile's row set, decile, rows and positive rows, the row sets in the order test, training, validation.
 DECILE_COUNTS = (
-    [("training", decile, 2, n_positive) for decile, n_positive in zip(range(1, 11), [2, 1, 1, 1, 0, 1, 0, 0, 0, 0])]
+    [("test", 10, 10, 2)]
+    + [("training", decile, 2, n_positive) for decile, n_positive in zip(range(1, 11), [2, 1, 1, 1, 0, 1, 0, 0, 0, 0])]
     + [("validation", decile, 1, n_positive) for decile, n_positive in zip([1, 3, 5, 7, 9], [1, 0, 1, 0, 0])]
-    + [("test", 10, 10, 2)]
 )
 
 # Each row set's baseline, the target rate of all its rows.
 BASELINES = {"training": 0.3, "validation": 0.4, "test": 0.2}
 
-# Each decile's mean prediction, in the order of DECILE_COUNTS. Training: the mean of each pair, (1.00 + 0.95) / 2 =
-# 0.975 down to (0.10 + 0.05) / 2 = 0.075. Validation: each decile's one prediction. Test: 0.6 in its one decile.
-MEAN_PREDICTIONS = [0.975 - 0.1 * place for place in range(10)] + VALIDATION_PREDICTIONS + [0.6]
+# Each decile's mean prediction, in the order of DECILE_COUNTS. Test: 0.6 in its one decile. Training: the mean of each
+# pair, (1.00 + 0.95) / 2 = 0.975 down to (0.10 + 0.05) / 2 = 0.075. Validation: each decile's one prediction.
+MEAN_PREDICTIONS = [0.6] + [0.975 - 0.1 * place for place in range(10)] + VALIDATION_PREDICTIONS
 
 
 def expected_lift_table() -> pd.DataFrame:

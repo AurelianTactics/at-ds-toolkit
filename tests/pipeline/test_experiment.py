@@ -67,7 +67,7 @@ def test_run_experiment_gives_every_metric_of_all_rows_of_each_row_set(tmp_path)
 
     metrics = run(tmp_path, df=df)
 
-    assert metrics["row_set"].tolist() == ["training"] * N_METRICS + ["validation"] * N_METRICS + ["test"] * N_METRICS
+    assert metrics["row_set"].tolist() == ["test"] * N_METRICS + ["training"] * N_METRICS + ["validation"] * N_METRICS
     assert metrics["metric"].tolist() == (METRIC_NAMES + DEFAULT_TOP_SHARE_METRICS) * 3
     assert set(metrics["segment"]) == {"(all rows)"}
     assert set(metrics["level"]) == {"(all rows)"}
@@ -151,8 +151,8 @@ def test_run_experiment_writes_a_log_of_the_row_sets_the_fit_and_the_main_metric
     metrics = run(tmp_path)
 
     log = (tmp_path / "record" / "log.txt").read_text(encoding="utf-8")
-    n_training = metrics.loc[0, "n"]
     is_auc = (metrics["segment"] == "(all rows)") & (metrics["metric"] == "auc")
+    n_training = metrics.loc[is_auc & (metrics["row_set"] == "training"), "n"].item()
     test_auc = metrics.loc[is_auc & (metrics["row_set"] == "test"), "value"].item()
     validation_auc = metrics.loc[is_auc & (metrics["row_set"] == "validation"), "value"].item()
     assert f"{n_training:,} training rows" in log
@@ -383,6 +383,7 @@ def test_run_experiment_saves_the_woe_model_that_gave_the_metrics(tmp_path):
     score = model["log_odds"] + sum(feature["weight"] * x_test[name] for name, feature in model["features"].items())
     predictions = 1 / (1 + np.exp(-score))
     rescored = metrics_table(pd.Series("test", index=x_test.index), df.loc[test_rows, "churned"], predictions)
+    rescored = rescored[rescored["row_set"] == "test"]
     test_metrics = metrics[(metrics["row_set"] == "test") & metrics["metric"].isin(rescored["metric"])]
     assert rescored["value"].iloc[-2:].tolist() == pytest.approx(test_metrics["value"].iloc[-2:].tolist())
     # The target follows the features, so the model ranks the test rows better than chance.
@@ -449,17 +450,17 @@ def dates_experiment(**split) -> dict:
 def test_run_experiment_by_dates_scores_the_rows_of_each_range_and_leaves_out_the_others(tmp_path):
     metrics = run(tmp_path, dates_experiment(), dated_experiment_rows())
 
-    # 238 training, 61 validation and 61 test rows; the 5 rows with a missing date and the 35 in 2024 are left out.
-    assert metrics["n"].tolist() == [238] * N_METRICS + [61] * N_METRICS + [61] * N_METRICS
+    # 61 test, 238 training and 61 validation rows; the 5 rows with a missing date and the 35 in 2024 are left out.
+    assert metrics["n"].tolist() == [61] * N_METRICS + [238] * N_METRICS + [61] * N_METRICS
 
 
 def test_run_experiment_by_dates_logs_the_rows_of_each_range_and_the_rows_left_out(tmp_path):
     metrics = run(tmp_path, dates_experiment(), dated_experiment_rows())
 
     log = (tmp_path / "record" / "log.txt").read_text(encoding="utf-8")
-    assert "Row sets by the dates in 'signup_date': 238 training rows (target rate" in log
+    assert "Row sets by the dates in 'signup_date': 61 test rows (target rate" in log
+    assert "238 training rows" in log
     assert "61 validation rows" in log
-    assert "61 test rows" in log
     assert "Rows left out of every row set: 35 outside every date range and 5 with a missing date." in log
     # Every metric is given, but the lift and capture rate of a top share raised to 10 rows, missing by rule.
     assert metrics.loc[~metrics["metric"].str.contains("_top_"), "value"].notna().all()
@@ -474,7 +475,7 @@ def test_run_experiment_by_dates_samples_the_validation_rows_from_the_training_r
 
     n_validation = (row_sets == "validation").sum()
     # The 238 rows of the training range are shared between the training and the validation rows.
-    assert metrics["n"].tolist() == [238 - n_validation] * N_METRICS + [n_validation] * N_METRICS + [61] * N_METRICS
+    assert metrics["n"].tolist() == [61] * N_METRICS + [238 - n_validation] * N_METRICS + [n_validation] * N_METRICS
     log = (tmp_path / "record" / "log.txt").read_text(encoding="utf-8")
     assert "The validation rows are a sample of the training range, by the hash of 'customer_id'." in log
 

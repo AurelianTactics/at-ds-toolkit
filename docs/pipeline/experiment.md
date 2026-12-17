@@ -65,7 +65,7 @@ After the row sets are assigned and their row counts logged (`check_row_sets`):
 
 | Check | The line it stops with |
 | --- | --- |
-| Every row set has rows, and its target holds both classes. The line names the first row set at fault, in the order training, validation, test, and the one class it holds. | `Row set 'test' has no rows.` or `Row set 'validation' holds a single class, 0: it needs both.` |
+| Every row set has rows, and its target holds both classes. The line names the first row set at fault, in the order test, training, validation, and the one class it holds. | `Row set 'test' has no rows.` or `Row set 'validation' holds a single class, 0: it needs both.` |
 | No listed feature is a constant column in the training rows: a single distinct non-missing value. The line names every one that is. A feature constant only in the held-out rows is fitted on. | `Features that are constant columns in the training rows: 'country', 'data_version'.` |
 
 ## Row sets
@@ -203,8 +203,8 @@ The metrics table is one long table with a row per row set, segment, level and m
 
 | Column | What it holds |
 | --- | --- |
-| `row_set` | `training`, `validation` or `test`, in that order |
-| `segment`, `level` | the segment's column and level, as text; both `(all rows)` for all the rows of a row set, which come first |
+| `row_set` | `test`, `training` or `validation`, in that order: the test rows, which judge a model, first |
+| `segment`, `level` | the segment's column and level, as text; both `(all rows)` for all the rows of a row set. The `(all rows)` rows of every row set come first, then the segments' rows: by row set, then segment in the order of the `segments` setting, then level in level order |
 | `metric` | the metric's name, in the order of the list below |
 | `value` | the metric's value |
 | `n`, `n_positive` | the count of rows, and of positive-class rows, it was worked out on |
@@ -289,7 +289,7 @@ The ROC and precision-recall plots leave out a row set that does not hold both c
 
 ### The lift table
 
-`lift_by_decile.csv` has a row per row set and decile that has rows, the row sets in the order training, validation, test and the deciles from 1. A lift is a target rate over the row set's baseline, the target rate of all its rows.
+`lift_by_decile.csv` has a row per row set and decile that has rows, the row sets in the order test, training, validation and the deciles from 1. A lift is a target rate over the row set's baseline, the target rate of all its rows.
 
 | Column | What it holds |
 | --- | --- |
@@ -387,7 +387,7 @@ A top share is the rows with the highest predictions, down to a share of a row s
 
 **Which rows a top share holds.** Of a row set's n rows, a top share asks for `ceil(share * n)` rows, or 10 if that is more (or n, when n is below 10), so a top 1% is never a handful of rows. It treats ties as the deciles do: it takes whole tied groups of predictions from the top while they fit, so a tied group that would cross its edge is left out whole and the top share holds fewer rows than it asks for. When that gives fewer than 10 rows (or n), it takes in whole tied groups until it has them, so the top share holds more. The product is rounded before `ceil`, so a floating-point error, such as `0.07 * 200 = 14.000000000000002`, never adds a row. With no ties and at least 10 rows to ask for, the top 10% and decile 1 hold the same rows, with the same lift and lift interval; a test holds this.
 
-`top_shares.csv` has a row per row set and top share, the row sets in the order training, validation, test and the top shares in the order the setting names them. It is of the model's predictions, the calibrated model's when calibration is on.
+`top_shares.csv` has a row per row set and top share, the row sets in the order test, training, validation and the top shares in the order the setting names them. It is of the model's predictions, the calibrated model's when calibration is on.
 
 | Column | What it holds |
 | --- | --- |
@@ -404,7 +404,7 @@ A top share is the rows with the highest predictions, down to a share of a row s
 
 The metrics table repeats the lift and the capture rate of each top share as `lift_top_<share>` and `capture_rate_top_<share>`, for every row set and every level of a segment, so they are logged to a run like any other metric (see [Metrics](#metrics)). There they are missing when the top share holds more rows than the `ceil(share * n)` it asks for, raised to 10 rows or widened by a tie, so a number named for the top 10% never covers more than that; `top_shares.csv` still gives the row, with the share it actually holds. Isotonic calibration gives many rows the same prediction, so for an isotonic experiment a tie often widens the top share and leaves both metrics missing. Accuracy, F1, log loss and AUC are not worked out for a top share: at a fixed share of the same rows, accuracy and F1 put models in the same order as the lift does, and log loss can reward the worse model.
 
-`confusion_matrix.csv` has a row per row set and each threshold or top share, the row sets in order, then within each every threshold of the `thresholds` setting and then every top share, in the order given. A threshold or a top share picks the rows predicted positive, the leads worked: at a threshold, the rows predicted at or above it, as for `precision_at_<t>` and `recall_at_<t>`; at a top share, the rows of the top shares table. It is of the model's predictions, the calibrated model's when calibration is on, and has no plot.
+`confusion_matrix.csv` has a row per row set and each threshold or top share, the row sets in the order test, training, validation, then within each every threshold of the `thresholds` setting and then every top share, in the order given. A threshold or a top share picks the rows predicted positive, the leads worked: at a threshold, the rows predicted at or above it, as for `precision_at_<t>` and `recall_at_<t>`; at a top share, the rows of the top shares table. It is of the model's predictions, the calibrated model's when calibration is on, and has no plot.
 
 | Column | What it holds | In terms of leads |
 | --- | --- | --- |
@@ -514,7 +514,7 @@ An experiment run in an [experiment batch](batch.md) that fails keeps what it wr
 | `table` | the name of the table read, the `table` setting |
 | `table_rows` | the row count of the table read: every row of the DataFrame handed in |
 | `features` | the features the model was fitted on: the columns the treatment steps handed to the algorithm, in order |
-| `row_sets` | for the training, validation and test rows, in that order, their row count (`rows`) and target rate (`target_rate`) |
+| `row_sets` | for the test, training and validation rows, in that order, their row count (`rows`) and target rate (`target_rate`) |
 | `rows_left_out` | the row count of the rows a split by dates left out, in no date range or with a missing date; 0 for a random split |
 | `started`, `ended` | the start and end times of the experiment, in UTC to the second, such as `2026-12-14T21:55:52+00:00` |
 | `run_time_seconds` | the seconds from the start time to the end time, to a tenth of a second |

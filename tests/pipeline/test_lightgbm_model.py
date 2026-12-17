@@ -89,6 +89,7 @@ def test_early_stopping_scores_every_row_with_the_trees_kept(tmp_path):
     kept = model.booster_.num_trees()
     predictions = pd.Series(model.predict_proba(x_test, num_iteration=kept)[:, 1], index=x_test.index)
     rescored = metrics_table(pd.Series("test", index=x_test.index), df.loc[test_rows, "churned"], predictions)
+    rescored = rescored[rescored["row_set"] == "test"]
     test_metrics = metrics[(metrics["row_set"] == "test") & metrics["metric"].isin(rescored["metric"])]
     assert rescored["value"].iloc[-2:].tolist() == test_metrics["value"].iloc[-2:].tolist()
 

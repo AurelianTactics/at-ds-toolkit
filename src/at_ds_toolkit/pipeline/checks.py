@@ -56,8 +56,8 @@ def check_row_sets(df: pd.DataFrame, settings: dict, row_sets: pd.Series) -> Non
     this order, when:
 
     - a row set has no rows, or its target holds a single class (named 0
-      or 1), naming the first such row set in the order training,
-      validation, test;
+      or 1), naming the first such row set in the order test,
+      training, validation;
     - a listed feature is a constant column in the training rows (a
       single distinct non-missing value), naming every such feature.
     """
