@@ -3,6 +3,7 @@ stage."""
 
 import copy
 import itertools
+import re
 from datetime import date, datetime
 from pathlib import Path
 
@@ -697,7 +698,7 @@ def check_pull_settings(settings: dict) -> None:
     _check_names(settings, PULL_SETTINGS, "", "pull")
     _check_name(settings["sql"], "sql", "a file name")
     _check_list_of_names(settings["treatment_functions"], "treatment_functions", "function")
-    _check_name(settings["write_table"], "write_table", "a table name")
+    _check_table_name(settings["write_table"], "write_table")
     _check_true_or_false(settings["overwrite"], "overwrite")
 
 
@@ -729,6 +730,24 @@ def _check_name(value, name: str, kind: str) -> None:
     """Raise a TypeError naming the setting unless its value is a name: text that is not empty; kind says what it names."""
     if not isinstance(value, str) or not value:
         raise TypeError(f"Setting {name!r} must be {kind}, not {value!r}.")
+
+
+def _check_table_name(value, name: str) -> None:
+    """Raise an error naming the setting unless its value is an upper-case Snowflake table name.
+
+    A TypeError for a value that is not text, or is empty, and a ValueError
+    for text that is not capital letters, digits and underscores starting
+    with a letter or an underscore, such as ``CUSTOMER_CHURN``, ``CHURN_2026``
+    or ``_STAGING``. Writing a table quotes its name and reading one does
+    not, so only a name Snowflake already shows in upper case is the same
+    table both ways.
+    """
+    _check_name(value, name, "a table name")
+    if not re.fullmatch(r"[A-Z_][A-Z0-9_]*", value):
+        raise ValueError(
+            f"Setting {name!r} must be an upper-case Snowflake table name: capital letters, digits and underscores, "
+            f"starting with a letter or an underscore, not {value!r}."
+        )
 
 
 def _check_true_or_false(value, name: str) -> None:
