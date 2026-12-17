@@ -135,7 +135,7 @@ projects/customer_churn/                the demo project, on the customer-churn 
     experiments/tuned.yaml              an ablation of the base: tuned by Snowflake's Bayesian search, so run as a job
     experiments/early_stopping.yaml     an ablation of the base: early stopping on the validation rows
     experiments/random_forest.yaml      an ablation of the base: a random forest
-    experiments/calibrated.yaml         an ablation of the base: calibrated on the validation rows
+    experiments/calibrated.yaml         the calibrated twin of the base: calibrated on the validation rows
     experiments/woe.yaml                the WoE model, after the woe step, a whole settings file
     experiments/iv.yaml                 the IV model, after the woe step, a whole settings file
     experiments/logistic.yaml           logistic regression, after impute, scale and one_hot, a whole settings file
