@@ -141,7 +141,7 @@ Required. The algorithm fitted: `lightgbm`, `logistic` (logistic regression), `w
 
 ### `treatment`
 
-Required. The treatment steps, by name, in the order they are learned and applied: a list, which may be empty, of `categories`, `impute`, `scale`, `one_hot` and `woe` (see [Treatment steps](experiment.md#treatment-steps)). The order matters: `scale` standardises every numeric column it is given, so list `one_hot` after it, or its 0/1 columns are standardised too.
+Required. The treatment steps, by name, in the order they are learned and applied: a list, which may be empty, of `categories`, `impute`, `scale`, `one_hot` and `woe` (see [Treatment steps](experiment.md#treatment-steps)). Each step learns from the rows the steps before it left. `scale` skips the 0/1 columns of a `one_hot` step listed before it and leaves them as they were, so `one_hot` may come before or after `scale`.
 
 ### `treatment_settings`
 

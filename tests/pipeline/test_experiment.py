@@ -231,6 +231,22 @@ def test_run_experiment_learns_the_treatment_steps_in_the_order_the_settings_lis
     assert treatment[2]["learned"] == {"contract_type": ["monthly", "yearly"]}
 
 
+def test_run_experiment_finishes_with_scale_listed_after_one_hot_and_scales_only_the_numeric_features(tmp_path):
+    # With top_n 10, contract_type's three levels are all top levels, so its (other) column is 0 in every training row,
+    # and its (missing) column too: the scale step must leave them alone, not stop on their lack of spread.
+    settings = copy.deepcopy(LOGISTIC) | {
+        "treatment": ["impute", "one_hot", "scale"],
+        "treatment_settings": {"one_hot": {"top_n": 10}},
+    }
+
+    metrics = run(tmp_path, settings, rows_with_missing_tenure())
+
+    treatment = read_json(tmp_path / "record" / "treatment.json")
+    assert [step["step"] for step in treatment] == ["impute", "one_hot", "scale"]
+    assert list(treatment[2]["learned"]) == ["tenure_months"]
+    assert metrics.loc[metrics["metric"] == "auc", "value"].notna().all()
+
+
 def test_run_experiment_learns_no_treatment_value_from_the_validation_and_test_rows(tmp_path):
     df = rows_with_missing_tenure()
     held_out = pipeline.assign_row_sets(df, LOGISTIC["split"], "customer_id") != "training"

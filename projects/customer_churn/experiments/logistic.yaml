@@ -31,8 +31,8 @@ split:
 
 algorithm: logistic
 # Logistic regression needs every feature numeric and none missing: impute fills the numeric features' missing
-# values, scale standardises them, and one_hot then turns each categorical feature into 0/1 columns (after scale,
-# so they stay 0/1).
+# values, scale standardises them, and one_hot turns each categorical feature into 0/1 columns, which scale would
+# leave as they were in either order.
 treatment: [impute, scale, one_hot]
 treatment_settings:
   one_hot:
