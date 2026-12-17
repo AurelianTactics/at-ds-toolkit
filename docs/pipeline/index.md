@@ -101,6 +101,7 @@ src/at_ds_toolkit/pipeline/             training pipeline package, pandas only
     tuning.py                           the plain random search, the tuner outside Snowflake; the plain parts of Snowflake's tuner
     calibration.py                      calibration by sigmoid or isotonic: a fit and an apply function
     evaluation.py                       each metric's name and direction, the long metrics table, and the lift, top shares, confusion matrix, calibration and importance tables
+    evaluation_record.py                writes the evaluation part of a record, write_evaluation: the metrics table, the evaluation tables and plots, LightGBM's built-in importance, the evaluation's log lines; each output fails alone, and the list of failures lives only here
     plots.py                            the plots of the record, and LightGBM's built-in importance plot, drawn with no display
     record.py                           writes the files of the record folder; what of it is logged to a run, the run's name, and the statuses a run ends with
     project.py                          looks up a project's functions by name in its functions.py, and applies them
@@ -154,6 +155,8 @@ tests/pipeline/test_experiment_calibration.py  calibration, through the experime
 tests/pipeline/test_evaluation_tables.py  the lift, calibration and importance tables
 tests/pipeline/test_top_shares.py       the top shares table, the confusion matrix, and the lift and capture rate of each top share in the metrics table
 tests/pipeline/test_experiment_evaluation.py  the evaluation tables and plots in the record, through the experiment stage
+tests/pipeline/test_evaluation_record.py  write_evaluation, called directly: the files and log lines it writes, and a failed output logged
+tests/pipeline/test_experiment_failed_outputs.py  a metric, table or plot that fails is left out and logged, through the experiment stage
 tests/pipeline/test_public_functions.py __all__ lists every public function; only the Snowflake module imports Snowflake
 tests/pipeline/test_record.py           what of a record is logged to a run: the flattened settings, their hash, the metrics, the run's name
 tests/pipeline/test_comparison.py       the comparison table, built from hand-built runs with no connection, and read from a new Snowflake experiment with stand-ins

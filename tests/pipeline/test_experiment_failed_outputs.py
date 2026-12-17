@@ -12,7 +12,7 @@ import pandas as pd
 import pytest
 
 from at_ds_toolkit import pipeline
-from at_ds_toolkit.pipeline import evaluation, experiment, lightgbm_model, plots
+from at_ds_toolkit.pipeline import evaluation, evaluation_record, lightgbm_model, plots
 
 from data.pipeline_evaluation_tables import EVALUATION_FILES, LIGHTGBM_EVALUATION_FILES
 from data.pipeline_experiment import experiment_rows
@@ -98,7 +98,7 @@ def test_a_metric_that_fails_on_several_levels_of_a_segment_gets_one_log_line_th
 
 
 def test_a_table_that_raises_is_not_written_nor_its_plot_and_every_other_table_and_plot_is(tmp_path, monkeypatch):
-    monkeypatch.setattr(experiment, "lift_table", fail)
+    monkeypatch.setattr(evaluation_record, "lift_table", fail)
 
     run(tmp_path)
 
@@ -117,7 +117,7 @@ def test_a_top_shares_table_or_confusion_matrix_that_raises_is_not_written_and_e
     tmp_path, monkeypatch, table_function, file_name
 ):
     expected = run(tmp_path, name="without_fault")
-    monkeypatch.setattr(experiment, table_function, fail)
+    monkeypatch.setattr(evaluation_record, table_function, fail)
 
     metrics = run(tmp_path)
 
@@ -190,7 +190,7 @@ def test_a_lightgbm_importance_plot_that_raises_is_not_written_and_its_table_is(
 def test_the_log_names_each_failed_output_and_ends_with_the_count_and_the_record_holds_the_tracebacks(
     tmp_path, monkeypatch
 ):
-    monkeypatch.setattr(experiment, "lift_table", fail)
+    monkeypatch.setattr(evaluation_record, "lift_table", fail)
     monkeypatch.setattr(plots, "roc_plot", fail)
 
     run(tmp_path)
@@ -237,7 +237,7 @@ def test_a_metrics_table_that_raises_outside_a_single_metric_is_not_written_and_
 
 
 def test_a_metrics_table_that_fails_as_it_is_written_is_left_out_and_logged(tmp_path, monkeypatch):
-    monkeypatch.setattr(experiment, "write_metrics", fail)
+    monkeypatch.setattr(evaluation_record, "write_metrics", fail)
 
     metrics = run(tmp_path)
 
@@ -283,7 +283,7 @@ def test_a_batch_records_an_experiment_whose_metrics_table_failed_as_finished_wi
     experiments = tmp_path / "experiments"
     experiments.mkdir()
     (experiments / "base.yaml").write_text(EXPERIMENT_YAML, encoding="utf-8")
-    monkeypatch.setattr(experiment, "metrics_table", fail)
+    monkeypatch.setattr(evaluation_record, "metrics_table", fail)
 
     table = pipeline.run_batch(experiments, experiment_rows(), tmp_path / "records")
 
