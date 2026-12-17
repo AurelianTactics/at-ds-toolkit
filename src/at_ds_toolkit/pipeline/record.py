@@ -18,6 +18,7 @@ from .plots import PLOT_DPI
 # The files of a record folder.
 SETTINGS_FILE = "settings.yaml"
 METRICS_FILE = "metrics.csv"
+METRICS_KEY_FILE = "metrics_key.csv"
 MODEL_FILE = "model.pkl"
 MODEL_TABLES_FILE = "model.json"
 TREATMENT_FILE = "treatment.json"
@@ -42,6 +43,10 @@ CUMULATIVE_GAINS_PLOT_FILE = "cumulative_gains.png"
 IMPORTANCE_PLOT_FILE = "importance.png"
 LIGHTGBM_IMPORTANCE_FILE = "lightgbm_importance.csv"
 LIGHTGBM_IMPORTANCE_PLOT_FILE = "lightgbm_importance.png"
+# The decimals the evaluation tables are rounded to as they are written (``rounded``), so they read at a glance.
+ROUNDED_DECIMALS = 3
+# The columns that name a row by a setting's value, a top share or a threshold: they keep the value the settings give.
+NAMING_COLUMNS = ["top_share", "cut_value"]
 # The name the hash of the resolved settings is logged under in a run, beside the settings.
 SETTINGS_HASH_NAME = "settings_hash"
 # The status of a run that ended as finished, and of one that ended as failed, as Snowflake writes them.
@@ -127,8 +132,9 @@ def write_model(folder: Path, model) -> None:
 
 
 def write_metrics(folder: Path, metrics: pd.DataFrame) -> None:
-    """Write the long metrics table as the record's ``metrics.csv``, without the index."""
-    metrics.to_csv(folder / METRICS_FILE, index=False)
+    """Write the long metrics table as the record's ``metrics.csv``, without the index, its values rounded to 3
+    decimals (``rounded``). The table itself is not changed."""
+    write_table(folder, METRICS_FILE, rounded(metrics))
 
 
 def write_coefficients(folder: Path, coefficients: pd.DataFrame) -> None:
@@ -142,8 +148,22 @@ def write_points(folder: Path, points: pd.DataFrame) -> None:
 
 
 def write_table(folder: Path, file_name: str, table: pd.DataFrame) -> None:
-    """Write one of the evaluation tables, such as the lift table, into the record as ``file_name``, without the index."""
+    """Write one of the evaluation tables, such as the lift table, into the record as ``file_name``, without the index.
+
+    The table is written as it is given: a caller that wants it rounded
+    passes ``rounded(table)``.
+    """
     table.to_csv(folder / file_name, index=False)
+
+
+def rounded(table: pd.DataFrame) -> pd.DataFrame:
+    """Return a copy of ``table`` with each decimal column rounded to ``ROUNDED_DECIMALS`` decimals.
+
+    The columns of ``NAMING_COLUMNS``, ``top_share`` and ``cut_value``,
+    name a row by a setting's value, and keep it as the settings give it.
+    """
+    columns = [name for name in table.select_dtypes("float").columns if name not in NAMING_COLUMNS]
+    return table.round(dict.fromkeys(columns, ROUNDED_DECIMALS))
 
 
 def write_plot(folder: Path, file_name: str, figure: Figure) -> None:

@@ -102,17 +102,19 @@ def project_folder(tmp_path: Path, settings_text: str) -> Path:
 def test_the_job_entry_reads_the_table_runs_the_experiment_and_logs_its_record_to_a_run(tmp_path, snowflake_calls):
     folder = project_folder(tmp_path, EXPERIMENT_YAML)
 
-    name = job.run_experiment_job(None, PROJECT, folder, "experiments/base.yaml", "abc123", tmp_path / "record")
+    metrics = job.run_experiment_job(None, PROJECT, folder, "experiments/base.yaml", "abc123", tmp_path / "record")
 
     assert snowflake_calls["read_table"] == ["CHURN_FEATURES_V1"]
     [logged] = snowflake_calls["log_record"]
     assert logged["snowflake_experiment"] == "CHURN"
-    assert logged["run_name"] == name
-    assert re.fullmatch(r"BASE_\d{8}_\d{6}", name)
+    assert re.fullmatch(r"BASE_\d{8}_\d{6}", logged["run_name"])
     assert logged["settings"] == EXPERIMENT_RESOLVED
-    assert isinstance(logged["metrics"], pd.DataFrame)
+    # The metrics table returned is the one logged, held in memory.
+    assert isinstance(metrics, pd.DataFrame)
+    assert logged["metrics"] is metrics
     assert logged["failed"] is False
-    assert {"settings.yaml", "metrics.csv", "model.pkl", "log.txt", "run_facts.yaml"} <= set(logged["files"])
+    record_files = {"settings.yaml", "metrics.csv", "metrics_key.csv", "model.pkl", "log.txt", "run_facts.yaml"}
+    assert record_files <= set(logged["files"])
     assert "git_commit: abc123" in (logged["record_folder"] / "run_facts.yaml").read_text(encoding="utf-8")
 
 
@@ -177,6 +179,7 @@ def test_an_experiment_whose_metrics_table_failed_is_logged_finished_with_no_met
     [logged] = snowflake_calls["log_record"]
     assert (logged["failed"], logged["metrics"]) == (False, None)
     assert "metrics.csv" not in logged["files"]
+    assert "metrics_key.csv" not in logged["files"]
 
 
 def test_a_batch_job_row_of_an_experiment_whose_metrics_table_failed_is_finished_with_the_value_missing(
@@ -190,6 +193,24 @@ def test_a_batch_job_row_of_an_experiment_whose_metrics_table_failed_is_finished
     assert table["status"].tolist() == ["finished"]
     assert table["main_metric"].tolist() == ["auc"]
     assert table[["test_value", "validation_value"]].isna().all().all()
+
+
+def test_a_batch_job_row_gives_the_main_metric_at_full_precision_while_metrics_csv_holds_it_rounded(
+    tmp_path, snowflake_calls
+):
+    folder = project_folder(tmp_path, EXPERIMENT_YAML)
+
+    table = job.run_batch_job(None, PROJECT, folder, "experiments", None, tmp_path / "records", skip_finished=False)
+
+    [logged] = snowflake_calls["log_record"]
+    metrics = logged["metrics"]
+    is_auc = (metrics["segment"] == "(all rows)") & (metrics["metric"] == "auc")
+    auc = metrics[is_auc].set_index("row_set")["value"]
+    assert table.loc[0, ["test_value", "validation_value"]].tolist() == [auc["test"], auc["validation"]]
+    assert auc["test"] != round(auc["test"], 3)
+    written = pd.read_csv(tmp_path / "records" / "base" / "metrics.csv")
+    written_auc = written[(written["segment"] == "(all rows)") & (written["metric"] == "auc")].set_index("row_set")
+    assert written_auc.loc["test", "value"] == round(auc["test"], 3)
 
 
 def test_the_job_entry_tunes_an_experiment_with_snowflakes_tuner(tmp_path, snowflake_calls, monkeypatch):

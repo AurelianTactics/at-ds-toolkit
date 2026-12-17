@@ -14,6 +14,9 @@ from at_ds_toolkit import pipeline
 from data.pipeline_evaluation import metrics_table
 from data.pipeline_evaluation_tables import CONFUSION_MATRIX_COLUMNS, TOP_SHARES_COLUMNS
 
+# The four share columns of the confusion matrix, in its order.
+SHARE_COLUMNS = ["true_positives_share", "false_positives_share", "false_negatives_share", "true_negatives_share"]
+
 
 def one_row_set(predictions: list[float], target: list[int]) -> pd.DataFrame:
     """Scored rows that are all test rows, with these predictions and this 0/1 target, in this order."""
@@ -52,6 +55,7 @@ def test_an_exact_top_share_holds_its_share_of_the_rows_worked_out_by_hand():
     assert (test["top_share"], test["n"], test["n_positive"]) == (0.1, 10, 3)
     assert test["share"] == pytest.approx(0.1)
     assert test["target_rate"] == pytest.approx(0.3)
+    assert test["baseline"] == pytest.approx(0.1)
     assert test["lift"] == pytest.approx(3.0)
     assert test["lift_low"] == pytest.approx(1.0779, abs=1e-4)
     assert test["lift_high"] == pytest.approx(6.0323, abs=1e-4)
@@ -140,15 +144,18 @@ def test_the_top_shares_table_gives_each_row_set_and_top_share_in_order_and_the_
     reordered = pipeline.top_shares_table(shuffled["row_set"], shuffled["target"], shuffled["prediction"], [0.25, 0.01])
 
     assert table[["row_set", "top_share", "n"]].values.tolist() == [
+        ["test", 0.25, 12],
+        ["test", 0.01, 12],
         ["training", 0.25, 10],
         ["training", 0.01, 10],
         ["validation", 0.25, 10],
         ["validation", 0.01, 10],
-        ["test", 0.25, 12],
-        ["test", 0.01, 12],
     ]
     pd.testing.assert_frame_equal(reordered, table, check_exact=True)
-    # The test rows hold no positive row: their lifts, lift interval and capture rate are missing.
+    # The training rows: 3 positive of 30, a baseline of 0.1; the validation rows: 2 of 12, 1/6; on every row of each.
+    baselines = set(table[["row_set", "baseline"]].itertuples(index=False, name=None))
+    assert baselines == {("training", 3 / 30), ("validation", 2 / 12), ("test", 0.0)}
+    # The test rows hold no positive row: a baseline of 0, and their lifts, lift interval and capture rate missing.
     test = table[table["row_set"] == "test"]
     assert test[["lift", "lift_low", "lift_high", "capture_rate"]].isna().all().all()
 
@@ -178,13 +185,40 @@ def test_the_confusion_matrix_gives_the_four_counts_at_each_threshold_then_each_
     )
 
     assert list(table.columns) == CONFUSION_MATRIX_COLUMNS
-    assert table.drop(columns="row_set").values.tolist() == [
+    assert table[CONFUSION_MATRIX_COLUMNS[1:8]].values.tolist() == [
         ["threshold", 0.9, 20, 2, 0, 3, 15],
         ["threshold", 0.5, 20, 4, 6, 1, 9],
         ["top share", 0.25, 20, 4, 6, 1, 9],
         ["top share", 0.6, 20, 4, 8, 1, 7],
     ]
     assert table["row_set"].unique().tolist() == ["test"]
+
+
+def test_the_confusion_matrix_gives_the_share_of_the_rows_in_each_of_its_four_cells_worked_out_by_hand():
+    # The rows of the test above: each count over the 20 rows. At the threshold 0.9, 2, 0, 3 and 15 rows: 0.1, 0, 0.15
+    # and 0.75. At the threshold 0.5 and the top 0.25, 4, 6, 1 and 9: 0.2, 0.3, 0.05, 0.45. At the top 0.6, 4, 8, 1, 7:
+    # 0.2, 0.4, 0.05, 0.35.
+    rows = one_row_set([round(0.95 - 0.05 * place, 2) for place in range(20)], positive_at([1, 2, 4, 7, 15], 20))
+
+    table = pipeline.confusion_matrix_table(
+        rows["row_set"], rows["target"], rows["prediction"], [0.9, 0.5], [0.25, 0.6]
+    )
+
+    shares = table[SHARE_COLUMNS]
+    assert shares.values.ravel().tolist() == pytest.approx(
+        [0.1, 0.0, 0.15, 0.75] + [0.2, 0.3, 0.05, 0.45] + [0.2, 0.3, 0.05, 0.45] + [0.2, 0.4, 0.05, 0.35]
+    )
+    assert shares.sum(axis="columns").tolist() == pytest.approx([1.0] * 4)
+
+
+def test_a_row_set_with_no_positive_rows_has_confusion_matrix_shares_of_its_false_positives_and_true_negatives():
+    # 20 rows, none positive. At the threshold 0.5, places 1 to 10 are worked: 10 false positives and 10 true
+    # negatives, shares 0.5 and 0.5. The top 0.25 asks for 5 rows, raised to 10: the same.
+    rows = one_row_set([round(0.95 - 0.05 * place, 2) for place in range(20)], [0] * 20)
+
+    table = pipeline.confusion_matrix_table(rows["row_set"], rows["target"], rows["prediction"], [0.5], [0.25])
+
+    assert table[SHARE_COLUMNS].values.ravel().tolist() == pytest.approx([0.0, 0.5, 0.0, 0.5] * 2)
 
 
 def test_the_four_counts_add_up_to_the_rows_of_every_row_set_at_every_cut():
@@ -198,9 +232,9 @@ def test_the_four_counts_add_up_to_the_rows_of_every_row_set_at_every_cut():
 
     table = pipeline.confusion_matrix_table(scored["row_set"], scored["target"], scored["prediction"], [0.5], [0.1])
 
-    assert table["row_set"].tolist() == ["training", "training", "validation", "validation", "test", "test"]
+    assert table["row_set"].tolist() == ["test", "test", "training", "training", "validation", "validation"]
     counts = table[["true_positives", "false_positives", "false_negatives", "true_negatives"]].sum(axis="columns")
-    assert counts.tolist() == table["n"].tolist() == [30, 30, 12, 12, 15, 15]
+    assert counts.tolist() == table["n"].tolist() == [15, 15, 30, 30, 12, 12]
 
 
 # --- the metrics table -----------------------------------------------------------

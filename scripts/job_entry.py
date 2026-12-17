@@ -56,7 +56,6 @@ from at_ds_toolkit.pipeline.job_rules import (
     settings_count_fault,
 )
 from at_ds_toolkit.pipeline.record import (
-    METRICS_FILE,
     MODEL_FILE,
     SETTINGS_FILE,
     TREATMENT_FILE,
@@ -110,8 +109,12 @@ def run_experiment_job(
     git_commit: str | None,
     record_folder: str | Path,
     started: datetime | None = None,
-) -> str:
-    """Run the experiment of one settings file, log its record to a run, and return the run's name.
+) -> pd.DataFrame | None:
+    """Run the experiment of one settings file, log its record to a run, and return its metrics table.
+
+    The metrics table is the one held in memory, at full precision, not
+    ``metrics.csv``, which is rounded; it is None when the metrics table
+    failed.
 
     ``project`` is the project settings, and ``settings_path`` the
     experiment settings file's path in ``project_folder``. The run is named
@@ -154,7 +157,7 @@ def run_experiment_job(
     snowflake.log_record(
         session, snowflake_experiment, name, record_folder, settings=settings, metrics=metrics, failed=False
     )
-    return name
+    return metrics
 
 
 def read_back_run(session, snowflake_experiment: str, run: str, folder: Path) -> tuple[dict, object, dict[str, Path]]:
@@ -331,19 +334,20 @@ def batch_experiment_row(
     (``run_experiment_job``). ``settings`` is its resolved settings, or None
     when they could not be resolved, as then the experiment fails. The row
     gives the main metric on all the test rows and on all the validation
-    rows, read from the record's metrics (``main_metric_values``), both
-    missing when the metrics table failed and the record holds no
-    ``metrics.csv``, and the run's name. An error fails this experiment
-    only: its row holds the first line of the error, and the batch goes on.
+    rows, read from the metrics table the experiment returns
+    (``main_metric_values``), at full precision, not from the rounded
+    ``metrics.csv``; both are missing when the metrics table failed. It
+    gives the run's name too. An error fails this experiment only: its row
+    holds the first line of the error, and the batch goes on.
     """
     started = datetime.now(UTC)
     timer = time.perf_counter()
     main_metric, test_value, validation_value, error = None, float("nan"), float("nan"), None
     try:
-        run_experiment_job(session, project, project_folder, settings_path, git_commit, record_folder, started)
+        metrics = run_experiment_job(
+            session, project, project_folder, settings_path, git_commit, record_folder, started
+        )
         main_metric = settings["main_metric"]
-        metrics_path = record_folder / METRICS_FILE
-        metrics = pd.read_csv(metrics_path) if metrics_path.is_file() else None
         test_value, validation_value = main_metric_values(metrics, main_metric)
     # Any error fails this experiment only, so every exception is caught; an interrupt still stops the batch.
     except Exception as caught:  # noqa: BLE001
@@ -423,8 +427,11 @@ def run_end_to_end_job(
     settings_paths: list[str],
     git_commit: str | None,
     record_folder: str | Path,
-) -> str:
-    """Run the pull, the features stage and an experiment, in that order, and return the experiment's run name.
+) -> pd.DataFrame | None:
+    """Run the pull, the features stage and an experiment, in that order, and return the experiment's metrics table.
+
+    The metrics table is the one ``run_experiment_job`` returns, at full
+    precision; it is None when the metrics table failed.
 
     ``settings_paths`` is the pull's, the features stage's and the
     experiment's settings file, in that order, each a path in

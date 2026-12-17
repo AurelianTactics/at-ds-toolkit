@@ -71,6 +71,17 @@ def test_lift_table_gives_each_deciles_share_interval_and_cumulative_columns_wor
     assert validation["lift_high"].tolist() == pytest.approx([2.5, 1.98364, 2.5, 1.98364, 1.98364], abs=1e-5)
 
 
+def test_lift_table_gives_each_row_sets_baseline_on_every_row_and_each_lift_is_the_target_rate_over_it():
+    scored = pd.DataFrame(SCORED_DECILES)
+
+    lift = pipeline.lift_table(scored["row_set"], scored["target"], scored["prediction"])
+
+    # Training: 6 positive of 20 rows; validation: 2 of 5; test: 2 of 10. One baseline on every row of a row set.
+    baselines = set(lift[["row_set", "baseline"]].itertuples(index=False, name=None))
+    assert baselines == {("training", 0.3), ("validation", 0.4), ("test", 0.2)}
+    assert lift["lift"].tolist() == pytest.approx((lift["target_rate"] / lift["baseline"]).tolist())
+
+
 def test_the_last_decile_of_every_row_set_reaches_all_its_rows_and_positive_rows():
     scored = pd.DataFrame(SCORED_DECILES)
 
@@ -92,6 +103,7 @@ def test_a_row_set_with_no_positive_rows_has_its_lift_interval_and_capture_rate_
     for column in ["lift", "lift_low", "lift_high", "cumulative_lift", "capture_rate"]:
         assert lift[column].isna().all()
     assert lift["target_rate"].tolist() == [0.0] * 10
+    assert lift["baseline"].tolist() == [0.0] * 10
 
 
 def test_putting_the_rows_in_another_order_changes_nothing_in_the_lift_and_calibration_tables_ties_included():

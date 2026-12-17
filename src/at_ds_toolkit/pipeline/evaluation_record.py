@@ -1,5 +1,5 @@
-"""The evaluation part of an experiment's record: the metrics table, the evaluation tables and plots, LightGBM's
-built-in importance, and the evaluation's log lines, each output failing alone.
+"""The evaluation part of an experiment's record: the metrics table, the key metrics table, the evaluation tables and
+plots, LightGBM's built-in importance, and the evaluation's log lines, each output failing alone.
 
 The evaluation module works out the metrics and the evaluation tables and
 writes nothing; this module writes them, the plots and the log lines into
@@ -7,14 +7,15 @@ the record, and keeps the list of the outputs that failed.
 
 The functions that can make one output fail alone are called through the
 module that does the work, so that a test makes that output fail by
-replacing the function in that module: the metrics table and each
-evaluation table (as in ``evaluation.lift_table``), each plot (as in
+replacing the function in that module: the metrics table, the key metrics
+table and each evaluation table (as in ``evaluation.lift_table``), each plot (as in
 ``plots.roc_plot``), LightGBM's built-in importance table
 (``lightgbm_model.lightgbm_importance_table``) and the writing of the
-metrics table (``record.write_metrics``). The functions that write a
-table's or a plot's file, the failed outputs and the log lines
-(``write_table``, ``write_plot``, ``write_failed_outputs`` and
-``log_line``) are imported by name: no test makes them fail.
+metrics table (``record.write_metrics``). The functions that round a
+table and write a table's or a plot's file, the failed outputs and the
+log lines (``rounded``, ``write_table``, ``write_plot``,
+``write_failed_outputs`` and ``log_line``) are imported by name: no test
+makes them fail.
 """
 
 from pathlib import Path
@@ -38,11 +39,13 @@ from .record import (
     LIGHTGBM_IMPORTANCE_FILE,
     LIGHTGBM_IMPORTANCE_PLOT_FILE,
     METRICS_FILE,
+    METRICS_KEY_FILE,
     PRECISION_RECALL_PLOT_FILE,
     ROC_PLOT_FILE,
     TOP_SHARES_FILE,
     first_line,
     log_line,
+    rounded,
     write_failed_outputs,
     write_plot,
     write_table,
@@ -94,18 +97,26 @@ def write_evaluation(
        precision, recall, F1 and accuracy at each of the ``thresholds``,
        and the lift and capture rate at each of the ``top_shares``;
        written as ``metrics.csv``;
-    2. the lift, top shares, confusion matrix, calibration and importance
+    2. the key metrics table (``key_metrics_table``) of the metrics table,
+       with the ``top_shares``, written as ``metrics_key.csv``;
+    3. the lift, top shares, confusion matrix, calibration and importance
        tables (``lift_by_decile.csv``, ``top_shares.csv``,
        ``confusion_matrix.csv``, ``calibration_by_decile.csv``,
        ``importance.csv``);
-    3. the plots of the predictions, ``roc.png``, ``precision_recall.png``
+    4. the plots of the predictions, ``roc.png``, ``precision_recall.png``
        and ``class_predictions.png``, then those of the tables,
        ``calibration_by_decile.png``, ``lift_by_decile.png``,
        ``cumulative_gains.png`` and ``importance.png``, drawn with no display;
-    4. for LightGBM, its built-in importance, ``lightgbm_importance.csv``
+    5. for LightGBM, its built-in importance, ``lightgbm_importance.csv``
        and ``lightgbm_importance.png``, of ``fitted_model``;
-    5. the log's lift table of the test rows, then its main metric line,
+    6. the log's lift table of the test rows, then its main metric line,
        then a line for each output that failed and their count.
+
+    ``metrics.csv``, ``metrics_key.csv`` and the lift, top shares,
+    confusion matrix and calibration tables are rounded to 3 decimals as
+    they are written (``record.rounded``); the importance tables are not,
+    and the metrics table returned and the main metric line keep full
+    precision.
 
     Each metric, table and plot is worked out through ``try_output``, so one
     that raises stops nothing else: a metric that fails is missing for the
@@ -113,7 +124,9 @@ def write_evaluation(
     drawn from a table that failed. The metrics table as a whole is one
     output too, named ``metrics.csv``: when it raises outside a single
     metric, or as it is written, it is not written, the main metric's line
-    gives it as missing, and None is returned. The tracebacks of the outputs
+    gives it as missing, and None is returned. The key metrics table is one
+    output, named ``metrics_key.csv``: it is not written when the metrics
+    table failed, nor when it raises itself. The tracebacks of the outputs
     that failed are written as ``failed_outputs.txt``. An interrupt still
     stops the experiment.
     """
@@ -123,6 +136,8 @@ def write_evaluation(
         lambda: _write_metrics_table(folder, settings, df, row_sets, y, predictions, failures),
         failures,
     )
+    if metrics is not None:
+        try_output(METRICS_KEY_FILE, lambda: _write_key_metrics(folder, metrics, settings["top_shares"]), failures)
     test_features = df.loc[row_sets == "test", settings["features"]]
     tables = _evaluation_tables(settings, row_sets, y, predictions, model, learned_steps, test_features, failures)
     _write_tables(folder, tables)
@@ -163,6 +178,12 @@ def _write_metrics_table(
     )
     record.write_metrics(folder, metrics)
     return metrics
+
+
+def _write_key_metrics(folder: Path, metrics: pd.DataFrame, top_shares: list[float]) -> None:
+    """Work out the key metrics table from the metrics table, with the top shares the settings give, and write it as
+    ``metrics_key.csv``, rounded to 3 decimals (``rounded``)."""
+    write_table(folder, METRICS_KEY_FILE, rounded(evaluation.key_metrics_table(metrics, top_shares)))
 
 
 def _evaluation_tables(
@@ -214,10 +235,17 @@ def _evaluation_tables(
 
 
 def _write_tables(folder: Path, tables: dict[str, pd.DataFrame | None]) -> None:
-    """Write each table of ``tables`` into the record under its file name, leaving out a table that is None."""
-    for file_name, table in tables.items():
-        if table is not None:
-            write_table(folder, file_name, table)
+    """Write each table of ``tables`` into the record under its file name, leaving out a table that is None.
+
+    The lift, top shares, confusion matrix and calibration tables are
+    written rounded to 3 decimals (``rounded``); the importance table as it
+    is, as small falls in the AUC matter.
+    """
+    for file_name in [LIFT_FILE, TOP_SHARES_FILE, CONFUSION_MATRIX_FILE, CALIBRATION_TABLE_FILE]:
+        if tables[file_name] is not None:
+            write_table(folder, file_name, rounded(tables[file_name]))
+    if tables[IMPORTANCE_FILE] is not None:
+        write_table(folder, IMPORTANCE_FILE, tables[IMPORTANCE_FILE])
 
 
 def _write_prediction_plots(

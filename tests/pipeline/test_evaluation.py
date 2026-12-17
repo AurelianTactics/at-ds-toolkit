@@ -5,7 +5,7 @@ import math
 import numpy as np
 import pandas as pd
 import pytest
-from sklearn.metrics import accuracy_score, f1_score
+from sklearn.metrics import accuracy_score, f1_score, precision_score, recall_score
 
 from at_ds_toolkit.pipeline import evaluation
 
@@ -54,9 +54,9 @@ def test_metrics_table_adds_precision_and_recall_at_each_threshold_named():
     missing = dict.fromkeys([*METRIC_NAMES, *TRAINING_AT_THRESHOLDS], math.nan)
     expected = pd.concat(
         [
+            metric_rows("test", "(all rows)", "(all rows)", missing, 2, 0),
             metric_rows("training", "(all rows)", "(all rows)", TRAINING | TRAINING_AT_THRESHOLDS, 4, 2),
             metric_rows("validation", "(all rows)", "(all rows)", VALIDATION | VALIDATION_AT_THRESHOLDS, 3, 2),
-            metric_rows("test", "(all rows)", "(all rows)", missing, 2, 0),
         ],
         ignore_index=True,
     )
@@ -92,15 +92,20 @@ def test_metrics_table_gives_f1_and_accuracy_at_each_threshold_worked_out_by_han
     assert math.isnan(test["precision_at_0.95"])
 
 
-def test_metrics_table_gives_f1_and_accuracy_at_each_threshold_as_scikit_learn_does():
+def random_scored_rows() -> pd.DataFrame:
+    """300 rows in the three row sets, of a random 0/1 target and a random prediction to 2 decimals, at most 0.99."""
     rng = np.random.default_rng(7)
-    rows = pd.DataFrame(
+    return pd.DataFrame(
         {
             "row_set": rng.choice(["training", "validation", "test"], 300),
             "target": rng.integers(0, 2, 300),
-            "prediction": rng.random(300).round(2),
+            "prediction": (0.99 * rng.random(300)).round(2),
         }
     )
+
+
+def test_metrics_table_gives_precision_recall_f1_and_accuracy_at_each_threshold_as_scikit_learn_does():
+    rows = random_scored_rows()
     thresholds = [0.1, 0.25, 0.5, 0.73, 0.9]
 
     metrics = metrics_table(rows["row_set"], rows["target"], rows["prediction"], thresholds=thresholds)
@@ -110,10 +115,61 @@ def test_metrics_table_gives_f1_and_accuracy_at_each_threshold_as_scikit_learn_d
         values = metrics[metrics["row_set"] == row_set].set_index("metric")["value"]
         for threshold in thresholds:
             predicted = (in_set["prediction"] >= threshold).astype(int)
+            assert values[f"precision_at_{threshold}"] == pytest.approx(
+                precision_score(in_set["target"], predicted, average="binary", pos_label=1)
+            )
+            assert values[f"recall_at_{threshold}"] == pytest.approx(
+                recall_score(in_set["target"], predicted, average="binary", pos_label=1)
+            )
             assert values[f"f1_at_{threshold}"] == pytest.approx(
                 f1_score(in_set["target"], predicted, average="binary")
             )
             assert values[f"accuracy_at_{threshold}"] == pytest.approx(accuracy_score(in_set["target"], predicted))
+
+
+def test_metrics_table_at_a_threshold_no_row_reaches_gives_missing_precision_and_f1_and_recall_of_0():
+    rows = random_scored_rows()
+
+    # No prediction is above 0.99.
+    metrics = metrics_table(rows["row_set"], rows["target"], rows["prediction"], thresholds=[0.995])
+
+    for row_set in ["training", "validation", "test"]:
+        values = metrics[metrics["row_set"] == row_set].set_index("metric")["value"]
+        assert math.isnan(values["precision_at_0.995"])
+        assert values["recall_at_0.995"] == 0.0
+        assert values["f1_at_0.995"] == 0.0
+        assert values["accuracy_at_0.995"] == pytest.approx(1 - rows.loc[rows["row_set"] == row_set, "target"].mean())
+
+
+@pytest.mark.parametrize(
+    ("function", "metric"),
+    [
+        ("precision_score", "precision_at_0.5"),
+        ("recall_score", "recall_at_0.5"),
+        ("f1_score", "f1_at_0.5"),
+        ("accuracy_score", "accuracy_at_0.5"),
+    ],
+)
+def test_a_threshold_metric_that_raises_is_missing_and_noted_and_every_other_metric_keeps_its_value(
+    monkeypatch, function, metric
+):
+    rows = random_scored_rows()
+    expected = metrics_table(rows["row_set"], rows["target"], rows["prediction"], thresholds=[0.5])
+
+    def fail(*args, **kwargs):
+        raise ValueError("Made to fail.")
+
+    monkeypatch.setattr(evaluation, function, fail)
+    failures = []
+    metrics = evaluation.metrics_table(
+        rows["row_set"], rows["target"], rows["prediction"], [0.5], [], None, 1, failures
+    )
+
+    assert expected.loc[expected["metric"] == metric, "value"].notna().all()
+    expected.loc[expected["metric"] == metric, "value"] = np.nan
+    pd.testing.assert_frame_equal(metrics, expected)
+    # Failed once on all the rows of each of the 3 row sets.
+    assert [failure["name"] for failure in failures] == [f"metric {metric}"] * 3
 
 
 def test_metrics_table_repeats_every_metric_for_each_level_of_a_segment_in_each_row_set():
@@ -141,7 +197,7 @@ def test_metrics_table_repeats_every_metric_for_each_level_of_a_segment_in_each_
     assert plan.loc[~plan.index.isin(training.index), "value"].isna().all()
 
 
-def test_metrics_table_gives_each_row_set_its_all_rows_metrics_before_its_segments():
+def test_metrics_table_gives_the_all_rows_metrics_of_every_row_set_before_any_segment():
     scored = pd.DataFrame(SCORED)
 
     metrics = metrics_table(
@@ -150,9 +206,9 @@ def test_metrics_table_gives_each_row_set_its_all_rows_metrics_before_its_segmen
 
     without_segments = metrics[metrics["segment"] == "(all rows)"].reset_index(drop=True)
     pd.testing.assert_frame_equal(without_segments, expected_metrics())
-    blocks = metrics[["row_set", "segment"]].drop_duplicates()
+    blocks = metrics[["segment", "row_set"]].drop_duplicates()
     assert list(blocks.itertuples(index=False, name=None)) == [
-        (row_set, segment) for row_set in ["training", "validation", "test"] for segment in ["(all rows)", "plan"]
+        (segment, row_set) for segment in ["(all rows)", "plan"] for row_set in ["test", "training", "validation"]
     ]
 
 

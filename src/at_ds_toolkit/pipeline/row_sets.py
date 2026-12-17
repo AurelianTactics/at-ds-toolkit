@@ -7,8 +7,9 @@ import pandas as pd
 
 from ..eda.pandas_eda._helpers import _check_columns_exist
 
-# The names of the row sets, in the order the record lists them.
-ROW_SETS = ["training", "validation", "test"]
+# The names of the row sets, in the order the record lists them: the test rows, which a model is judged by, first.
+# Assigning rows to row sets does not read this order (ADR 0004).
+ROW_SETS = ["test", "training", "validation"]
 
 
 def assign_row_sets(df: pd.DataFrame, split: dict, key: str, date: str | None = None) -> pd.Series:

@@ -120,7 +120,15 @@ def test_the_demo_project_runs_from_the_demo_csv_through_its_pull_features_and_e
     metrics = pd.read_csv(demo_record / "metrics.csv", keep_default_na=False, na_values={"value": [""]})
 
     assert set(DEMO_FEATURES) <= set(settings["features"])
-    files = ["log.txt", "metrics.csv", "model.pkl", "run_facts.yaml", "settings.yaml", "treatment.json"]
+    files = [
+        "log.txt",
+        "metrics.csv",
+        "metrics_key.csv",
+        "model.pkl",
+        "run_facts.yaml",
+        "settings.yaml",
+        "treatment.json",
+    ]
     assert sorted(path.name for path in demo_record.iterdir()) == sorted(files + LIGHTGBM_EVALUATION_FILES)
     assert pipeline.read_settings(demo_record / "settings.yaml") == settings
     all_rows = metrics[metrics["segment"] == "(all rows)"]
@@ -261,7 +269,7 @@ def test_the_demo_run_facts_hold_the_row_count_and_the_target_rate_of_each_row_s
 
     row_sets = run_facts(demo_record)["row_sets"]
 
-    assert list(row_sets) == ["training", "validation", "test"]
+    assert list(row_sets) == ["test", "training", "validation"]
     assert sum(facts["rows"] for facts in row_sets.values()) == 4_978
     for row_set, facts in row_sets.items():
         assert facts["rows"] == counts.loc[row_set, "n"]
@@ -352,7 +360,15 @@ def test_the_demo_woe_and_iv_experiments_run_on_the_demo_csv_and_save_their_mode
 
     metrics = pipeline.run_experiment(settings, demo_table, tmp_path / name)
 
-    files = ["log.txt", "metrics.csv", "model.json", "run_facts.yaml", "settings.yaml", "treatment.json"]
+    files = [
+        "log.txt",
+        "metrics.csv",
+        "metrics_key.csv",
+        "model.json",
+        "run_facts.yaml",
+        "settings.yaml",
+        "treatment.json",
+    ]
     assert sorted(path.name for path in (tmp_path / name).iterdir()) == sorted(files + EVALUATION_FILES)
     assert settings["algorithm"] == name
     all_rows = metrics[metrics["segment"] == "(all rows)"]
@@ -442,6 +458,7 @@ def test_the_demo_logistic_regression_runs_on_the_demo_csv_and_writes_its_coeffi
         "coefficients.csv",
         "log.txt",
         "metrics.csv",
+        "metrics_key.csv",
         "model.pkl",
         "run_facts.yaml",
         "settings.yaml",
@@ -473,6 +490,7 @@ def test_the_demo_scorecard_runs_on_the_demo_csv_and_writes_its_coefficients_and
         "coefficients.csv",
         "log.txt",
         "metrics.csv",
+        "metrics_key.csv",
         "model.pkl",
         "points.csv",
         "run_facts.yaml",
@@ -528,5 +546,7 @@ def test_the_demo_project_s_experiments_run_as_one_batch_the_base_file_among_the
         metrics = pd.read_csv(tmp_path / "records" / row["settings_file"].removesuffix(".yaml") / "metrics.csv")
         assert "calibration" not in metrics
         is_main = (metrics["segment"] == "(all rows)") & (metrics["metric"] == "auc")
+        # The closing table keeps full precision; metrics.csv is rounded to 3 decimals.
         for row_set in ["test", "validation"]:
-            assert row[f"{row_set}_value"] == metrics.loc[is_main & (metrics["row_set"] == row_set), "value"].item()
+            written = metrics.loc[is_main & (metrics["row_set"] == row_set), "value"].item()
+            assert row[f"{row_set}_value"] == pytest.approx(written, abs=0.0005)

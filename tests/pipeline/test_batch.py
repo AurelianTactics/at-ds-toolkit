@@ -153,7 +153,7 @@ def test_run_batch_records_an_experiment_that_raises_with_its_traceback_beside_i
 
 
 def all_rows_auc(record: Path, row_set: str) -> float:
-    """The AUC on all the rows of ``row_set``, read back from a record's metrics.csv."""
+    """The AUC on all the rows of ``row_set``, read back from a record's metrics.csv, which rounds it to 3 decimals."""
     metrics = pd.read_csv(record / "metrics.csv")
     is_auc = (metrics["row_set"] == row_set) & (metrics["segment"] == "(all rows)") & (metrics["metric"] == "auc")
     return metrics.loc[is_auc, "value"].item()
@@ -186,7 +186,10 @@ def test_run_batch_ends_with_a_table_of_each_experiment_in_name_order_that_shows
             "error": ["TypeError: Setting 'seed' must be a whole number, not '7'.", None, None],
         }
     )
-    pd.testing.assert_frame_equal(table.drop(columns="run_time_seconds"), expected)
+    # The closing table keeps full precision; metrics.csv is rounded to 3 decimals.
+    pd.testing.assert_frame_equal(
+        table.drop(columns="run_time_seconds"), expected, check_exact=False, rtol=0, atol=0.0005
+    )
     # A check of settings that fails takes far less than the tenth of a second the run time is rounded to.
     assert table["run_time_seconds"].dtype == "float64"
     assert (table["run_time_seconds"] >= 0).all()
@@ -223,7 +226,8 @@ def test_run_batch_gives_a_calibrated_experiment_s_main_metric_the_calibrated_mo
     assert table["status"].tolist() == ["finished"]
     for row_set in ["test", "validation"]:
         is_main = (metrics["segment"] == "(all rows)") & (metrics["metric"] == "auc") & (metrics["row_set"] == row_set)
-        assert table[f"{row_set}_value"].item() == metrics.loc[is_main, "value"].item()
+        # The closing table keeps full precision; metrics.csv is rounded to 3 decimals.
+        assert table[f"{row_set}_value"].item() == pytest.approx(metrics.loc[is_main, "value"].item(), abs=0.0005)
 
 
 # --- skip_finished: the decision to skip a settings file, given the runs of the Snowflake experiment ---------------
