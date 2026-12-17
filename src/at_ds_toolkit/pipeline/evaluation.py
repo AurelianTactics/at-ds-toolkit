@@ -255,6 +255,7 @@ def metrics_table(
         segments = segments.loc[row_sets.index]
         segment_levels = {name: _column_levels(segments, name, SEGMENT_TOP_N, SEGMENT_BUCKETS) for name in segments}
     rows = []
+    # Two loops over the row sets, so that every all-rows row comes before any segment row.
     for row_set in ROW_SETS:
         in_set = row_sets == row_set
         values = _metric_values(target[in_set], predictions[in_set], thresholds, top_shares, failures)
@@ -547,7 +548,8 @@ def _lift_columns(n: pd.Series, n_positive: pd.Series, row_set_n: int, row_set_p
     positive rows. A row set with no positive rows has a baseline of 0 and
     every lift, its interval and the capture rate missing.
     """
-    baseline = row_set_positive / row_set_n if row_set_positive else 0.0
+    # A row set with no positive rows has a baseline of 0; dividing by at least 1 keeps that true of one with no rows.
+    baseline = row_set_positive / max(row_set_n, 1)
     # Missing, not 0, when the row set has no positive rows, so that no lift or capture rate is divided by 0.
     divide_by = baseline if row_set_positive else math.nan
     target_rate = n_positive / n

@@ -4,23 +4,23 @@ What each metric of an experiment and each file of its record that holds metrics
 
 ## Where to look
 
-- **A run metric** on the experiment's Snowflake run, named `<metric>_<row_set>`, such as `auc_test` or `lift_top_0.1_validation`: every metric of the table below, on all the rows of each row set, and none of a segment's levels. Only a job logs a run. Snowsight shows them under the run's metrics, and the [comparison table](comparison.md) has a column for each.
+- **The experiment's Snowflake run**: every metric of the table below, on all the rows of each row set and none of a segment's levels, logged to the run as a metric named `<metric>_<row_set>`, such as `auc_test` or `lift_top_0.1_validation`. Only a job logs a run. Snowsight shows them under the run's metrics, and the [comparison table](comparison.md) has a column for each.
 - **A file of the record**: in the local record folder, the folder handed to `run_experiment` (in a batch, `<records folder>/<settings file name>/`), and on the logged run under `record/`, which Snowsight labels "Artifacts".
 
 Read the test rows first: they judge a model, while the validation rows chose its trials, trees and calibration. Every file lists the row sets in the order test, training, validation. A value on the training rows far better than on the test rows is overfitting.
 
-**Rounding.** `metrics.csv`, `metrics_key.csv`, `lift_by_decile.csv`, `top_shares.csv`, `confusion_matrix.csv` and `calibration_by_decile.csv` are rounded to 3 decimals as they are written. The run metrics keep full precision, so a run metric can differ from its value in `metrics.csv` by up to 0.0005.
+**Rounding.** `metrics.csv`, `metrics_key.csv`, `lift_by_decile.csv`, `top_shares.csv`, `confusion_matrix.csv` and `calibration_by_decile.csv` are rounded to 3 decimals as they are written. The metrics logged to the run keep full precision, so a logged metric can differ from its value in `metrics.csv` by up to 0.0005.
 
 ## The metrics
 
-A threshold `t` is one of the `thresholds` setting; a top share `s` one of the `top_shares` setting, the top 1%, 5%, 10% and 25% when not given. Every metric is a row of `metrics.csv` for each row set and each segment level, and a run metric `<metric>_<row_set>`; the **key metrics** are also in `metrics_key.csv`. "Where else" names the other places to see each.
+A threshold `t` is one of the `thresholds` setting; a top share `s` one of the `top_shares` setting, the top 1%, 5%, 10% and 25% when not given. Every metric is a row of `metrics.csv` for each row set and each segment level, and is logged to the run as `<metric>_<row_set>`; the **key metrics** are also in `metrics_key.csv`. "Where else" names the other places to see each.
 
 | Metric | What it is | Good / bad in general | Where else |
 | --- | --- | --- | --- |
 | `auc` | The chance that a positive-class row is predicted higher than an other-class row. | Higher is better. 0.5 is no better than chance, 1 a perfect ranking. | `metrics_key.csv`; the legend of `roc.png` |
 | `gini` | `2 * auc - 1`. | Higher is better. 0 is no better than chance, 1 a perfect ranking. | |
 | `ks` | The largest gap, over every cut-off, between the share of the positive class's rows and the share of the other class's rows predicted at or above it. | Higher is better. 0 is no better than chance, 1 a perfect split. | |
-| `log_loss` | The mean of `-ln` of the chance the model gave each row's own class. | Lower is better. Predicting the baseline for every row gives about 0.56 at a baseline of 0.25; a model should be well below that. | |
+| `log_loss` | The mean of `-ln` of the chance the model gave each row's own class. | Lower is better. Predicting the **baseline** for every row gives about 0.56 at a baseline of 0.25; a model should be well below that. | |
 | `brier_score` | The mean of `(prediction - target) ** 2`. | Lower is better. Predicting the baseline `b` for every row gives `b * (1 - b)`, 0.1875 at a baseline of 0.25. | |
 | `average_precision` | The area under the precision-recall curve. | Higher is better. A model no better than chance gets about the baseline, not 0.5; 1 is perfect. | `precision_recall.png` |
 | `baseline` | The target rate of the rows. | No direction: it describes the rows. Row sets far apart make their other metrics hard to compare. | `metrics_key.csv`; the `baseline` column of `lift_by_decile.csv` and `top_shares.csv` |
@@ -68,4 +68,4 @@ Give `experiments` in place of `experiments/base.yaml` to run every settings fil
 
 ## Reading results back
 
-From a notebook, with a session from `snowflake.connect`, the Snowflake module reads them: `read_comparison_table` for every run's settings and run metrics, best first, or `read_run_metrics` for the run metrics alone; `download_run_file` downloads one file of a run's record at a time, such as `metrics_key.csv`. Or ask the agent for a script.
+From a notebook, with a session from `snowflake.connect`, the Snowflake module reads them: `read_comparison_table` for every run's settings and logged metrics, best first, or `read_run_metrics` for the logged metrics alone; `download_run_file` downloads one file of a run's record at a time, such as `metrics_key.csv`. Or ask the agent for a script.

@@ -11,10 +11,11 @@ replacing the function in that module: the metrics table, the key metrics
 table and each evaluation table (as in ``evaluation.lift_table``), each plot (as in
 ``plots.roc_plot``), LightGBM's built-in importance table
 (``lightgbm_model.lightgbm_importance_table``) and the writing of the
-metrics table (``record.write_metrics``). The functions that write a
-table's or a plot's file, the failed outputs and the log lines
-(``write_table``, ``write_plot``, ``write_failed_outputs`` and
-``log_line``) are imported by name: no test makes them fail.
+metrics table (``record.write_metrics``). The functions that round a
+table and write a table's or a plot's file, the failed outputs and the
+log lines (``rounded``, ``write_table``, ``write_plot``,
+``write_failed_outputs`` and ``log_line``) are imported by name: no test
+makes them fail.
 """
 
 from pathlib import Path
@@ -44,6 +45,7 @@ from .record import (
     TOP_SHARES_FILE,
     first_line,
     log_line,
+    rounded,
     write_failed_outputs,
     write_plot,
     write_table,
@@ -112,8 +114,8 @@ def write_evaluation(
 
     ``metrics.csv``, ``metrics_key.csv`` and the lift, top shares,
     confusion matrix and calibration tables are rounded to 3 decimals as
-    they are written (``record.write_table``); the importance tables are
-    not, and the metrics table returned and the main metric line keep full
+    they are written (``record.rounded``); the importance tables are not,
+    and the metrics table returned and the main metric line keep full
     precision.
 
     Each metric, table and plot is worked out through ``try_output``, so one
@@ -180,8 +182,8 @@ def _write_metrics_table(
 
 def _write_key_metrics(folder: Path, metrics: pd.DataFrame, top_shares: list[float]) -> None:
     """Work out the key metrics table from the metrics table, with the top shares the settings give, and write it as
-    ``metrics_key.csv``."""
-    write_table(folder, METRICS_KEY_FILE, evaluation.key_metrics_table(metrics, top_shares))
+    ``metrics_key.csv``, rounded to 3 decimals (``rounded``)."""
+    write_table(folder, METRICS_KEY_FILE, rounded(evaluation.key_metrics_table(metrics, top_shares)))
 
 
 def _evaluation_tables(
@@ -233,10 +235,17 @@ def _evaluation_tables(
 
 
 def _write_tables(folder: Path, tables: dict[str, pd.DataFrame | None]) -> None:
-    """Write each table of ``tables`` into the record under its file name, leaving out a table that is None."""
-    for file_name, table in tables.items():
-        if table is not None:
-            write_table(folder, file_name, table)
+    """Write each table of ``tables`` into the record under its file name, leaving out a table that is None.
+
+    The lift, top shares, confusion matrix and calibration tables are
+    written rounded to 3 decimals (``rounded``); the importance table as it
+    is, as small falls in the AUC matter.
+    """
+    for file_name in [LIFT_FILE, TOP_SHARES_FILE, CONFUSION_MATRIX_FILE, CALIBRATION_TABLE_FILE]:
+        if tables[file_name] is not None:
+            write_table(folder, file_name, rounded(tables[file_name]))
+    if tables[IMPORTANCE_FILE] is not None:
+        write_table(folder, IMPORTANCE_FILE, tables[IMPORTANCE_FILE])
 
 
 def _write_prediction_plots(

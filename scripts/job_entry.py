@@ -430,6 +430,9 @@ def run_end_to_end_job(
 ) -> pd.DataFrame | None:
     """Run the pull, the features stage and an experiment, in that order, and return the experiment's metrics table.
 
+    The metrics table is the one ``run_experiment_job`` returns, at full
+    precision; it is None when the metrics table failed.
+
     ``settings_paths`` is the pull's, the features stage's and the
     experiment's settings file, in that order, each a path in
     ``project_folder``. All three are checked before the pull runs
