@@ -108,15 +108,7 @@ def learn_categories(training: pd.DataFrame) -> dict:
     for name in _categorical_columns(training):
         _check_no_reserved_labels(training[name])
         levels = [_plain(level) for level in _top_counts(training[name], top_n=len(training)).index]
-        seen = set()
-        for level in levels:
-            text = str(level)
-            if text in seen:
-                raise ValueError(
-                    f"Feature {name!r} has two levels whose text is {text!r}, so the categories step cannot make a "
-                    "category of each."
-                )
-            seen.add(text)
+        _check_level_texts(name, levels, "categories")
         learned[name] = levels
     return learned
 
@@ -182,7 +174,7 @@ def learn_woe(training: pd.DataFrame, target: pd.Series, n_buckets: int, top_n: 
         else:
             levels = _learn_levels(training, name, top_n, n_buckets)
         places, order = _assign_levels(training[name], levels)
-        _check_woe_level_texts(name, order)
+        _check_level_texts(name, order, "woe")
         counts = _level_counts(target, places, order)
         table = _woe_and_iv_part(counts, n_positive, len(target) - n_positive)
         learned[name] = {
@@ -234,18 +226,22 @@ def _check_woe_edges(training: pd.DataFrame, edges: dict) -> None:
             raise ValueError(f"Setting 'treatment_settings.woe.edges' gives edges for {name!r}, not a numeric feature.")
 
 
-def _check_woe_level_texts(name: str, levels: list) -> None:
-    """Raise a ValueError naming feature name and the text when two of its levels have the same text.
+def _check_level_texts(name: str, levels: list, step: str) -> None:
+    """Raise a ValueError naming the feature and the text when two of its levels have the same text.
 
-    The woe step keeps each level's WoE by its text, so two such levels,
-    such as the number 1 and the text "1", would share one WoE.
+    ``step`` is the step that learned the levels, ``"categories"`` or
+    ``"woe"``, and says in the message what the two levels would break. The
+    categories step makes each level's text a category, and the woe step
+    keeps each level's WoE by its text, so two such levels, such as the
+    number 1 and the text "1", would be one category or share one WoE.
     """
+    cannot = {"categories": "make a category of each", "woe": "give each its own WoE"}[step]
     seen = set()
     for level in levels:
         text = str(level)
         if text in seen:
             raise ValueError(
-                f"Feature {name!r} has two levels whose text is {text!r}, so the woe step cannot give each its own WoE."
+                f"Feature {name!r} has two levels whose text is {text!r}, so the {step} step cannot {cannot}."
             )
         seen.add(text)
 

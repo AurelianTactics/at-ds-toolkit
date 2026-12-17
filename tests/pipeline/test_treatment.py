@@ -86,7 +86,10 @@ def test_learn_categories_says_two_levels_of_a_feature_have_the_same_text():
     # The category of each level is its text, so 1 and "1" would be one category.
     training = pd.DataFrame({"plan": [1, "1", 1, "1", "2"]})
 
-    with pytest.raises(ValueError, match=r"^Feature 'plan' has two levels whose text is '1', so the categories step"):
+    message = (
+        r"^Feature 'plan' has two levels whose text is '1', so the categories step cannot make a category of each\.$"
+    )
+    with pytest.raises(ValueError, match=message):
         pipeline.learn_categories(training)
 
 
