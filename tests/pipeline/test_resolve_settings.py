@@ -54,6 +54,22 @@ def test_resolve_experiment_settings_takes_a_split_of_another_method_whole_in_pl
     assert settings == expected(date="signup_date", split=DATE_SPLIT)
 
 
+def test_resolve_experiment_settings_takes_a_split_with_another_validation_whole_in_place_of_the_base_s(tmp_path):
+    sample_split = DATE_SPLIT | {"validation": "sample", "seed": 11, "validation_rate": 0.25}
+    base = yaml.safe_dump(EXPERIMENT | {"date": "signup_date", "split": sample_split})
+
+    settings = resolved(tmp_path, "base: base.yaml\n" + DATE_SPLIT_YAML, base=base)
+
+    assert settings == expected(date="signup_date", split=DATE_SPLIT)
+
+
+def test_resolve_experiment_settings_changes_the_test_rate_of_the_same_method_and_keeps_the_others(tmp_path):
+    settings = resolved(tmp_path, "base: base.yaml\nsplit: {method: random, test_rate: 0.3}\n")
+
+    split = {"method": "random", "seed": 11, "test_rate": 0.3, "validation_rate": 0.25, "by": "customer_id"}
+    assert settings == expected(split=split)
+
+
 def test_resolve_experiment_settings_merges_a_mapping_key_by_key_at_any_depth(tmp_path):
     base = EXPERIMENT_YAML + "treatment_settings: {woe: {top_n: 5, n_buckets: 10}, one_hot: {top_n: 20}}\n"
 
