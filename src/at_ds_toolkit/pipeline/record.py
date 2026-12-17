@@ -18,6 +18,7 @@ from .plots import PLOT_DPI
 # The files of a record folder.
 SETTINGS_FILE = "settings.yaml"
 METRICS_FILE = "metrics.csv"
+METRICS_KEY_FILE = "metrics_key.csv"
 MODEL_FILE = "model.pkl"
 MODEL_TABLES_FILE = "model.json"
 TREATMENT_FILE = "treatment.json"

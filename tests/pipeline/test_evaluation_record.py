@@ -107,14 +107,16 @@ def test_write_evaluation_writes_the_metrics_table_every_evaluation_table_and_pl
 ):
     metrics = evaluate(tmp_path, LOGISTIC)
 
-    assert files_written(tmp_path) == sorted(["metrics.csv", "log.txt", *EVALUATION_FILES])
+    assert files_written(tmp_path) == sorted(["metrics.csv", "metrics_key.csv", "log.txt", *EVALUATION_FILES])
     pd.testing.assert_frame_equal(pd.read_csv(tmp_path / "record" / "metrics.csv"), metrics, check_dtype=False)
 
 
 def test_write_evaluation_writes_lightgbms_built_in_importance_for_lightgbm(tmp_path):
     evaluate(tmp_path, LIGHTGBM)
 
-    assert files_written(tmp_path) == sorted(["metrics.csv", "log.txt", *EVALUATION_FILES, *LIGHTGBM_FILES])
+    assert files_written(tmp_path) == sorted(
+        ["metrics.csv", "metrics_key.csv", "log.txt", *EVALUATION_FILES, *LIGHTGBM_FILES]
+    )
 
 
 def test_write_evaluation_logs_the_lift_table_of_the_test_rows_then_the_main_metric(tmp_path):
@@ -242,6 +244,7 @@ def test_a_metrics_table_that_raises_outside_a_single_metric_is_not_written_and_
 
     assert metrics is None
     assert not (tmp_path / "record" / "metrics.csv").exists()
+    assert not (tmp_path / "record" / "metrics_key.csv").exists()
     assert evaluation_files_written(tmp_path) == LIGHTGBM_EVALUATION_FILES
     assert log_lines(tmp_path)[-3:] == [
         "auc on the test rows: missing, on the validation rows: missing (the main metric).",
@@ -257,9 +260,32 @@ def test_a_metrics_table_that_fails_as_it_is_written_is_left_out_and_logged(tmp_
 
     assert metrics is None
     assert not (tmp_path / "record" / "metrics.csv").exists()
+    assert not (tmp_path / "record" / "metrics_key.csv").exists()
     assert evaluation_files_written(tmp_path) == LIGHTGBM_EVALUATION_FILES
     assert "Failed and left out: metrics.csv: ValueError: Made to fail." in log_lines(tmp_path)
     assert "auc on the test rows: missing, on the validation rows: missing (the main metric)." in log_lines(tmp_path)
+
+
+# --- the key metrics table that fails -------------------------------------------
+
+
+def test_a_key_metrics_table_that_raises_is_not_written_and_logged_and_every_other_output_is(tmp_path, monkeypatch):
+    expected = evaluate(tmp_path, LIGHTGBM, name="without_fault")
+    monkeypatch.setattr(evaluation, "key_metrics_table", fail)
+
+    metrics = evaluate(tmp_path, LIGHTGBM)
+
+    assert (tmp_path / "without_fault" / "metrics_key.csv").is_file()
+    assert not (tmp_path / "record" / "metrics_key.csv").exists()
+    assert files_written(tmp_path) == sorted(
+        ["metrics.csv", "log.txt", "failed_outputs.txt", *EVALUATION_FILES, *LIGHTGBM_FILES]
+    )
+    pd.testing.assert_frame_equal(metrics, expected)
+    assert log_lines(tmp_path)[-3:] == [
+        "auc on the test rows: 0.5000, on the validation rows: 0.8333 (the main metric).",
+        "Failed and left out: metrics_key.csv: ValueError: Made to fail.",
+        "Outputs of the evaluation that failed and were left out: 1. Their tracebacks are in failed_outputs.txt.",
+    ]
 
 
 # --- a table or a plot that fails ----------------------------------------------

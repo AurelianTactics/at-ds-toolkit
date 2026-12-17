@@ -232,6 +232,56 @@ def test_a_fault_of_top_shares_stops_the_experiment_before_any_file_is_written(t
     assert not (tmp_path / "record").exists()
 
 
+# --- the key metrics ----------------------------------------------------------------
+
+
+def test_run_experiment_writes_the_key_metrics_of_each_row_set_as_metrics_csv_gives_them_for_all_its_rows(tmp_path):
+    run(tmp_path)
+
+    key = pd.read_csv(tmp_path / "record" / "metrics_key.csv")
+    metrics = pd.read_csv(tmp_path / "record" / "metrics.csv")
+
+    assert list(key.columns) == ["metric", "test", "training", "validation"]
+    # The default top shares, 0.01, 0.05, 0.1 and 0.25, in that order.
+    assert key["metric"].tolist() == [
+        "auc",
+        "lift_top_0.01",
+        "capture_rate_top_0.01",
+        "lift_top_0.05",
+        "capture_rate_top_0.05",
+        "lift_top_0.1",
+        "capture_rate_top_0.1",
+        "lift_top_0.25",
+        "capture_rate_top_0.25",
+        "baseline",
+        "target_rate_rises",
+    ]
+    for row in key.itertuples():
+        for row_set in ["test", "training", "validation"]:
+            expected = all_rows_metric(metrics, row.metric, row_set)
+            assert getattr(row, row_set) == pytest.approx(expected, nan_ok=True)
+    # The top 0.01 of each row set is raised to 10 rows, more than it asks for, so its lift is missing, and written so.
+    by_metric = key.set_index("metric")
+    assert by_metric.loc["lift_top_0.01"].isna().all()
+    assert by_metric.loc["auc"].notna().all()
+
+
+@pytest.mark.parametrize(
+    ("top_shares", "top_share_rows"),
+    [
+        ([0.25, 0.05], ["lift_top_0.25", "capture_rate_top_0.25", "lift_top_0.05", "capture_rate_top_0.05"]),
+        ([], []),
+    ],
+)
+def test_the_key_metrics_follow_the_top_shares_of_the_settings_in_their_order(tmp_path, top_shares, top_share_rows):
+    settings = copy.deepcopy(EXPERIMENT) | {"top_shares": top_shares}
+    run(tmp_path, settings)
+
+    key = pd.read_csv(tmp_path / "record" / "metrics_key.csv")
+
+    assert key["metric"].tolist() == ["auc", *top_share_rows, "baseline", "target_rate_rises"]
+
+
 # --- the calibration table --------------------------------------------------------
 
 

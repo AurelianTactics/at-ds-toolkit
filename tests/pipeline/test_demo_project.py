@@ -120,7 +120,15 @@ def test_the_demo_project_runs_from_the_demo_csv_through_its_pull_features_and_e
     metrics = pd.read_csv(demo_record / "metrics.csv", keep_default_na=False, na_values={"value": [""]})
 
     assert set(DEMO_FEATURES) <= set(settings["features"])
-    files = ["log.txt", "metrics.csv", "model.pkl", "run_facts.yaml", "settings.yaml", "treatment.json"]
+    files = [
+        "log.txt",
+        "metrics.csv",
+        "metrics_key.csv",
+        "model.pkl",
+        "run_facts.yaml",
+        "settings.yaml",
+        "treatment.json",
+    ]
     assert sorted(path.name for path in demo_record.iterdir()) == sorted(files + LIGHTGBM_EVALUATION_FILES)
     assert pipeline.read_settings(demo_record / "settings.yaml") == settings
     all_rows = metrics[metrics["segment"] == "(all rows)"]
@@ -352,7 +360,15 @@ def test_the_demo_woe_and_iv_experiments_run_on_the_demo_csv_and_save_their_mode
 
     metrics = pipeline.run_experiment(settings, demo_table, tmp_path / name)
 
-    files = ["log.txt", "metrics.csv", "model.json", "run_facts.yaml", "settings.yaml", "treatment.json"]
+    files = [
+        "log.txt",
+        "metrics.csv",
+        "metrics_key.csv",
+        "model.json",
+        "run_facts.yaml",
+        "settings.yaml",
+        "treatment.json",
+    ]
     assert sorted(path.name for path in (tmp_path / name).iterdir()) == sorted(files + EVALUATION_FILES)
     assert settings["algorithm"] == name
     all_rows = metrics[metrics["segment"] == "(all rows)"]
@@ -442,6 +458,7 @@ def test_the_demo_logistic_regression_runs_on_the_demo_csv_and_writes_its_coeffi
         "coefficients.csv",
         "log.txt",
         "metrics.csv",
+        "metrics_key.csv",
         "model.pkl",
         "run_facts.yaml",
         "settings.yaml",
@@ -473,6 +490,7 @@ def test_the_demo_scorecard_runs_on_the_demo_csv_and_writes_its_coefficients_and
         "coefficients.csv",
         "log.txt",
         "metrics.csv",
+        "metrics_key.csv",
         "model.pkl",
         "points.csv",
         "run_facts.yaml",

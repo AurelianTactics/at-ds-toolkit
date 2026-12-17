@@ -25,6 +25,7 @@ RECORD_FILES = sorted(
     [
         "log.txt",
         "metrics.csv",
+        "metrics_key.csv",
         "model.pkl",
         "run_facts.yaml",
         "settings.yaml",
@@ -312,7 +313,16 @@ def test_run_experiment_says_in_the_run_facts_when_no_git_commit_was_passed(tmp_
 
 # The files of the record folder of a WoE or IV model, saved as its readable tables.
 WOE_RECORD_FILES = sorted(
-    ["log.txt", "metrics.csv", "model.json", "run_facts.yaml", "settings.yaml", "treatment.json", *EVALUATION_FILES]
+    [
+        "log.txt",
+        "metrics.csv",
+        "metrics_key.csv",
+        "model.json",
+        "run_facts.yaml",
+        "settings.yaml",
+        "treatment.json",
+        *EVALUATION_FILES,
+    ]
 )
 
 

@@ -20,6 +20,7 @@ SCORECARD_RECORD_FILES = sorted(
         "coefficients.csv",
         "log.txt",
         "metrics.csv",
+        "metrics_key.csv",
         "model.pkl",
         "points.csv",
         "run_facts.yaml",
