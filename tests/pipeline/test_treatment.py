@@ -328,6 +328,16 @@ def test_learn_woe_says_edges_must_be_for_a_numeric_feature():
         pipeline.learn_woe(*woe_training(), **settings)
 
 
+def test_learn_woe_says_two_levels_of_a_feature_have_the_same_text():
+    # The WoE of each level is kept by its text, so 1 and "1" would share one WoE.
+    training = pd.DataFrame({"plan": [1, "1", 1, "1", "2"]})
+    target = pd.Series([1, 0, 0, 1, 0])
+
+    message = r"^Feature 'plan' has two levels whose text is '1', so the woe step cannot give each its own WoE\.$"
+    with pytest.raises(ValueError, match=message):
+        pipeline.learn_woe(training, target, n_buckets=10, top_n=10, edges={})
+
+
 def test_learn_woe_returns_values_that_survive_json():
     learned = pipeline.learn_woe(*woe_training(), **WOE_SETTINGS)
 

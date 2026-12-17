@@ -157,7 +157,10 @@ def learn_woe(training: pd.DataFrame, target: pd.Series, n_buckets: int, top_n: 
     numeric feature, the most top levels of any other feature, and a
     mapping of a numeric feature to its bucket edges, used in place of the
     learned ones, which may be empty. A feature named in ``edges`` that is
-    not a numeric feature raises a ValueError.
+    not a numeric feature raises a ValueError. So do two levels of a feature
+    whose text is the same, such as the number 1 and the text "1", naming
+    the feature and the text: each level's WoE is kept by its text, so they
+    would share one.
 
     The WoE and the IV are worked out as ``woe_table`` works them out, the
     half-row rule included. Returns ``{feature: {"levels": ..., "woe":
@@ -176,6 +179,7 @@ def learn_woe(training: pd.DataFrame, target: pd.Series, n_buckets: int, top_n: 
         else:
             levels = _learn_levels(training, name, top_n, n_buckets)
         places, order = _assign_levels(training[name], levels)
+        _check_woe_level_texts(name, order)
         counts = _level_counts(target, places, order)
         table = _woe_and_iv_part(counts, n_positive, len(target) - n_positive)
         learned[name] = {
@@ -225,6 +229,22 @@ def _check_woe_edges(training: pd.DataFrame, edges: dict) -> None:
     for name in edges:
         if name not in numeric:
             raise ValueError(f"Setting 'treatment_settings.woe.edges' gives edges for {name!r}, not a numeric feature.")
+
+
+def _check_woe_level_texts(name: str, levels: list) -> None:
+    """Raise a ValueError naming feature name and the text when two of its levels have the same text.
+
+    The woe step keeps each level's WoE by its text, so two such levels,
+    such as the number 1 and the text "1", would share one WoE.
+    """
+    seen = set()
+    for level in levels:
+        text = str(level)
+        if text in seen:
+            raise ValueError(
+                f"Feature {name!r} has two levels whose text is {text!r}, so the woe step cannot give each its own WoE."
+            )
+        seen.add(text)
 
 
 def _plain(value):
