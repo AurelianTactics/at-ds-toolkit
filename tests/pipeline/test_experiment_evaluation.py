@@ -156,8 +156,15 @@ def test_run_experiment_writes_a_confusion_matrix_whose_counts_add_up_and_agree_
         for row_set in ["training", "validation", "test"]
         for cut, value in [("threshold", 0.2), ("threshold", 0.5), ("top share", 0.1), ("top share", 0.25)]
     ]
-    counts = confusion[["true_positives", "false_positives", "false_negatives", "true_negatives"]].sum(axis="columns")
+    cells = ["true_positives", "false_positives", "false_negatives", "true_negatives"]
+    counts = confusion[cells].sum(axis="columns")
     assert counts.tolist() == confusion["n"].tolist() == confusion["row_set"].map(all_rows_value(metrics, "n")).tolist()
+    # Each share is its count over n, and the four add up to 1, to the rounding of the file.
+    for cell in cells:
+        expected = (confusion[cell] / confusion["n"]).tolist()
+        assert confusion[f"{cell}_share"].tolist() == pytest.approx(expected, abs=0.0006)
+    shares = confusion[[f"{cell}_share" for cell in cells]].sum(axis="columns")
+    assert shares.tolist() == pytest.approx([1.0] * len(confusion), abs=0.002)
     for row in confusion.itertuples():
         worked = row.true_positives + row.false_positives
         if row.cut == "threshold":
@@ -171,6 +178,20 @@ def test_run_experiment_writes_a_confusion_matrix_whose_counts_add_up_and_agree_
         else:
             top_share = top_shares.loc[(row.row_set, row.cut_value)]
             assert (worked, row.true_positives) == (top_share["n"], top_share["n_positive"])
+
+
+@pytest.mark.parametrize("file_name", ["lift_by_decile.csv", "top_shares.csv"])
+def test_each_lift_in_the_record_is_its_target_rate_over_the_baseline_of_its_row_set(tmp_path, file_name):
+    metrics = run(tmp_path)
+
+    table = pd.read_csv(tmp_path / "record" / file_name)
+
+    assert list(table.columns).index("baseline") == list(table.columns).index("target_rate") + 1
+    # The baseline is the row set's, the same on every row of it, to the rounding of the file.
+    baselines = table["row_set"].map(all_rows_value(metrics, "value", "baseline"))
+    assert table["baseline"].tolist() == pytest.approx(baselines.tolist(), abs=0.0006)
+    # Each lift is its target rate over that baseline: the target rate and the lift each off by 0.0005 at most.
+    assert table["lift"].tolist() == pytest.approx((table["target_rate"] / baselines).tolist(), abs=0.01)
 
 
 def test_an_empty_list_of_top_shares_gives_no_top_share_rows_and_no_top_share_metrics(tmp_path):
