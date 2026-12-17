@@ -100,7 +100,7 @@ src/at_ds_toolkit/pipeline/             training pipeline package, pandas only
     iv_model.py                         the IV model: fit and predict
     scorecard_model.py                  the scorecard: fit, predict, and the points of each level of each feature
     tuning.py                           the plain random search, the tuner outside Snowflake; the plain parts of Snowflake's tuner
-    calibration.py                      calibration by sigmoid or isotonic: a fit and an apply function
+    calibration.py                      calibration by sigmoid or isotonic: scikit-learn's CalibratedClassifierCV around the frozen fitted model, and its base model
     evaluation.py                       each metric's name and direction, the long metrics table, and the lift, top shares, confusion matrix, calibration and importance tables
     evaluation_record.py                writes the evaluation part of a record, write_evaluation: the metrics table, the evaluation tables and plots, LightGBM's built-in importance, the evaluation's log lines; each output fails alone, and the list of failures lives only here
     plots.py                            the plots of the record, and LightGBM's built-in importance plot, drawn with no display
