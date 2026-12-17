@@ -414,6 +414,22 @@ def test_learn_woe_says_two_levels_of_a_feature_have_the_same_text():
         pipeline.learn_woe(training, target, n_buckets=10, top_n=10, edges={})
 
 
+def test_learn_woe_learns_each_levels_woe_when_the_levels_texts_all_differ_whatever_their_types():
+    # The number 1 and the texts "2" and "3": three texts, so three levels, each with its own WoE.
+    training = pd.DataFrame({"plan": [1, "2", 1, "2", "3"]})
+    target = pd.Series([1, 1, 1, 0, 0])
+
+    learned = pipeline.learn_woe(training, target, n_buckets=10, top_n=10, edges={})
+
+    # 3 positive rows and 2 others. 1: 2 positive, 0 others, so half a row each: (2.5 / 3) / (0.5 / 2) = 10 / 3.
+    # "2": 1 and 1: (1 / 3) / (1 / 2) = 2 / 3. "3": 0 and 1, so half a row each: (0.5 / 3) / (1.5 / 2) = 2 / 9.
+    assert learned["plan"]["woe"] == pytest.approx({"1": np.log(10 / 3), "2": np.log(2 / 3), "3": np.log(2 / 9)})
+    assert list(learned["plan"]["woe"]) == ["1", "2", "3"]
+    # The IV parts, (positive share - other share) x WoE: 7/12 ln(10/3), -1/6 ln(2/3) and -7/12 ln(2/9).
+    iv = 7 / 12 * np.log(10 / 3) - 1 / 6 * np.log(2 / 3) - 7 / 12 * np.log(2 / 9)
+    assert learned["plan"]["iv"] == pytest.approx(iv)
+
+
 def test_learn_woe_returns_values_that_survive_json():
     learned = pipeline.learn_woe(*woe_training(), **WOE_SETTINGS)
 
