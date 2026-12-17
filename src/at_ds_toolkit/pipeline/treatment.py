@@ -35,20 +35,23 @@ def learn_treatment(
     a step's name to its own settings, as the resolved settings'
     ``treatment_settings`` give them: every setting of each listed step
     that takes any, its defaults filled (ADR 0007). Each step learns from the training rows as the steps before it left
-    them. Returns one dict per step, in order,
+    them, and the scale step leaves alone the 0/1 columns an earlier
+    one_hot step made. Returns one dict per step, in order,
     ``{"step": name, "learned": learned values}``, as ``treatment.json``
     holds them. An unknown step raises a ValueError.
     """
     learned_steps = []
+    one_hot_columns = []
     for step in steps:
         if step == "categories":
             learned = learn_categories(training)
         elif step == "impute":
             learned = learn_impute(training)
         elif step == "scale":
-            learned = learn_scale(training)
+            learned = learn_scale(training, one_hot_columns)
         elif step == "one_hot":
             learned = learn_one_hot(training, treatment_settings["one_hot"]["top_n"])
+            one_hot_columns += one_hot_step_columns(learned)
         elif step == "woe":
             woe = treatment_settings["woe"]
             learned = learn_woe(training, target, woe["n_buckets"], woe["top_n"], woe["edges"])
@@ -263,11 +266,13 @@ def apply_impute(rows: pd.DataFrame, learned: dict) -> pd.DataFrame:
 # --- scale -------------------------------------------------------------------
 
 
-def learn_scale(training: pd.DataFrame) -> dict:
+def learn_scale(training: pd.DataFrame, one_hot_columns: list[str]) -> dict:
     """Learn each numeric feature's mean and standard deviation in the training rows: ``{feature: {"mean", "std"}}``.
 
     The numeric features are the integer and float columns of
-    ``training``; the string, category and boolean ones are left out. Both
+    ``training``; the string, category and boolean ones are left out, and
+    so are ``one_hot_columns``, the 0/1 columns an earlier one_hot step
+    made, which the scale step leaves as they were. Both
     skip the missing values, and the standard deviation is the one of the
     rows themselves (dividing by their count, not by one less), as
     scikit-learn's ``StandardScaler`` has it. The values are plain Python
@@ -277,6 +282,8 @@ def learn_scale(training: pd.DataFrame) -> dict:
     """
     learned = {}
     for name in _numeric_columns(training):
+        if name in one_hot_columns:
+            continue
         std = float(training[name].std(ddof=0))
         if not std > 0:
             raise ValueError(
@@ -337,6 +344,18 @@ def one_hot_column_name(feature: str, level) -> str:
     if level == MISSING:
         return f"{feature}__missing"
     return f"{feature}_{re.sub(r'[^a-z0-9_]', '_', str(level).lower())}"
+
+
+def one_hot_step_columns(learned: dict) -> list[str]:
+    """Return the names of every 0/1 column the one_hot step makes, from what ``learn_one_hot`` learned.
+
+    Each feature's columns are those ``apply_one_hot`` gives it: one for
+    each top level, then those of ``(other)`` and ``(missing)``.
+    """
+    columns = []
+    for name, levels in learned.items():
+        columns += [one_hot_column_name(name, level) for level in [*levels, OTHER, MISSING]]
+    return columns
 
 
 def check_one_hot_columns(columns, learned: dict) -> None:

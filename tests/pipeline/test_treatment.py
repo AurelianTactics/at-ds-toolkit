@@ -9,7 +9,7 @@ import pytest
 
 from at_ds_toolkit import pipeline
 from at_ds_toolkit.eda import pandas_eda
-from at_ds_toolkit.pipeline.treatment import one_hot_column_name
+from at_ds_toolkit.pipeline.treatment import apply_treatment, learn_treatment, one_hot_column_name
 
 from data.pipeline_treatment import (
     CATEGORIES,
@@ -139,11 +139,11 @@ def test_apply_impute_leaves_the_other_features_and_the_rows_given_as_they_were(
 
 
 def test_learn_scale_learns_each_numeric_features_mean_and_standard_deviation_in_the_training_rows():
-    assert pipeline.learn_scale(pd.DataFrame(NUMERIC_TRAINING)) == SCALE
+    assert pipeline.learn_scale(pd.DataFrame(NUMERIC_TRAINING), one_hot_columns=[]) == SCALE
 
 
 def test_learn_scale_returns_values_that_survive_json():
-    learned = pipeline.learn_scale(pd.DataFrame(NUMERIC_TRAINING))
+    learned = pipeline.learn_scale(pd.DataFrame(NUMERIC_TRAINING), one_hot_columns=[])
 
     assert json.loads(json.dumps(learned)) == SCALE
 
@@ -153,7 +153,7 @@ def test_learn_scale_says_a_feature_with_one_value_in_the_training_rows_cannot_b
 
     message = r"^Feature 'tenure_months' has one value in the training rows, or none, so the scale step cannot"
     with pytest.raises(ValueError, match=message):
-        pipeline.learn_scale(training)
+        pipeline.learn_scale(training, one_hot_columns=[])
 
 
 def test_apply_scale_standardises_each_learned_feature_with_its_learned_mean_and_standard_deviation():
@@ -261,6 +261,57 @@ def test_learn_one_hot_says_the_one_hot_columns_of_two_features_would_take_the_s
 
     with pytest.raises(ValueError, match=r"^The one_hot step would name two columns 'a_b_c'"):
         pipeline.learn_one_hot(training, top_n=10)
+
+
+# --- scale after one_hot -----------------------------------------------------
+
+# With top_n 10 every level of TRAINING is a top level, so each feature's (other) and (missing) columns are 0 in every
+# training row: they have no spread, and the scale step must leave them alone.
+ONE_HOT_TOP_10 = {"one_hot": {"top_n": 10}}
+
+# tenure_months of TRAINING is 1 to 7: mean 4; squared distances 9, 4, 1, 0, 1, 4, 9 sum to 28, and sqrt(28 / 7) = 2.
+TENURE_SCALE = {"tenure_months": {"mean": 4.0, "std": 2.0}}
+
+
+def learned_treatment(training: pd.DataFrame, steps: list[str]) -> list[dict]:
+    """The treatment steps learned from training with one_hot's top_n 10; no step listed here reads the target."""
+    return learn_treatment(training, steps, pd.Series(0, index=training.index), ONE_HOT_TOP_10)
+
+
+def test_scale_after_one_hot_learns_only_the_numeric_features_not_the_one_hot_columns():
+    learned_steps = learned_treatment(pd.DataFrame(TRAINING), ["one_hot", "scale"])
+
+    assert learned_steps[1] == {"step": "scale", "learned": TENURE_SCALE}
+
+
+def test_scale_after_one_hot_leaves_every_one_hot_column_0_1_and_standardises_the_numeric_features():
+    learned_steps = learned_treatment(pd.DataFrame(TRAINING), ["one_hot", "scale"])
+
+    for rows in [TRAINING, OTHER_ROWS]:
+        treated = apply_treatment(pd.DataFrame(rows), learned_steps)
+        one_hot = treated.drop(columns="tenure_months")
+        # contract_type's and plan's three levels and autopay's two, each then (other) and (missing).
+        assert len(one_hot.columns) == (3 + 2) + (3 + 2) + (2 + 2)
+        assert one_hot.isin([0, 1]).all().all()
+    assert treated["tenure_months"].tolist() == [(9 - 4.0) / 2.0, (10 - 4.0) / 2.0, (11 - 4.0) / 2.0]
+
+
+def test_scale_before_or_after_one_hot_gives_the_same_treated_rows():
+    scale_first = learned_treatment(pd.DataFrame(TRAINING), ["scale", "one_hot"])
+    one_hot_first = learned_treatment(pd.DataFrame(TRAINING), ["one_hot", "scale"])
+
+    for rows in [TRAINING, OTHER_ROWS]:
+        pd.testing.assert_frame_equal(
+            apply_treatment(pd.DataFrame(rows), one_hot_first), apply_treatment(pd.DataFrame(rows), scale_first)
+        )
+
+
+def test_scale_after_one_hot_says_a_numeric_feature_with_one_value_in_the_training_rows_cannot_be_scaled():
+    training = pd.DataFrame(TRAINING).assign(tenure_months=4)
+
+    message = r"^Feature 'tenure_months' has one value in the training rows, or none, so the scale step cannot"
+    with pytest.raises(ValueError, match=message):
+        learned_treatment(training, ["one_hot", "scale"])
 
 
 # --- woe ---------------------------------------------------------------------
