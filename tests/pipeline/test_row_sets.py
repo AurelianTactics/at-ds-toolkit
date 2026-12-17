@@ -41,6 +41,14 @@ def test_assign_row_sets_hashes_an_integer_as_its_text():
     assert row_sets.tolist() == ["training"]
 
 
+def test_assign_row_sets_gives_a_category_key_the_row_sets_of_the_same_keys_as_text():
+    df = pd.DataFrame(KEYS).astype({"customer_id": "category"})
+
+    row_sets = pipeline.assign_row_sets(df, SPLIT, "customer_id")
+
+    pd.testing.assert_series_equal(row_sets, pd.Series(ROW_SETS_SEED_11, name="row_set"))
+
+
 def test_assign_row_sets_keeps_the_rows_index():
     df = pd.DataFrame(KEYS, index=[10, 11, 12, 13, 14, 15, 16, 17])
 
