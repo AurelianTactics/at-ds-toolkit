@@ -202,7 +202,8 @@ def _laid_over_base(path: str | Path) -> dict:
 
     - a mapping in both is merged key by key, at any depth;
     - but a ``split`` that gives a ``method`` or a ``validation`` that
-      differs from the base's replaces the base's split whole;
+      differs from the base's, a different validation range included,
+      replaces the base's split whole (``_changes_split_kind``);
     - a list, or any other value, replaces the base's;
     - ``drop_features`` removes features from the base's ``features``, then
       ``add_features`` adds features at its end, in the order given;
@@ -253,12 +254,16 @@ def _read_base(path: Path, base) -> dict:
     return settings
 
 
-def _changes_split_kind(base_split, split) -> bool:
+def _changes_split_kind(base_split: dict | None, split: dict | None) -> bool:
     """Whether a settings file's split gives a ``method`` or a ``validation`` that differs from its base file's split.
 
-    Such a split replaces the base's whole, as the base's settings for the
-    other kind of split would be unknown to it. A split or a base split that
-    is not a mapping is left to the merge and the check.
+    A ``validation`` differs when it is another value than the base split's,
+    or the base split gives none: ``validation: sample`` over a range,
+    one range over another range, or any ``validation`` over a base split
+    with ``method: random``. Such a split replaces the base's whole, since
+    the base's split settings may not be settings of the file's split. A
+    split that is not given, or that is not a mapping, is left to the merge
+    and the check.
     """
     if not isinstance(base_split, dict) or not isinstance(split, dict):
         return False
