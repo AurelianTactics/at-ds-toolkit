@@ -10,6 +10,7 @@ from pathlib import Path
 import pandas as pd
 
 from at_ds_toolkit import pipeline
+from at_ds_toolkit.pipeline.treatment import apply_treatment
 
 from data.pipeline_experiment import experiment_rows
 from data.pipeline_settings import EXPERIMENT
@@ -33,6 +34,13 @@ def saved_model(folder: Path):
     """The model a record folder saved as model.pkl."""
     with open(folder / "model.pkl", "rb") as file:
         return pickle.load(file)
+
+
+def model_scores(model, folder: Path, df: pd.DataFrame) -> pd.Series:
+    """The model's predict_proba of the positive class for the rows of df, their EXPERIMENT features treated by the
+    record folder's treatment.json, as the owner scores new rows. ``model`` is often ``saved_model(folder)``."""
+    x = apply_treatment(df[EXPERIMENT["features"]], read_json(folder / "treatment.json"))
+    return pd.Series(model.predict_proba(x)[:, 1], index=df.index)
 
 
 def load_script(path: Path):

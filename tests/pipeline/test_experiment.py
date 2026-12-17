@@ -1,8 +1,6 @@
 """The experiment stage assigns the row sets, applies the treatment steps, fits the model, scores every row set and writes the record."""
 
 import copy
-import json
-import pickle
 from datetime import date
 
 import numpy as np
@@ -16,7 +14,7 @@ from at_ds_toolkit import pipeline
 from data.pipeline_evaluation import DEFAULT_TOP_SHARE_METRICS, METRIC_NAMES, metrics_table
 from data.pipeline_evaluation_tables import EVALUATION_FILES, LIGHTGBM_EVALUATION_FILES
 from data.pipeline_experiment import DATED_EXPERIMENT_SPLIT, dated_experiment_rows, experiment_rows
-from data.pipeline_runs import read_json, run
+from data.pipeline_runs import model_scores, read_json, run, saved_model
 from data.pipeline_settings import EXPERIMENT, EXPERIMENT_RESOLVED, LOGISTIC
 
 # How many metrics the metrics table gives each group of rows with no threshold named and the default top shares.
@@ -88,7 +86,7 @@ def test_run_experiment_writes_the_values_learned_from_the_training_rows_as_trea
 
     run(tmp_path, df=df)
 
-    written = json.loads((tmp_path / "record" / "treatment.json").read_text(encoding="utf-8"))
+    written = read_json(tmp_path / "record" / "treatment.json")
     learned = pipeline.learn_categories(df.loc[training, EXPERIMENT["features"]])
     assert written == [{"step": "categories", "learned": learned}]
 
@@ -111,8 +109,7 @@ def test_run_experiment_learns_nothing_from_the_validation_and_test_rows(tmp_pat
 def test_run_experiment_fits_lightgbm_with_the_hyperparameters_unchanged_plus_the_seed(tmp_path):
     run(tmp_path)
 
-    with open(tmp_path / "record" / "model.pkl", "rb") as file:
-        model = pickle.load(file)
+    model = saved_model(tmp_path / "record")
     params = model.get_params()
     assert {name: params[name] for name in EXPERIMENT["hyperparameters"]} == EXPERIMENT["hyperparameters"]
     assert params["random_state"] == 7
@@ -125,12 +122,9 @@ def test_run_experiment_saves_the_model_that_gave_the_metrics(tmp_path):
 
     metrics = run(tmp_path, df=df)
 
-    with open(tmp_path / "record" / "model.pkl", "rb") as file:
-        model = pickle.load(file)
-    learned = json.loads((tmp_path / "record" / "treatment.json").read_text(encoding="utf-8"))[0]["learned"]
-    x_test = pipeline.apply_categories(df.loc[test_rows, EXPERIMENT["features"]], learned)
-    predictions = pd.Series(model.predict_proba(x_test)[:, 1], index=x_test.index)
-    rescored = metrics_table(pd.Series("test", index=x_test.index), df.loc[test_rows, "churned"], predictions)
+    record = tmp_path / "record"
+    predictions = model_scores(saved_model(record), record, df.loc[test_rows])
+    rescored = metrics_table(pd.Series("test", index=predictions.index), df.loc[test_rows, "churned"], predictions)
     rescored = rescored[rescored["row_set"] == "test"]
     test_metrics = metrics[(metrics["row_set"] == "test") & metrics["metric"].isin(rescored["metric"])]
     assert rescored["value"].tolist() == test_metrics["value"].tolist()
@@ -205,12 +199,10 @@ def logistic_record(tmp_path, name="record") -> dict:
     """Run LOGISTIC on rows_with_missing_tenure() into tmp_path / name, and return the metrics and the record's files."""
     metrics = run(tmp_path, copy.deepcopy(LOGISTIC), rows_with_missing_tenure(), name)
     folder = tmp_path / name
-    with open(folder / "model.pkl", "rb") as file:
-        model = pickle.load(file)
     return {
         "metrics": metrics,
-        "model": model,
-        "treatment": json.loads((folder / "treatment.json").read_text(encoding="utf-8")),
+        "model": saved_model(folder),
+        "treatment": read_json(folder / "treatment.json"),
         "coefficients": pd.read_csv(folder / "coefficients.csv"),
     }
 

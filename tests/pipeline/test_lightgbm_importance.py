@@ -6,7 +6,6 @@ data and seed give the same table.
 """
 
 import copy
-import json
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -18,7 +17,7 @@ from at_ds_toolkit.pipeline import lightgbm_model
 
 from data.pipeline_evaluation_tables import LIGHTGBM_FILES, PNG_SIGNATURE
 from data.pipeline_experiment import experiment_rows
-from data.pipeline_runs import run, saved_model
+from data.pipeline_runs import read_json, run, saved_model
 from data.pipeline_settings import EXPERIMENT, LOGISTIC, SCORECARD_EXPERIMENT
 
 # A random forest: LightGBM needs rows or features sampled for each tree, so the settings give both.
@@ -45,7 +44,7 @@ def the_test_rows(df: pd.DataFrame) -> pd.DataFrame:
 
 def treated_features(tmp_path, df: pd.DataFrame, name="record") -> pd.DataFrame:
     """The features of EXPERIMENT in df, with the categories the record in tmp_path / name learned applied."""
-    learned = json.loads((tmp_path / name / "treatment.json").read_text(encoding="utf-8"))[0]["learned"]
+    learned = read_json(tmp_path / name / "treatment.json")[0]["learned"]
     return pipeline.apply_categories(df[EXPERIMENT["features"]], learned)
 
 

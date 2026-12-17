@@ -1,6 +1,5 @@
 """The demo project runs on the customer-churn demo data: its pull's treatment, its features stage and its experiments."""
 
-import pickle
 import platform
 import tomllib
 from datetime import UTC, datetime, timedelta
@@ -14,6 +13,7 @@ from at_ds_toolkit import pipeline
 from at_ds_toolkit.pipeline.settings import ALGORITHMS
 
 from data.pipeline_evaluation_tables import EVALUATION_FILES, LIGHTGBM_EVALUATION_FILES
+from data.pipeline_runs import saved_model
 
 REPO = Path(__file__).parent.parent.parent
 DEMO_PROJECT = REPO / "projects" / "customer_churn"
@@ -247,8 +247,7 @@ def test_the_demo_run_facts_hold_the_name_of_the_table_read_and_its_row_count(de
 
 
 def test_the_demo_run_facts_hold_the_features_the_model_was_fitted_on(demo_record):
-    with open(demo_record / "model.pkl", "rb") as file:
-        model = pickle.load(file)
+    model = saved_model(demo_record)
     features = ["plan", "autopay", "tenure_months", "income", "referral_source"]
     features += ["device_os", "app_version", "channel", "offer", *DEMO_FEATURES]
 
@@ -315,8 +314,7 @@ def test_the_demo_early_stopping_experiment_keeps_fewer_trees_than_its_most(tmp_
 
     metrics = pipeline.run_experiment(settings, demo_table, tmp_path / "early_stopping")
 
-    with open(tmp_path / "early_stopping" / "model.pkl", "rb") as file:
-        kept = pickle.load(file).booster_.num_trees()
+    kept = saved_model(tmp_path / "early_stopping").booster_.num_trees()
     assert kept < settings["hyperparameters"]["n_estimators"]
     log = (tmp_path / "early_stopping" / "log.txt").read_text(encoding="utf-8")
     assert f"Early stopping kept {kept:,} trees of at most 2,000" in log
@@ -328,8 +326,7 @@ def test_the_demo_random_forest_experiment_fits_every_tree_of_a_random_forest(tm
 
     metrics = pipeline.run_experiment(settings, demo_table, tmp_path / "random_forest")
 
-    with open(tmp_path / "random_forest" / "model.pkl", "rb") as file:
-        model = pickle.load(file)
+    model = saved_model(tmp_path / "random_forest")
     assert model.get_params()["boosting_type"] == "rf"
     assert model.booster_.num_trees() == settings["hyperparameters"]["n_estimators"]
     assert auc_on_the_test_rows(metrics) > 0.7
@@ -525,8 +522,7 @@ def test_the_demo_project_s_experiments_run_as_one_batch_the_base_file_among_the
     # The calibrated experiment's model is its calibrated model, around the base model, with no calibration beside it.
     calibrated = tmp_path / "records" / "calibrated"
     assert not (calibrated / "calibration.json").exists()
-    with open(calibrated / "model.pkl", "rb") as file:
-        assert type(pipeline.base_model(pickle.load(file))).__name__ == "LGBMClassifier"
+    assert type(pipeline.base_model(saved_model(calibrated))).__name__ == "LGBMClassifier"
     for _, row in finished.iterrows():
         # Each metric once, the calibrated model's for the calibrated experiment.
         metrics = pd.read_csv(tmp_path / "records" / row["settings_file"].removesuffix(".yaml") / "metrics.csv")

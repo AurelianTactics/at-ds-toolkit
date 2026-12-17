@@ -7,7 +7,7 @@ from datetime import date, datetime
 import pytest
 
 from at_ds_toolkit import pipeline
-from at_ds_toolkit.pipeline.settings import read_project_settings
+from at_ds_toolkit.pipeline.settings import CALIBRATION_METHODS, read_project_settings
 
 from data.pipeline_settings import (
     DATE_SPLIT,
@@ -826,7 +826,7 @@ def test_check_experiment_settings_names_a_scorecard_value_of_the_wrong_type(set
 # --- calibrate and calibration_method ----------------------------------------
 
 
-@pytest.mark.parametrize("method", ["sigmoid", "isotonic"])
+@pytest.mark.parametrize("method", CALIBRATION_METHODS)
 def test_check_experiment_settings_accepts_calibration_on_with_either_method(method):
     pipeline.check_experiment_settings(changed(calibrate=True, calibration_method=method))
 

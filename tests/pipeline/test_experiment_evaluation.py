@@ -3,9 +3,7 @@ into the record."""
 
 import copy
 import io
-import json
 import math
-import pickle
 
 import matplotlib.pyplot as plt
 import pandas as pd
@@ -22,7 +20,7 @@ from data.pipeline_evaluation_tables import (
     TOP_SHARES_COLUMNS,
 )
 from data.pipeline_experiment import experiment_rows
-from data.pipeline_runs import run
+from data.pipeline_runs import model_scores, run, saved_model
 from data.pipeline_settings import EXPERIMENT
 
 # The columns of the lift table the log gives for the test rows, in its order: the owner's, the lift interval and the
@@ -226,15 +224,6 @@ def test_run_experiment_writes_a_calibration_table_whose_deciles_average_to_the_
     pd.testing.assert_series_equal(decile_mean_predictions(calibration), mean_prediction, check_names=False)
 
 
-def saved_model_scores(record, df: pd.DataFrame) -> pd.Series:
-    """The predict_proba of the record's model.pkl for every row of df, treated by its treatment.json."""
-    with open(record / "model.pkl", "rb") as file:
-        model = pickle.load(file)
-    learned = json.loads((record / "treatment.json").read_text(encoding="utf-8"))[0]["learned"]
-    x = pipeline.apply_categories(df[EXPERIMENT["features"]], learned)
-    return pd.Series(model.predict_proba(x)[:, 1], index=df.index)
-
-
 def test_run_experiment_with_calibration_writes_the_calibration_table_of_the_calibrated_models_deciles(tmp_path):
     df = experiment_rows()
 
@@ -242,7 +231,8 @@ def test_run_experiment_with_calibration_writes_the_calibration_table_of_the_cal
 
     calibration = pd.read_csv(tmp_path / "record" / "calibration_by_decile.csv")
     row_sets = pipeline.assign_row_sets(df, EXPERIMENT["split"], "customer_id")
-    scores = saved_model_scores(tmp_path / "record", df)
+    record = tmp_path / "record"
+    scores = model_scores(saved_model(record), record, df)
     expected = pipeline.calibration_table(row_sets, df["churned"], scores)
     pd.testing.assert_frame_equal(calibration, expected)
     mean_prediction = all_rows_value(metrics, "value", "mean_prediction")
@@ -297,10 +287,12 @@ def test_run_experiment_writes_the_importance_of_each_feature_on_the_test_rows_b
     run(tmp_path, copy.deepcopy(EXPERIMENT) | calibration, df)
 
     # The saved model is the calibrated model when calibrate is on, so it is the calibrated model that is shuffled.
-    importance = pd.read_csv(tmp_path / "record" / "importance.csv")
+    record = tmp_path / "record"
+    importance = pd.read_csv(record / "importance.csv")
+    model = saved_model(record)
 
     def score_rows(rows: pd.DataFrame):
-        return saved_model_scores(tmp_path / "record", rows).to_numpy()
+        return model_scores(model, record, rows).to_numpy()
 
     features = df.loc[test_rows, EXPERIMENT["features"]]
     expected = pipeline.importance_table(score_rows, features, df["churned"], EXPERIMENT["seed"])
