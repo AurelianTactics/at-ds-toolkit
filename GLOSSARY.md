@@ -232,6 +232,10 @@ _Avoid_: Process, phase
 The file that holds the settings of one run of a stage. An experiment settings file may name one base file and hold only the settings that differ from it.
 _Avoid_: Config file, parameter file
 
+**Resolved settings**:
+The settings an experiment runs with: its settings file's own, laid over its base file's when it names one, with a default filled in for each setting the file leaves out that has one.
+_Avoid_: Merged settings, effective settings, filled settings
+
 **Experiment**:
 One fit and evaluation of a model, described by one settings file and made to try one hypothesis. A Snowflake experiment, a group of runs, is always written in full, and an experiment appears in one as a run.
 _Avoid_: Run, job
@@ -243,6 +247,10 @@ _Avoid_: Sweep, grid
 **Record**:
 Everything an experiment writes about itself: its resolved settings, metrics, plots, model and log.
 _Avoid_: Artifacts, results folder
+
+**Main metric**:
+The one metric an experiment's settings file names to judge it by, read first in its log, in an experiment batch's closing table and in the comparison table. It is always a metric for which higher, or lower, is better.
+_Avoid_: Target metric, primary metric, objective
 
 **Comparison table**:
 One table with a row per run of a project's Snowflake experiment, giving each run's hypothesis, algorithm, status and all-rows metrics, best first.
