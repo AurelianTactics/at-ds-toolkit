@@ -81,6 +81,9 @@ CONFUSION_MATRIX_COLUMNS = [
     "true_negatives",
 ]
 
+# The row sets of the key metrics table, one column each after `metric`, in its order: the test rows first.
+KEY_METRICS_ROW_SETS = ["test", "training", "validation"]
+
 # How many times the importance table shuffles each feature's values.
 IMPORTANCE_SHUFFLES = 5
 
@@ -261,6 +264,37 @@ def main_metric_value(metrics: pd.DataFrame | None, main_metric: str, row_set: s
         return math.nan
     is_main = (metrics["row_set"] == row_set) & (metrics["segment"] == ALL_ROWS) & (metrics["metric"] == main_metric)
     return metrics.loc[is_main, "value"].item()
+
+
+def key_metric_names(top_shares: list[float]) -> list[str]:
+    """Return the names of the key metrics, in their order: ``auc``, then ``lift_top_<s>`` and
+    ``capture_rate_top_<s>`` for each of ``top_shares`` in the order given, then ``baseline`` and
+    ``target_rate_rises``."""
+    names = ["auc"]
+    for share in top_shares:
+        names.append(top_share_metric_name("lift", share))
+        names.append(top_share_metric_name("capture_rate", share))
+    return names + ["baseline", "target_rate_rises"]
+
+
+def key_metrics_table(metrics: pd.DataFrame, top_shares: list[float]) -> pd.DataFrame:
+    """Return the key metrics table: one row per key metric, with its value on all the rows of each row set.
+
+    ``metrics`` is a metrics table, as ``metrics_table`` returns it, and
+    ``top_shares`` the experiment's top shares, as its settings give them.
+    The rows are the key metrics in the order of ``key_metric_names``; an
+    empty list of top shares gives no top share rows. The columns are
+    ``metric``, then ``test``, ``training`` and ``validation``, each the
+    value of the metrics table's row of all the rows of that row set: no
+    value is worked out again. A value that is missing there, such as the
+    lift of a widened top share, or that the metrics table does not hold,
+    is missing here, so the table always has the same rows for the same
+    top shares.
+    """
+    all_rows = metrics[metrics["segment"] == ALL_ROWS]
+    by_row_set = all_rows.pivot(index="metric", columns="row_set", values="value")
+    key = by_row_set.reindex(index=key_metric_names(top_shares), columns=KEY_METRICS_ROW_SETS)
+    return key.rename_axis(index="metric", columns=None).reset_index()
 
 
 def _rows_of(row_set: str, segment: str, level: str, values: dict[str, float], target: pd.Series) -> list[dict]:

@@ -22,6 +22,7 @@ CALIBRATED_RECORD_FILES = sorted(
     [
         "log.txt",
         "metrics.csv",
+        "metrics_key.csv",
         "model.pkl",
         "run_facts.yaml",
         "settings.yaml",

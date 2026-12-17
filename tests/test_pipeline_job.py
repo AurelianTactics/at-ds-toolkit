@@ -112,7 +112,8 @@ def test_the_job_entry_reads_the_table_runs_the_experiment_and_logs_its_record_t
     assert logged["settings"] == EXPERIMENT_RESOLVED
     assert isinstance(logged["metrics"], pd.DataFrame)
     assert logged["failed"] is False
-    assert {"settings.yaml", "metrics.csv", "model.pkl", "log.txt", "run_facts.yaml"} <= set(logged["files"])
+    record_files = {"settings.yaml", "metrics.csv", "metrics_key.csv", "model.pkl", "log.txt", "run_facts.yaml"}
+    assert record_files <= set(logged["files"])
     assert "git_commit: abc123" in (logged["record_folder"] / "run_facts.yaml").read_text(encoding="utf-8")
 
 
@@ -177,6 +178,7 @@ def test_an_experiment_whose_metrics_table_failed_is_logged_finished_with_no_met
     [logged] = snowflake_calls["log_record"]
     assert (logged["failed"], logged["metrics"]) == (False, None)
     assert "metrics.csv" not in logged["files"]
+    assert "metrics_key.csv" not in logged["files"]
 
 
 def test_a_batch_job_row_of_an_experiment_whose_metrics_table_failed_is_finished_with_the_value_missing(
