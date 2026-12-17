@@ -6,6 +6,12 @@ Each entry starts by saying whether the setting is required. A required setting 
 
 PyYAML reads yaml 1.1: `yes`, `no`, `on` and `off` are booleans, a date such as `2023-01-01` is a date, and a number in exponent form needs a dot to be a number (`1.0e-3`, not `1e-3`, which is text).
 
+## Table names
+
+Every table name a settings file gives, the experiment's `table`, the pull's `write_table` and the features stage's `read_table` and `write_table`, must be a plain upper-case Snowflake name: capital letters, digits and underscores, starting with a letter or an underscore, such as `CUSTOMER_CHURN`, `CHURN_2026` or `_STAGING`. Any other name, such as `customer_churn`, stops the check with one line, a ValueError, that names the setting and the name: `Setting 'table' must be an upper-case Snowflake table name: capital letters, digits and underscores, starting with a letter or an underscore, not 'customer_churn'.`
+
+A table is written under its name as given, quoted, but read under it unquoted, which Snowflake reads in capitals; so `customer_churn` would be written as a table the features stage's `read_table: customer_churn` cannot find, and only an upper-case name is the same table both ways, the one Snowflake shows. The columns keep their case, so the demo project's columns stay in lower case.
+
 ## Experiment settings
 
 `resolve_experiment_settings(path)` reads an experiment settings file and returns its resolved settings, in three steps (see [Resolving, checking and filling](#resolving-checking-and-filling)): the file's own settings are laid over those of its base file when it names one (see [Base files and overrides](#base-files-and-overrides)), then checked by `check_experiment_settings(settings)`, then given the default of each setting they leave out that has one, by `fill_experiment_defaults(settings)`. So an ablation is checked as the whole experiment it resolves to: a typo in it is named, and a setting neither it nor its base gives is missing.
@@ -66,7 +72,7 @@ So a record's `settings.yaml`, the settings logged to its run and their `setting
 
 ### `table`
 
-Required. The name of the table the experiment runs on, in the project's database and schema: a job reads it from Snowflake, and in an end-to-end run it must be the table the features stage writes. Called from Python, `run_experiment` is handed the table as a DataFrame. It is kept in the record. It must be a plain upper-case Snowflake name: capital letters, digits and underscores, starting with a letter or an underscore, such as `CUSTOMER_CHURN`, `CHURN_2026` or `_STAGING`. Any other name, such as `customer_churn`, stops the check with one line that names the setting and the name: `Setting 'table' must be an upper-case Snowflake table name: capital letters, digits and underscores, starting with a letter or an underscore, not 'customer_churn'.`
+Required. The name of the table the experiment runs on, in the project's database and schema: a job reads it from Snowflake, and in an end-to-end run it must be the table the features stage writes. Called from Python, `run_experiment` is handed the table as a DataFrame. It is kept in the record. It must be a plain upper-case Snowflake name (see [Table names](#table-names)).
 
 ### `target`
 
@@ -324,7 +330,7 @@ Required. The treatment functions, by name, in the order they are applied: a lis
 
 ### `write_table`
 
-Required. The name of the table the pull writes its treated rows to. It must be a plain upper-case Snowflake name: capital letters, digits and underscores, starting with a letter or an underscore, such as `CUSTOMER_CHURN`, `CHURN_2026` or `_STAGING`. Any other name, such as `customer_churn`, stops the check with one line that names `write_table` and the name. A table is written under its name as given, quoted, but read under it unquoted, which Snowflake reads in capitals; so `customer_churn` would be written as a table the features stage's `read_table: customer_churn` cannot find, and only an upper-case name is the same table both ways, the one Snowflake shows.
+Required. The name of the table the pull writes its treated rows to. It must be a plain upper-case Snowflake name (see [Table names](#table-names)).
 
 ### `overwrite`
 
@@ -343,7 +349,7 @@ overwrite: false
 
 ### `read_table`
 
-Required. The name of the table the features stage reads, such as the table a pull wrote; in an end-to-end run it must be the pull's `write_table`. It must be a plain upper-case Snowflake name: capital letters, digits and underscores, starting with a letter or an underscore, such as `CUSTOMER_CHURN`, `CHURN_2026` or `_STAGING`. Any other name stops the check with one line that names `read_table` and the name, as for the pull's `write_table`.
+Required. The name of the table the features stage reads, such as the table a pull wrote; in an end-to-end run it must be the pull's `write_table`. It must be a plain upper-case Snowflake name (see [Table names](#table-names)).
 
 ### `feature_functions`
 
@@ -351,7 +357,7 @@ Required. The feature functions, by name, in the order they are applied: a list,
 
 ### `write_table`
 
-Required. The name of the table the features stage writes, which an experiment's `table` then names. A new set of features gets a new name, such as `CUSTOMER_CHURN_FEATURES_V2`, so the experiments that ran on the old one can still be repeated. It must be a plain upper-case Snowflake name: capital letters, digits and underscores, starting with a letter or an underscore, such as `CUSTOMER_CHURN`, `CHURN_2026` or `_STAGING`. Any other name stops the check with one line that names `write_table` and the name, as for the pull's `write_table`.
+Required. The name of the table the features stage writes, which an experiment's `table` then names. A new set of features gets a new name, such as `CUSTOMER_CHURN_FEATURES_V2`, so the experiments that ran on the old one can still be repeated. It must be a plain upper-case Snowflake name (see [Table names](#table-names)).
 
 ### `overwrite`
 
