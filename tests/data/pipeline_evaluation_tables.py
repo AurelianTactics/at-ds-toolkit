@@ -99,6 +99,11 @@ SCORED_DECILES = {
     "prediction": TRAINING_PREDICTIONS + VALIDATION_PREDICTIONS + TEST_PREDICTIONS,
 }
 
+# The plan of each row of SCORED_DECILES, a segment: the rows take basic and plus in turn, the first row basic. Each row
+# set holds both classes on each plan but the validation rows on plus, its second and fourth rows, which hold none of
+# the positive class.
+SCORED_PLANS = ["basic", "plus"] * 17 + ["basic"]
+
 # Each decile's row set, decile, rows and positive rows.
 DECILE_COUNTS = (
     [("training", decile, 2, n_positive) for decile, n_positive in zip(range(1, 11), [2, 1, 1, 1, 0, 1, 0, 0, 0, 0])]

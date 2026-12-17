@@ -32,9 +32,9 @@ def learn_treatment(
 
     ``training`` holds the training rows' features and ``target`` their 0/1
     target, which the ``woe`` step learns from. ``treatment_settings`` maps
-    a step's name to its own settings, as the experiment setting
-    ``treatment_settings`` gives them; a step not in it takes its defaults.
-    Each step learns from the training rows as the steps before it left
+    a step's name to its own settings, as the resolved settings'
+    ``treatment_settings`` give them: every setting of each listed step
+    that takes any, its defaults filled (ADR 0007). Each step learns from the training rows as the steps before it left
     them. Returns one dict per step, in order,
     ``{"step": name, "learned": learned values}``, as ``treatment.json``
     holds them. An unknown step raises a ValueError.
@@ -48,9 +48,10 @@ def learn_treatment(
         elif step == "scale":
             learned = learn_scale(training)
         elif step == "one_hot":
-            learned = learn_one_hot(training, **treatment_settings.get("one_hot", {}))
+            learned = learn_one_hot(training, treatment_settings["one_hot"]["top_n"])
         elif step == "woe":
-            learned = learn_woe(training, target, treatment_settings.get("woe", {}))
+            woe = treatment_settings["woe"]
+            learned = learn_woe(training, target, woe["n_buckets"], woe["top_n"], woe["edges"])
         else:
             raise ValueError(f"Unknown treatment step {step!r}.")
         learned_steps.append({"step": step, "learned": learned})
@@ -143,7 +144,7 @@ def apply_categories(rows: pd.DataFrame, learned: dict) -> pd.DataFrame:
 # --- woe ---------------------------------------------------------------------
 
 
-def learn_woe(training: pd.DataFrame, target: pd.Series, settings: dict) -> dict:
+def learn_woe(training: pd.DataFrame, target: pd.Series, n_buckets: int, top_n: int, edges: dict) -> dict:
     """Learn each feature's levels, the WoE of each level and the feature's IV from the training rows, and return them.
 
     ``training`` holds the training rows' features and ``target`` their 0/1
@@ -151,11 +152,12 @@ def learn_woe(training: pd.DataFrame, target: pd.Series, settings: dict) -> dict
     the EDA level rules, learned from the training rows: a numeric
     feature's distinct values, or its equal-frequency buckets, and any
     other feature's top levels, then ``(other)`` and ``(missing)`` when the
-    training rows have them. ``settings``, the step's own settings under
-    ``treatment_settings``, may give ``n_buckets`` and ``top_n`` (10 each
-    when not given), and ``edges``, a mapping of a numeric feature to its
-    bucket edges, used in place of the learned ones. A feature named in
-    ``edges`` that is not a numeric feature raises a ValueError.
+    training rows have them. ``n_buckets``, ``top_n`` and ``edges`` are the
+    step's own settings under ``treatment_settings``: the most buckets of a
+    numeric feature, the most top levels of any other feature, and a
+    mapping of a numeric feature to its bucket edges, used in place of the
+    learned ones, which may be empty. A feature named in ``edges`` that is
+    not a numeric feature raises a ValueError.
 
     The WoE and the IV are worked out as ``woe_table`` works them out, the
     half-row rule included. Returns ``{feature: {"levels": ..., "woe":
@@ -165,8 +167,6 @@ def learn_woe(training: pd.DataFrame, target: pd.Series, settings: dict) -> dict
     empty bucket) has no WoE, written as None. All are plain Python values,
     so the dict can be written as JSON.
     """
-    n_buckets, top_n = settings.get("n_buckets", 10), settings.get("top_n", 10)
-    edges = settings.get("edges", {})
     _check_woe_edges(training, edges)
     n_positive = int(target.sum())
     learned = {}
@@ -302,7 +302,7 @@ def apply_scale(rows: pd.DataFrame, learned: dict) -> pd.DataFrame:
 # --- one_hot -----------------------------------------------------------------
 
 
-def learn_one_hot(training: pd.DataFrame, top_n: int = 10) -> dict:
+def learn_one_hot(training: pd.DataFrame, top_n: int) -> dict:
     """Learn each categorical feature's top levels in the training rows and return them as ``{feature: [level, ...]}``.
 
     The categorical features are the string, category and boolean columns

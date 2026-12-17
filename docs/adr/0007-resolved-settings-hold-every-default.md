@@ -1,0 +1,12 @@
+# The resolved settings hold every default, filled once after the check
+
+An experiment's resolved settings are its settings file laid over its base file, checked, and then given every default that has a value, in one place, before anything else reads them. The record's `settings.yaml`, the settings logged to the run of the project's Snowflake experiment and the `settings_hash` that `--skip-finished` compares are all taken from these settings, and every function that reads a setting reads it plainly, with no default of its own. We chose this over looking a default up wherever its setting is read, the earlier way, because there the record and the hash said less than what ran: a change to a default, such as the top shares, left the hash unchanged, so `--skip-finished` skipped a settings file whose metrics would now differ.
+
+## Consequences
+
+- Every default of an experiment setting lives in `settings.py`, beside the list of experiment settings. The evaluation and treatment functions take those values as arguments with no defaults, so a default is never written in two places.
+- Only settings with a default value are filled: `thresholds`, `top_shares`, `segments`, `min_segment_rows`, `calibrate`, `calibration_method` (only when `calibrate` is on), `split.by` (the key) and the settings of each treatment step the experiment lists. A setting whose presence switches something on (`hypothesis`, `tune`, `date`, `monotonic`, `early_stopping_rounds`, `scorecard`) stays absent when not given.
+- The defaults are filled after the check, so filling can trust the settings' shapes, and filling settings that are already filled changes nothing.
+- `resolve_experiment_settings` reads a settings file, lays its base file over, checks and fills, so the batch, a job and its skip decision all start from the same resolved settings. `run_experiment` checks and fills too, for settings written in code, such as a test's. A job whose settings file fails the check logs no settings to its failed run, only the traceback and the log line that names the setting at fault.
+- Every run from before this change has a hash that no longer matches its settings file, so the first `--skip-finished` batch after it runs every settings file once. Its earlier runs' logged settings lack the filled defaults.
+- A record's `settings.yaml` now lists the defaults the owner left out, so it is longer than the settings file.

@@ -14,7 +14,7 @@ It is one PowerShell block to paste and leave running, then a checklist of what 
   ```
 
 - **The one-time setup is done**, as on [Running a stage as a Snowflake job](jobs.md#run-the-demo-project-as-jobs): the setup wizard, `projects/customer_churn/project.yaml` naming your objects, and the tables already written: `CUSTOMER_CHURN_RAW` (step 2), `CUSTOMER_CHURN` (step 3) and `CUSTOMER_CHURN_FEATURES_V1` (step 4), which every demo experiment reads.
-- **Do not give `--skip-finished`.** It skips a settings file that already has a finished run with the same `settings_hash`, and this work did not change the demo settings files, so a run logged before it has the same hash: every experiment that already finished would be skipped and would never get the new outputs. The block below leaves it out on purpose.
+- **Do not give `--skip-finished`.** It skips a settings file that already has a finished run with the same `settings_hash`. Since [ADR 0007](../adr/0007-resolved-settings-hold-every-default.md) the hash is taken of the resolved settings, every default filled in, so no run logged before that change matches, and the first `--skip-finished` batch after it runs every settings file once anyway. A run logged after it does match: once any batch has run the demo settings files, this one included, a batch with `--skip-finished` skips every experiment that finished, and they would not be run again. The block below leaves it out on purpose, so that each time it is run it runs all 11.
 
 ## What it costs
 

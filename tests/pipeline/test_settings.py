@@ -281,14 +281,26 @@ def test_check_experiment_settings_accepts_no_segments_and_no_thresholds():
         "ks",
         "brier_score",
         "average_precision",
-        "mean_prediction",
-        "accuracy_always_no",
         "ece",
         "target_rate_rises",
     ],
 )
-def test_check_experiment_settings_accepts_any_metric_of_the_metrics_table_as_the_main_metric(main_metric):
+def test_check_experiment_settings_accepts_any_metric_of_the_metrics_table_with_a_direction_as_the_main_metric(
+    main_metric,
+):
     pipeline.check_experiment_settings(changed(main_metric=main_metric))
+
+
+@pytest.mark.parametrize("main_metric", ["baseline", "mean_prediction", "accuracy_always_no"])
+def test_check_experiment_settings_refuses_a_main_metric_with_no_direction_in_one_line_naming_the_setting(
+    main_metric,
+):
+    message = (
+        f"Setting 'main_metric' must be a metric for which higher, or lower, is better, not {main_metric!r}, "
+        "which only describes the rows."
+    )
+    with pytest.raises(ValueError, match="^" + re.escape(message) + "$"):
+        pipeline.check_experiment_settings(changed(main_metric=main_metric))
 
 
 @pytest.mark.parametrize("main_metric", ["precision_at_0.5", "recall_at_0.25", "f1_at_0.5", "accuracy_at_0.25"])
@@ -586,6 +598,11 @@ def test_check_experiment_settings_accepts_a_tune_section():
     pipeline.check_experiment_settings(tune_changed())
 
 
+@pytest.mark.parametrize("metric", ["auc", "gini", "ks", "log_loss", "brier_score", "average_precision"])
+def test_check_experiment_settings_accepts_each_tune_metric(metric):
+    pipeline.check_experiment_settings(tune_changed(metric=metric))
+
+
 def test_check_experiment_settings_accepts_a_bayesian_search_and_a_range_whose_low_is_its_high():
     pipeline.check_experiment_settings(tune_changed(search="bayes", ranges={"num_leaves": [31, 31]}))
 
@@ -650,7 +667,7 @@ def test_check_experiment_settings_names_a_tune_value_it_does_not_allow(settings
         pipeline.check_experiment_settings(settings)
 
 
-@pytest.mark.parametrize("metric", ["accuracy_always_no", "ece", "target_rate_rises", "f1_at_0.5", "accuracy_at_0.5"])
+@pytest.mark.parametrize("metric", ["lift_top_0.1", "ece", "target_rate_rises", "f1_at_0.5", "accuracy_at_0.5"])
 def test_check_experiment_settings_refuses_the_metrics_main_metric_may_name_but_tuning_may_not(metric):
     settings = tune_changed(metric=metric) | {"thresholds": [0.5], "main_metric": metric}
 

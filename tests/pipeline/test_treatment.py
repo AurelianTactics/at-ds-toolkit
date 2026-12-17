@@ -34,6 +34,7 @@ from data.pipeline_woe import (
     TENURE_EDGES,
     TENURE_IV,
     TENURE_WOE,
+    WOE_DEFAULT_SETTINGS,
     WOE_SETTINGS,
 )
 from data.pipeline_woe import OTHER_ROWS as WOE_OTHER_ROWS
@@ -179,8 +180,8 @@ def test_learn_one_hot_learns_each_categorical_features_top_levels_in_the_traini
     assert pipeline.learn_one_hot(pd.DataFrame(TRAINING), top_n=2) == ONE_HOT_TOP_2
 
 
-def test_learn_one_hot_learns_the_top_10_levels_by_default():
-    assert pipeline.learn_one_hot(pd.DataFrame(TRAINING)) == CATEGORIES
+def test_learn_one_hot_learns_every_level_when_top_n_is_above_their_count():
+    assert pipeline.learn_one_hot(pd.DataFrame(TRAINING), top_n=10) == CATEGORIES
 
 
 def test_learn_one_hot_returns_values_that_survive_json():
@@ -237,7 +238,7 @@ def test_learn_one_hot_says_two_top_levels_of_a_feature_have_the_same_text():
     training = pd.DataFrame({"plan": [1, "1", 1, "1", "2"]})
 
     with pytest.raises(ValueError, match=r"^The one_hot step would name two columns 'plan_1'"):
-        pipeline.learn_one_hot(training)
+        pipeline.learn_one_hot(training, top_n=10)
 
 
 def test_learn_one_hot_says_two_top_levels_of_a_feature_differ_only_in_case():
@@ -245,21 +246,21 @@ def test_learn_one_hot_says_two_top_levels_of_a_feature_differ_only_in_case():
     training = pd.DataFrame({"plan": ["Basic", "basic", "Basic", "basic", "pro"]})
 
     with pytest.raises(ValueError, match=r"^The one_hot step would name two columns 'plan_basic'"):
-        pipeline.learn_one_hot(training)
+        pipeline.learn_one_hot(training, top_n=10)
 
 
 def test_learn_one_hot_says_a_one_hot_column_would_take_the_name_of_another_column():
     training = pd.DataFrame({"plan": ["basic", "basic", "pro"], "plan_basic": [1.0, 2.0, 3.0]})
 
     with pytest.raises(ValueError, match=r"^The one_hot step would name two columns 'plan_basic'"):
-        pipeline.learn_one_hot(training)
+        pipeline.learn_one_hot(training, top_n=10)
 
 
 def test_learn_one_hot_says_the_one_hot_columns_of_two_features_would_take_the_same_name():
     training = pd.DataFrame({"a_b": ["c", "c", "d"], "a": ["b_c", "b_c", "e"]})
 
     with pytest.raises(ValueError, match=r"^The one_hot step would name two columns 'a_b_c'"):
-        pipeline.learn_one_hot(training)
+        pipeline.learn_one_hot(training, top_n=10)
 
 
 # --- woe ---------------------------------------------------------------------
@@ -271,7 +272,7 @@ def woe_training() -> tuple[pd.DataFrame, pd.Series]:
 
 
 def test_learn_woe_learns_each_features_woe_at_each_level_and_its_iv():
-    learned = pipeline.learn_woe(*woe_training(), WOE_SETTINGS)
+    learned = pipeline.learn_woe(*woe_training(), **WOE_SETTINGS)
 
     assert list(learned) == ["contract_type", "tenure_months"]
     assert learned["contract_type"]["woe"] == pytest.approx(CONTRACT_WOE)
@@ -285,7 +286,7 @@ def test_learn_woe_learns_each_features_woe_at_each_level_and_its_iv():
 def test_learn_woe_learns_the_woe_that_woe_table_shows_on_the_training_rows():
     training, target = woe_training()
 
-    learned = pipeline.learn_woe(training, target, WOE_SETTINGS)
+    learned = pipeline.learn_woe(training, target, **WOE_SETTINGS)
 
     table = pandas_eda.woe_table(training.assign(churned=target), "churned", top_n=2, n_buckets=2)
     for name in ["contract_type", "tenure_months"]:
@@ -294,14 +295,14 @@ def test_learn_woe_learns_the_woe_that_woe_table_shows_on_the_training_rows():
 
 
 def test_learn_woe_learns_the_levels_by_the_level_rules():
-    learned = pipeline.learn_woe(*woe_training(), WOE_SETTINGS)
+    learned = pipeline.learn_woe(*woe_training(), **WOE_SETTINGS)
 
     assert learned["contract_type"]["levels"] == {"rule": "categorical", "top": ["monthly", "yearly"]}
     assert learned["tenure_months"]["levels"] == {"rule": "buckets", "edges": TENURE_EDGES}
 
 
-def test_learn_woe_takes_ten_top_levels_and_ten_buckets_when_its_settings_give_none():
-    learned = pipeline.learn_woe(*woe_training(), {})
+def test_learn_woe_with_the_default_ten_top_levels_and_ten_buckets_keeps_each_level_of_few():
+    learned = pipeline.learn_woe(*woe_training(), **WOE_DEFAULT_SETTINGS)
 
     assert list(learned["contract_type"]["woe"]) == ["monthly", "yearly", "two_year"]
     # Ten distinct tenures, no more than ten buckets: each tenure is a level.
@@ -311,7 +312,7 @@ def test_learn_woe_takes_ten_top_levels_and_ten_buckets_when_its_settings_give_n
 def test_learn_woe_uses_the_bucket_edges_the_settings_give_for_a_feature():
     settings = WOE_SETTINGS | {"edges": {"tenure_months": OWNER_EDGES}}
 
-    learned = pipeline.learn_woe(*woe_training(), settings)
+    learned = pipeline.learn_woe(*woe_training(), **settings)
 
     assert learned["tenure_months"]["levels"] == {"rule": "buckets", "edges": [0.0, 3.0, 10.0]}
     assert learned["tenure_months"]["woe"] == pytest.approx(OWNER_EDGES_WOE)
@@ -324,11 +325,11 @@ def test_learn_woe_says_edges_must_be_for_a_numeric_feature():
 
     message = r"^Setting 'treatment_settings\.woe\.edges' gives edges for 'contract_type', not a numeric feature\.$"
     with pytest.raises(ValueError, match=message):
-        pipeline.learn_woe(*woe_training(), settings)
+        pipeline.learn_woe(*woe_training(), **settings)
 
 
 def test_learn_woe_returns_values_that_survive_json():
-    learned = pipeline.learn_woe(*woe_training(), WOE_SETTINGS)
+    learned = pipeline.learn_woe(*woe_training(), **WOE_SETTINGS)
 
     assert json.loads(json.dumps(learned)) == learned
 
@@ -337,7 +338,7 @@ def test_learn_woe_writes_no_woe_for_an_empty_bucket():
     # Edges 20 and 30 make a bucket above every training tenure, which holds no rows.
     settings = WOE_SETTINGS | {"edges": {"tenure_months": [0, 3, 20, 30]}}
 
-    learned = pipeline.learn_woe(*woe_training(), settings)
+    learned = pipeline.learn_woe(*woe_training(), **settings)
 
     assert learned["tenure_months"]["woe"]["(20.0, 30.0]"] is None
     assert apply_woe_to(learned, {"contract_type": ["monthly"], "tenure_months": [25]})["tenure_months"].item() == 0
@@ -349,7 +350,7 @@ def apply_woe_to(learned: dict, rows: dict) -> pd.DataFrame:
 
 
 def test_apply_woe_replaces_each_feature_of_the_training_rows_with_the_woe_of_its_level():
-    learned = pipeline.learn_woe(*woe_training(), WOE_SETTINGS)
+    learned = pipeline.learn_woe(*woe_training(), **WOE_SETTINGS)
 
     treated = apply_woe_to(learned, WOE_TRAINING)
 
@@ -360,7 +361,7 @@ def test_apply_woe_replaces_each_feature_of_the_training_rows_with_the_woe_of_it
 
 
 def test_apply_woe_gives_a_level_the_training_rows_never_had_the_woe_of_other_or_else_0():
-    learned = pipeline.learn_woe(*woe_training(), WOE_SETTINGS)
+    learned = pipeline.learn_woe(*woe_training(), **WOE_SETTINGS)
 
     treated = apply_woe_to(learned, WOE_OTHER_ROWS)
 
@@ -370,7 +371,7 @@ def test_apply_woe_gives_a_level_the_training_rows_never_had_the_woe_of_other_or
 
 def test_apply_woe_gives_0_to_a_level_the_training_rows_never_had_when_the_feature_has_no_other():
     # With ten top levels, every contract type of the training rows is a top level, so there is no (other).
-    learned = pipeline.learn_woe(*woe_training(), {})
+    learned = pipeline.learn_woe(*woe_training(), **WOE_DEFAULT_SETTINGS)
 
     treated = apply_woe_to(learned, WOE_OTHER_ROWS)
 
@@ -378,7 +379,7 @@ def test_apply_woe_gives_0_to_a_level_the_training_rows_never_had_when_the_featu
 
 
 def test_apply_woe_works_from_learned_values_read_back_from_json():
-    learned = pipeline.learn_woe(*woe_training(), WOE_SETTINGS)
+    learned = pipeline.learn_woe(*woe_training(), **WOE_SETTINGS)
 
     read_back = json.loads(json.dumps(learned))
 
@@ -386,7 +387,7 @@ def test_apply_woe_works_from_learned_values_read_back_from_json():
 
 
 def test_apply_woe_leaves_the_rows_given_as_they_were():
-    learned = pipeline.learn_woe(*woe_training(), WOE_SETTINGS)
+    learned = pipeline.learn_woe(*woe_training(), **WOE_SETTINGS)
     rows = pd.DataFrame(WOE_OTHER_ROWS)
 
     pipeline.apply_woe(rows, learned)

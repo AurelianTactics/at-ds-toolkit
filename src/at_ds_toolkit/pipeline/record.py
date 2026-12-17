@@ -244,18 +244,30 @@ def run_name_stem(settings_path: str | Path) -> str:
     return f"_{stem}" if stem[:1].isdigit() else stem
 
 
+def logged_metric_name(metric: str, row_set: str, calibrated: bool = False) -> str:
+    """Return the name a metric of a row set is logged under, ``<metric>_<row_set>``, such as ``auc_validation``.
+
+    A metric of the calibrated predictions has ``_calibrated`` after it, as
+    in ``auc_validation_calibrated``. The record's all-rows metrics and the
+    comparison table's columns are named by it.
+    """
+    suffix = "_calibrated" if calibrated else ""
+    return f"{metric}_{row_set}{suffix}"
+
+
 def all_rows_metrics(metrics: pd.DataFrame) -> dict:
     """Return the metrics of all the rows of each row set, the segment ``(all rows)``, named by metric and row set.
 
-    ``metrics`` is the metrics table. A metric is named as in
-    ``auc_validation``, and a metric of the calibrated predictions as in
-    ``auc_validation_calibrated``. A missing metric, such as precision at a
-    threshold no row reaches, is left out. These are the metrics logged to
-    a run of the project's Snowflake experiment.
+    ``metrics`` is the metrics table. A metric is named by
+    ``logged_metric_name``, as in ``auc_validation``, and a metric of the
+    calibrated predictions as in ``auc_validation_calibrated``. A missing
+    metric, such as precision at a threshold no row reaches, is left out.
+    These are the metrics logged to a run of the project's Snowflake
+    experiment.
     """
     all_rows = metrics[(metrics["segment"] == ALL_ROWS) & metrics["value"].notna()]
     logged = {}
     for row in all_rows.itertuples():
-        suffix = "_calibrated" if row.calibration == AFTER_CALIBRATION else ""
-        logged[f"{row.metric}_{row.row_set}{suffix}"] = float(row.value)
+        calibrated = row.calibration == AFTER_CALIBRATION
+        logged[logged_metric_name(row.metric, row.row_set, calibrated)] = float(row.value)
     return logged

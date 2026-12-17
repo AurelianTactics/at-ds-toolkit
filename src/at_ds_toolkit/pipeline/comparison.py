@@ -7,13 +7,17 @@ with no connection.
 
 import pandas as pd
 
-from .evaluation import LOWER_IS_BETTER
+from .evaluation import metric_direction, top_share_metric_name
+from .record import logged_metric_name
 
 # The settings of a run the comparison table shows, beside its name and status.
 SHOWN_SETTINGS = ["hypothesis", "algorithm"]
 
+# The top share the comparison table shows first: the comparison table's own choice, not tied to the default top
+# shares. A run whose top shares leave it out has these columns missing.
+FRONT_TOP_SHARE = 0.1
 # The metrics the comparison table shows first after the main metric: the lift and the capture rate at the top 10%.
-FRONT_METRICS = ["lift_top_0.1", "capture_rate_top_0.1"]
+FRONT_METRICS = [top_share_metric_name(metric, FRONT_TOP_SHARE) for metric in ["lift", "capture_rate"]]
 
 # The row sets each metric shown first is given for, in their order: the test rows judge a model, and the validation
 # rows beside them show overfitting.
@@ -29,7 +33,8 @@ def comparison_table(
     Snowflake writes it, such as ``FINISHED``. ``settings`` has a row per run,
     its ``run_name`` and one column per logged setting, by its dotted name.
     ``metrics`` has a row per run, its ``run_name`` and one column per logged
-    metric, named by metric and row set, such as ``auc_validation``.
+    metric, named by metric and row set as the record's
+    ``logged_metric_name`` names it, such as ``auc_validation``.
 
     The table's columns are ``run_name``, ``hypothesis``, ``algorithm``,
     ``status``, lower-cased, as in ``finished`` or ``failed``, then the
@@ -40,27 +45,33 @@ def comparison_table(
     ``capture_rate_top_0.1_validation``, then every other metric in name
     order. A column that no run logged is left out, and a main metric that
     is one of the two at the top 10% is shown once. A setting or a metric a
-    run did not log, as a failed run logs no metric and a run logged before
-    a metric was added lacks it, is missing.
+    run did not log, as a failed run logs no metric, a run logged before a
+    metric was added lacks it and a run whose top shares leave out 10% lacks
+    the two at the top 10%, is missing.
 
     The rows are ordered by the main metric on all the test rows, before
-    any calibration, as in ``auc_test``, best first: highest first, or
-    lowest first for a metric of ``LOWER_IS_BETTER``, such as log loss or
-    the ECE. Runs with the metric missing come last. The main metric is the
-    runs' ``main_metric`` setting, unless ``main_metric`` gives another;
-    runs that name more than one, with none given, raise a ValueError. When
-    no run logged the main metric on the test rows, the rows keep the order
-    of ``runs``.
+    any calibration, as in ``auc_test``, best first, by the metric's
+    direction (``metric_direction``): highest first for a metric where
+    higher is better, lowest first for one where lower is better, such as
+    log loss or the ECE. Runs with the metric missing come last. The main
+    metric is the runs' ``main_metric`` setting, unless ``main_metric``
+    gives another; runs that name more than one, with none given, raise a
+    ValueError. When no run logged the main metric on the test rows, or the
+    main metric has no direction, such as the baseline, the rows keep the
+    order of ``runs``.
     """
     main_metric = main_metric or _runs_main_metric(settings)
     shown = settings.reindex(columns=["run_name", *SHOWN_SETTINGS])
     table = runs[["run_name"]].merge(shown, on="run_name", how="left")
     table["status"] = runs["status"].str.lower().to_numpy()
     table = table.merge(metrics[["run_name", *_metric_columns(metrics, main_metric)]], on="run_name", how="left")
-    column = f"{main_metric}_test"
-    if column not in table:
+    if not main_metric:
         return table
-    ascending = main_metric in LOWER_IS_BETTER
+    column = logged_metric_name(main_metric, "test")
+    direction = metric_direction(main_metric)
+    if column not in table or direction is None:
+        return table
+    ascending = direction == "lower"
     return table.sort_values(column, ascending=ascending, na_position="last", kind="stable").reset_index(drop=True)
 
 
@@ -75,7 +86,7 @@ def _metric_columns(metrics: pd.DataFrame, main_metric: str | None) -> list[str]
     first = []
     for metric in first_metrics:
         for row_set in FRONT_ROW_SETS:
-            column = f"{metric}_{row_set}"
+            column = logged_metric_name(metric, row_set)
             if column in logged and column not in first:
                 first.append(column)
     return first + sorted(column for column in logged if column not in first)

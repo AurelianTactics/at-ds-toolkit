@@ -115,7 +115,7 @@ def test_each_demo_feature_of_a_row_depends_on_that_row_only_so_nothing_is_fitte
 
 
 def test_the_demo_project_runs_from_the_demo_csv_through_its_pull_features_and_experiment(demo_table, demo_record):
-    settings = pipeline.read_settings(BASE_SETTINGS)
+    settings = pipeline.resolve_experiment_settings(BASE_SETTINGS)
     # A segment level is read back as written, not as missing, with keep_default_na.
     metrics = pd.read_csv(demo_record / "metrics.csv", keep_default_na=False, na_values={"value": [""]})
 
@@ -168,7 +168,7 @@ def test_the_demo_project_has_an_experiment_for_each_algorithm_and_each_lightgbm
 
 
 def test_the_drop_income_ablation_is_the_base_without_income():
-    base = pipeline.read_settings(BASE_SETTINGS)
+    base = pipeline.resolve_experiment_settings(BASE_SETTINGS)
 
     settings = pipeline.resolve_experiment_settings(EXPERIMENTS / "drop_income.yaml")
 
@@ -178,18 +178,18 @@ def test_the_drop_income_ablation_is_the_base_without_income():
 
 
 def test_the_calibrated_ablation_is_the_base_with_calibration_on():
-    base = pipeline.read_settings(BASE_SETTINGS)
+    base = pipeline.resolve_experiment_settings(BASE_SETTINGS)
 
     settings = pipeline.resolve_experiment_settings(EXPERIMENTS / "calibrated.yaml")
 
     hypothesis = (
         "A sigmoid calibration on the validation rows brings the mean prediction to the target rate of the test rows."
     )
-    assert settings == {**base, "calibrate": True, "hypothesis": hypothesis}
+    assert settings == {**base, "calibrate": True, "calibration_method": "sigmoid", "hypothesis": hypothesis}
 
 
 def test_the_fewer_leaves_ablation_changes_num_leaves_and_keeps_the_other_hyperparameters():
-    base = pipeline.read_settings(BASE_SETTINGS)
+    base = pipeline.resolve_experiment_settings(BASE_SETTINGS)
 
     settings = pipeline.resolve_experiment_settings(EXPERIMENTS / "fewer_leaves.yaml")
 
@@ -285,7 +285,7 @@ def test_the_demo_run_facts_hold_the_start_time_the_end_time_and_the_run_time(de
 
 
 def test_the_early_stopping_ablation_raises_the_most_trees_and_stops_early():
-    base = pipeline.read_settings(BASE_SETTINGS)
+    base = pipeline.resolve_experiment_settings(BASE_SETTINGS)
 
     settings = pipeline.resolve_experiment_settings(EXPERIMENTS / "early_stopping.yaml")
 
@@ -300,7 +300,7 @@ def test_the_early_stopping_ablation_raises_the_most_trees_and_stops_early():
 
 
 def test_the_random_forest_ablation_changes_the_boosting_type_and_the_sampling_and_keeps_the_other_hyperparameters():
-    base = pipeline.read_settings(BASE_SETTINGS)
+    base = pipeline.resolve_experiment_settings(BASE_SETTINGS)
 
     settings = pipeline.resolve_experiment_settings(EXPERIMENTS / "random_forest.yaml")
 
@@ -373,7 +373,7 @@ NO_BAYES_SEARCH = "The plain random search has no search 'bayes'"
 
 
 def test_the_tuned_ablation_is_the_base_with_a_tune_section():
-    base = pipeline.read_settings(BASE_SETTINGS)
+    base = pipeline.resolve_experiment_settings(BASE_SETTINGS)
 
     settings = pipeline.resolve_experiment_settings(EXPERIMENTS / "tuned.yaml")
 

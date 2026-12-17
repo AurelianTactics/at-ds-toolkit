@@ -11,6 +11,7 @@ import pytest
 
 from at_ds_toolkit import pipeline
 
+from data.pipeline_evaluation import metrics_table
 from data.pipeline_evaluation_tables import CONFUSION_MATRIX_COLUMNS, TOP_SHARES_COLUMNS
 
 
@@ -238,13 +239,13 @@ def test_metric_names_end_with_the_lift_and_capture_rate_at_each_top_share():
     names = pipeline.evaluation.metric_names([0.5], [0.1, 0.25])
 
     assert names[-4:] == ["lift_top_0.1", "capture_rate_top_0.1", "lift_top_0.25", "capture_rate_top_0.25"]
-    assert names[:-4] == pipeline.evaluation.metric_names([0.5])
+    assert names[:-4] == pipeline.evaluation.metric_names([0.5], [])
 
 
 def test_the_metrics_table_gives_the_lift_and_capture_rate_at_a_top_share_missing_where_it_was_widened():
     scored = scored_for_metrics()
 
-    metrics = pipeline.metrics_table(scored["row_set"], scored["target"], scored["prediction"], top_shares=[0.1])
+    metrics = metrics_table(scored["row_set"], scored["target"], scored["prediction"], top_shares=[0.1])
 
     lift, capture_rate = all_rows_values(metrics, "lift_top_0.1"), all_rows_values(metrics, "capture_rate_top_0.1")
     assert lift["training"] == pytest.approx(3.0)
@@ -257,7 +258,7 @@ def test_the_top_share_metrics_are_given_for_each_level_of_a_segment_and_after_c
     scored = scored_for_metrics()
     calibrated = scored["prediction"] / 2
 
-    metrics = pipeline.metrics_table(
+    metrics = metrics_table(
         scored["row_set"],
         scored["target"],
         scored["prediction"],

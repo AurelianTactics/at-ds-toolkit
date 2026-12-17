@@ -28,6 +28,7 @@ from .settings import (
     check_project_settings,
     check_pull_settings,
     check_register_settings,
+    fill_experiment_defaults,
     read_settings,
     resolve_experiment_settings,
 )
@@ -61,6 +62,7 @@ __all__ = [
     "check_register_settings",
     "comparison_table",
     "confusion_matrix_table",
+    "fill_experiment_defaults",
     "fit_calibration",
     "importance_table",
     "learn_categories",

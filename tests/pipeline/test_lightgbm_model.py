@@ -10,6 +10,7 @@ from lightgbm import LGBMClassifier
 
 from at_ds_toolkit import pipeline
 
+from data.pipeline_evaluation import metrics_table
 from data.pipeline_experiment import experiment_rows
 from data.pipeline_runs import run, saved_model
 from data.pipeline_settings import EXPERIMENT
@@ -90,7 +91,7 @@ def test_early_stopping_scores_every_row_with_the_trees_kept(tmp_path):
     x_test = treated_features(tmp_path, df.loc[test_rows])
     kept = model.booster_.num_trees()
     predictions = pd.Series(model.predict_proba(x_test, num_iteration=kept)[:, 1], index=x_test.index)
-    rescored = pipeline.metrics_table(pd.Series("test", index=x_test.index), df.loc[test_rows, "churned"], predictions)
+    rescored = metrics_table(pd.Series("test", index=x_test.index), df.loc[test_rows, "churned"], predictions)
     test_metrics = metrics[(metrics["row_set"] == "test") & metrics["metric"].isin(rescored["metric"])]
     assert rescored["value"].iloc[-2:].tolist() == test_metrics["value"].iloc[-2:].tolist()
 

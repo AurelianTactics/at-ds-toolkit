@@ -37,7 +37,6 @@ from pathlib import Path
 import pandas as pd
 
 from at_ds_toolkit.pipeline import (
-    check_experiment_settings,
     check_features_settings,
     check_pull_settings,
     check_register_settings,
@@ -118,8 +117,9 @@ def run_experiment_job(
     ``project`` is the project settings, and ``settings_path`` the
     experiment settings file's path in ``project_folder``. The run is named
     by the settings file and the start time (``run_name``), ``started`` when
-    given, as a batch job gives it, or else now. The settings
-    are resolved and checked, the table they name is read
+    given, as a batch job gives it, or else now. The settings are
+    resolved (``resolve_experiment_settings``: laid over their base file,
+    checked and given every default), the table they name is read
     (``snowflake.read_table``), and the experiment runs (``run_experiment``)
     into ``record_folder``, a new or empty folder on the job's disk, tuned by
     Snowflake's tuner (``snowflake.tuner``) when it has a ``tune`` section. The record is then logged
@@ -130,8 +130,11 @@ def run_experiment_job(
     An experiment that fails, a settings file that fails its check among
     them, has its traceback written into the record as ``traceback.txt``
     and a last log line naming the error; its record is logged too, with
-    the resolved settings when they were read, and its run ends as failed.
-    The error is then raised again, so the job fails.
+    the resolved settings when they were resolved, so with none for a
+    settings file that failed its check, and its run ends as failed. The
+    error is then raised again, so the job fails. The settings logged, the
+    record's and those hashed to skip a settings file in a batch are the
+    same resolved settings.
     """
     name = run_name(settings_path, started or datetime.now(UTC))
     record_folder = Path(record_folder)
@@ -139,7 +142,6 @@ def run_experiment_job(
     settings = None
     try:
         settings = resolve_experiment_settings(Path(project_folder) / settings_path)
-        check_experiment_settings(settings)
         df = snowflake.read_table(session, settings["table"])
         metrics = run_experiment(settings, df, record_folder, git_commit, snowflake.tuner)
     # Any error fails the experiment: its record is logged, then the error raised again.
@@ -249,7 +251,8 @@ def run_batch_job(
     (``snowflake.read_run_settings``) and their statuses
     (``snowflake.read_run_statuses``), each creating the Snowflake
     experiment when it is missing. A settings file with a finished run of
-    the same resolved settings is then skipped.
+    the same resolved settings, by the hash of the settings with every
+    default filled (ADR 0007), is then skipped.
 
     The closing table is printed and returned, a row per settings file, in
     the order run, with the columns of the experiment batch's closing table
@@ -294,9 +297,10 @@ def run_batch_experiment(
     of the runs of the project's Snowflake experiment, the settings file is
     skipped when it has a finished run with the same hash of resolved
     settings (``finished_run``), and its row names that run
-    (``skipped_row``). A settings file that cannot be resolved is never
-    skipped: it runs, and fails. Otherwise its experiment runs and is
-    logged to its own run (``batch_experiment_row``).
+    (``skipped_row``). A settings file that cannot be resolved, one that
+    fails its check among them, is never skipped: it runs, and fails.
+    Otherwise its experiment runs and is logged to its own run
+    (``batch_experiment_row``).
     """
     settings = resolved_settings_or_none(project_folder / settings_path)
     earlier = None
@@ -356,7 +360,8 @@ def batch_experiment_row(
 
 
 def resolved_settings_or_none(path: Path) -> dict | None:
-    """Return the resolved settings of the experiment settings file at ``path``, or None when they cannot be resolved."""
+    """Return the resolved settings of the experiment settings file at ``path``, or None when they cannot be resolved,
+    as when the file fails its check."""
     try:
         return resolve_experiment_settings(path)
     # A settings file that cannot be resolved is run, and its experiment fails and is logged with the error.
