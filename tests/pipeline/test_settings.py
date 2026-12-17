@@ -128,6 +128,29 @@ def test_check_experiment_settings_says_the_hyperparameters_are_a_mapping():
         pipeline.check_experiment_settings(changed(hyperparameters=[1, 2]))
 
 
+# --- check_experiment_settings: table ----------------------------------------
+
+
+def test_check_experiment_settings_refuses_a_table_that_is_not_upper_case_in_one_line_naming_the_setting_and_name():
+    message = (
+        "Setting 'table' must be an upper-case Snowflake table name: capital letters, digits and underscores, "
+        "starting with a letter or an underscore, not 'churn_features_v1'."
+    )
+    with pytest.raises(ValueError, match="^" + re.escape(message) + "$"):
+        pipeline.check_experiment_settings(changed(table="churn_features_v1"))
+
+
+@pytest.mark.parametrize("table", ["CUSTOMER_CHURN", "CHURN_2026", "_STAGING"])
+def test_check_experiment_settings_accepts_an_upper_case_table(table):
+    pipeline.check_experiment_settings(changed(table=table))
+
+
+@pytest.mark.parametrize("table", [None, ""])
+def test_check_experiment_settings_says_the_table_is_a_table_name(table):
+    with pytest.raises(TypeError, match="^" + re.escape(f"Setting 'table' must be a table name, not {table!r}.") + "$"):
+        pipeline.check_experiment_settings(changed(table=table))
+
+
 # --- check_experiment_settings: values ---------------------------------------
 
 

@@ -285,11 +285,13 @@ def check_experiment_settings(settings: dict) -> None:
     step's setting with its section and step, as in
     ``'treatment_settings.one_hot.top_n'``. The split settings known hang on
     ``split.method``, so a setting of the other method, such as
-    ``test_rate`` with ``dates``, is unknown. Every
+    ``test_rate`` with ``dates``, is unknown. The table must be an
+    upper-case Snowflake table name (``_check_table_name``). Every
     setting is listed, with the values it allows, on the settings page of
     the pipeline docs.
     """
     _check_names(settings, EXPERIMENT_SETTINGS, "")
+    _check_table_name(settings["table"], "table")
     _check_split_names(settings["split"])
     _check_one_of(settings["algorithm"], ALGORITHMS, "algorithm")
     _check_evaluation(settings)
