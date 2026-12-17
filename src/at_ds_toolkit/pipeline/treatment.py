@@ -362,6 +362,16 @@ def one_hot_column_name(feature: str, level) -> str:
     return f"{feature}_{re.sub(r'[^a-z0-9_]', '_', str(level).lower())}"
 
 
+def _feature_one_hot_columns(feature: str, levels: list) -> list[tuple]:
+    """Return one feature's one_hot columns as ``(level, column name)`` pairs, in the order the step makes them.
+
+    ``levels`` are the feature's learned top levels. There is one column
+    for each top level, then one for ``(other)`` and one for
+    ``(missing)``, each named by ``one_hot_column_name``.
+    """
+    return [(level, one_hot_column_name(feature, level)) for level in [*levels, OTHER, MISSING]]
+
+
 def one_hot_step_columns(learned: dict) -> list[str]:
     """Return the names of every 0/1 column the one_hot step makes, from what ``learn_one_hot`` learned.
 
@@ -370,7 +380,7 @@ def one_hot_step_columns(learned: dict) -> list[str]:
     """
     columns = []
     for name, levels in learned.items():
-        columns += [one_hot_column_name(name, level) for level in [*levels, OTHER, MISSING]]
+        columns += [column for _, column in _feature_one_hot_columns(name, levels)]
     return columns
 
 
@@ -389,12 +399,12 @@ def check_one_hot_columns(columns, learned: dict) -> None:
     seen = {}
     for name in columns:
         if name in learned:
-            columns_after = [
-                (one_hot_column_name(name, level), f"the level {level!r} of {name!r}") for level in learned[name]
-            ]
-            columns_after += [
-                (one_hot_column_name(name, label), f"the label {label} of {name!r}") for label in [OTHER, MISSING]
-            ]
+            columns_after = []
+            for level, column in _feature_one_hot_columns(name, learned[name]):
+                if level in [OTHER, MISSING]:
+                    columns_after.append((column, f"the label {level} of {name!r}"))
+                else:
+                    columns_after.append((column, f"the level {level!r} of {name!r}"))
         else:
             columns_after = [(name, f"the column {name!r}")]
         for column, description in columns_after:
@@ -424,6 +434,6 @@ def apply_one_hot(rows: pd.DataFrame, learned: dict) -> pd.DataFrame:
         places, order = _assign_categorical_levels(rows[name], {"rule": "categorical", "top": learned[name]})
         text_by_place = {place: str(level) for place, level in enumerate(order)}
         texts = places.map(text_by_place)
-        for level in [*learned[name], OTHER, MISSING]:
-            columns[one_hot_column_name(name, level)] = (texts == str(level)).astype("int64")
+        for level, column in _feature_one_hot_columns(name, learned[name]):
+            columns[column] = (texts == str(level)).astype("int64")
     return pd.DataFrame(columns, index=rows.index)
