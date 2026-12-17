@@ -400,6 +400,18 @@ def test_run_experiment_stops_the_woe_and_iv_models_without_the_woe_step(tmp_pat
     assert not (tmp_path / "record").exists()
 
 
+def test_run_experiment_stops_the_woe_step_on_two_levels_of_a_feature_with_the_same_text(tmp_path):
+    df = experiment_rows()
+    # Every row set holds both the number 1 and the text "1" as contract types.
+    df["contract_type"] = [1 if number % 2 else "1" for number in range(len(df))]
+
+    message = (
+        r"^Feature 'contract_type' has two levels whose text is '1', so the woe step cannot give each its own WoE\.$"
+    )
+    with pytest.raises(ValueError, match=message):
+        run(tmp_path, woe_settings(), df)
+
+
 def test_run_experiment_logs_that_the_woe_model_did_not_use_the_hyperparameters_given(tmp_path):
     settings = woe_settings() | {"hyperparameters": {"n_estimators": 20}}
 
