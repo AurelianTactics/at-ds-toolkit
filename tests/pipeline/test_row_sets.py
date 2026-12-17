@@ -131,6 +131,16 @@ def test_assign_row_sets_by_dates_samples_by_the_column_split_by_names():
     assert row_sets.tolist() == ["validation", "validation", "validation", "training", "validation", "validation"]
 
 
+def test_assign_row_sets_by_dates_samples_a_category_column_as_the_same_values_as_text():
+    df = pd.DataFrame(HOUSEHOLDS).assign(signup_date=pd.Timestamp("2023-03-01")).astype({"customer": "category"})
+    split = SAMPLED_SPLIT | {"by": "customer"}
+
+    row_sets = pipeline.assign_row_sets(df, split, "row_id", "signup_date")
+
+    # As in the test above, where the column holds the same values as text.
+    assert row_sets.tolist() == ["validation", "validation", "validation", "training", "validation", "validation"]
+
+
 def test_assign_row_sets_by_dates_gives_a_validation_share_of_the_training_range_near_the_rate():
     df = pd.DataFrame(
         {
