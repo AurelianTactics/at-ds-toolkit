@@ -13,7 +13,7 @@ from data.pipeline_evaluation import metrics_table
 from data.pipeline_evaluation_tables import LIGHTGBM_EVALUATION_FILES
 from data.pipeline_experiment import experiment_rows
 from data.pipeline_runs import read_json, run
-from data.pipeline_settings import EXPERIMENT, LOGISTIC, SCORECARD_EXPERIMENT
+from data.pipeline_settings import EXPERIMENT, LOGISTIC
 
 # The files of the record folder of a calibrated LightGBM experiment.
 CALIBRATED_RECORD_FILES = sorted(
@@ -30,24 +30,11 @@ CALIBRATED_RECORD_FILES = sorted(
 )
 
 
-def woe_experiment(algorithm: str) -> dict:
-    """A deep copy of EXPERIMENT for the WoE model or the IV model, after the woe step."""
-    return copy.deepcopy(EXPERIMENT) | {
-        "algorithm": algorithm,
-        "treatment": ["woe"],
-        "hyperparameters": {},
-        "treatment_settings": {"woe": {"n_buckets": 4}},
-    }
-
-
-# An experiment of each algorithm the pipeline has. A test keeps its keys equal to the algorithms the settings allow,
-# so an algorithm added later is calibrated here too.
+# An experiment of each algorithm that can be calibrated. A test keeps its keys equal to the algorithms the settings
+# allow to be calibrated, so an algorithm added to them later is calibrated here too.
 EXPERIMENT_OF = {
     "lightgbm": lambda: copy.deepcopy(EXPERIMENT),
     "logistic": lambda: copy.deepcopy(LOGISTIC),
-    "woe": lambda: woe_experiment("woe"),
-    "iv": lambda: woe_experiment("iv"),
-    "scorecard": lambda: copy.deepcopy(SCORECARD_EXPERIMENT),
 }
 
 
@@ -76,8 +63,8 @@ def lightgbm_predictions(record, df: pd.DataFrame) -> pd.Series:
     return pd.Series(model.predict_proba(x)[:, 1], index=df.index)
 
 
-def test_the_algorithms_calibrated_here_are_every_algorithm_the_settings_allow():
-    assert list(EXPERIMENT_OF) == pipeline_settings.ALGORITHMS
+def test_the_algorithms_calibrated_here_are_every_algorithm_the_settings_allow_to_be_calibrated():
+    assert list(EXPERIMENT_OF) == pipeline_settings.CALIBRATED_ALGORITHMS
 
 
 def test_run_experiment_with_calibrate_on_saves_the_calibration_beside_the_model(tmp_path):
@@ -111,8 +98,8 @@ def test_run_experiment_with_calibrate_on_gives_the_metrics_before_and_after_cal
 
 
 @pytest.mark.parametrize("method", ["sigmoid", "isotonic"])
-@pytest.mark.parametrize("algorithm", pipeline_settings.ALGORITHMS)
-def test_calibration_makes_the_mean_prediction_of_the_validation_rows_their_target_rate_for_every_algorithm(
+@pytest.mark.parametrize("algorithm", pipeline_settings.CALIBRATED_ALGORITHMS)
+def test_calibration_makes_the_mean_prediction_of_the_validation_rows_their_target_rate_for_every_calibrated_algorithm(
     tmp_path, algorithm, method
 ):
     metrics = run(tmp_path, calibrated(method, algorithm))

@@ -265,7 +265,7 @@ Required in the `tune` section. A mapping of hyperparameter to range, for one or
 
 ### `calibrate`
 
-Optional, `false` when not given: whether the experiment calibrates its model, `true` or `false`. With `true`, a calibration is fitted on the model's predictions for the validation rows, after the model is fitted, saved in the record as `calibration.json`, and applied to the model's predictions of every row; the metrics table then holds every metric before and after calibration (see [Calibration](experiment.md#calibration)). Every algorithm can be calibrated.
+Optional, `false` when not given: whether the experiment calibrates its model, `true` or `false`. With `true`, a calibration is fitted on the model's predictions for the validation rows, after the model is fitted, saved in the record as `calibration.json`, and applied to the model's predictions of every row; the metrics table then holds every metric before and after calibration (see [Calibration](experiment.md#calibration)). Calibration is offered for `lightgbm` and `logistic` only. The WoE and IV models are plain dicts, which scikit-learn's calibration cannot wrap, and a scorecard's points are worked out from its coefficients, so they would stop adding up to the calibrated chance. `calibrate: true` with `woe`, `iv` or `scorecard` stops the experiment with one line, as in `Setting 'calibrate' cannot be true for algorithm 'scorecard': only 'lightgbm', 'logistic' can be calibrated.`; `calibrate: false`, or `calibrate` left out, is accepted for every algorithm.
 
 ### `calibration_method`
 
