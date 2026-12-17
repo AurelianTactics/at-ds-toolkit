@@ -9,7 +9,15 @@ import pytest
 from at_ds_toolkit import pipeline
 from at_ds_toolkit.pipeline.settings import read_project_settings
 
-from data.pipeline_settings import DATE_SPLIT, DATE_SPLIT_YAML, EXPERIMENT, EXPERIMENT_YAML
+from data.pipeline_settings import (
+    DATE_SPLIT,
+    DATE_SPLIT_YAML,
+    EXPERIMENT,
+    EXPERIMENT_YAML,
+    NOT_UPPER_CASE_TABLES,
+    UPPER_CASE_TABLES,
+    not_upper_case_table_message,
+)
 
 
 def changed(**settings) -> dict:
@@ -126,6 +134,26 @@ def test_check_experiment_settings_says_the_split_is_a_mapping():
 def test_check_experiment_settings_says_the_hyperparameters_are_a_mapping():
     with pytest.raises(TypeError, match=r"^Setting 'hyperparameters' must be a mapping, not \[1, 2\]\.$"):
         pipeline.check_experiment_settings(changed(hyperparameters=[1, 2]))
+
+
+# --- check_experiment_settings: table ----------------------------------------
+
+
+@pytest.mark.parametrize("table", NOT_UPPER_CASE_TABLES)
+def test_check_experiment_settings_refuses_a_table_that_is_not_upper_case_in_one_line_naming_it_and_the_name(table):
+    with pytest.raises(ValueError, match=not_upper_case_table_message("table", table)):
+        pipeline.check_experiment_settings(changed(table=table))
+
+
+@pytest.mark.parametrize("table", UPPER_CASE_TABLES)
+def test_check_experiment_settings_accepts_an_upper_case_table(table):
+    pipeline.check_experiment_settings(changed(table=table))
+
+
+@pytest.mark.parametrize("table", [None, ""])
+def test_check_experiment_settings_says_the_table_is_a_table_name(table):
+    with pytest.raises(TypeError, match="^" + re.escape(f"Setting 'table' must be a table name, not {table!r}.") + "$"):
+        pipeline.check_experiment_settings(changed(table=table))
 
 
 # --- check_experiment_settings: values ---------------------------------------

@@ -3,6 +3,7 @@ stage."""
 
 import copy
 import itertools
+import re
 from datetime import date, datetime
 from pathlib import Path
 
@@ -200,6 +201,9 @@ def _laid_over_base(path: str | Path) -> dict:
     settings laid over the base file's:
 
     - a mapping in both is merged key by key, at any depth;
+    - but a ``split`` that gives a ``method`` or a ``validation`` that
+      differs from the base's, a different validation range included,
+      replaces the base's split whole (``_changes_split_kind``);
     - a list, or any other value, replaces the base's;
     - ``drop_features`` removes features from the base's ``features``, then
       ``add_features`` adds features at its end, in the order given;
@@ -225,6 +229,8 @@ def _laid_over_base(path: str | Path) -> dict:
     base = _read_base(Path(path), settings.pop("base"))
     base.pop("hypothesis", None)
     resolved = _merged(base, settings)
+    if _changes_split_kind(base.get("split"), settings.get("split")):
+        resolved["split"] = settings["split"]
     if changes:
         drop, add = resolved.pop("drop_features", []), resolved.pop("add_features", [])
         resolved["features"] = _changed_features(base.get("features", []), drop, add)
@@ -246,6 +252,22 @@ def _read_base(path: Path, base) -> dict:
             f"Base file {base_path} names a base of its own, {settings['base']!r}: a base file must be a whole experiment."
         )
     return settings
+
+
+def _changes_split_kind(base_split: dict | None, split: dict | None) -> bool:
+    """Whether a settings file's split gives a ``method`` or a ``validation`` that differs from its base file's split.
+
+    A ``validation`` differs when it is another value than the base split's,
+    or the base split gives none: ``validation: sample`` over a range,
+    one range over another range, or any ``validation`` over a base split
+    with ``method: random``. Such a split replaces the base's whole, since
+    the base's split settings may not be settings of the file's split. A
+    split that is not given, or that is not a mapping, is left to the merge
+    and the check.
+    """
+    if not isinstance(base_split, dict) or not isinstance(split, dict):
+        return False
+    return any(name in split and split[name] != base_split.get(name) for name in ["method", "validation"])
 
 
 def _merged(base: dict, overrides: dict) -> dict:
@@ -284,11 +306,13 @@ def check_experiment_settings(settings: dict) -> None:
     step's setting with its section and step, as in
     ``'treatment_settings.one_hot.top_n'``. The split settings known hang on
     ``split.method``, so a setting of the other method, such as
-    ``test_rate`` with ``dates``, is unknown. Every
+    ``test_rate`` with ``dates``, is unknown. The table must be an
+    upper-case Snowflake table name (``_check_table_name``). Every
     setting is listed, with the values it allows, on the settings page of
     the pipeline docs.
     """
     _check_names(settings, EXPERIMENT_SETTINGS, "")
+    _check_table_name(settings["table"], "table")
     _check_split_names(settings["split"])
     _check_one_of(settings["algorithm"], ALGORITHMS, "algorithm")
     _check_evaluation(settings)
@@ -690,14 +714,15 @@ def check_pull_settings(settings: dict) -> None:
     """Check a pull's settings and return nothing; raise an error at the first fault.
 
     The error is one line that names the setting: a ValueError for an
-    unknown or a missing setting, and a TypeError for a value of the wrong
-    type. Whether the treatment functions are in the project's Python file
-    is checked when the pull runs.
+    unknown or a missing setting, a TypeError for a value of the wrong
+    type, and a ValueError for a table name that is not upper case
+    (``_check_table_name``). Whether the treatment functions are in the
+    project's Python file is checked when the pull runs.
     """
     _check_names(settings, PULL_SETTINGS, "", "pull")
     _check_name(settings["sql"], "sql", "a file name")
     _check_list_of_names(settings["treatment_functions"], "treatment_functions", "function")
-    _check_name(settings["write_table"], "write_table", "a table name")
+    _check_table_name(settings["write_table"], "write_table")
     _check_true_or_false(settings["overwrite"], "overwrite")
 
 
@@ -714,14 +739,15 @@ def check_features_settings(settings: dict) -> None:
     """Check the features stage's settings and return nothing; raise an error at the first fault.
 
     The error is one line that names the setting: a ValueError for an
-    unknown or a missing setting, and a TypeError for a value of the wrong
-    type. Whether the feature functions are in the project's Python file is
-    checked when the features stage runs.
+    unknown or a missing setting, a TypeError for a value of the wrong
+    type, and a ValueError for a table name that is not upper case
+    (``_check_table_name``). Whether the feature functions are in the
+    project's Python file is checked when the features stage runs.
     """
     _check_names(settings, FEATURES_SETTINGS, "", "features")
-    _check_name(settings["read_table"], "read_table", "a table name")
+    _check_table_name(settings["read_table"], "read_table")
     _check_list_of_names(settings["feature_functions"], "feature_functions", "function")
-    _check_name(settings["write_table"], "write_table", "a table name")
+    _check_table_name(settings["write_table"], "write_table")
     _check_true_or_false(settings["overwrite"], "overwrite")
 
 
@@ -729,6 +755,24 @@ def _check_name(value, name: str, kind: str) -> None:
     """Raise a TypeError naming the setting unless its value is a name: text that is not empty; kind says what it names."""
     if not isinstance(value, str) or not value:
         raise TypeError(f"Setting {name!r} must be {kind}, not {value!r}.")
+
+
+def _check_table_name(value, name: str) -> None:
+    """Raise an error naming the setting unless its value is an upper-case Snowflake table name.
+
+    A TypeError for a value that is not text, or is empty, and a ValueError
+    for text that is not capital letters, digits and underscores starting
+    with a letter or an underscore, such as ``CUSTOMER_CHURN``, ``CHURN_2026``
+    or ``_STAGING``. Writing a table quotes its name and reading one does
+    not, so only a name Snowflake already shows in upper case is the same
+    table both ways.
+    """
+    _check_name(value, name, "a table name")
+    if not re.fullmatch(r"[A-Z_][A-Z0-9_]*", value):
+        raise ValueError(
+            f"Setting {name!r} must be an upper-case Snowflake table name: capital letters, digits and underscores, "
+            f"starting with a letter or an underscore, not {value!r}."
+        )
 
 
 def _check_true_or_false(value, name: str) -> None:

@@ -35,20 +35,23 @@ def learn_treatment(
     a step's name to its own settings, as the resolved settings'
     ``treatment_settings`` give them: every setting of each listed step
     that takes any, its defaults filled (ADR 0007). Each step learns from the training rows as the steps before it left
-    them. Returns one dict per step, in order,
+    them, and the scale step leaves alone the 0/1 columns an earlier
+    one_hot step made. Returns one dict per step, in order,
     ``{"step": name, "learned": learned values}``, as ``treatment.json``
     holds them. An unknown step raises a ValueError.
     """
     learned_steps = []
+    one_hot_columns = []
     for step in steps:
         if step == "categories":
             learned = learn_categories(training)
         elif step == "impute":
             learned = learn_impute(training)
         elif step == "scale":
-            learned = learn_scale(training)
+            learned = learn_scale(training, one_hot_columns)
         elif step == "one_hot":
             learned = learn_one_hot(training, treatment_settings["one_hot"]["top_n"])
+            one_hot_columns += one_hot_step_columns(learned)
         elif step == "woe":
             woe = treatment_settings["woe"]
             learned = learn_woe(training, target, woe["n_buckets"], woe["top_n"], woe["edges"])
@@ -105,15 +108,7 @@ def learn_categories(training: pd.DataFrame) -> dict:
     for name in _categorical_columns(training):
         _check_no_reserved_labels(training[name])
         levels = [_plain(level) for level in _top_counts(training[name], top_n=len(training)).index]
-        seen = set()
-        for level in levels:
-            text = str(level)
-            if text in seen:
-                raise ValueError(
-                    f"Feature {name!r} has two levels whose text is {text!r}, so the categories step cannot make a "
-                    "category of each."
-                )
-            seen.add(text)
+        _check_level_texts(name, levels, "categories")
         learned[name] = levels
     return learned
 
@@ -157,7 +152,10 @@ def learn_woe(training: pd.DataFrame, target: pd.Series, n_buckets: int, top_n: 
     numeric feature, the most top levels of any other feature, and a
     mapping of a numeric feature to its bucket edges, used in place of the
     learned ones, which may be empty. A feature named in ``edges`` that is
-    not a numeric feature raises a ValueError.
+    not a numeric feature raises a ValueError. So do two levels of a feature
+    whose text is the same, such as the number 1 and the text "1", naming
+    the feature and the text: each level's WoE is kept by its text, so they
+    would share one.
 
     The WoE and the IV are worked out as ``woe_table`` works them out, the
     half-row rule included. Returns ``{feature: {"levels": ..., "woe":
@@ -176,6 +174,7 @@ def learn_woe(training: pd.DataFrame, target: pd.Series, n_buckets: int, top_n: 
         else:
             levels = _learn_levels(training, name, top_n, n_buckets)
         places, order = _assign_levels(training[name], levels)
+        _check_level_texts(name, order, "woe")
         counts = _level_counts(target, places, order)
         table = _woe_and_iv_part(counts, n_positive, len(target) - n_positive)
         learned[name] = {
@@ -227,6 +226,26 @@ def _check_woe_edges(training: pd.DataFrame, edges: dict) -> None:
             raise ValueError(f"Setting 'treatment_settings.woe.edges' gives edges for {name!r}, not a numeric feature.")
 
 
+def _check_level_texts(name: str, levels: list, step: str) -> None:
+    """Raise a ValueError naming the feature and the text when two of its levels have the same text.
+
+    ``step`` is the step that learned the levels, ``"categories"`` or
+    ``"woe"``, and says in the message what the two levels would break. The
+    categories step makes each level's text a category, and the woe step
+    keeps each level's WoE by its text, so two such levels, such as the
+    number 1 and the text "1", would be one category or share one WoE.
+    """
+    cannot = {"categories": "make a category of each", "woe": "give each its own WoE"}[step]
+    seen = set()
+    for level in levels:
+        text = str(level)
+        if text in seen:
+            raise ValueError(
+                f"Feature {name!r} has two levels whose text is {text!r}, so the {step} step cannot {cannot}."
+            )
+        seen.add(text)
+
+
 def _plain(value):
     """The value as a plain Python value: a numpy scalar, such as numpy's True, becomes its Python equal."""
     if isinstance(value, np.generic):
@@ -263,11 +282,13 @@ def apply_impute(rows: pd.DataFrame, learned: dict) -> pd.DataFrame:
 # --- scale -------------------------------------------------------------------
 
 
-def learn_scale(training: pd.DataFrame) -> dict:
+def learn_scale(training: pd.DataFrame, one_hot_columns: list[str]) -> dict:
     """Learn each numeric feature's mean and standard deviation in the training rows: ``{feature: {"mean", "std"}}``.
 
     The numeric features are the integer and float columns of
-    ``training``; the string, category and boolean ones are left out. Both
+    ``training``; the string, category and boolean ones are left out, and
+    so are ``one_hot_columns``, the 0/1 columns an earlier one_hot step
+    made, which the scale step leaves as they were. Both
     skip the missing values, and the standard deviation is the one of the
     rows themselves (dividing by their count, not by one less), as
     scikit-learn's ``StandardScaler`` has it. The values are plain Python
@@ -277,6 +298,8 @@ def learn_scale(training: pd.DataFrame) -> dict:
     """
     learned = {}
     for name in _numeric_columns(training):
+        if name in one_hot_columns:
+            continue
         std = float(training[name].std(ddof=0))
         if not std > 0:
             raise ValueError(
@@ -339,6 +362,28 @@ def one_hot_column_name(feature: str, level) -> str:
     return f"{feature}_{re.sub(r'[^a-z0-9_]', '_', str(level).lower())}"
 
 
+def _feature_one_hot_columns(feature: str, levels: list) -> list[tuple]:
+    """Return one feature's one_hot columns as ``(level, column name)`` pairs, in the order the step makes them.
+
+    ``levels`` are the feature's learned top levels. There is one column
+    for each top level, then one for ``(other)`` and one for
+    ``(missing)``, each named by ``one_hot_column_name``.
+    """
+    return [(level, one_hot_column_name(feature, level)) for level in [*levels, OTHER, MISSING]]
+
+
+def one_hot_step_columns(learned: dict) -> list[str]:
+    """Return the names of every 0/1 column the one_hot step makes, from what ``learn_one_hot`` learned.
+
+    Each feature's columns are those ``apply_one_hot`` gives it: one for
+    each top level, then those of ``(other)`` and ``(missing)``.
+    """
+    columns = []
+    for name, levels in learned.items():
+        columns += [column for _, column in _feature_one_hot_columns(name, levels)]
+    return columns
+
+
 def check_one_hot_columns(columns, learned: dict) -> None:
     """Raise a ValueError naming the first column name the one_hot step would give twice, with case ignored.
 
@@ -354,12 +399,12 @@ def check_one_hot_columns(columns, learned: dict) -> None:
     seen = {}
     for name in columns:
         if name in learned:
-            columns_after = [
-                (one_hot_column_name(name, level), f"the level {level!r} of {name!r}") for level in learned[name]
-            ]
-            columns_after += [
-                (one_hot_column_name(name, label), f"the label {label} of {name!r}") for label in [OTHER, MISSING]
-            ]
+            columns_after = []
+            for level, column in _feature_one_hot_columns(name, learned[name]):
+                if level in [OTHER, MISSING]:
+                    columns_after.append((column, f"the label {level} of {name!r}"))
+                else:
+                    columns_after.append((column, f"the level {level!r} of {name!r}"))
         else:
             columns_after = [(name, f"the column {name!r}")]
         for column, description in columns_after:
@@ -389,6 +434,6 @@ def apply_one_hot(rows: pd.DataFrame, learned: dict) -> pd.DataFrame:
         places, order = _assign_categorical_levels(rows[name], {"rule": "categorical", "top": learned[name]})
         text_by_place = {place: str(level) for place, level in enumerate(order)}
         texts = places.map(text_by_place)
-        for level in [*learned[name], OTHER, MISSING]:
-            columns[one_hot_column_name(name, level)] = (texts == str(level)).astype("int64")
+        for level, column in _feature_one_hot_columns(name, learned[name]):
+            columns[column] = (texts == str(level)).astype("int64")
     return pd.DataFrame(columns, index=rows.index)

@@ -9,8 +9,10 @@ import pytest
 
 from at_ds_toolkit import pipeline
 from at_ds_toolkit.eda import pandas_eda
-from at_ds_toolkit.pipeline.treatment import one_hot_column_name
+from at_ds_toolkit.pipeline.treatment import apply_treatment, learn_treatment, one_hot_column_name
 
+from data.pipeline_experiment import experiment_rows
+from data.pipeline_settings import EXPERIMENT
 from data.pipeline_treatment import (
     CATEGORIES,
     IMPUTE,
@@ -86,7 +88,10 @@ def test_learn_categories_says_two_levels_of_a_feature_have_the_same_text():
     # The category of each level is its text, so 1 and "1" would be one category.
     training = pd.DataFrame({"plan": [1, "1", 1, "1", "2"]})
 
-    with pytest.raises(ValueError, match=r"^Feature 'plan' has two levels whose text is '1', so the categories step"):
+    message = (
+        r"^Feature 'plan' has two levels whose text is '1', so the categories step cannot make a category of each\.$"
+    )
+    with pytest.raises(ValueError, match=message):
         pipeline.learn_categories(training)
 
 
@@ -139,11 +144,11 @@ def test_apply_impute_leaves_the_other_features_and_the_rows_given_as_they_were(
 
 
 def test_learn_scale_learns_each_numeric_features_mean_and_standard_deviation_in_the_training_rows():
-    assert pipeline.learn_scale(pd.DataFrame(NUMERIC_TRAINING)) == SCALE
+    assert pipeline.learn_scale(pd.DataFrame(NUMERIC_TRAINING), one_hot_columns=[]) == SCALE
 
 
 def test_learn_scale_returns_values_that_survive_json():
-    learned = pipeline.learn_scale(pd.DataFrame(NUMERIC_TRAINING))
+    learned = pipeline.learn_scale(pd.DataFrame(NUMERIC_TRAINING), one_hot_columns=[])
 
     assert json.loads(json.dumps(learned)) == SCALE
 
@@ -153,7 +158,7 @@ def test_learn_scale_says_a_feature_with_one_value_in_the_training_rows_cannot_b
 
     message = r"^Feature 'tenure_months' has one value in the training rows, or none, so the scale step cannot"
     with pytest.raises(ValueError, match=message):
-        pipeline.learn_scale(training)
+        pipeline.learn_scale(training, one_hot_columns=[])
 
 
 def test_apply_scale_standardises_each_learned_feature_with_its_learned_mean_and_standard_deviation():
@@ -263,6 +268,77 @@ def test_learn_one_hot_says_the_one_hot_columns_of_two_features_would_take_the_s
         pipeline.learn_one_hot(training, top_n=10)
 
 
+# --- scale after one_hot -----------------------------------------------------
+
+# With top_n 10 every level of TRAINING is a top level, so each feature's (other) and (missing) columns are 0 in every
+# training row: they have no spread, and the scale step must leave them alone.
+ONE_HOT_TOP_10 = {"one_hot": {"top_n": 10}}
+
+# tenure_months of TRAINING is 1 to 7: mean 4; squared distances 9, 4, 1, 0, 1, 4, 9 sum to 28, and sqrt(28 / 7) = 2.
+TENURE_SCALE = {"tenure_months": {"mean": 4.0, "std": 2.0}}
+
+
+def learned_treatment(training: pd.DataFrame, steps: list[str]) -> list[dict]:
+    """The treatment steps learned from training with one_hot's top_n 10; no step listed here reads the target."""
+    return learn_treatment(training, steps, pd.Series(0, index=training.index), ONE_HOT_TOP_10)
+
+
+def test_scale_after_one_hot_learns_only_the_numeric_features_not_the_one_hot_columns():
+    learned_steps = learned_treatment(pd.DataFrame(TRAINING), ["one_hot", "scale"])
+
+    assert learned_steps[1] == {"step": "scale", "learned": TENURE_SCALE}
+
+
+def test_scale_after_one_hot_leaves_every_one_hot_column_0_1_in_every_row_set():
+    df = experiment_rows()
+    row_sets = pipeline.assign_row_sets(df, EXPERIMENT["split"], "customer_id")
+    features = df[["contract_type", "tenure_months"]].copy()
+    # The validation and test rows also hold a level the training rows never had and missing values, so their (other)
+    # and (missing) columns hold 1s where the training rows' are all 0.
+    held_out = row_sets != "training"
+    features.loc[held_out & (df.index % 5 == 0), "contract_type"] = "lifetime"
+    features.loc[held_out & (df.index % 5 == 1), "contract_type"] = None
+    learned_steps = learned_treatment(features[row_sets == "training"], ["one_hot", "scale"])
+
+    for row_set in ["training", "validation", "test"]:
+        one_hot = apply_treatment(features[row_sets == row_set], learned_steps).drop(columns="tenure_months")
+        assert sorted(one_hot.columns) == [
+            "contract_type__missing",
+            "contract_type__other",
+            "contract_type_monthly",
+            "contract_type_two_year",
+            "contract_type_yearly",
+        ]
+        assert one_hot.isin([0, 1]).all().all(), row_set
+        assert (one_hot.sum(axis=1) == 1).all(), row_set
+
+
+def test_scale_after_one_hot_standardises_the_numeric_features():
+    learned_steps = learned_treatment(pd.DataFrame(TRAINING), ["one_hot", "scale"])
+
+    treated = apply_treatment(pd.DataFrame(OTHER_ROWS), learned_steps)
+
+    assert treated["tenure_months"].tolist() == [(9 - 4.0) / 2.0, (10 - 4.0) / 2.0, (11 - 4.0) / 2.0]
+
+
+def test_scale_before_or_after_one_hot_gives_the_same_treated_rows():
+    scale_first = learned_treatment(pd.DataFrame(TRAINING), ["scale", "one_hot"])
+    one_hot_first = learned_treatment(pd.DataFrame(TRAINING), ["one_hot", "scale"])
+
+    for rows in [TRAINING, OTHER_ROWS]:
+        pd.testing.assert_frame_equal(
+            apply_treatment(pd.DataFrame(rows), one_hot_first), apply_treatment(pd.DataFrame(rows), scale_first)
+        )
+
+
+def test_scale_after_one_hot_says_a_numeric_feature_with_one_value_in_the_training_rows_cannot_be_scaled():
+    training = pd.DataFrame(TRAINING).assign(tenure_months=4)
+
+    message = r"^Feature 'tenure_months' has one value in the training rows, or none, so the scale step cannot"
+    with pytest.raises(ValueError, match=message):
+        learned_treatment(training, ["one_hot", "scale"])
+
+
 # --- woe ---------------------------------------------------------------------
 
 
@@ -326,6 +402,32 @@ def test_learn_woe_says_edges_must_be_for_a_numeric_feature():
     message = r"^Setting 'treatment_settings\.woe\.edges' gives edges for 'contract_type', not a numeric feature\.$"
     with pytest.raises(ValueError, match=message):
         pipeline.learn_woe(*woe_training(), **settings)
+
+
+def test_learn_woe_says_two_levels_of_a_feature_have_the_same_text():
+    # The WoE of each level is kept by its text, so 1 and "1" would share one WoE.
+    training = pd.DataFrame({"plan": [1, "1", 1, "1", "2"]})
+    target = pd.Series([1, 0, 0, 1, 0])
+
+    message = r"^Feature 'plan' has two levels whose text is '1', so the woe step cannot give each its own WoE\.$"
+    with pytest.raises(ValueError, match=message):
+        pipeline.learn_woe(training, target, n_buckets=10, top_n=10, edges={})
+
+
+def test_learn_woe_learns_each_levels_woe_when_the_levels_texts_all_differ_whatever_their_types():
+    # The number 1 and the texts "2" and "3": three texts, so three levels, each with its own WoE.
+    training = pd.DataFrame({"plan": [1, "2", 1, "2", "3"]})
+    target = pd.Series([1, 1, 1, 0, 0])
+
+    learned = pipeline.learn_woe(training, target, n_buckets=10, top_n=10, edges={})
+
+    # 3 positive rows and 2 others. 1: 2 positive, 0 others, so half a row each: (2.5 / 3) / (0.5 / 2) = 10 / 3.
+    # "2": 1 and 1: (1 / 3) / (1 / 2) = 2 / 3. "3": 0 and 1, so half a row each: (0.5 / 3) / (1.5 / 2) = 2 / 9.
+    assert learned["plan"]["woe"] == pytest.approx({"1": np.log(10 / 3), "2": np.log(2 / 3), "3": np.log(2 / 9)})
+    assert list(learned["plan"]["woe"]) == ["1", "2", "3"]
+    # The IV parts, (positive share - other share) x WoE: 7/12 ln(10/3), -1/6 ln(2/3) and -7/12 ln(2/9).
+    iv = 7 / 12 * np.log(10 / 3) - 1 / 6 * np.log(2 / 3) - 7 / 12 * np.log(2 / 9)
+    assert learned["plan"]["iv"] == pytest.approx(iv)
 
 
 def test_learn_woe_returns_values_that_survive_json():

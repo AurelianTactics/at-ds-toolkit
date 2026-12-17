@@ -6,6 +6,12 @@ Each entry starts by saying whether the setting is required. A required setting 
 
 PyYAML reads yaml 1.1: `yes`, `no`, `on` and `off` are booleans, a date such as `2023-01-01` is a date, and a number in exponent form needs a dot to be a number (`1.0e-3`, not `1e-3`, which is text).
 
+## Table names
+
+Every table name a settings file gives, the experiment's `table`, the pull's `write_table` and the features stage's `read_table` and `write_table`, must be a plain upper-case Snowflake name: capital letters, digits and underscores, starting with a letter or an underscore, such as `CUSTOMER_CHURN`, `CHURN_2026` or `_STAGING`. Any other name, such as `customer_churn`, stops the check with one line, a ValueError, that names the setting and the name: `Setting 'table' must be an upper-case Snowflake table name: capital letters, digits and underscores, starting with a letter or an underscore, not 'customer_churn'.`
+
+A table is written under its name as given, quoted, but read under it unquoted, which Snowflake reads in capitals; so `customer_churn` would be written as a table the features stage's `read_table: customer_churn` cannot find, and only an upper-case name is the same table both ways, the one Snowflake shows. The columns keep their case, so the demo project's columns stay in lower case.
+
 ## Experiment settings
 
 `resolve_experiment_settings(path)` reads an experiment settings file and returns its resolved settings, in three steps (see [Resolving, checking and filling](#resolving-checking-and-filling)): the file's own settings are laid over those of its base file when it names one (see [Base files and overrides](#base-files-and-overrides)), then checked by `check_experiment_settings(settings)`, then given the default of each setting they leave out that has one, by `fill_experiment_defaults(settings)`. So an ablation is checked as the whole experiment it resolves to: a typo in it is named, and a setting neither it nor its base gives is missing.
@@ -66,7 +72,7 @@ So a record's `settings.yaml`, the settings logged to its run and their `setting
 
 ### `table`
 
-Required. The name of the table the experiment runs on, in the project's database and schema: a job reads it from Snowflake, and in an end-to-end run it must be the table the features stage writes. Called from Python, `run_experiment` is handed the table as a DataFrame. It is kept in the record.
+Required. The name of the table the experiment runs on, in the project's database and schema: a job reads it from Snowflake, and in an end-to-end run it must be the table the features stage writes. Called from Python, `run_experiment` is handed the table as a DataFrame. It is kept in the record. It must be a plain upper-case Snowflake name (see [Table names](#table-names)).
 
 ### `target`
 
@@ -141,7 +147,7 @@ Required. The algorithm fitted: `lightgbm`, `logistic` (logistic regression), `w
 
 ### `treatment`
 
-Required. The treatment steps, by name, in the order they are learned and applied: a list, which may be empty, of `categories`, `impute`, `scale`, `one_hot` and `woe` (see [Treatment steps](experiment.md#treatment-steps)). The order matters: `scale` standardises every numeric column it is given, so list `one_hot` after it, or its 0/1 columns are standardised too.
+Required. The treatment steps, by name, in the order they are learned and applied: a list, which may be empty, of `categories`, `impute`, `scale`, `one_hot` and `woe` (see [Treatment steps](experiment.md#treatment-steps)). Each step learns from the rows the steps before it left. `scale` skips the 0/1 columns of a `one_hot` step listed before it and leaves them as they were, so `one_hot` may come before or after `scale`.
 
 ### `treatment_settings`
 
@@ -297,6 +303,7 @@ drop_features: [income]
 
 - **One level of base.** A base file is a whole experiment by itself and runs as one. A base file that names a base of its own stops the experiment with one line, so the settings that ran are never at the end of a chain.
 - **A mapping merges key by key, at any depth.** `hyperparameters: {num_leaves: 7}` changes `num_leaves` and keeps every other hyperparameter of the base, and `split: {seed: 12}` changes the split's seed and keeps its rates.
+- **A `split` that gives another `method` or `validation` replaces the base's whole.** When the file's `split` gives a `method`, or a `validation`, that differs from the base's, the file's `split` is the whole split and none of the base's is kept. A `validation` differs when it is another value or the base's split gives none: `validation: sample` over a range, one validation range over another, or any `validation` over a base's `method: random`. Such a `split` gives every split setting its method and validation take: `method: dates` over a base's `method: random`, whose `test_rate` a date split does not take, gives `train`, `test` and `validation` too, and a new validation range gives `train` and `test` again. When the file's `split` gives neither, or gives the base's own, it merges key by key as any mapping does.
 - **A list replaces the base's list whole.** `treatment: []` leaves no treatment step, and `features: [plan, tenure_months]` fits on those two features only, so the result is never a mix the owner did not write. Any other value, such as `seed: 8`, replaces the base's value.
 - **`drop_features` and `add_features` change the base's features** without repeating the whole list: the dropped features are removed, then the added ones put at the end.
 
@@ -304,7 +311,7 @@ The settings laid over the base, with no `base`, `drop_features` or `add_feature
 
 ## Pull settings
 
-`check_pull_settings(settings)` checks a pull's settings; [the pull stage](pull.md) runs it first. Every setting below must be given. A value of the wrong type, or empty text, raises a TypeError; an unknown or a missing setting a ValueError. The demo project's `projects/customer_churn/pull.yaml` gives them all.
+`check_pull_settings(settings)` checks a pull's settings; [the pull stage](pull.md) runs it first. Every setting below must be given. A value of the wrong type, or empty text, raises a TypeError; an unknown or a missing setting, or a table name that is not upper case, a ValueError. The demo project's `projects/customer_churn/pull.yaml` gives them all.
 
 ```yaml
 sql: pull.sql
@@ -323,7 +330,7 @@ Required. The treatment functions, by name, in the order they are applied: a lis
 
 ### `write_table`
 
-Required. The name of the table the pull writes its treated rows to. Write it in capitals, as `CUSTOMER_CHURN`, the name Snowflake keeps for an unquoted name.
+Required. The name of the table the pull writes its treated rows to. It must be a plain upper-case Snowflake name (see [Table names](#table-names)).
 
 ### `overwrite`
 
@@ -342,7 +349,7 @@ overwrite: false
 
 ### `read_table`
 
-Required. The name of the table the features stage reads, such as the table a pull wrote; in an end-to-end run it must be the pull's `write_table`.
+Required. The name of the table the features stage reads, such as the table a pull wrote; in an end-to-end run it must be the pull's `write_table`. It must be a plain upper-case Snowflake name (see [Table names](#table-names)).
 
 ### `feature_functions`
 
@@ -350,7 +357,7 @@ Required. The feature functions, by name, in the order they are applied: a list,
 
 ### `write_table`
 
-Required. The name of the table the features stage writes, which an experiment's `table` then names. A new set of features gets a new name, such as `CUSTOMER_CHURN_FEATURES_V2`, so the experiments that ran on the old one can still be repeated.
+Required. The name of the table the features stage writes, which an experiment's `table` then names. A new set of features gets a new name, such as `CUSTOMER_CHURN_FEATURES_V2`, so the experiments that ran on the old one can still be repeated. It must be a plain upper-case Snowflake name (see [Table names](#table-names)).
 
 ### `overwrite`
 

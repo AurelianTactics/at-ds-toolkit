@@ -231,6 +231,22 @@ def test_run_experiment_learns_the_treatment_steps_in_the_order_the_settings_lis
     assert treatment[2]["learned"] == {"contract_type": ["monthly", "yearly"]}
 
 
+def test_run_experiment_finishes_with_scale_listed_after_one_hot_and_scales_only_the_numeric_features(tmp_path):
+    # With top_n 10, contract_type's three levels are all top levels, so its (other) column is 0 in every training row,
+    # and its (missing) column too: the scale step must leave them alone, not stop on their lack of spread.
+    settings = copy.deepcopy(LOGISTIC) | {
+        "treatment": ["impute", "one_hot", "scale"],
+        "treatment_settings": {"one_hot": {"top_n": 10}},
+    }
+
+    metrics = run(tmp_path, settings, rows_with_missing_tenure())
+
+    treatment = read_json(tmp_path / "record" / "treatment.json")
+    assert [step["step"] for step in treatment] == ["impute", "one_hot", "scale"]
+    assert list(treatment[2]["learned"]) == ["tenure_months"]
+    assert metrics.loc[metrics["metric"] == "auc", "value"].notna().all()
+
+
 def test_run_experiment_learns_no_treatment_value_from_the_validation_and_test_rows(tmp_path):
     df = rows_with_missing_tenure()
     held_out = pipeline.assign_row_sets(df, LOGISTIC["split"], "customer_id") != "training"
@@ -398,6 +414,18 @@ def test_run_experiment_stops_the_woe_and_iv_models_without_the_woe_step(tmp_pat
     with pytest.raises(ValueError, match=message):
         run(tmp_path, settings=settings)
     assert not (tmp_path / "record").exists()
+
+
+def test_run_experiment_stops_the_woe_step_on_two_levels_of_a_feature_with_the_same_text(tmp_path):
+    df = experiment_rows()
+    # Every row set holds both the number 1 and the text "1" as contract types.
+    df["contract_type"] = [1 if number % 2 else "1" for number in range(len(df))]
+
+    message = (
+        r"^Feature 'contract_type' has two levels whose text is '1', so the woe step cannot give each its own WoE\.$"
+    )
+    with pytest.raises(ValueError, match=message):
+        run(tmp_path, woe_settings(), df)
 
 
 def test_run_experiment_logs_that_the_woe_model_did_not_use_the_hyperparameters_given(tmp_path):

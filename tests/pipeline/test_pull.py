@@ -8,6 +8,7 @@ import pytest
 from at_ds_toolkit import pipeline
 
 from data.pipeline_project import PULL, ROWS, write_project
+from data.pipeline_settings import NOT_UPPER_CASE_TABLES, UPPER_CASE_TABLES, not_upper_case_table_message
 
 
 def pull_changed(**settings) -> dict:
@@ -137,3 +138,14 @@ def test_check_pull_settings_names_a_missing_setting(name):
 def test_check_pull_settings_names_a_setting_of_the_wrong_type(name, value, message):
     with pytest.raises(TypeError, match=message):
         pipeline.check_pull_settings(pull_changed(**{name: value}))
+
+
+@pytest.mark.parametrize("table", NOT_UPPER_CASE_TABLES)
+def test_check_pull_settings_refuses_a_write_table_that_is_not_upper_case_in_one_line_naming_it_and_the_name(table):
+    with pytest.raises(ValueError, match=not_upper_case_table_message("write_table", table)):
+        pipeline.check_pull_settings(pull_changed(write_table=table))
+
+
+@pytest.mark.parametrize("table", UPPER_CASE_TABLES)
+def test_check_pull_settings_accepts_an_upper_case_write_table(table):
+    pipeline.check_pull_settings(pull_changed(write_table=table))
