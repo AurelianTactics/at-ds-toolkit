@@ -252,6 +252,10 @@ _Avoid_: Artifacts, results folder
 The one metric an experiment's settings file names to judge it by, read first in its log, in an experiment batch's closing table and in the comparison table. It is always a metric for which higher, or lower, is better.
 _Avoid_: Target metric, primary metric, objective
 
+**Key metrics**:
+The few metrics of an experiment read first for each row set: the AUC, the lift and the capture rate at each top share it asks for, the baseline, and the target rate rises.
+_Avoid_: Summary metrics, headline metrics
+
 **Comparison table**:
 One table with a row per run of a project's Snowflake experiment, giving each run's hypothesis, algorithm, status and all-rows metrics, best first.
 _Avoid_: Leaderboard, results table
