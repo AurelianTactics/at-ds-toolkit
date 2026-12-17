@@ -36,6 +36,8 @@ def base_model(model: CalibratedClassifierCV):
 
     ``model`` is a calibrated model, as ``calibrate_model`` returns it or as
     a calibrated experiment saves it as ``model.pkl``. The base model is
-    read through the calibrated classifier's frozen estimator.
+    read from the calibrated model's own ``estimator``, the
+    ``FrozenEstimator`` it was built around, and then from that frozen
+    estimator's own ``estimator``, the fitted model.
     """
-    return model.calibrated_classifiers_[0].estimator.estimator
+    return model.estimator.estimator
