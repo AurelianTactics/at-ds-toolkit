@@ -68,13 +68,12 @@ Worktrees share the setting, so a worktree made from a clone that has it switche
 
 ## The agent's command hook
 
-Claude Code checks every Bash and PowerShell command an agent runs with [`.claude/hooks/check_command.py`](../.claude/hooks/check_command.py), a hook registered in [`.claude/settings.json`](../.claude/settings.json):
+Claude Code checks every Bash and PowerShell command an agent runs with [`.claude/hooks/check_command.py`](../.claude/hooks/check_command.py), a hook registered in [`.claude/settings.json`](../.claude/settings.json). It is not a guardrail: it checks an agent's commands as they run, not the code before it is merged.
 
-- **A git command joined to another command** with `;`, `&&`, `||` or a new line is refused: each git command runs as its own call, and `git -C <folder>` runs one in another folder. Piping git's output into another command, such as `git log | head`, goes ahead, and so does a quoted commit message of several lines.
-- **A command that edits a file by script** is refused: `sed -i`, `perl -i`, `Set-Content`, `Add-Content`, or Python that writes a file. Files are created and changed with the Write and Edit tools. Writing a command's output to a file, such as a test run's, goes ahead.
-- **`git checkout`, `git switch` or `git reset --hard` in the main checkout** asks the owner first, since the owner's own work lives there. In a worktree under `.claude/worktrees/` they go ahead. A reviewer reads another branch with `git show <branch>:<path>` or `git diff`, with no checkout.
+- **A git command joined to another command** with `;`, `&&`, `||` or a new line is refused: each git command runs as its own call, and `git -C <folder>` runs one in another folder. Piping git's output into another command, such as `git log | head`, goes ahead, and so do a quoted commit message of several lines and a command continued on the next line with `\` or a backtick.
+- **`git checkout`, `git switch` or `git reset --hard` in the main checkout**, the folder whose `.git` is a folder, asks the owner first, since the owner's own work lives there. In a worktree, whose `.git` is a file, such as an agent's under `.claude/worktrees/`, they go ahead. The hook finds the folder from `git -C` when it is given, written as Windows or Git Bash (`/c/...`) or `~` writes it, else from the folder the command runs in. A reviewer reads another branch with `git show <branch>:<path>` or `git diff`, with no checkout.
 
-The agent is shown the reason, so it can run the command another way. The hook's tests, in [`tests/test_check_command_hook.py`](../tests/test_check_command_hook.py), send it tool calls as Claude Code does.
+The agent is shown the reason, so it can run the command another way. The hook runs with plain `python`, not `uv run`: it uses only Python's standard library, and starts on every command an agent runs, where `uv run` would add its own start-up time. The hook's tests, in [`tests/test_check_command_hook.py`](../tests/test_check_command_hook.py), send it tool calls as Claude Code does.
 
 ## CI
 
