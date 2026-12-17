@@ -7,7 +7,16 @@ from collections.abc import Callable
 
 import numpy as np
 import pandas as pd
-from sklearn.metrics import average_precision_score, brier_score_loss, log_loss, roc_curve
+from sklearn.metrics import (
+    accuracy_score,
+    average_precision_score,
+    brier_score_loss,
+    f1_score,
+    log_loss,
+    precision_score,
+    recall_score,
+    roc_curve,
+)
 
 from ..eda.pandas_eda._helpers import ALL_ROWS, _auc, _column_levels
 from .row_sets import ROW_SETS
@@ -196,7 +205,10 @@ def metrics_table(
     resolved settings, which hold every default (ADR 0007). A row is
     predicted to be of the positive class when its prediction is at or above
     the threshold; precision, recall and F1 are of the positive class, and
-    F1 is 0 at a threshold no row reaches. The ECE and the target rate rises
+    F1 is 0 at a threshold no row reaches. Precision, recall, F1 and
+    accuracy at a threshold are worked out by scikit-learn's
+    ``precision_score``, ``recall_score``, ``f1_score`` and
+    ``accuracy_score``. The ECE and the target rate rises
     use the deciles (``deciles``) of the rows' predictions, as the
     calibration table does. A top share holds the rows ``top_shares_table``
     gives it, and its lift and capture rate are those of that table, but
@@ -369,33 +381,37 @@ def _value_or_missing(metric: str, failures: list[dict] | None, work_out: Callab
 
 
 def _precision_at(target: pd.Series, predictions: pd.Series, threshold: float) -> float:
-    """Of the rows predicted at or above the threshold, the share of the positive class; missing when no row is."""
-    predicted_positive = predictions >= threshold
-    n_predicted = int(predicted_positive.sum())
-    return int(target[predicted_positive].sum()) / n_predicted if n_predicted else math.nan
+    """Of the rows predicted at or above the threshold, the share of the positive class; missing when no row is.
+
+    Worked out by scikit-learn's ``precision_score``.
+    """
+    return float(precision_score(target, predictions >= threshold, average="binary", pos_label=1, zero_division=np.nan))
 
 
 def _recall_at(target: pd.Series, predictions: pd.Series, threshold: float) -> float:
-    """Of the positive class's rows, the share predicted at or above the threshold."""
-    return int(target[predictions >= threshold].sum()) / int(target.sum())
+    """Of the positive class's rows, the share predicted at or above the threshold.
+
+    Worked out by scikit-learn's ``recall_score``. The rows hold both
+    classes, so there is always a positive-class row to divide by.
+    """
+    return float(recall_score(target, predictions >= threshold, average="binary", pos_label=1))
 
 
 def _f1_at(target: pd.Series, predictions: pd.Series, threshold: float) -> float:
-    """The F1 of the positive class at the threshold: ``2 * TP / (2 * TP + FP + FN)``, 0 when no row reaches it.
+    """The F1 of the positive class at the threshold, 0 when no row reaches it.
 
-    A row is predicted positive when its prediction is at or above the
-    threshold. The rows hold both classes, so the denominator is never 0.
+    Worked out by scikit-learn's ``f1_score``. A row is predicted positive
+    when its prediction is at or above the threshold.
     """
-    predicted_positive = predictions >= threshold
-    n_true_positive = int(target[predicted_positive].sum())
-    n_false_positive = int(predicted_positive.sum()) - n_true_positive
-    n_false_negative = int(target.sum()) - n_true_positive
-    return 2 * n_true_positive / (2 * n_true_positive + n_false_positive + n_false_negative)
+    return float(f1_score(target, predictions >= threshold, average="binary", pos_label=1, zero_division=0.0))
 
 
 def _accuracy_at(target: pd.Series, predictions: pd.Series, threshold: float) -> float:
-    """The share of the rows whose class is predicted right at the threshold: positive at or above it, other below."""
-    return float(((predictions >= threshold) == (target == 1)).mean())
+    """The share of the rows whose class is predicted right at the threshold: positive at or above it, other below.
+
+    Worked out by scikit-learn's ``accuracy_score``.
+    """
+    return float(accuracy_score(target, predictions >= threshold))
 
 
 def _ece(target: pd.Series, predictions: pd.Series) -> float:
