@@ -5,8 +5,12 @@ plain dict it reads as, and ``EXPERIMENT_RESOLVED`` its resolved settings,
 every default filled. Each test that changes a setting changes a deep copy
 of ``EXPERIMENT``. ``DATE_SPLIT`` is a split by dates with ranges that do not
 overlap, and ``DATE_SPLIT_YAML`` its text in a settings file.
+``UPPER_CASE_TABLES`` and ``NOT_UPPER_CASE_TABLES`` are table names the check
+of every table name setting takes and refuses, and
+``not_upper_case_table_message`` the line it gives for one it refuses.
 """
 
+import re
 from datetime import date
 
 EXPERIMENT_YAML = """\
@@ -95,3 +99,27 @@ SCORECARD_EXPERIMENT = EXPERIMENT | {
     "hyperparameters": {"C": 1.0},
     "scorecard": {"base_points": 600, "base_odds": 50, "points_to_double_odds": 20},
 }
+
+# Plain upper-case Snowflake table names, which every table name setting takes: one starting with a letter, one with
+# digits, and one starting with an underscore.
+UPPER_CASE_TABLES = ["CUSTOMER_CHURN", "CHURN_2026", "_STAGING"]
+
+# Table names every table name setting refuses: all lower case, a lower-case letter, a space, a hyphen, a dot, and a
+# leading digit.
+NOT_UPPER_CASE_TABLES = [
+    "customer_churn",
+    "Customer_Churn",
+    "CUSTOMER CHURN",
+    "CUSTOMER-CHURN",
+    "RAW.CUSTOMER_CHURN",
+    "2026_CHURN",
+]
+
+
+def not_upper_case_table_message(setting: str, table: str) -> str:
+    """The one line the check of a table name setting gives for a table that is not upper case, as a regex."""
+    message = (
+        f"Setting {setting!r} must be an upper-case Snowflake table name: capital letters, digits and underscores, "
+        f"starting with a letter or an underscore, not {table!r}."
+    )
+    return "^" + re.escape(message) + "$"

@@ -1,7 +1,6 @@
 """The pull stage applies the project's treatment functions, named in its settings file, in order."""
 
 import copy
-import re
 
 import pandas as pd
 import pytest
@@ -9,6 +8,7 @@ import pytest
 from at_ds_toolkit import pipeline
 
 from data.pipeline_project import PULL, ROWS, write_project
+from data.pipeline_settings import NOT_UPPER_CASE_TABLES, UPPER_CASE_TABLES, not_upper_case_table_message
 
 
 def pull_changed(**settings) -> dict:
@@ -140,26 +140,12 @@ def test_check_pull_settings_names_a_setting_of_the_wrong_type(name, value, mess
         pipeline.check_pull_settings(pull_changed(**{name: value}))
 
 
-def test_check_pull_settings_refuses_a_write_table_that_is_not_upper_case_in_one_line_naming_the_setting_and_name():
-    message = (
-        r"^Setting 'write_table' must be an upper-case Snowflake table name: capital letters, digits and "
-        r"underscores, starting with a letter or an underscore, not 'customer_churn'\.$"
-    )
-    with pytest.raises(ValueError, match=message):
-        pipeline.check_pull_settings(pull_changed(write_table="customer_churn"))
+@pytest.mark.parametrize("table", NOT_UPPER_CASE_TABLES)
+def test_check_pull_settings_refuses_a_write_table_that_is_not_upper_case_in_one_line_naming_it_and_the_name(table):
+    with pytest.raises(ValueError, match=not_upper_case_table_message("write_table", table)):
+        pipeline.check_pull_settings(pull_changed(write_table=table))
 
 
-@pytest.mark.parametrize("table", ["CUSTOMER_CHURN", "CHURN_2026", "_STAGING"])
+@pytest.mark.parametrize("table", UPPER_CASE_TABLES)
 def test_check_pull_settings_accepts_an_upper_case_write_table(table):
     pipeline.check_pull_settings(pull_changed(write_table=table))
-
-
-# A lower-case letter, a space, a hyphen, a dot, and a leading digit.
-NOT_UPPER_CASE_TABLES = ["Customer_Churn", "CUSTOMER CHURN", "CUSTOMER-CHURN", "RAW.CUSTOMER_CHURN", "2026_CHURN"]
-
-
-@pytest.mark.parametrize("table", NOT_UPPER_CASE_TABLES)
-def test_check_pull_settings_refuses_a_write_table_that_is_not_upper_case(table):
-    message = rf"^Setting 'write_table' must be an upper-case Snowflake table name: .*, not {re.escape(repr(table))}\.$"
-    with pytest.raises(ValueError, match=message):
-        pipeline.check_pull_settings(pull_changed(write_table=table))
