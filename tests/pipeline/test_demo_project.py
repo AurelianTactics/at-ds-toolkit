@@ -522,7 +522,11 @@ def test_the_demo_project_s_experiments_run_as_one_batch_the_base_file_among_the
     assert tuned["error"].startswith(f"ValueError: {NO_BAYES_SEARCH}")
     finished = table[table["status"] == "finished"]
     assert finished["error"].isna().all()
-    assert (tmp_path / "records" / "calibrated" / "calibration.json").is_file()
+    # The calibrated experiment's model is its calibrated model, around the base model, with no calibration beside it.
+    calibrated = tmp_path / "records" / "calibrated"
+    assert not (calibrated / "calibration.json").exists()
+    with open(calibrated / "model.pkl", "rb") as file:
+        assert type(pipeline.base_model(pickle.load(file))).__name__ == "LGBMClassifier"
     for _, row in finished.iterrows():
         metrics = pd.read_csv(tmp_path / "records" / row["settings_file"].removesuffix(".yaml") / "metrics.csv")
         is_main = (metrics["segment"] == "(all rows)") & (metrics["metric"] == "auc")

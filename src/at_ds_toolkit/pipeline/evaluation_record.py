@@ -82,9 +82,11 @@ def write_evaluation(
     ``settings`` are the experiment's resolved settings; ``df`` its rows,
     as the table holds them, before the treatment steps; ``row_sets``,
     ``y`` and ``predictions`` each row's row set, 0/1 target and
-    prediction before calibration; ``calibrated`` the calibrated
-    predictions, or None with calibration off; ``model`` the fitted model
-    and ``learned_steps`` the learned treatment steps. In order:
+    prediction before calibration, the base model's with calibration on;
+    ``calibrated`` the calibrated model's predictions, or None with
+    calibration off; ``model`` the fitted model, the base model with
+    calibration on, and ``learned_steps`` the learned treatment steps. In
+    order:
 
     1. the metrics table (``metrics_table``), for each row set, and for
        each level of each column the ``segments`` setting names, with

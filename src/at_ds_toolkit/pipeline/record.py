@@ -22,7 +22,6 @@ METRICS_FILE = "metrics.csv"
 MODEL_FILE = "model.pkl"
 MODEL_TABLES_FILE = "model.json"
 TREATMENT_FILE = "treatment.json"
-CALIBRATION_FILE = "calibration.json"
 LOG_FILE = "log.txt"
 COEFFICIENTS_FILE = "coefficients.csv"
 POINTS_FILE = "points.csv"
@@ -113,11 +112,12 @@ def write_treatment(folder: Path, learned_steps: list[dict]) -> None:
 
 
 def write_model(folder: Path, model) -> None:
-    """Write the fitted model as the record's one model file.
+    """Write the experiment's model as the record's one model file.
 
-    A model that is a plain dict of learned tables, as the WoE model and the
-    IV model are, is written as readable JSON, ``model.json``; any other
-    model with Python's pickle, as ``model.pkl``.
+    With ``calibrate`` on, the model is the calibrated model. A model that
+    is a plain dict of learned tables, as the WoE model and the IV model
+    are, is written as readable JSON, ``model.json``; any other model with
+    Python's pickle, as ``model.pkl``.
     """
     if isinstance(model, dict):
         text = json.dumps(model, indent=2, ensure_ascii=False)
@@ -125,12 +125,6 @@ def write_model(folder: Path, model) -> None:
         return
     with open(folder / MODEL_FILE, "wb") as file:
         pickle.dump(model, file)
-
-
-def write_calibration(folder: Path, calibration: dict) -> None:
-    """Write the fitted calibration, applied after the model, as the record's readable ``calibration.json``."""
-    text = json.dumps(calibration, indent=2, ensure_ascii=False)
-    (folder / CALIBRATION_FILE).write_text(text + "\n", encoding="utf-8")
 
 
 def write_metrics(folder: Path, metrics: pd.DataFrame) -> None:

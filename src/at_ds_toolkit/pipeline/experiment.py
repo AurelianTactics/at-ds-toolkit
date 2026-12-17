@@ -6,11 +6,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pandas as pd
+from sklearn.calibration import CalibratedClassifierCV
 
 from ..eda.pandas_eda._helpers import _check_columns_exist
 from . import lightgbm_model, logistic_model, scorecard_model
 from .algorithms import check_features, fit_model, predict
-from .calibration import apply_calibration, fit_calibration
+from .calibration import calibrate_model
 from .checks import check_row_sets, check_table
 from .evaluation import METRIC_DIRECTIONS, metric_value
 from .evaluation_record import write_evaluation
@@ -18,7 +19,6 @@ from .record import (
     log_line,
     package_versions,
     start_record,
-    write_calibration,
     write_coefficients,
     write_model,
     write_points,
@@ -75,10 +75,14 @@ def run_experiment(
        LightGBM the monotonic directions and early stopping on the
        validation rows (the WoE model and the IV model take no
        hyperparameters, and the log says so when some are given);
-    6. every row is scored; with ``calibrate`` on, a calibration by
-       ``calibration_method`` is fitted on the model's predictions for the
-       validation rows, and on nothing else, and applied to the predictions
-       of every row;
+    6. every row is scored; with ``calibrate`` on, the fitted model, the
+       base model, is wrapped in scikit-learn's ``CalibratedClassifierCV``
+       around it frozen (``calibrate_model``), by ``calibration_method``,
+       fitted on the validation rows and on nothing else, and that
+       calibrated model is the model; it scores every row too, so the
+       metrics are given before calibration (the base model's) and after it
+       (the calibrated model's). LightGBM's built-in importance and the
+       coefficients are of the base model;
     7. the evaluation part of the record is written by
        ``write_evaluation``: the metrics table, the evaluation tables and
        their plots, for LightGBM its built-in importance, and the log's
@@ -90,13 +94,12 @@ def run_experiment(
     does an interrupt.
 
     The record folder then holds ``settings.yaml``, ``treatment.json``,
-    the model (``model.pkl``, or for the WoE model and the IV model their
-    readable tables, ``model.json``), for logistic regression and the
-    scorecard its coefficients (``coefficients.csv``), for the scorecard its
-    points for each level of each feature, scaled by the ``scorecard``
-    settings (``points.csv``), with calibration on the calibration
-    beside it (``calibration.json``), the files ``write_evaluation``
-    writes, ``log.txt``, whose
+    the model (``model.pkl``, with calibration on the calibrated model, or
+    for the WoE model and the IV model their readable tables,
+    ``model.json``), for logistic regression and the scorecard its
+    coefficients (``coefficients.csv``), for the scorecard its points for
+    each level of each feature, scaled by the ``scorecard`` settings
+    (``points.csv``), the files ``write_evaluation`` writes, ``log.txt``, whose
     lines are printed as they are written, ``run_facts.yaml``: what is needed to repeat the
     experiment (both seeds, the git commit, the versions of Python and of the
     pinned runtime packages, the table and its row count, the features the
@@ -123,7 +126,11 @@ def run_experiment(
     predictions = pd.Series(predict(settings["algorithm"], model, x), index=df.index)
     calibrated = None
     if settings["calibrate"]:
-        calibrated = _calibrate(settings, predictions, y, validation, folder)
+        calibrated_model = _calibrate(settings, model, x, y, validation, folder)
+        write_model(folder, calibrated_model)
+        calibrated = pd.Series(predict(settings["algorithm"], calibrated_model, x), index=df.index)
+    else:
+        write_model(folder, model)
     metrics = write_evaluation(folder, settings, df, row_sets, y, predictions, calibrated, model, learned_steps)
     write_run_facts(folder, _run_facts(settings, git_commit, table_rows, list(x.columns), row_sets, y, started))
     return metrics
@@ -182,18 +189,18 @@ def _fitted_model(
     tuner: Callable,
     folder: Path,
 ):
-    """Tune when the settings ask, fit the model on the training rows, write it and what it is read by, and return it.
+    """Tune when the settings ask, fit the model on the training rows, write what it is read by, and return it.
 
-    The record gets the model, for logistic regression and the scorecard
-    the coefficients, for the scorecard the points table, and the log the
-    lines on the fit.
+    The record gets, for logistic regression and the scorecard the
+    coefficients, for the scorecard the points table, and the log the lines
+    on the fit. The model itself is written by ``run_experiment``, once it
+    is calibrated when the settings ask.
     """
     algorithm = settings["algorithm"]
     hyperparameters = settings["hyperparameters"]
     if "tune" in settings:
         hyperparameters = _tune(settings, x, y, training, validation, learned_steps, tuner, folder)
     model = _fit(settings, hyperparameters, x, y, training, validation, learned_steps)
-    write_model(folder, model)
     log_line(folder, f"Fitted {algorithm} on {training.sum():,} training rows with seed {settings['seed']}.")
     if algorithm in ["logistic", "scorecard"]:
         write_coefficients(folder, logistic_model.coefficients(model))
@@ -381,18 +388,19 @@ def _write_points(scaling: dict, model, woe_learned: dict, folder: Path) -> None
     )
 
 
-def _calibrate(settings: dict, predictions: pd.Series, y: pd.Series, validation: pd.Series, folder: Path) -> pd.Series:
-    """Fit the calibration on the model's predictions for the validation rows, write it and its log line, and return
-    the calibrated predictions of every row.
+def _calibrate(
+    settings: dict, model, x: pd.DataFrame, y: pd.Series, validation: pd.Series, folder: Path
+) -> CalibratedClassifierCV:
+    """Calibrate the fitted model on the validation rows, and on nothing else, log it, and return the calibrated model.
 
-    The method is the ``calibration_method`` setting.
+    The method is the ``calibration_method`` setting, and ``x`` holds the
+    treated features of every row.
     """
     method = settings["calibration_method"]
-    calibration = fit_calibration(predictions[validation], y[validation], method)
-    write_calibration(folder, calibration)
+    calibrated_model = calibrate_model(model, x[validation], y[validation], method)
     log_line(
         folder,
-        f"Calibrated by {method}, fitted on the model's predictions for the {validation.sum():,} validation rows, "
-        "and applied to the predictions of every row.",
+        f"Calibrated by {method}, scikit-learn's CalibratedClassifierCV around the frozen fitted model, fitted on "
+        f"the {validation.sum():,} validation rows: the calibrated model is the model.",
     )
-    return pd.Series(apply_calibration(predictions, calibration), index=predictions.index)
+    return calibrated_model
