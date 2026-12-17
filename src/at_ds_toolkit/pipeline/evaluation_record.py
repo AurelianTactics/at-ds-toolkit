@@ -1,9 +1,9 @@
 """The evaluation part of an experiment's record: the metrics table, the evaluation tables and plots, LightGBM's
 built-in importance, and the evaluation's log lines, each output failing alone.
 
-A module of its own, not part of the evaluation module, because the record
-module imports the evaluation module, so the evaluation module cannot import
-the record's file names.
+The evaluation module works out the metrics and the evaluation tables and
+writes nothing; this module writes them, the plots and the log lines into
+the record, and keeps the list of the outputs that failed.
 
 The functions that can make one output fail alone are called through the
 module that does the work, so that a test makes that output fail by
@@ -23,7 +23,6 @@ import pandas as pd
 
 from . import evaluation, lightgbm_model, plots, record
 from .algorithms import predict
-from .calibration import base_model
 from .evaluation import main_metric_value, try_output
 from .record import (
     CALIBRATION_PLOT_FILE,
@@ -74,6 +73,7 @@ def write_evaluation(
     y: pd.Series,
     predictions: pd.Series,
     model,
+    fitted_model,
     learned_steps: list[dict],
 ) -> pd.DataFrame | None:
     """Write the evaluation part of an experiment's record into ``folder`` and its log, and return the metrics table,
@@ -83,9 +83,11 @@ def write_evaluation(
     as the table holds them, before the treatment steps; ``row_sets``,
     ``y`` and ``predictions`` each row's row set, 0/1 target and
     prediction; ``model`` the experiment's model, which gave the
-    predictions, and ``learned_steps`` the learned treatment steps. With
-    ``calibrate`` on, the model is the calibrated model, so every metric,
-    table and plot is of it. In order:
+    predictions; ``fitted_model`` the model as it was fitted, the base
+    model, which is ``model`` itself when ``calibrate`` is off; and
+    ``learned_steps`` the learned treatment steps. With ``calibrate`` on,
+    the model is the calibrated model, so every metric, table and plot is
+    of it. In order:
 
     1. the metrics table (``metrics_table``), for each row set, and for
        each level of each column the ``segments`` setting names, with
@@ -101,8 +103,7 @@ def write_evaluation(
        ``calibration_by_decile.png``, ``lift_by_decile.png``,
        ``cumulative_gains.png`` and ``importance.png``, drawn with no display;
     4. for LightGBM, its built-in importance, ``lightgbm_importance.csv``
-       and ``lightgbm_importance.png``, of the base model when the model is
-       calibrated (``base_model``);
+       and ``lightgbm_importance.png``, of ``fitted_model``;
     5. the log's lift table of the test rows, then its main metric line,
        then a line for each output that failed and their count.
 
@@ -128,8 +129,7 @@ def write_evaluation(
     _write_prediction_plots(folder, row_sets, y, predictions, failures)
     _write_table_plots(folder, tables, failures)
     if settings["algorithm"] == "lightgbm":
-        fitted = base_model(model) if settings["calibrate"] else model
-        _write_lightgbm_importance(folder, fitted, test_features, learned_steps, settings["seed"], failures)
+        _write_lightgbm_importance(folder, fitted_model, test_features, learned_steps, settings["seed"], failures)
     if tables[LIFT_FILE] is not None:
         _log_test_lift(folder, tables[LIFT_FILE])
     log_line(folder, _main_metric_line(metrics, settings["main_metric"]))
@@ -287,9 +287,9 @@ def _write_lightgbm_importance(
     """Write LightGBM's built-in importance table and its plot into the record, of the test rows treated as the model's.
 
     ``model`` is the fitted LightGBM model, the base model when the
-    experiment's model is calibrated. Each is worked out through ``try_output``: one that raises is not
-    written and is added to ``failures``, and the plot is not drawn when
-    the table failed.
+    experiment's model is calibrated. Each is worked out through
+    ``try_output``: one that raises is not written and is added to
+    ``failures``, and the plot is not drawn when the table failed.
     """
     importance = try_output(
         LIGHTGBM_IMPORTANCE_FILE,
@@ -343,10 +343,10 @@ def _log_failures(folder: Path, failures: list[dict]) -> None:
 
     ``failures`` is the list ``try_output`` filled. Each output that failed
     gets one line, with the first line of its error; a metric that failed
-    on several groups of rows (row sets and segments' levels) gets one line that counts them, with the first one's
-    error. The last line counts the outputs that failed, and the full
-    tracebacks go into ``failed_outputs.txt``. With no failure, nothing is
-    logged or written.
+    on several groups of rows (row sets and segments' levels) gets one
+    line that counts them, with the first one's error. The last line
+    counts the outputs that failed, and the full tracebacks go into
+    ``failed_outputs.txt``. With no failure, nothing is logged or written.
     """
     if not failures:
         return

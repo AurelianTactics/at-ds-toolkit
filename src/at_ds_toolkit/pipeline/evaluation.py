@@ -182,31 +182,30 @@ def metrics_table(
     """Return the long metrics table of the predictions: one row per row set, segment, level and metric.
 
     ``row_sets`` holds each row's row set, ``target`` its class as 0/1
-    integers and ``predictions`` the predicted chance of the positive
-    class; the three are matched by their index. In an experiment with
+    integers and ``predictions`` the predicted chance of the positive class;
+    the three are matched by their index. In an experiment with
     ``calibrate`` on, the predictions are the calibrated model's, as it is
-    the model. The metrics are those of
-    ``METRIC_DIRECTIONS``, then precision, recall, F1 and accuracy at each of
-    ``thresholds``, then the lift and the capture rate at each of
-    ``top_shares``; each may be an empty list. ``thresholds``,
-    ``top_shares``, ``segments`` and ``min_rows`` take no default here: an
-    experiment gives them from its resolved settings, which hold every
-    default (ADR 0007). A row is predicted to be of the positive class when its
-    prediction is at or above the threshold; precision, recall and F1 are of
-    the positive class, and F1 is 0 at a threshold no row reaches. The ECE
-    and the target rate rises use the deciles (``deciles``) of the rows'
-    predictions, as the calibration table does. A top share holds the rows ``top_shares_table``
+    the model. The metrics are those of ``METRIC_DIRECTIONS``, then
+    precision, recall, F1 and accuracy at each of ``thresholds``, then the
+    lift and the capture rate at each of ``top_shares``; each may be an
+    empty list. ``thresholds``, ``top_shares``, ``segments`` and
+    ``min_rows`` take no default here: an experiment gives them from its
+    resolved settings, which hold every default (ADR 0007). A row is
+    predicted to be of the positive class when its prediction is at or above
+    the threshold; precision, recall and F1 are of the positive class, and
+    F1 is 0 at a threshold no row reaches. The ECE and the target rate rises
+    use the deciles (``deciles``) of the rows' predictions, as the
+    calibration table does. A top share holds the rows ``top_shares_table``
     gives it, and its lift and capture rate are those of that table, but
     missing when it holds more rows than the ``ceil(share * n)`` it asks
     for: a top share raised to 10 rows or widened by a tie.
 
-    The metrics are worked out for all the rows of each row set, the
-    segment ``(all rows)``, then for each level of each column of
-    ``segments``, a DataFrame matched by its index, or None for no
-    segments. A column's levels follow
-    the level rules (its 10 most frequent values, or a numeric column's
-    values or at most 10 equal-frequency buckets, then ``(other)`` and
-    ``(missing)``), learned once from all the rows of ``row_sets``, so a
+    The metrics are worked out for all the rows of each row set, the segment
+    ``(all rows)``, then for each level of each column of ``segments``, a
+    DataFrame matched by its index, or None for no segments. A column's
+    levels follow the level rules (its 10 most frequent values, or a numeric
+    column's values or at most 10 equal-frequency buckets, then ``(other)``
+    and ``(missing)``), learned once from all the rows of ``row_sets``, so a
     level means the same in every row set, and every row set lists every
     level, with no rows or some.
 

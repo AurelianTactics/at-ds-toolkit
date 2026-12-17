@@ -79,17 +79,19 @@ def run_experiment(
        in scikit-learn's ``CalibratedClassifierCV`` around it frozen
        (``calibrate_model``), by ``calibration_method``, fitted on the
        validation rows and on nothing else, and that calibrated model is
-       the model from then on. LightGBM's built-in importance and the
-       coefficients are of the base model. Then the model scores every
-       row, and its predictions are the only ones evaluated;
-    7. the evaluation part of the record is written by
+       the model from then on. What reads the model itself rather than
+       scoring rows, the coefficients and LightGBM's built-in importance,
+       is given the fitted model, so it is of the base model;
+    7. the model, calibrated or not, is saved (``write_model``) and scores
+       every row, and its predictions are the only ones evaluated;
+    8. the evaluation part of the record is written by
        ``write_evaluation``: the metrics table, the evaluation tables and
        their plots, for LightGBM its built-in importance, and the log's
        lift table of the test rows, main metric line and list of the
        outputs that failed. Each of these outputs fails alone, as its
        docstring says, so the experiment still ends as finished.
 
-    Everything before step 7 stops the experiment when it raises, and so
+    Everything before step 8 stops the experiment when it raises, and so
     does an interrupt.
 
     The record folder then holds ``settings.yaml``, ``treatment.json``,
@@ -121,12 +123,11 @@ def run_experiment(
     df, row_sets, y = _row_sets_of_rows(settings, df, folder)
     training, validation = row_sets == "training", row_sets == "validation"
     learned_steps, x = _treatment(settings, df, y, training, folder)
-    model = _fitted_model(settings, x, y, training, validation, learned_steps, tuner, folder)
-    if settings["calibrate"]:
-        model = _calibrate(settings, model, x, y, validation, folder)
+    fitted_model = _fitted_model(settings, x, y, training, validation, learned_steps, tuner, folder)
+    model = _calibrate(settings, fitted_model, x, y, validation, folder) if settings["calibrate"] else fitted_model
     write_model(folder, model)
     predictions = pd.Series(predict(settings["algorithm"], model, x), index=df.index)
-    metrics = write_evaluation(folder, settings, df, row_sets, y, predictions, model, learned_steps)
+    metrics = write_evaluation(folder, settings, df, row_sets, y, predictions, model, fitted_model, learned_steps)
     write_run_facts(folder, _run_facts(settings, git_commit, table_rows, list(x.columns), row_sets, y, started))
     return metrics
 

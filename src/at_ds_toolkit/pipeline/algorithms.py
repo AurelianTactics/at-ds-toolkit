@@ -47,9 +47,11 @@ def fit_model(
 
 
 def predict(algorithm: str, model, x: pd.DataFrame) -> np.ndarray:
-    """The fitted model's predicted chance of the positive class for each row of ``x``.
+    """The model's predicted chance of the positive class for each row of ``x``.
 
-    An unknown algorithm raises a ValueError.
+    ``model`` is the fitted model, or with ``calibrate`` on (LightGBM and
+    logistic regression) the calibrated model around it, whose chances are
+    the calibrated ones. An unknown algorithm raises a ValueError.
     """
     if algorithm == "lightgbm":
         return lightgbm_model.predict(model, x)

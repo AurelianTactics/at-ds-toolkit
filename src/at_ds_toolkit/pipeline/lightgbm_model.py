@@ -8,6 +8,7 @@ import lightgbm
 import numpy as np
 import pandas as pd
 from lightgbm import LGBMClassifier
+from sklearn.calibration import CalibratedClassifierCV
 
 # LightGBM's boosting type for gradient boosting, its default when the hyperparameters give no boosting_type.
 GRADIENT_BOOSTING = "gbdt"
@@ -62,8 +63,12 @@ def fit(
     return model
 
 
-def predict(model: LGBMClassifier, x: pd.DataFrame) -> np.ndarray:
-    """The model's predicted chance of the positive class for each row of ``x``."""
+def predict(model: LGBMClassifier | CalibratedClassifierCV, x: pd.DataFrame) -> np.ndarray:
+    """The model's predicted chance of the positive class for each row of ``x``.
+
+    ``model`` is the fitted LightGBM model, or with ``calibrate`` on the
+    calibrated model around it, whose chances are the calibrated ones.
+    """
     return model.predict_proba(x)[:, 1]
 
 
