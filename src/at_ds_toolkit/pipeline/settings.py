@@ -9,7 +9,7 @@ from pathlib import Path
 import yaml
 
 from .calibration import CALIBRATION_METHODS
-from .evaluation import HIGHER_IS_BETTER, metric_names
+from .evaluation import TUNE_METRICS, metric_names
 
 # The experiment settings, each with whether it must be given. A split by dates needs the date.
 EXPERIMENT_SETTINGS = {
@@ -634,7 +634,7 @@ def _check_tune(tune, algorithm: str) -> None:
     _check_names(tune, TUNE_SETTINGS, "tune.")
     if algorithm in NOTHING_TO_TUNE:
         raise ValueError(f"Algorithm {algorithm!r} has nothing to tune: leave out the setting 'tune'.")
-    _check_one_of(tune["metric"], list(HIGHER_IS_BETTER), "tune.metric")
+    _check_one_of(tune["metric"], TUNE_METRICS, "tune.metric")
     _check_one_of(tune["search"], SEARCHES, "tune.search")
     _check_count(tune["trials"], "tune.trials")
     _check_ranges(tune["ranges"])

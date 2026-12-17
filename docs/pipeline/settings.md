@@ -243,7 +243,7 @@ The WoE model and the IV model have nothing to tune: a `tune` section with `algo
 
 ### `tune.metric`
 
-Required in the `tune` section. The metric that scores each trial on the validation rows: `auc`, `gini`, `ks` or `average_precision`, where higher is better, or `log_loss` or `brier_score`, where lower is better (see [Metrics](experiment.md#metrics)). The baseline, the mean prediction, `accuracy_always_no`, `ece` and `target_rate_rises` cannot score a trial, nor can any metric at a threshold, nor the lift or the capture rate at a top share. It may differ from `main_metric`.
+Required in the `tune` section. The metric that scores each trial on the validation rows: `auc`, `gini`, `ks` or `average_precision`, where higher is better, or `log_loss` or `brier_score`, where lower is better (see [Metrics](experiment.md#metrics)). These six are the list `TUNE_METRICS` in `evaluation.py`, and tuning reads each one's direction from the one dict of directions there (see [Each metric's name and direction](experiment.md#each-metrics-name-and-direction)). The baseline, the mean prediction, `accuracy_always_no`, `ece` and `target_rate_rises` cannot score a trial, nor can any metric at a threshold, nor the lift or the capture rate at a top share. It may differ from `main_metric`.
 
 ### `tune.trials`
 

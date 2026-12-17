@@ -7,6 +7,8 @@ import pandas as pd
 import pytest
 from sklearn.metrics import accuracy_score, f1_score
 
+from at_ds_toolkit.pipeline import evaluation
+
 from data.pipeline_evaluation import (
     METRIC_NAMES,
     PLAN_COUNTS,
@@ -268,3 +270,101 @@ def test_metrics_table_repeats_each_segment_after_calibration_with_the_same_leve
     before, after = metrics[metrics["calibration"] == "before"], metrics[metrics["calibration"] == "after"]
     columns = ["row_set", "segment", "level", "metric", "value", "n", "n_positive"]
     pd.testing.assert_frame_equal(after[columns].reset_index(drop=True), before[columns].reset_index(drop=True))
+
+
+# --- the metrics' names and directions ---------------------------------------
+
+
+def test_a_threshold_metric_is_named_by_the_metric_then_at_then_the_threshold_as_written():
+    assert evaluation.threshold_metric_name("precision", 0.5) == "precision_at_0.5"
+    assert evaluation.threshold_metric_name("f1", 0.25) == "f1_at_0.25"
+
+
+def test_a_top_share_metric_is_named_by_the_metric_then_top_then_the_share_as_written():
+    assert evaluation.top_share_metric_name("lift", 0.1) == "lift_top_0.1"
+    assert evaluation.top_share_metric_name("capture_rate", 0.01) == "capture_rate_top_0.01"
+
+
+def test_metric_names_give_the_base_metrics_then_four_at_each_threshold_then_two_at_each_top_share():
+    names = evaluation.metric_names([0.3, 0.5], [0.05])
+
+    assert names == [
+        *METRIC_NAMES,
+        "precision_at_0.3",
+        "recall_at_0.3",
+        "f1_at_0.3",
+        "accuracy_at_0.3",
+        "precision_at_0.5",
+        "recall_at_0.5",
+        "f1_at_0.5",
+        "accuracy_at_0.5",
+        "lift_top_0.05",
+        "capture_rate_top_0.05",
+    ]
+
+
+def test_the_metrics_table_fills_exactly_the_metric_names_for_each_row_set_segment_level_and_calibration():
+    scored = pd.DataFrame(SCORED)
+    thresholds, top_shares = [0.35, 0.5], [0.1, 0.25]
+
+    metrics = metrics_table(
+        scored["row_set"],
+        scored["target"],
+        scored["prediction"],
+        thresholds=thresholds,
+        segments=scored[["plan"]],
+        min_rows=2,
+        calibrated=scored["prediction"],
+        top_shares=top_shares,
+    )
+
+    names = evaluation.metric_names(thresholds, top_shares)
+    groups = metrics.groupby(["row_set", "segment", "level", "calibration"], sort=False)["metric"]
+    assert all(group.tolist() == names for _, group in groups)
+
+
+def test_each_base_metric_is_higher_or_lower_is_better_or_has_no_direction():
+    assert evaluation.METRIC_DIRECTIONS == {
+        "auc": "higher",
+        "gini": "higher",
+        "ks": "higher",
+        "log_loss": "lower",
+        "brier_score": "lower",
+        "average_precision": "higher",
+        "baseline": None,
+        "mean_prediction": None,
+        "accuracy_always_no": None,
+        "ece": "lower",
+        "target_rate_rises": "lower",
+    }
+
+
+def test_every_threshold_metric_and_every_top_share_metric_is_higher_is_better():
+    assert evaluation.THRESHOLD_METRIC_DIRECTIONS == {
+        "precision": "higher",
+        "recall": "higher",
+        "f1": "higher",
+        "accuracy": "higher",
+    }
+    assert evaluation.TOP_SHARE_METRIC_DIRECTIONS == {"lift": "higher", "capture_rate": "higher"}
+
+
+def test_the_metrics_better_low_are_those_the_directions_call_lower():
+    assert evaluation.LOWER_IS_BETTER == ["log_loss", "brier_score", "ece", "target_rate_rises"]
+
+
+def test_metric_value_gives_one_base_metric_of_the_predictions_worked_out_by_hand():
+    scored = pd.DataFrame(SCORED)
+    training = scored[scored["row_set"] == "training"]
+
+    for metric in ["auc", "log_loss", "target_rate_rises"]:
+        assert evaluation.metric_value(metric, training["target"], training["prediction"]) == pytest.approx(
+            TRAINING[metric]
+        )
+
+
+def test_metric_value_is_missing_unless_the_rows_hold_both_classes():
+    scored = pd.DataFrame(SCORED)
+    test = scored[scored["row_set"] == "test"]
+
+    assert math.isnan(evaluation.metric_value("auc", test["target"], test["prediction"]))

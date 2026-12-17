@@ -13,13 +13,13 @@ from .algorithms import check_features, fit_model, predict
 from .calibration import apply_calibration, fit_calibration
 from .checks import check_row_sets, check_table
 from .evaluation import (
-    HIGHER_IS_BETTER,
-    _metric,
+    METRIC_DIRECTIONS,
     calibration_table,
     confusion_matrix_table,
     importance_table,
     lift_table,
     main_metric_value,
+    metric_value,
     metrics_table,
     top_shares_table,
     try_output,
@@ -522,9 +522,9 @@ def _tune(
     def score(trial: dict) -> float:
         model = _fit(settings, settings["hyperparameters"] | trial, x, y, training, validation, learned_steps)
         predictions = pd.Series(predict(settings["algorithm"], model, x[validation]), index=x.index[validation])
-        return _metric(tune["metric"], y[validation], predictions)
+        return metric_value(tune["metric"], y[validation], predictions)
 
-    higher_is_better = HIGHER_IS_BETTER[tune["metric"]]
+    higher_is_better = METRIC_DIRECTIONS[tune["metric"]] == "higher"
     best, trials = tuner(score, tune["ranges"], tune["trials"], tune["search"], settings["seed"], higher_is_better)
     write_trials(folder, trials)
     best_score = trials["score"].max() if higher_is_better else trials["score"].min()

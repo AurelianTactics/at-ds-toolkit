@@ -586,6 +586,11 @@ def test_check_experiment_settings_accepts_a_tune_section():
     pipeline.check_experiment_settings(tune_changed())
 
 
+@pytest.mark.parametrize("metric", ["auc", "gini", "ks", "log_loss", "brier_score", "average_precision"])
+def test_check_experiment_settings_accepts_each_tune_metric(metric):
+    pipeline.check_experiment_settings(tune_changed(metric=metric))
+
+
 def test_check_experiment_settings_accepts_a_bayesian_search_and_a_range_whose_low_is_its_high():
     pipeline.check_experiment_settings(tune_changed(search="bayes", ranges={"num_leaves": [31, 31]}))
 

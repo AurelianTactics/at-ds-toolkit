@@ -12,20 +12,41 @@ from sklearn.metrics import average_precision_score, brier_score_loss, log_loss,
 from ..eda.pandas_eda._helpers import ALL_ROWS, _auc, _column_levels
 from .row_sets import ROW_SETS
 
-# The metrics of the metrics table, in its order, before the metrics at each threshold.
-METRICS = [
-    "auc",
-    "gini",
-    "ks",
-    "log_loss",
-    "brier_score",
-    "average_precision",
-    "baseline",
-    "mean_prediction",
-    "accuracy_always_no",
-    "ece",
-    "target_rate_rises",
-]
+# Each metric's direction: "higher" when a higher value is better, "lower" when a lower one is, None when neither is,
+# for a number that only describes the rows. Adding a metric is one entry here and one line in _metric_values.
+# The base metrics of the metrics table, in its order, before the metrics at each threshold and each top share.
+METRIC_DIRECTIONS = {
+    "auc": "higher",
+    "gini": "higher",
+    "ks": "higher",
+    "log_loss": "lower",
+    "brier_score": "lower",
+    "average_precision": "higher",
+    "baseline": None,
+    "mean_prediction": None,
+    "accuracy_always_no": None,
+    "ece": "lower",
+    "target_rate_rises": "lower",
+}
+# The metrics given at each threshold, in their order, named by threshold_metric_name.
+THRESHOLD_METRIC_DIRECTIONS = {
+    "precision": "higher",
+    "recall": "higher",
+    "f1": "higher",
+    "accuracy": "higher",
+}
+# The metrics given at each top share, in their order, named by top_share_metric_name.
+TOP_SHARE_METRIC_DIRECTIONS = {
+    "lift": "higher",
+    "capture_rate": "higher",
+}
+
+# The metrics that can score a tuning trial, in their order; tuning reads each one's direction from METRIC_DIRECTIONS.
+TUNE_METRICS = ["auc", "gini", "ks", "log_loss", "brier_score", "average_precision"]
+
+# The metrics that are better low, which puts experiments in order lowest first, every other metric highest first.
+# No threshold or top-share metric is better low, so the base metrics' directions give them all.
+LOWER_IS_BETTER = [metric for metric, direction in METRIC_DIRECTIONS.items() if direction == "lower"]
 
 # The values of the metrics table's calibration column: which predictions a row's metric is of.
 BEFORE_CALIBRATION = "before"
@@ -69,21 +90,6 @@ CONFUSION_MATRIX_COLUMNS = [
 # How many times the importance table shuffles each feature's values.
 IMPORTANCE_SHUFFLES = 5
 
-# Whether a higher value of each metric that can score a trial is better, which tuning needs to pick its best trial.
-# The baseline and the mean prediction are neither better high nor low, so they cannot tune.
-HIGHER_IS_BETTER = {
-    "auc": True,
-    "gini": True,
-    "ks": True,
-    "log_loss": False,
-    "brier_score": False,
-    "average_precision": True,
-}
-
-# The metrics that are better low, which puts experiments in order lowest first, every other metric highest first: two
-# that can tune, as HIGHER_IS_BETTER says too, and two that cannot. Tuning reads HIGHER_IS_BETTER, never this list.
-LOWER_IS_BETTER = ["log_loss", "brier_score", "ece", "target_rate_rises"]
-
 
 def try_output(name: str, work_out: Callable, failures: list[dict] | None):
     """Call ``work_out``, which takes no arguments, and return what it returns; when it raises, note the failure and
@@ -111,22 +117,40 @@ def try_output(name: str, work_out: Callable, failures: list[dict] | None):
         return None
 
 
+def threshold_metric_name(metric: str, threshold: float) -> str:
+    """Return the name of a metric at a threshold, ``<metric>_at_<threshold>``, such as ``precision_at_0.5``.
+
+    The threshold is written as Python writes the number.
+    """
+    return f"{metric}_at_{threshold}"
+
+
+def top_share_metric_name(metric: str, share: float) -> str:
+    """Return the name of a metric at a top share, ``<metric>_top_<share>``, such as ``lift_top_0.1``.
+
+    The share is written as Python writes the number.
+    """
+    return f"{metric}_top_{share}"
+
+
 def metric_names(thresholds: list[float], top_shares: list[float] | None = None) -> list[str]:
     """Return the names of the metrics table's metrics, in its order, with the metrics at each threshold and at each
     top share.
 
-    The names are those of ``METRICS``, then ``precision_at_<threshold>``,
-    ``recall_at_<threshold>``, ``f1_at_<threshold>`` and
-    ``accuracy_at_<threshold>`` for each threshold, in the order given, such
-    as ``precision_at_0.5``, then ``lift_top_<share>`` and
-    ``capture_rate_top_<share>`` for each of ``top_shares``, in the order
-    given, such as ``lift_top_0.1``; none when ``top_shares`` is None.
+    The names are those of ``METRIC_DIRECTIONS``, then those of
+    ``THRESHOLD_METRIC_DIRECTIONS`` at each threshold, in the order given,
+    such as ``precision_at_0.5`` (``threshold_metric_name``), then those of
+    ``TOP_SHARE_METRIC_DIRECTIONS`` at each of ``top_shares``, in the order
+    given, such as ``lift_top_0.1`` (``top_share_metric_name``); none when
+    ``top_shares`` is None.
     """
     at_thresholds = [
-        f"{metric}_at_{threshold}" for threshold in thresholds for metric in ["precision", "recall", "f1", "accuracy"]
+        threshold_metric_name(metric, threshold) for threshold in thresholds for metric in THRESHOLD_METRIC_DIRECTIONS
     ]
-    at_top_shares = [f"{metric}_top_{share}" for share in top_shares or [] for metric in ["lift", "capture_rate"]]
-    return METRICS + at_thresholds + at_top_shares
+    at_top_shares = [
+        top_share_metric_name(metric, share) for share in top_shares or [] for metric in TOP_SHARE_METRIC_DIRECTIONS
+    ]
+    return list(METRIC_DIRECTIONS) + at_thresholds + at_top_shares
 
 
 def metrics_table(
@@ -148,7 +172,7 @@ def metrics_table(
     given, holds the calibrated predictions, matched by the index too: the
     table then gives every metric of the predictions before calibration,
     then every metric of the calibrated ones, in the same order. The metrics are those of
-    ``METRICS``, then precision, recall, F1 and accuracy at each of
+    ``METRIC_DIRECTIONS``, then precision, recall, F1 and accuracy at each of
     ``thresholds``, then the lift and the capture rate at each of
     ``top_shares``; each may be an empty list. ``thresholds``,
     ``top_shares``, ``segments`` and ``min_rows`` take no default here: an
@@ -352,25 +376,19 @@ def _metric_values(
         "target_rate_rises": _value_or_missing("target_rate_rises", failures, _target_rate_rises, target, uncalibrated),
     }
     for threshold in thresholds:
-        values[f"precision_at_{threshold}"] = _value_or_missing(
-            f"precision_at_{threshold}", failures, _precision_at, target, predictions, threshold
-        )
-        values[f"recall_at_{threshold}"] = _value_or_missing(
-            f"recall_at_{threshold}", failures, _recall_at, target, predictions, threshold
-        )
-        values[f"f1_at_{threshold}"] = _value_or_missing(
-            f"f1_at_{threshold}", failures, _f1_at, target, predictions, threshold
-        )
-        values[f"accuracy_at_{threshold}"] = _value_or_missing(
-            f"accuracy_at_{threshold}", failures, _accuracy_at, target, predictions, threshold
-        )
+        precision = threshold_metric_name("precision", threshold)
+        values[precision] = _value_or_missing(precision, failures, _precision_at, target, predictions, threshold)
+        recall = threshold_metric_name("recall", threshold)
+        values[recall] = _value_or_missing(recall, failures, _recall_at, target, predictions, threshold)
+        f1 = threshold_metric_name("f1", threshold)
+        values[f1] = _value_or_missing(f1, failures, _f1_at, target, predictions, threshold)
+        accuracy = threshold_metric_name("accuracy", threshold)
+        values[accuracy] = _value_or_missing(accuracy, failures, _accuracy_at, target, predictions, threshold)
     for share in top_shares:
-        values[f"lift_top_{share}"] = _value_or_missing(
-            f"lift_top_{share}", failures, _lift_top, target, predictions, share
-        )
-        values[f"capture_rate_top_{share}"] = _value_or_missing(
-            f"capture_rate_top_{share}", failures, _capture_rate_top, target, predictions, share
-        )
+        lift = top_share_metric_name("lift", share)
+        values[lift] = _value_or_missing(lift, failures, _lift_top, target, predictions, share)
+        capture_rate = top_share_metric_name("capture_rate", share)
+        values[capture_rate] = _value_or_missing(capture_rate, failures, _capture_rate_top, target, predictions, share)
     return values
 
 
@@ -451,9 +469,15 @@ def _capture_rate_top(target: pd.Series, predictions: pd.Series, share: float) -
     return int(target[in_top].sum()) / int(target.sum())
 
 
-def _metric(metric: str, target: pd.Series, predictions: pd.Series) -> float:
-    """One metric of METRICS of the predictions against the 0/1 target: missing unless the rows hold both classes."""
-    return _metric_values(target, predictions, [], [])[metric]
+def metric_value(name: str, target: pd.Series, predictions: pd.Series) -> float:
+    """Return one base metric of the predictions against the 0/1 target, such as ``auc``: missing unless the rows hold
+    both classes.
+
+    ``name`` is one of ``METRIC_DIRECTIONS``. Every base metric is worked
+    out, and the one named is read; tuning scores each trial with it. A
+    metric that raises raises here.
+    """
+    return _metric_values(target, predictions, [], [])[name]
 
 
 def lift_table(row_sets: pd.Series, target: pd.Series, predictions: pd.Series) -> pd.DataFrame:
