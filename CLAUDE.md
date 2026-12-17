@@ -3,7 +3,7 @@
 - Use the vocabulary in `GLOSSARY.md`
 - Decisions with lasting consequences are recorded in `docs/adr/`.
 - The documentation starts at `docs/index.md`.
-- Create and change files with the Write and Edit tools, and run each `git` command as its own plain command.
+- Before reporting work done, run the **guardrail** commands in `docs/guardrails.md`. Read its "Running the tests as an agent" first, and before briefing an agent that runs tests: when to run the full suite, and how to wait for it.
 
 ## Principles
 

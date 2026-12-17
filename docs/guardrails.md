@@ -22,6 +22,16 @@ Test coverage is not a guardrail. The command that measures it, and its last mea
 
 `uv run` runs the ruff pinned in the dev group of [`pyproject.toml`](../pyproject.toml), never another ruff installed on the machine. Its settings are there too: a line length of 120, and the notebooks left out of the linter and the formatter, so that a notebook's cells stay as the owner wrote them.
 
+## Running the tests as an agent
+
+The full suite takes about 2.5 minutes when nothing else runs, on the owner's 12 cores, and 4 to 8 minutes when several agents run it at once. Its time is spread over the whole suite: leaving out the two slowest files, `tests/pipeline/test_demo_project.py` and `tests/test_nb_script.py`, saves only about a quarter. So an agent runs it as few times as it can, and waits for it without watching it:
+
+- **While working, run the test files the change touches**, one file or a few, serially. Each takes seconds.
+- **Run the full suite once, at the end**: on a ticket branch, after merging the integration branch in, so the one run tests the code that will land. A merger runs it once on the merged code.
+- **A reviewer runs no tests.** The implementer ran the suite, and CI runs it again on the pull request.
+- **When several agents run the suite at once**, they share the cores: with four agents, each runs `pytest -n 3` rather than `-n auto`.
+- **Start the full suite in the background and keep working.** Run it with the tool's `run_in_background`, and send its output straight to the output file, with no pipe: pytest then writes its progress lines into the file as tests finish. A pipe into `tail` or `Select-Object -Last` holds every line back until pytest ends, so the file stays empty and the run looks stuck. Claude Code says when the run has ended; then read the last lines of the output file for the count of passed and failed tests.
+
 ## Notebooks are committed without outputs
 
 The four EDA notebooks in `notebooks/eda/` are committed with code and notes only: every code cell's outputs are empty and its execution count is unset. A commit that changes a notebook then shows only the code and notes that changed. A test in [`tests/test_notebooks.py`](../tests/test_notebooks.py) fails when any notebook under `notebooks/` holds an output or an execution count, and the pre-commit hook refuses the commit.
@@ -55,6 +65,15 @@ git config core.hooksPath .githooks
 ```
 
 Worktrees share the setting, so a worktree made from a clone that has it switched on is covered too.
+
+## The agent's command hook
+
+Claude Code checks every Bash and PowerShell command an agent runs with [`.claude/hooks/check_command.py`](../.claude/hooks/check_command.py), a hook registered in [`.claude/settings.json`](../.claude/settings.json). It is not a guardrail: it checks an agent's commands as they run, not the code before it is merged.
+
+- **A git command joined to another command** with `;`, `&&`, `||` or a new line is refused: each git command runs as its own call, and `git -C <folder>` runs one in another folder. Piping git's output into another command, such as `git log | head`, goes ahead, and so do a quoted commit message of several lines and a command continued on the next line with `\` or a backtick.
+- **`git checkout`, `git switch` or `git reset --hard` in the main checkout**, the folder whose `.git` is a folder, asks the owner first, since the owner's own work lives there. In a worktree, whose `.git` is a file, such as an agent's under `.claude/worktrees/`, they go ahead. The hook finds the folder from `git -C` when it is given, written as Windows or Git Bash (`/c/...`) or `~` writes it, else from the folder the command runs in. A reviewer reads another branch with `git show <branch>:<path>` or `git diff`, with no checkout.
+
+The agent is shown the reason, so it can run the command another way. The hook runs with plain `python`, not `uv run`: it uses only Python's standard library, and starts on every command an agent runs, where `uv run` would add its own start-up time. The hook's tests, in [`tests/test_check_command_hook.py`](../tests/test_check_command_hook.py), send it tool calls as Claude Code does.
 
 ## CI
 
