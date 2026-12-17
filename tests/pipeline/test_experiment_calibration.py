@@ -1,24 +1,25 @@
-"""An experiment with calibrate on fits a calibration on the validation rows' predictions, saves it, and scores before and after it."""
+"""An experiment with calibrate on wraps its fitted model in CalibratedClassifierCV, fitted on the validation rows, saves
+that calibrated model as the model, and gives one set of metrics, the calibrated model's."""
 
 import copy
-import pickle
 
 import pandas as pd
 import pytest
 
 from at_ds_toolkit import pipeline
 from at_ds_toolkit.pipeline import settings as pipeline_settings
+from at_ds_toolkit.pipeline.evaluation import main_metric_value
 
 from data.pipeline_evaluation import metrics_table
 from data.pipeline_evaluation_tables import LIGHTGBM_EVALUATION_FILES
 from data.pipeline_experiment import experiment_rows
-from data.pipeline_runs import read_json, run
-from data.pipeline_settings import EXPERIMENT, LOGISTIC, SCORECARD_EXPERIMENT
+from data.pipeline_runs import model_scores, run, saved_model
+from data.pipeline_settings import EXPERIMENT, LOGISTIC
 
-# The files of the record folder of a calibrated LightGBM experiment.
+# The files of the record folder of a calibrated LightGBM experiment: the calibrated model is model.pkl, with no
+# calibration.json beside it.
 CALIBRATED_RECORD_FILES = sorted(
     [
-        "calibration.json",
         "log.txt",
         "metrics.csv",
         "model.pkl",
@@ -30,138 +31,148 @@ CALIBRATED_RECORD_FILES = sorted(
 )
 
 
-def woe_experiment(algorithm: str) -> dict:
-    """A deep copy of EXPERIMENT for the WoE model or the IV model, after the woe step."""
-    return copy.deepcopy(EXPERIMENT) | {
-        "algorithm": algorithm,
-        "treatment": ["woe"],
-        "hyperparameters": {},
-        "treatment_settings": {"woe": {"n_buckets": 4}},
-    }
-
-
-# An experiment of each algorithm the pipeline has. A test keeps its keys equal to the algorithms the settings allow,
-# so an algorithm added later is calibrated here too.
-EXPERIMENT_OF = {
+# An experiment of each algorithm that can be calibrated. A test keeps its keys equal to the algorithms the settings
+# allow to be calibrated, so an algorithm added to them later is calibrated here too.
+CALIBRATED_EXPERIMENT_OF = {
     "lightgbm": lambda: copy.deepcopy(EXPERIMENT),
     "logistic": lambda: copy.deepcopy(LOGISTIC),
-    "woe": lambda: woe_experiment("woe"),
-    "iv": lambda: woe_experiment("iv"),
-    "scorecard": lambda: copy.deepcopy(SCORECARD_EXPERIMENT),
 }
 
 
 def calibrated(method: str = "sigmoid", algorithm: str = "lightgbm") -> dict:
     """The experiment of the algorithm named, with calibrate on and the calibration method given."""
-    return EXPERIMENT_OF[algorithm]() | {"calibrate": True, "calibration_method": method}
+    return CALIBRATED_EXPERIMENT_OF[algorithm]() | {"calibrate": True, "calibration_method": method}
 
 
-def value(metrics: pd.DataFrame, row_set: str, metric: str, calibration: str) -> float:
-    """A metric's value on all the rows of a row set, before or after calibration, from a metrics table."""
-    is_value = (
-        (metrics["row_set"] == row_set)
-        & (metrics["segment"] == "(all rows)")
-        & (metrics["metric"] == metric)
-        & (metrics["calibration"] == calibration)
-    )
-    return metrics.loc[is_value, "value"].item()
+def row_set_of(df: pd.DataFrame, row_set: str) -> pd.Series:
+    """Whether each row of df is in the row set named, as EXPERIMENT's split assigns them."""
+    return pipeline.assign_row_sets(df, EXPERIMENT["split"], "customer_id") == row_set
 
 
-def lightgbm_predictions(record, df: pd.DataFrame) -> pd.Series:
-    """The predictions of a LightGBM record's model for the rows of df, from its treatment.json and model.pkl."""
-    learned = read_json(record / "treatment.json")[0]["learned"]
-    with open(record / "model.pkl", "rb") as file:
-        model = pickle.load(file)
-    x = pipeline.apply_categories(df[EXPERIMENT["features"]], learned)
-    return pd.Series(model.predict_proba(x)[:, 1], index=df.index)
+def test_the_algorithms_calibrated_here_are_every_algorithm_the_settings_allow_to_be_calibrated():
+    assert list(CALIBRATED_EXPERIMENT_OF) == pipeline_settings.CALIBRATED_ALGORITHMS
 
 
-def test_the_algorithms_calibrated_here_are_every_algorithm_the_settings_allow():
-    assert list(EXPERIMENT_OF) == pipeline_settings.ALGORITHMS
-
-
-def test_run_experiment_with_calibrate_on_saves_the_calibration_beside_the_model(tmp_path):
+def test_run_experiment_with_calibrate_on_saves_the_calibrated_model_as_the_model_with_no_calibration_beside_it(
+    tmp_path,
+):
     run(tmp_path, calibrated())
 
     record = tmp_path / "record"
     assert sorted(path.name for path in record.iterdir()) == CALIBRATED_RECORD_FILES
-    assert read_json(record / "calibration.json")["method"] == "sigmoid"
 
 
-def test_run_experiment_with_calibrate_off_gives_the_metrics_before_calibration_only(tmp_path):
-    metrics = run(tmp_path, copy.deepcopy(EXPERIMENT) | {"calibrate": False, "calibration_method": "isotonic"})
-
-    assert set(metrics["calibration"]) == {"before"}
-    assert not (tmp_path / "record" / "calibration.json").exists()
-
-
-@pytest.mark.parametrize("method", ["sigmoid", "isotonic"])
-def test_run_experiment_with_calibrate_on_gives_the_metrics_before_and_after_calibration(tmp_path, method):
+@pytest.mark.parametrize("method", pipeline_settings.CALIBRATION_METHODS)
+def test_run_experiment_with_calibrate_on_gives_each_metric_once_with_no_calibration_column(tmp_path, method):
     uncalibrated = run(tmp_path, copy.deepcopy(EXPERIMENT), name="uncalibrated")
 
     metrics = run(tmp_path, calibrated(method))
 
-    columns = ["row_set", "segment", "level", "calibration", "metric", "value", "n", "n_positive"]
-    before = metrics[metrics["calibration"] == "before"].reset_index(drop=True)
-    after = metrics[metrics["calibration"] == "after"].reset_index(drop=True)
-    pd.testing.assert_frame_equal(before, uncalibrated)
-    assert after.columns.tolist() == columns
-    assert after[["row_set", "metric", "n", "n_positive"]].equals(before[["row_set", "metric", "n", "n_positive"]])
+    # The same rows as the twin with calibrate off, each metric of each row set, segment and level once.
+    columns = ["row_set", "segment", "level", "metric", "value", "n", "n_positive"]
+    assert metrics.columns.tolist() == columns
+    keys = ["row_set", "segment", "level", "metric", "n", "n_positive"]
+    pd.testing.assert_frame_equal(metrics[keys], uncalibrated[keys])
+    assert not metrics.duplicated(["row_set", "segment", "level", "metric"]).any()
     pd.testing.assert_frame_equal(pd.read_csv(tmp_path / "record" / "metrics.csv"), metrics)
 
 
-@pytest.mark.parametrize("method", ["sigmoid", "isotonic"])
-@pytest.mark.parametrize("algorithm", pipeline_settings.ALGORITHMS)
-def test_calibration_makes_the_mean_prediction_of_the_validation_rows_their_target_rate_for_every_algorithm(
-    tmp_path, algorithm, method
+@pytest.mark.parametrize("algorithm", pipeline_settings.CALIBRATED_ALGORITHMS)
+def test_isotonic_calibration_makes_the_mean_prediction_of_the_validation_rows_their_target_rate_exactly(
+    tmp_path, algorithm
 ):
-    metrics = run(tmp_path, calibrated(method, algorithm))
-
-    baseline = value(metrics, "validation", "baseline", "after")
-    assert value(metrics, "validation", "mean_prediction", "after") == pytest.approx(baseline, abs=1e-6)
-    assert read_json(tmp_path / "record" / "calibration.json")["method"] == method
-
-
-@pytest.mark.parametrize("method", ["sigmoid", "isotonic"])
-def test_run_experiment_fits_the_calibration_on_the_models_predictions_for_the_validation_rows(tmp_path, method):
     df = experiment_rows()
-    validation = pipeline.assign_row_sets(df, EXPERIMENT["split"], "customer_id") == "validation"
+    validation = row_set_of(df, "validation")
 
-    run(tmp_path, calibrated(method), df)
+    run(tmp_path, calibrated("isotonic", algorithm), df)
 
     record = tmp_path / "record"
-    predictions = lightgbm_predictions(record, df[validation])
-    expected = pipeline.fit_calibration(predictions, df.loc[validation, "churned"], method)
-    assert read_json(record / "calibration.json") == expected
+    mean_prediction = model_scores(saved_model(record), record, df[validation]).mean()
+    assert mean_prediction == pytest.approx(df.loc[validation, "churned"].mean(), abs=1e-12)
 
 
-def test_run_experiment_fits_the_calibration_on_nothing_but_the_validation_rows(tmp_path):
+@pytest.mark.parametrize("algorithm", pipeline_settings.CALIBRATED_ALGORITHMS)
+def test_sigmoid_calibration_makes_the_mean_prediction_of_the_validation_rows_close_to_their_target_rate(
+    tmp_path, algorithm
+):
     df = experiment_rows()
-    test_rows = pipeline.assign_row_sets(df, EXPERIMENT["split"], "customer_id") == "test"
+    validation = row_set_of(df, "validation")
+
+    run(tmp_path, calibrated("sigmoid", algorithm), df)
+
+    # Platt scaling smooths the 0/1 targets a little towards each other, so the mean is near the target rate, not on it:
+    # on these 97 validation rows, 0.0003 above it.
+    record = tmp_path / "record"
+    mean_prediction = model_scores(saved_model(record), record, df[validation]).mean()
+    assert mean_prediction == pytest.approx(df.loc[validation, "churned"].mean(), abs=0.002)
+    assert mean_prediction != pytest.approx(df.loc[validation, "churned"].mean(), abs=1e-12)
+
+
+@pytest.mark.parametrize("method", pipeline_settings.CALIBRATION_METHODS)
+def test_changing_only_the_test_rows_leaves_the_calibrated_models_predictions_on_the_validation_rows_unchanged(
+    tmp_path, method
+):
+    df = experiment_rows()
+    test_rows, validation = row_set_of(df, "test"), row_set_of(df, "validation")
     changed = df.copy()
     changed.loc[test_rows, "contract_type"] = "a level only the test rows have"
     changed.loc[test_rows, "churned"] = 1 - changed.loc[test_rows, "churned"]
 
-    run(tmp_path, calibrated("isotonic"), df, name="first")
-    run(tmp_path, calibrated("isotonic"), changed, name="changed")
+    run(tmp_path, calibrated(method), df, name="first")
+    run(tmp_path, calibrated(method), changed, name="changed")
 
-    first = (tmp_path / "first" / "calibration.json").read_text(encoding="utf-8")
-    assert (tmp_path / "changed" / "calibration.json").read_text(encoding="utf-8") == first
+    first, second = tmp_path / "first", tmp_path / "changed"
+    pd.testing.assert_series_equal(
+        model_scores(saved_model(second), second, df[validation]),
+        model_scores(saved_model(first), first, df[validation]),
+    )
 
 
-def test_the_saved_calibration_applied_after_the_saved_model_gives_the_metrics_after_calibration(tmp_path):
+@pytest.mark.parametrize(
+    "algorithm, file_name", [("lightgbm", "lightgbm_importance.csv"), ("logistic", "coefficients.csv")]
+)
+def test_what_reads_the_base_model_is_written_for_a_calibrated_experiment_as_for_its_twin_with_calibrate_off(
+    tmp_path, algorithm, file_name
+):
+    run(tmp_path, CALIBRATED_EXPERIMENT_OF[algorithm]() | {"calibrate": False}, name="uncalibrated")
+    run(tmp_path, calibrated("isotonic", algorithm), name="calibrated")
+
+    # LightGBM's built-in importance, with its SHAP values, and the logistic regression's coefficients.
+    pd.testing.assert_frame_equal(
+        pd.read_csv(tmp_path / "calibrated" / file_name), pd.read_csv(tmp_path / "uncalibrated" / file_name)
+    )
+
+
+@pytest.mark.parametrize("algorithm", pipeline_settings.CALIBRATED_ALGORITHMS)
+def test_the_base_model_of_the_saved_model_scores_every_row_as_the_model_of_the_experiment_with_calibrate_off(
+    tmp_path, algorithm
+):
     df = experiment_rows()
-    test_rows = pipeline.assign_row_sets(df, EXPERIMENT["split"], "customer_id") == "test"
 
-    metrics = run(tmp_path, calibrated("isotonic"), df)
+    run(tmp_path, CALIBRATED_EXPERIMENT_OF[algorithm]() | {"calibrate": False}, df, name="uncalibrated")
+    run(tmp_path, calibrated("isotonic", algorithm), df, name="calibrated")
+
+    uncalibrated, record = tmp_path / "uncalibrated", tmp_path / "calibrated"
+    base = pipeline.base_model(saved_model(record))
+    assert type(base) is type(saved_model(uncalibrated))
+    pd.testing.assert_series_equal(
+        model_scores(base, record, df), model_scores(saved_model(uncalibrated), uncalibrated, df)
+    )
+
+
+@pytest.mark.parametrize("method", pipeline_settings.CALIBRATION_METHODS)
+@pytest.mark.parametrize("algorithm", pipeline_settings.CALIBRATED_ALGORITHMS)
+def test_predict_proba_of_the_saved_model_on_the_treated_test_rows_gives_the_metrics(tmp_path, algorithm, method):
+    df = experiment_rows()
+    test_rows = row_set_of(df, "test")
+
+    metrics = run(tmp_path, calibrated(method, algorithm), df)
 
     record = tmp_path / "record"
-    predictions = lightgbm_predictions(record, df[test_rows])
-    calibration = read_json(record / "calibration.json")
-    scored = pd.Series(pipeline.apply_calibration(predictions, calibration), index=predictions.index)
+    scored = model_scores(saved_model(record), record, df[test_rows])
     rescored = metrics_table(pd.Series("test", index=scored.index), df.loc[test_rows, "churned"], scored)
-    for metric in ["auc", "log_loss", "brier_score", "mean_prediction"]:
-        assert value(rescored, "test", metric, "before") == pytest.approx(value(metrics, "test", metric, "after"))
+    for metric in ["auc", "log_loss", "brier_score", "mean_prediction", "ece", "target_rate_rises"]:
+        assert main_metric_value(rescored, metric, "test") == pytest.approx(main_metric_value(metrics, metric, "test"))
 
 
 def test_run_experiment_with_calibrate_on_and_no_method_calibrates_by_sigmoid(tmp_path):
@@ -170,19 +181,22 @@ def test_run_experiment_with_calibrate_on_and_no_method_calibrates_by_sigmoid(tm
 
     run(tmp_path, settings)
 
-    assert read_json(tmp_path / "record" / "calibration.json")["method"] == "sigmoid"
+    assert saved_model(tmp_path / "record").method == "sigmoid"
 
 
-def test_run_experiment_logs_the_calibration_and_the_main_metric_before_it(tmp_path, capsys):
+def test_run_experiment_logs_the_calibration_and_the_calibrated_models_main_metric(tmp_path, capsys):
     metrics = run(tmp_path, calibrated("isotonic"))
 
     log = (tmp_path / "record" / "log.txt").read_text(encoding="utf-8")
     n_validation = metrics.loc[metrics["row_set"] == "validation", "n"].iloc[0]
-    test_before, validation_before = (value(metrics, row_set, "auc", "before") for row_set in ["test", "validation"])
-    assert f"Calibrated by isotonic, fitted on the model's predictions for the {n_validation:,} validation rows" in log
-    assert "The lift table of the test rows, before calibration:" in log
+    test, validation = (main_metric_value(metrics, "auc", row_set) for row_set in ["test", "validation"])
+    assert (
+        "Calibrated by isotonic, scikit-learn's CalibratedClassifierCV around the frozen fitted model, fitted on the "
+        f"{n_validation:,} validation rows: the calibrated model is the model."
+    ) in log.splitlines()
+    assert "The lift table of the test rows:" in log.splitlines()
+    assert "calibration:" not in log
     assert log.splitlines()[-1] == (
-        f"auc on the test rows: {test_before:.4f}, on the validation rows: {validation_before:.4f} "
-        "(the main metric, before calibration)."
+        f"auc on the test rows: {test:.4f}, on the validation rows: {validation:.4f} (the main metric)."
     )
     assert capsys.readouterr().out == log

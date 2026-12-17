@@ -46,10 +46,6 @@ TOP_SHARE_METRIC_DIRECTIONS = {
 # The metrics that can score a tuning trial, in their order; tuning reads each one's direction from METRIC_DIRECTIONS.
 TUNE_METRICS = ["auc", "gini", "ks", "log_loss", "brier_score", "average_precision"]
 
-# The values of the metrics table's calibration column: which predictions a row's metric is of.
-BEFORE_CALIBRATION = "before"
-AFTER_CALIBRATION = "after"
-
 # The level rules' numbers for a segment's levels: its most frequent values, or the buckets of a numeric column.
 SEGMENT_TOP_N = 10
 SEGMENT_BUCKETS = 10
@@ -181,39 +177,35 @@ def metrics_table(
     top_shares: list[float],
     segments: pd.DataFrame | None,
     min_rows: int,
-    calibrated: pd.Series | None = None,
     failures: list[dict] | None = None,
 ) -> pd.DataFrame:
-    """Return the long metrics table of the predictions: one row per row set, segment, level, calibration and metric.
+    """Return the long metrics table of the predictions: one row per row set, segment, level and metric.
 
     ``row_sets`` holds each row's row set, ``target`` its class as 0/1
-    integers and ``predictions`` the predicted chance of the positive
-    class; the three are matched by their index. ``calibrated``, when
-    given, holds the calibrated predictions, matched by the index too: the
-    table then gives every metric of the predictions before calibration,
-    then every metric of the calibrated ones, in the same order. The metrics are those of
-    ``METRIC_DIRECTIONS``, then precision, recall, F1 and accuracy at each of
-    ``thresholds``, then the lift and the capture rate at each of
-    ``top_shares``; each may be an empty list. ``thresholds``,
-    ``top_shares``, ``segments`` and ``min_rows`` take no default here: an
-    experiment gives them from its resolved settings, which hold every
-    default (ADR 0007). A row is predicted to be of the positive class when its
-    prediction is at or above the threshold; precision, recall and F1 are of
-    the positive class, and F1 is 0 at a threshold no row reaches. The ECE
-    and the target rate rises use the deciles (``deciles``) of the rows'
-    predictions before calibration, after calibration too, as the
+    integers and ``predictions`` the predicted chance of the positive class;
+    the three are matched by their index. In an experiment with
+    ``calibrate`` on, the predictions are the calibrated model's, as it is
+    the model. The metrics are those of ``METRIC_DIRECTIONS``, then
+    precision, recall, F1 and accuracy at each of ``thresholds``, then the
+    lift and the capture rate at each of ``top_shares``; each may be an
+    empty list. ``thresholds``, ``top_shares``, ``segments`` and
+    ``min_rows`` take no default here: an experiment gives them from its
+    resolved settings, which hold every default (ADR 0007). A row is
+    predicted to be of the positive class when its prediction is at or above
+    the threshold; precision, recall and F1 are of the positive class, and
+    F1 is 0 at a threshold no row reaches. The ECE and the target rate rises
+    use the deciles (``deciles``) of the rows' predictions, as the
     calibration table does. A top share holds the rows ``top_shares_table``
     gives it, and its lift and capture rate are those of that table, but
     missing when it holds more rows than the ``ceil(share * n)`` it asks
     for: a top share raised to 10 rows or widened by a tie.
 
-    The metrics are worked out for all the rows of each row set, the
-    segment ``(all rows)``, then for each level of each column of
-    ``segments``, a DataFrame matched by its index, or None for no
-    segments. A column's levels follow
-    the level rules (its 10 most frequent values, or a numeric column's
-    values or at most 10 equal-frequency buckets, then ``(other)`` and
-    ``(missing)``), learned once from all the rows of ``row_sets``, so a
+    The metrics are worked out for all the rows of each row set, the segment
+    ``(all rows)``, then for each level of each column of ``segments``, a
+    DataFrame matched by its index, or None for no segments. A column's
+    levels follow the level rules (its 10 most frequent values, or a numeric
+    column's values or at most 10 equal-frequency buckets, then ``(other)``
+    and ``(missing)``), learned once from all the rows of ``row_sets``, so a
     level means the same in every row set, and every row set lists every
     level, with no rows or some.
 
@@ -234,120 +226,50 @@ def metrics_table(
     - ``segment`` and ``level``: the segment's column and level as text,
       both ``(all rows)`` for all the rows of the row set; the segments in
       the order of the columns of ``segments``, each level in level order;
-    - ``calibration``: which predictions were scored, ``before`` calibration
-      or ``after`` it; only ``before`` when ``calibrated`` is not given;
     - ``metric``: the metric's name, as ``metric_names`` gives them, in that order;
     - ``value``: the metric's value;
     - ``n`` and ``n_positive``: the count of rows and of positive-class rows.
     """
-    target = target.loc[row_sets.index]
-    scored = {
-        calibration: chances.loc[row_sets.index] for calibration, chances in _before_and_after(predictions, calibrated)
-    }
+    target, predictions = target.loc[row_sets.index], predictions.loc[row_sets.index]
     segment_levels = {}
     if segments is not None:
         segments = segments.loc[row_sets.index]
         segment_levels = {name: _column_levels(segments, name, SEGMENT_TOP_N, SEGMENT_BUCKETS) for name in segments}
     rows = []
-    for calibration, scored_predictions in scored.items():
-        rows += _rows_of_predictions(
-            row_sets,
-            target,
-            scored_predictions,
-            thresholds,
-            top_shares,
-            segment_levels,
-            min_rows,
-            calibration,
-            failures,
-            scored[BEFORE_CALIBRATION],
-        )
-    return pd.DataFrame(rows)
-
-
-def _before_and_after(predictions: pd.Series, calibrated: pd.Series | None) -> list[tuple[str, pd.Series]]:
-    """The predictions to score, each beside its calibration value: those before calibration, then any calibrated ones."""
-    scored = [(BEFORE_CALIBRATION, predictions)]
-    if calibrated is not None:
-        scored.append((AFTER_CALIBRATION, calibrated))
-    return scored
-
-
-def main_metric_value(metrics: pd.DataFrame | None, main_metric: str, row_set: str) -> float:
-    """Return the main metric's value on all the rows of ``row_set``, such as ``"test"``, of the predictions before
-    calibration.
-
-    ``metrics`` is a metrics table, as ``metrics_table`` returns it, or None
-    when an experiment's metrics table failed: the value is then missing.
-    The calibration is fitted on the validation rows, so the metric before
-    it is the one experiments with and without calibration compare by.
-    """
-    if metrics is None:
-        return math.nan
-    is_main = (
-        (metrics["row_set"] == row_set)
-        & (metrics["segment"] == ALL_ROWS)
-        & (metrics["calibration"] == BEFORE_CALIBRATION)
-        & (metrics["metric"] == main_metric)
-    )
-    return metrics.loc[is_main, "value"].item()
-
-
-def _rows_of_predictions(
-    row_sets: pd.Series,
-    target: pd.Series,
-    predictions: pd.Series,
-    thresholds: list[float],
-    top_shares: list[float],
-    segment_levels: dict,
-    min_rows: int,
-    calibration: str,
-    failures: list[dict] | None,
-    uncalibrated: pd.Series,
-) -> list[dict]:
-    """The metrics table's rows of one set of predictions, before or after calibration: each row set, segment and level.
-
-    ``segment_levels`` maps each segment's column to its rows' levels and
-    the level order, as ``_column_levels`` gives them. ``uncalibrated``
-    holds the predictions before calibration, whose deciles the ECE and the
-    target rate rises use. A metric that raises is added to ``failures`` and
-    missing (``_metric_values``).
-    """
-    rows = []
     for row_set in ROW_SETS:
         in_set = row_sets == row_set
-        values = _metric_values(
-            target[in_set], predictions[in_set], thresholds, top_shares, failures, uncalibrated[in_set]
-        )
-        rows += _rows_of(row_set, ALL_ROWS, ALL_ROWS, calibration, values, target[in_set])
+        values = _metric_values(target[in_set], predictions[in_set], thresholds, top_shares, failures)
+        rows += _rows_of(row_set, ALL_ROWS, ALL_ROWS, values, target[in_set])
         for name, (places, order) in segment_levels.items():
             for place, level in enumerate(order):
                 in_level = in_set & (places == place)
                 if in_level.sum() < min_rows:
                     values = dict.fromkeys(metric_names(thresholds, top_shares), math.nan)
                 else:
-                    values = _metric_values(
-                        target[in_level],
-                        predictions[in_level],
-                        thresholds,
-                        top_shares,
-                        failures,
-                        uncalibrated[in_level],
-                    )
-                rows += _rows_of(row_set, name, str(level), calibration, values, target[in_level])
-    return rows
+                    values = _metric_values(target[in_level], predictions[in_level], thresholds, top_shares, failures)
+                rows += _rows_of(row_set, name, str(level), values, target[in_level])
+    return pd.DataFrame(rows)
 
 
-def _rows_of(
-    row_set: str, segment: str, level: str, calibration: str, values: dict[str, float], target: pd.Series
-) -> list[dict]:
+def main_metric_value(metrics: pd.DataFrame | None, main_metric: str, row_set: str) -> float:
+    """Return the main metric's value on all the rows of ``row_set``, such as ``"test"``.
+
+    ``metrics`` is a metrics table, as ``metrics_table`` returns it, or None
+    when an experiment's metrics table failed: the value is then missing.
+    """
+    if metrics is None:
+        return math.nan
+    is_main = (metrics["row_set"] == row_set) & (metrics["segment"] == ALL_ROWS) & (metrics["metric"] == main_metric)
+    return metrics.loc[is_main, "value"].item()
+
+
+def _rows_of(row_set: str, segment: str, level: str, values: dict[str, float], target: pd.Series) -> list[dict]:
     """The metrics table's rows of one row set and level of a segment: one per metric of values, with target's counts."""
     return [
         {
             "row_set": row_set,
             "segment": segment,
             "level": level,
-            "calibration": calibration,
             "metric": metric,
             "value": value,
             "n": len(target),
@@ -363,21 +285,14 @@ def _metric_values(
     thresholds: list[float],
     top_shares: list[float],
     failures: list[dict] | None = None,
-    uncalibrated: pd.Series | None = None,
 ) -> dict[str, float]:
     """Each metric of the predictions against the 0/1 target, by name: all missing unless the rows hold both classes.
 
-    ``uncalibrated``, when given, holds the same rows' predictions before
-    calibration, whose deciles the ECE and the target rate rises use, as
-    the calibration table does; without it, the deciles are those of
-    ``predictions``. Each metric is worked out through ``try_output``: one
-    that raises is added to ``failures`` and missing, or with ``failures``
-    None raises.
+    Each metric is worked out through ``try_output``: one that raises is
+    added to ``failures`` and missing, or with ``failures`` None raises.
     """
     if target.nunique() < 2:
         return dict.fromkeys(metric_names(thresholds, top_shares), math.nan)
-    if uncalibrated is None:
-        uncalibrated = predictions
     values = {
         "auc": _value_or_missing("auc", failures, _auc, target, predictions),
         # The Gini works the AUC out again rather than reading the auc above, so that it is worked out, and fails,
@@ -392,8 +307,8 @@ def _metric_values(
         "baseline": _value_or_missing("baseline", failures, lambda: float(target.mean())),
         "mean_prediction": _value_or_missing("mean_prediction", failures, lambda: float(predictions.mean())),
         "accuracy_always_no": _value_or_missing("accuracy_always_no", failures, lambda: 1 - float(target.mean())),
-        "ece": _value_or_missing("ece", failures, _ece, target, predictions, uncalibrated),
-        "target_rate_rises": _value_or_missing("target_rate_rises", failures, _target_rate_rises, target, uncalibrated),
+        "ece": _value_or_missing("ece", failures, _ece, target, predictions),
+        "target_rate_rises": _value_or_missing("target_rate_rises", failures, _target_rate_rises, target, predictions),
     }
     for threshold in thresholds:
         precision = threshold_metric_name("precision", threshold)
@@ -449,27 +364,26 @@ def _accuracy_at(target: pd.Series, predictions: pd.Series, threshold: float) ->
     return float(((predictions >= threshold) == (target == 1)).mean())
 
 
-def _ece(target: pd.Series, predictions: pd.Series, uncalibrated: pd.Series) -> float:
+def _ece(target: pd.Series, predictions: pd.Series) -> float:
     """The expected calibration error: the average, weighted by rows, of the absolute gap between a decile's mean
     prediction and its target rate.
 
-    The deciles are those of ``uncalibrated``, the predictions before
-    calibration (``deciles``), so they are the calibration table's deciles
-    before and after calibration. A decile with no rows adds nothing.
+    The deciles are those of the predictions (``deciles``), as in the
+    calibration table. A decile with no rows adds nothing.
     """
-    by_decile = pd.DataFrame({"target": target, "prediction": predictions}).groupby(deciles(uncalibrated))
+    by_decile = pd.DataFrame({"target": target, "prediction": predictions}).groupby(deciles(predictions))
     gaps = (by_decile["prediction"].mean() - by_decile["target"].mean()).abs()
     return float((gaps * by_decile.size()).sum() / len(target))
 
 
-def _target_rate_rises(target: pd.Series, uncalibrated: pd.Series) -> int:
-    """How many deciles of ``uncalibrated`` (``deciles``) have a higher target rate than the decile before them.
+def _target_rate_rises(target: pd.Series, predictions: pd.Series) -> int:
+    """How many deciles of the predictions (``deciles``) have a higher target rate than the decile before them.
 
     Deciles with no rows are skipped: a decile is compared with the nearest
     decile above it that has rows. 0 means the target rate never rises down
     the deciles.
     """
-    target_rates = target.groupby(deciles(uncalibrated)).mean()
+    target_rates = target.groupby(deciles(predictions)).mean()
     return int((target_rates.diff() > 0).sum())
 
 
@@ -740,45 +654,30 @@ def _asked_rows(share: float, n_rows: int) -> int:
     return math.ceil(round(share * n_rows, 9))
 
 
-def calibration_table(
-    row_sets: pd.Series, target: pd.Series, predictions: pd.Series, calibrated: pd.Series | None = None
-) -> pd.DataFrame:
+def calibration_table(row_sets: pd.Series, target: pd.Series, predictions: pd.Series) -> pd.DataFrame:
     """Return the calibration table: for each row set, the mean prediction beside the target rate of each decile.
 
     The rows are matched and put in deciles as ``lift_table`` does: decile 1
     holds a row set's highest predictions. A model whose chances are the
     target rates seen has each decile's mean prediction near its target rate.
 
-    ``calibrated``, when given, holds the calibrated predictions, matched by
-    the index too: the table then gives every decile's mean prediction
-    before calibration, then the same deciles' mean calibrated prediction.
-    The deciles follow the predictions before calibration in both, so a
-    decile holds the same rows and target rate before and after, and only
-    its mean prediction moves.
-
-    The columns, a row per decile that has rows, the rows before calibration
-    first, then within each the row sets in the order training, validation,
-    test, and the deciles from 1:
+    The columns, a row per decile that has rows, the row sets in the order
+    training, validation, test, and the deciles from 1:
     - ``row_set``;
-    - ``calibration``: ``before`` calibration or ``after`` it; only
-      ``before`` when ``calibrated`` is not given;
     - ``decile``;
     - ``n``: the count of rows;
     - ``mean_prediction``: the mean of the decile's predictions;
     - ``target_rate``: the share of its rows of the positive class.
     """
     tables = []
-    for calibration, chances in _before_and_after(predictions, calibrated):
-        for row_set in ROW_SETS:
-            scored = _scored_rows(row_sets, target, predictions, row_set)
-            scored["prediction"] = chances.loc[scored.index]
-            table = scored.groupby("decile").agg(
-                n=("target", "size"), mean_prediction=("prediction", "mean"), target_rate=("target", "mean")
-            )
-            table = table.reset_index()
-            table.insert(0, "row_set", row_set)
-            table.insert(1, "calibration", calibration)
-            tables.append(table)
+    for row_set in ROW_SETS:
+        scored = _scored_rows(row_sets, target, predictions, row_set)
+        table = scored.groupby("decile").agg(
+            n=("target", "size"), mean_prediction=("prediction", "mean"), target_rate=("target", "mean")
+        )
+        table = table.reset_index()
+        table.insert(0, "row_set", row_set)
+        tables.append(table)
     return pd.concat(tables, ignore_index=True)
 
 

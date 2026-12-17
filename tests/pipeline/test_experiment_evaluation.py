@@ -3,9 +3,7 @@ into the record."""
 
 import copy
 import io
-import json
 import math
-import pickle
 
 import matplotlib.pyplot as plt
 import pandas as pd
@@ -22,7 +20,7 @@ from data.pipeline_evaluation_tables import (
     TOP_SHARES_COLUMNS,
 )
 from data.pipeline_experiment import experiment_rows
-from data.pipeline_runs import run
+from data.pipeline_runs import model_scores, run, saved_model
 from data.pipeline_settings import EXPERIMENT
 
 # The columns of the lift table the log gives for the test rows, in its order: the owner's, the lift interval and the
@@ -41,15 +39,20 @@ LOGGED_LIFT_COLUMNS = [
 ]
 
 
-def all_rows_value(metrics: pd.DataFrame, column: str, metric: str = "auc", calibration: str = "before") -> pd.Series:
-    """One column of the metrics table's rows of all the rows of each row set, for one metric and calibration."""
+# An experiment with calibrate on, by isotonic, whose many tied predictions make its deciles differ most from those of
+# the base model.
+CALIBRATED = {"calibrate": True, "calibration_method": "isotonic"}
+
+
+def all_rows_value(metrics: pd.DataFrame, column: str, metric: str = "auc") -> pd.Series:
+    """One column of the metrics table's rows of all the rows of each row set, for one metric."""
     is_all = (metrics["segment"] == "(all rows)") & (metrics["metric"] == metric)
-    return metrics[is_all & (metrics["calibration"] == calibration)].set_index("row_set")[column]
+    return metrics[is_all].set_index("row_set")[column]
 
 
-def decile_mean_predictions(calibration: pd.DataFrame, which: str) -> pd.Series:
-    """Each row set's mean prediction, before or after calibration, worked back from its deciles in the calibration table."""
-    deciles = calibration[calibration["calibration"] == which].copy()
+def decile_mean_predictions(calibration: pd.DataFrame) -> pd.Series:
+    """Each row set's mean prediction, worked back from its deciles in the calibration table."""
+    deciles = calibration.copy()
     deciles["total"] = deciles["n"] * deciles["mean_prediction"]
     sums = deciles.groupby("row_set", sort=False)[["total", "n"]].sum()
     return sums["total"] / sums["n"]
@@ -97,9 +100,9 @@ def test_the_log_ends_with_the_lift_table_of_the_test_rows_as_in_the_record_then
     pd.testing.assert_frame_equal(logged, expected, check_dtype=False, check_exact=False, atol=0.0005)
 
 
-def all_rows_metric(metrics: pd.DataFrame, metric: str, row_set: str, calibration: str = "before") -> float:
-    """One metric's value on all the rows of one row set, before or after calibration."""
-    return all_rows_value(metrics, "value", metric, calibration)[row_set]
+def all_rows_metric(metrics: pd.DataFrame, metric: str, row_set: str) -> float:
+    """One metric's value on all the rows of one row set."""
+    return all_rows_value(metrics, "value", metric)[row_set]
 
 
 # --- top shares and the confusion matrix ------------------------------------------
@@ -183,7 +186,7 @@ def test_an_empty_list_of_top_shares_gives_no_top_share_rows_and_no_top_share_me
     assert not metrics["metric"].str.contains("_top_").any()
 
 
-def test_the_top_share_metrics_are_logged_to_a_run_before_and_after_calibration(tmp_path):
+def test_the_top_share_metrics_of_a_calibrated_experiment_are_logged_to_a_run_once_under_their_plain_names(tmp_path):
     settings = copy.deepcopy(EXPERIMENT) | {"calibrate": True, "top_shares": [0.25], "main_metric": "lift_top_0.25"}
     metrics = run(tmp_path, settings)
 
@@ -191,10 +194,10 @@ def test_the_top_share_metrics_are_logged_to_a_run_before_and_after_calibration(
 
     for row_set in ["training", "validation", "test"]:
         for metric in ["lift_top_0.25", "capture_rate_top_0.25"]:
-            for suffix in ["", "_calibrated"]:
-                value = all_rows_metric(metrics, metric, row_set, "after" if suffix else "before")
-                assert logged.get(f"{metric}_{row_set}{suffix}", math.nan) == pytest.approx(value, nan_ok=True)
+            value = all_rows_metric(metrics, metric, row_set)
+            assert logged.get(f"{metric}_{row_set}", math.nan) == pytest.approx(value, nan_ok=True)
     assert "lift_top_0.25_test" in logged
+    assert not any(name.endswith("_calibrated") for name in logged)
     log = (tmp_path / "record" / "log.txt").read_text(encoding="utf-8")
     assert "lift_top_0.25 on the test rows:" in log
 
@@ -216,48 +219,50 @@ def test_run_experiment_writes_a_calibration_table_whose_deciles_average_to_the_
 
     calibration = pd.read_csv(tmp_path / "record" / "calibration_by_decile.csv")
 
-    assert list(calibration.columns) == ["row_set", "calibration", "decile", "n", "mean_prediction", "target_rate"]
-    assert set(calibration["calibration"]) == {"before"}
+    assert list(calibration.columns) == ["row_set", "decile", "n", "mean_prediction", "target_rate"]
     mean_prediction = all_rows_value(metrics, "value", "mean_prediction")
-    pd.testing.assert_series_equal(decile_mean_predictions(calibration, "before"), mean_prediction, check_names=False)
+    pd.testing.assert_series_equal(decile_mean_predictions(calibration), mean_prediction, check_names=False)
 
 
-def test_run_experiment_with_calibration_writes_the_calibration_table_before_and_after_it(tmp_path):
-    settings = copy.deepcopy(EXPERIMENT) | {"calibrate": True, "calibration_method": "isotonic"}
+def test_run_experiment_with_calibration_writes_the_calibration_table_of_the_calibrated_models_deciles(tmp_path):
+    df = experiment_rows()
 
-    metrics = run(tmp_path, settings)
+    metrics = run(tmp_path, copy.deepcopy(EXPERIMENT) | CALIBRATED, df)
 
     calibration = pd.read_csv(tmp_path / "record" / "calibration_by_decile.csv")
-    before = calibration[calibration["calibration"] == "before"].reset_index(drop=True)
-    after = calibration[calibration["calibration"] == "after"].reset_index(drop=True)
-    # The same deciles, of the predictions before calibration, so the same rows and target rates.
-    pd.testing.assert_frame_equal(
-        after[["row_set", "decile", "n", "target_rate"]], before[["row_set", "decile", "n", "target_rate"]]
-    )
-    for which in ["before", "after"]:
-        mean_prediction = all_rows_value(metrics, "value", "mean_prediction", which)
-        pd.testing.assert_series_equal(decile_mean_predictions(calibration, which), mean_prediction, check_names=False)
+    row_sets = pipeline.assign_row_sets(df, EXPERIMENT["split"], "customer_id")
+    record = tmp_path / "record"
+    scores = model_scores(saved_model(record), record, df)
+    expected = pipeline.calibration_table(row_sets, df["churned"], scores)
+    pd.testing.assert_frame_equal(calibration, expected)
+    mean_prediction = all_rows_value(metrics, "value", "mean_prediction")
+    pd.testing.assert_series_equal(decile_mean_predictions(calibration), mean_prediction, check_names=False)
 
 
-def decile_ece(calibration: pd.DataFrame, which: str) -> pd.Series:
-    """Each row set's expected calibration error, before or after calibration, worked out from the calibration table."""
-    deciles = calibration[calibration["calibration"] == which].copy()
+def decile_ece(calibration: pd.DataFrame) -> pd.Series:
+    """Each row set's expected calibration error, worked out from the calibration table."""
+    deciles = calibration.copy()
     deciles["weighted_gap"] = deciles["n"] * (deciles["mean_prediction"] - deciles["target_rate"]).abs()
     sums = deciles.groupby("row_set", sort=False)[["weighted_gap", "n"]].sum()
     return sums["weighted_gap"] / sums["n"]
 
 
-def test_the_ece_of_each_row_set_before_and_after_calibration_is_the_one_worked_out_from_the_calibration_table(
-    tmp_path,
+def decile_target_rate_rises(calibration: pd.DataFrame) -> pd.Series:
+    """Each row set's count of deciles with a higher target rate than the decile before, from the calibration table."""
+    return calibration.groupby("row_set", sort=False)["target_rate"].agg(lambda rates: int((rates.diff() > 0).sum()))
+
+
+@pytest.mark.parametrize("calibration", [{}, CALIBRATED], ids=["uncalibrated", "calibrated"])
+def test_the_ece_and_target_rate_rises_of_each_row_set_are_those_worked_out_from_the_calibration_table(
+    tmp_path, calibration
 ):
-    settings = copy.deepcopy(EXPERIMENT) | {"calibrate": True, "calibration_method": "isotonic"}
+    metrics = run(tmp_path, copy.deepcopy(EXPERIMENT) | calibration)
 
-    metrics = run(tmp_path, settings)
-
-    calibration = pd.read_csv(tmp_path / "record" / "calibration_by_decile.csv")
-    for which in ["before", "after"]:
-        ece = all_rows_value(metrics, "value", "ece", which)
-        pd.testing.assert_series_equal(ece, decile_ece(calibration, which), check_names=False)
+    table = pd.read_csv(tmp_path / "record" / "calibration_by_decile.csv")
+    ece = all_rows_value(metrics, "value", "ece")
+    pd.testing.assert_series_equal(ece, decile_ece(table), check_names=False)
+    rises = all_rows_value(metrics, "value", "target_rate_rises")
+    pd.testing.assert_series_equal(rises, decile_target_rate_rises(table).astype(float), check_names=False)
 
 
 def test_the_new_metrics_of_all_the_rows_are_logged_to_a_run_as_the_other_metrics_are(tmp_path):
@@ -269,22 +274,25 @@ def test_the_new_metrics_of_all_the_rows_are_logged_to_a_run_as_the_other_metric
     for metric in ["accuracy_always_no", "ece", "target_rate_rises", "f1_at_0.5", "accuracy_at_0.5"]:
         for row_set in ["training", "validation", "test"]:
             assert f"{metric}_{row_set}" in logged
-            assert f"{metric}_{row_set}_calibrated" in logged
+    assert not any(name.endswith("_calibrated") for name in logged)
 
 
-def test_run_experiment_writes_the_importance_of_each_feature_on_the_test_rows(tmp_path):
+@pytest.mark.parametrize("calibration", [{}, CALIBRATED], ids=["uncalibrated", "calibrated"])
+def test_run_experiment_writes_the_importance_of_each_feature_on_the_test_rows_by_the_saved_model(
+    tmp_path, calibration
+):
     df = experiment_rows()
     test_rows = pipeline.assign_row_sets(df, EXPERIMENT["split"], "customer_id") == "test"
 
-    run(tmp_path)
+    run(tmp_path, copy.deepcopy(EXPERIMENT) | calibration, df)
 
-    importance = pd.read_csv(tmp_path / "record" / "importance.csv")
-    with open(tmp_path / "record" / "model.pkl", "rb") as file:
-        model = pickle.load(file)
-    learned = json.loads((tmp_path / "record" / "treatment.json").read_text(encoding="utf-8"))[0]["learned"]
+    # The saved model is the calibrated model when calibrate is on, so it is the calibrated model that is shuffled.
+    record = tmp_path / "record"
+    importance = pd.read_csv(record / "importance.csv")
+    model = saved_model(record)
 
     def score_rows(rows: pd.DataFrame):
-        return model.predict_proba(pipeline.apply_categories(rows, learned))[:, 1]
+        return model_scores(model, record, rows).to_numpy()
 
     features = df.loc[test_rows, EXPERIMENT["features"]]
     expected = pipeline.importance_table(score_rows, features, df["churned"], EXPERIMENT["seed"])

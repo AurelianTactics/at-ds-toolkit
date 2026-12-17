@@ -119,7 +119,7 @@ Get-ChildItem "$out\runs" -Recurse -Filter cumulative_gains.png                 
 
 - [ ] For each of the 11 experiments, `Experiment k of 11: <file>.yaml`, then its log lines, ending with `The lift table of the test rows:`, the table, then `auc on the test rows: ..., on the validation rows: ... (the main metric).`, then `Logged the record to the run ... finished.` (see [Reading the results on the test rows](experiment.md#reading-the-results-on-the-test-rows)).
 - [ ] The lift table in the log has the columns `decile n n_positive target_rate lift lift_low lift_high cumulative_share capture_rate cumulative_lift`, to three decimals; for `base`, decile 1 is about `104 65 0.625 2.498 2.114 2.845 0.100 0.250 2.498`.
-- [ ] For `calibrated`, both say they are before calibration: `The lift table of the test rows, before calibration:` and `... (the main metric, before calibration).`
+- [ ] For `calibrated`, both read as for every other experiment, and are of its calibrated model: its main metric line beside `base`'s shows what calibration changed.
 - [ ] No line `Failed and left out: ...` and no count of failed outputs at the end of any experiment.
 - [ ] **The closing table**, at the end: a row per settings file in name order, `status` `finished` for all 11 (`tuned.yaml` too, as a job), the columns `test_value` then `validation_value`, then `run_time_seconds`, `error` and `run_name`; then `Job ... ended with status DONE.`
 
@@ -149,7 +149,7 @@ Open the test rows (`row_set` `test`) of a LightGBM run, such as `BASE_...`, the
 - [ ] With no ties, the top share 0.1 is decile 1: the same `n`, `n_positive`, `lift`, `lift_low` and `lift_high` as decile 1 of `lift_by_decile.csv` for the same row set. Where they differ, the `share` of one or the other is not 0.1, from a tie.
 - [ ] The top 1% holds at least 10 rows: on about 1,000 test rows, `n` is 10 or a little more, and its `share` above 0.01.
 - [ ] `lift` lies between `lift_low` and `lift_high`, as in the lift table.
-- [ ] `mean_prediction` beside `target_rate`: far apart, the chances given to the best rows cannot be believed. The table is of the predictions before calibration, `calibrated`'s too.
+- [ ] `mean_prediction` beside `target_rate`: far apart, the chances given to the best rows cannot be believed. For `calibrated` the table is of its calibrated model, so set it beside `base`'s to see how far calibration moved the chances.
 
 ### The confusion matrix: `confusion_matrix.csv`
 
@@ -160,7 +160,7 @@ Open the test rows (`row_set` `test`) of a LightGBM run, such as `BASE_...`, the
 
 ### The metrics: `metrics.csv`
 
-Filter to `segment` `(all rows)` and `calibration` `before`.
+Filter to `segment` `(all rows)`. There is no `calibration` column: each metric is given once, `calibrated`'s of its calibrated model.
 
 - [ ] Each row set has `f1_at_0.3`, `f1_at_0.5`, `accuracy_at_0.3`, `accuracy_at_0.5`, `accuracy_always_no`, `ece`, `target_rate_rises`, `lift_top_0.01`, `lift_top_0.05`, `lift_top_0.1`, `lift_top_0.25`, `capture_rate_top_0.01` and so on (see [Metrics](experiment.md#metrics)).
 - [ ] `accuracy_always_no` is `1 - baseline`, and `accuracy_at_0.5` is read beside it: for `base` on the validation rows, about 0.787 against 0.784.
@@ -168,13 +168,13 @@ Filter to `segment` `(all rows)` and `calibration` `before`.
 - [ ] `lift_top_0.1` and `capture_rate_top_0.1` are the `lift` and `capture_rate` of the top share 0.1 in `top_shares.csv`, and missing where that top share holds more rows than it asks for, as when a tie widened it.
 - [ ] `ece` is `sum(n * abs(mean_prediction - target_rate)) / sum(n)` over the row set's deciles of `calibration_by_decile.csv`.
 - [ ] `target_rate_rises` is the count of deciles in `lift_by_decile.csv` whose `target_rate` is higher than the decile before; a small number for a model that ranks well.
-- [ ] The segments' levels have the same metrics, and `calibrated`'s run has the rows `after` too, with the same `target_rate_rises` as before.
+- [ ] The segments' levels have the same metrics, `calibrated`'s too, each once.
 
 ### The metrics on the run, and the comparison table: `comparison.csv`
 
 - [ ] The columns start `run_name, hypothesis, algorithm, status, auc_test, auc_validation, lift_top_0.1_test, lift_top_0.1_validation, capture_rate_top_0.1_test, capture_rate_top_0.1_validation`, and every other metric follows in name order (see [How to read it](comparison.md#how-to-read-it)).
 - [ ] The rows are ordered by `auc_test`, highest first, with failed runs and runs with it missing last.
-- [ ] The 11 new runs have the new metrics, as in `ece_test`, `f1_at_0.5_test`, `accuracy_always_no_validation`, `target_rate_rises_test` and `capture_rate_top_0.25_training`, each equal to that run's `metrics.csv` (`(all rows)`, `before`); `calibrated`'s also has `ece_test_calibrated` and the other metrics after calibration. Runs logged before this work have them missing.
+- [ ] The 11 new runs have the new metrics, as in `ece_test`, `f1_at_0.5_test`, `accuracy_always_no_validation`, `target_rate_rises_test` and `capture_rate_top_0.25_training`, each equal to that run's `metrics.csv` (`(all rows)`); `calibrated`'s are those of its calibrated model, under the same names, with no `_calibrated` metrics. Runs logged before this work have them missing.
 
 ### LightGBM's built-in importance: `lightgbm_importance.csv` and `.png`
 

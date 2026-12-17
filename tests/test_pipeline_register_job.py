@@ -128,14 +128,22 @@ def test_the_register_stage_registers_the_runs_own_fitted_model_with_its_treatme
     )
 
 
-def test_a_calibrated_runs_calibration_is_registered_with_its_model(tmp_path, snowflake_calls):
+def test_a_calibrated_runs_calibrated_model_is_registered_with_its_settings_and_treatment_only(
+    tmp_path, snowflake_calls
+):
     run(tmp_path, EXPERIMENT | {"calibrate": True}, name="record")
     snowflake_calls["record_folder"] = tmp_path / "record"
 
     job.run_register_job(None, PROJECT, project_folder(tmp_path), "register.yaml", tmp_path / "register")
 
     [registered] = snowflake_calls["register_model"]
-    assert registered["files"] == ["settings.yaml", "treatment.json", "calibration.json"]
+    assert snowflake_calls["downloaded"] == ["settings.yaml", "model.pkl", "treatment.json"]
+    assert registered["files"] == ["settings.yaml", "treatment.json"]
+    # The model registered is the calibrated model the run saved: it scores the sample rows with calibrated chances.
+    sample = registered["sample_rows"]
+    np.testing.assert_array_equal(
+        registered["model"].predict_proba(sample), saved_model(tmp_path / "record").predict_proba(sample)
+    )
 
 
 @pytest.mark.parametrize("status", ["FAILED", "RUNNING", None])

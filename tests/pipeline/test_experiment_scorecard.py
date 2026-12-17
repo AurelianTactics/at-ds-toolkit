@@ -1,9 +1,7 @@
 """An experiment of the scorecard fits logistic regression on WoE and writes its coefficients and its points to the record."""
 
 import copy
-import json
 import math
-import pickle
 
 import pandas as pd
 import pytest
@@ -13,6 +11,7 @@ from at_ds_toolkit.eda.pandas_eda._helpers import _assign_levels
 
 from data.pipeline_evaluation_tables import EVALUATION_FILES
 from data.pipeline_experiment import experiment_rows
+from data.pipeline_runs import read_json, saved_model
 from data.pipeline_settings import SCORECARD_EXPERIMENT
 
 # The files of the record folder of a scorecard experiment.
@@ -35,11 +34,9 @@ def scorecard_record(tmp_path) -> dict:
     """Run SCORECARD_EXPERIMENT on experiment_rows() into tmp_path / "record", and return the record's files read back."""
     pipeline.run_experiment(copy.deepcopy(SCORECARD_EXPERIMENT), experiment_rows(), tmp_path / "record")
     folder = tmp_path / "record"
-    with open(folder / "model.pkl", "rb") as file:
-        model = pickle.load(file)
     return {
-        "model": model,
-        "learned": json.loads((folder / "treatment.json").read_text(encoding="utf-8"))[-1]["learned"],
+        "model": saved_model(folder),
+        "learned": read_json(folder / "treatment.json")[-1]["learned"],
         "coefficients": pd.read_csv(folder / "coefficients.csv"),
         "points": pd.read_csv(folder / "points.csv"),
         "log": (folder / "log.txt").read_text(encoding="utf-8"),

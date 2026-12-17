@@ -35,7 +35,7 @@ $run | uv run python - projects/customer_churn/experiments $out
 
 The log of each experiment ends with the lift table of the test rows and the main metric. The closing table follows, a row per experiment. **`tuned.yaml` fails here, with one line, as it should:** it asks for Snowflake's Bayesian search, which only a job has (see [Tuning](experiment.md#tuning)). The other 10 finish. To run it here, copy the file, give the copy `search: random`, and run the copy.
 
-**2. Print every metric.** One table for each row set, the test rows first: a row per metric, in the order of the metrics table, and a column per experiment, so any two can be read side by side. It reads each record's `metrics.csv`, the rows that are `(all rows)`, not a segment's. An experiment with `calibrate: true` has a second column, `<name> (after)`, for its predictions after calibration.
+**2. Print every metric.** One table for each row set, the test rows first: a row per metric, in the order of the metrics table, and a column per experiment, so any two can be read side by side. It reads each record's `metrics.csv`, the rows that are `(all rows)`, not a segment's. An experiment with `calibrate: true` has one column, like every other: its metrics are those of the calibrated model, which is its model. To see what calibration changed, read its column beside that of its `calibrate: false` twin, `calibrated` beside `base` in the demo.
 
 ```powershell
 $show = @'
@@ -56,9 +56,7 @@ for folder in sorted(path for path in records_folder.iterdir() if path.is_dir())
         continue
     metrics = pd.read_csv(folder / "metrics.csv", keep_default_na=False, na_values={"value": [""]})
     metrics = metrics[metrics["segment"] == "(all rows)"]
-    after = metrics["calibration"] == "after"
-    metrics = metrics.assign(experiment=folder.name + after.map({True: " (after)", False: ""}))
-    frames.append(metrics)
+    frames.append(metrics.assign(experiment=folder.name))
 all_metrics = pd.concat(frames)
 for row_set in ["test", "validation", "training"]:
     rows = all_metrics[all_metrics["row_set"] == row_set]
@@ -81,26 +79,26 @@ Invoke-Item "$out\base\cumulative_gains.png"
 
 ## Reading order
 
-1. **The test rows, before calibration.** They judge a model. The tuning, the early stopping and the calibration were fitted on the validation rows, so they flatter those.
+1. **The test rows.** They judge a model. The tuning, the early stopping and the calibration were fitted on the validation rows, so they flatter those.
 2. **The validation rows beside them.** A validation value well above the test value says the model fits the validation rows better than new rows.
 3. **The training rows.** A training value far above the test value is overfitting: in the demo, `base` has a training AUC of 0.94 against 0.80 on the test rows, and the logistic regression 0.83 against 0.82.
-4. **After calibration**, for an experiment with `calibrate: true`, to see what calibration moved: the chances should move (log loss, ECE and the mean prediction), and the ranking should not (AUC and the others that depend on the order only).
+4. **A calibrated experiment beside its twin**, `calibrated` beside `base`, to see what calibration moved: the chances should move (log loss, ECE and the mean prediction), and the ranking should not (AUC and the others that depend on the order only, apart from ties).
 
 ## When a metric is missing
 
 A missing metric is by rule, not a failure, in these cases (see [What stops an experiment and what does not](experiment.md#what-stops-an-experiment-and-what-does-not)); a failure has its own line, `Failed and left out: ...`, in the log.
 
 - **`precision_at_<t>`** is missing when no row has a prediction at or above `t`. In the demo, the IV model's chances are too low to reach 0.5, so its `precision_at_0.5` is missing, its `recall_at_0.5` and `f1_at_0.5` are 0 and its `accuracy_at_0.5` is `accuracy_always_no`.
-- **`lift_top_<s>` and `capture_rate_top_<s>`** are missing when the top share holds more rows than it asks for: a tie widened it, or the 10-row minimum raised it. After isotonic calibration, many rows have the same prediction, so they are often missing after calibration where they are given before it.
+- **`lift_top_<s>` and `capture_rate_top_<s>`** are missing when the top share holds more rows than it asks for: a tie widened it, or the 10-row minimum raised it. Isotonic calibration gives many rows the same prediction, so for an experiment with `calibration_method: isotonic` they are often missing where its `calibrate: false` twin gives them.
 - **Every metric** of a row set or segment level with a single class, or of a segment level of fewer than `min_segment_rows` rows.
 
 ## The checklist
 
-Each box is one thing to check. Work down it once on one experiment, `base` for the LightGBM and `logistic` for a model with coefficients, using the test rows of `metrics.csv` (`segment` `(all rows)`, `calibration` `before`), then read the same rows in the table of step 2 for the others. The numbers in brackets are the demo's `base` experiment on its test rows. Lower is better where it says so; where nothing is said, higher is better, and a number with no direction only describes the rows.
+Each box is one thing to check. Work down it once on one experiment, `base` for the LightGBM and `logistic` for a model with coefficients, using the test rows of `metrics.csv` (`segment` `(all rows)`), then read the same rows in the table of step 2 for the others. The numbers in brackets are the demo's `base` experiment on its test rows. Lower is better where it says so; where nothing is said, higher is better, and a number with no direction only describes the rows.
 
 ### How well the model ranks the rows
 
-These depend on the order of the predictions only, so calibration leaves them as they were (apart from ties).
+These depend on the order of the predictions only, so a calibrated experiment has them as its `calibrate: false` twin does (apart from ties).
 
 - [ ] **`auc`** [0.797]: the chance that a positive-class row is predicted higher than an other-class row. 0.5 is no better than chance, 1 a perfect ranking. The main metric of the demo project.
 - [ ] **`gini`** [0.594]: is `2 * auc - 1`; check one by hand.
@@ -113,8 +111,8 @@ These depend on the order of the predictions only, so calibration leaves them as
 - [ ] **`brier_score`** [0.149], lower is better: the mean of `(prediction - target) ** 2`.
 - [ ] **`baseline`** [0.250]: the target rate of the rows, with no direction. It is `n_positive / n` in the same row of `metrics.csv`, and the row set's target rate in `log.txt` and `run_facts.yaml`.
 - [ ] **`mean_prediction`** [0.226]: the mean prediction of the rows, with no direction. Beside the `baseline` it says whether the chances are too low or too high overall: the random forest's 0.257 is too high, and the IV model's 0.211 too low.
-- [ ] **`ece`** [0.051], lower is better: the expected calibration error. Check one by hand from `calibration_by_decile.csv`: `sum(n * abs(mean_prediction - target_rate)) / sum(n)` over the row set's deciles. 0 is a model whose chances are the target rates seen in every decile. After calibration it still uses the deciles of the predictions before calibration, so only the mean predictions move.
-- [ ] **`target_rate_rises`** [1], lower is better: the number of deciles whose target rate is higher than the decile before it. Count them in the `target_rate` column of `lift_by_decile.csv`. 0 is a model that puts the rows in a good order, decile by decile. It is the same before and after calibration.
+- [ ] **`ece`** [0.051], lower is better: the expected calibration error. Check one by hand from `calibration_by_decile.csv`: `sum(n * abs(mean_prediction - target_rate)) / sum(n)` over the row set's deciles. 0 is a model whose chances are the target rates seen in every decile. The deciles are those of the model's own predictions, the calibrated model's for `calibrated`.
+- [ ] **`target_rate_rises`** [1], lower is better: the number of deciles whose target rate is higher than the decile before it. Count them in the `target_rate` column of `lift_by_decile.csv`. 0 is a model that puts the rows in a good order, decile by decile. For `calibrated` the deciles are the calibrated model's, so ties can make it differ from `base`'s.
 
 ### The model at a threshold
 
@@ -141,10 +139,10 @@ For each top share of the `top_shares` setting, `[0.01, 0.05, 0.1, 0.25]` when n
 - [ ] **Overfitting:** each of `auc`, `log_loss` and `lift_top_0.1` on the training rows against the test rows.
 - [ ] **Choosing the winner:** the comparison table's order is by the main metric on the test rows, which makes the winner look a little too good; the closer the scores, the less the order means (see [Choosing between experiments](experiment.md#choosing-between-experiments)).
 - [ ] **Segments:** the same metrics for each level of `plan` and of `tenure_months` in `metrics.csv`, to see where the model is weak. A level of fewer than 30 rows is missing every metric.
-- [ ] **Calibration:** for `calibrated`, after calibration the `mean_prediction` of the validation rows is their `baseline` exactly, and `log_loss`, `brier_score` and `ece` improve on the validation rows, which calibration was fitted on, and less or not at all on the test rows.
+- [ ] **Calibration:** `calibrated` against `base`, its `calibrate: false` twin: the `mean_prediction` of the validation rows is close to their `baseline` (exactly, with `calibration_method: isotonic`), and `log_loss`, `brier_score` and `ece` improve on the validation rows, which calibration was fitted on, and less or not at all on the test rows.
 
 ### Where else the metrics are
 
 - [ ] **The log:** `log.txt` ends with the main metric on the test rows and on the validation rows, and the lift table of the test rows.
 - [ ] **The batch's closing table**, `batch.csv`: `test_value` and `validation_value` are the main metric.
-- [ ] **A Snowflake run, and the comparison table:** every metric of the table above is logged as `<metric>_<row_set>`, such as `ece_test` and `lift_top_0.1_validation`, with `_calibrated` after it for the predictions after calibration (see [The comparison table](comparison.md)). Only a job logs to a run.
+- [ ] **A Snowflake run, and the comparison table:** every metric of the table above is logged as `<metric>_<row_set>`, such as `ece_test` and `lift_top_0.1_validation`, a calibrated experiment's under the same names (see [The comparison table](comparison.md)). Only a job logs to a run.

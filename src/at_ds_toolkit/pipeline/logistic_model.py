@@ -2,6 +2,7 @@
 
 import numpy as np
 import pandas as pd
+from sklearn.calibration import CalibratedClassifierCV
 from sklearn.linear_model import LogisticRegression
 
 from ..eda.pandas_eda._helpers import _numeric_columns
@@ -45,8 +46,12 @@ def fit(x: pd.DataFrame, y: pd.Series, hyperparameters: dict, seed: int) -> Logi
     return model
 
 
-def predict(model: LogisticRegression, x: pd.DataFrame) -> np.ndarray:
-    """The model's predicted chance of the positive class for each row of ``x``."""
+def predict(model: LogisticRegression | CalibratedClassifierCV, x: pd.DataFrame) -> np.ndarray:
+    """The model's predicted chance of the positive class for each row of ``x``.
+
+    ``model`` is the fitted logistic regression, or with ``calibrate`` on
+    the calibrated model around it, whose chances are the calibrated ones.
+    """
     return model.predict_proba(x)[:, 1]
 
 

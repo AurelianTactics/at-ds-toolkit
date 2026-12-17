@@ -49,8 +49,8 @@ def comparison_table(
     metric was added lacks it and a run whose top shares leave out 10% lacks
     the two at the top 10%, is missing.
 
-    The rows are ordered by the main metric on all the test rows, before
-    any calibration, as in ``auc_test``, best first, by the metric's
+    The rows are ordered by the main metric on all the test rows, as in
+    ``auc_test``, best first, by the metric's
     direction (``metric_direction``): highest first for a metric where
     higher is better, lowest first for one where lower is better, such as
     log loss or the ECE. Runs with the metric missing come last. The main

@@ -56,7 +56,6 @@ from at_ds_toolkit.pipeline.job_rules import (
     settings_count_fault,
 )
 from at_ds_toolkit.pipeline.record import (
-    CALIBRATION_FILE,
     METRICS_FILE,
     MODEL_FILE,
     SETTINGS_FILE,
@@ -164,11 +163,11 @@ def read_back_run(session, snowflake_experiment: str, run: str, folder: Path) ->
     The run's resolved settings (``settings.yaml``) are read back first,
     and a WoE model or an IV model stops the stage (``check_registrable``)
     before anything more is read. Then the fitted model (``model.pkl``) and
-    the learned treatment values (``treatment.json``) are read back, and
-    the calibration (``calibration.json``) of a run that was calibrated.
+    the learned treatment values (``treatment.json``) are read back; a
+    calibrated run's model is its calibrated model, with no other file.
     Each file is downloaded into ``folder`` (``snowflake.download_run_file``).
     The files returned map each file's name, such as ``treatment.json``, to
-    its path: the settings, the treatment and any calibration, in that order.
+    its path: the settings, then the treatment.
     """
     settings_file = snowflake.download_run_file(session, snowflake_experiment, run, SETTINGS_FILE, folder)
     run_settings = read_settings(settings_file)
@@ -176,10 +175,6 @@ def read_back_run(session, snowflake_experiment: str, run: str, folder: Path) ->
     model = read_model(snowflake.download_run_file(session, snowflake_experiment, run, MODEL_FILE, folder))
     files = {SETTINGS_FILE: settings_file}
     files[TREATMENT_FILE] = snowflake.download_run_file(session, snowflake_experiment, run, TREATMENT_FILE, folder)
-    if run_settings.get("calibrate", False):
-        files[CALIBRATION_FILE] = snowflake.download_run_file(
-            session, snowflake_experiment, run, CALIBRATION_FILE, folder
-        )
     return run_settings, model, files
 
 

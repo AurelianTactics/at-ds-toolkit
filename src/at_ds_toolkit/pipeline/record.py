@@ -13,7 +13,6 @@ import yaml
 from matplotlib.figure import Figure
 
 from ..eda.pandas_eda._helpers import ALL_ROWS
-from .evaluation import AFTER_CALIBRATION
 from .plots import PLOT_DPI
 
 # The files of a record folder.
@@ -22,7 +21,6 @@ METRICS_FILE = "metrics.csv"
 MODEL_FILE = "model.pkl"
 MODEL_TABLES_FILE = "model.json"
 TREATMENT_FILE = "treatment.json"
-CALIBRATION_FILE = "calibration.json"
 LOG_FILE = "log.txt"
 COEFFICIENTS_FILE = "coefficients.csv"
 POINTS_FILE = "points.csv"
@@ -113,11 +111,12 @@ def write_treatment(folder: Path, learned_steps: list[dict]) -> None:
 
 
 def write_model(folder: Path, model) -> None:
-    """Write the fitted model as the record's one model file.
+    """Write the experiment's model as the record's one model file.
 
-    A model that is a plain dict of learned tables, as the WoE model and the
-    IV model are, is written as readable JSON, ``model.json``; any other
-    model with Python's pickle, as ``model.pkl``.
+    With ``calibrate`` on, the model is the calibrated model. A model that
+    is a plain dict of learned tables, as the WoE model and the IV model
+    are, is written as readable JSON, ``model.json``; any other model with
+    Python's pickle, as ``model.pkl``.
     """
     if isinstance(model, dict):
         text = json.dumps(model, indent=2, ensure_ascii=False)
@@ -125,12 +124,6 @@ def write_model(folder: Path, model) -> None:
         return
     with open(folder / MODEL_FILE, "wb") as file:
         pickle.dump(model, file)
-
-
-def write_calibration(folder: Path, calibration: dict) -> None:
-    """Write the fitted calibration, applied after the model, as the record's readable ``calibration.json``."""
-    text = json.dumps(calibration, indent=2, ensure_ascii=False)
-    (folder / CALIBRATION_FILE).write_text(text + "\n", encoding="utf-8")
 
 
 def write_metrics(folder: Path, metrics: pd.DataFrame) -> None:
@@ -244,30 +237,24 @@ def run_name_stem(settings_path: str | Path) -> str:
     return f"_{stem}" if stem[:1].isdigit() else stem
 
 
-def logged_metric_name(metric: str, row_set: str, calibrated: bool = False) -> str:
+def logged_metric_name(metric: str, row_set: str) -> str:
     """Return the name a metric of a row set is logged under, ``<metric>_<row_set>``, such as ``auc_validation``.
 
-    A metric of the calibrated predictions has ``_calibrated`` after it, as
-    in ``auc_validation_calibrated``. The record's all-rows metrics and the
-    comparison table's columns are named by it.
+    The record's all-rows metrics and the comparison table's columns are
+    named by it.
     """
-    suffix = "_calibrated" if calibrated else ""
-    return f"{metric}_{row_set}{suffix}"
+    return f"{metric}_{row_set}"
 
 
 def all_rows_metrics(metrics: pd.DataFrame) -> dict:
     """Return the metrics of all the rows of each row set, the segment ``(all rows)``, named by metric and row set.
 
     ``metrics`` is the metrics table. A metric is named by
-    ``logged_metric_name``, as in ``auc_validation``, and a metric of the
-    calibrated predictions as in ``auc_validation_calibrated``. A missing
+    ``logged_metric_name``, as in ``auc_validation``; with ``calibrate`` on,
+    the metrics are the calibrated model's, under the same names. A missing
     metric, such as precision at a threshold no row reaches, is left out.
     These are the metrics logged to a run of the project's Snowflake
     experiment.
     """
     all_rows = metrics[(metrics["segment"] == ALL_ROWS) & metrics["value"].notna()]
-    logged = {}
-    for row in all_rows.itertuples():
-        calibrated = row.calibration == AFTER_CALIBRATION
-        logged[logged_metric_name(row.metric, row.row_set, calibrated)] = float(row.value)
-    return logged
+    return {logged_metric_name(row.metric, row.row_set): float(row.value) for row in all_rows.itertuples()}

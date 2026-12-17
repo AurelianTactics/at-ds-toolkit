@@ -1,6 +1,5 @@
 """The demo project runs on the customer-churn demo data: its pull's treatment, its features stage and its experiments."""
 
-import pickle
 import platform
 import tomllib
 from datetime import UTC, datetime, timedelta
@@ -14,6 +13,7 @@ from at_ds_toolkit import pipeline
 from at_ds_toolkit.pipeline.settings import ALGORITHMS
 
 from data.pipeline_evaluation_tables import EVALUATION_FILES, LIGHTGBM_EVALUATION_FILES
+from data.pipeline_runs import saved_model
 
 REPO = Path(__file__).parent.parent.parent
 DEMO_PROJECT = REPO / "projects" / "customer_churn"
@@ -247,8 +247,7 @@ def test_the_demo_run_facts_hold_the_name_of_the_table_read_and_its_row_count(de
 
 
 def test_the_demo_run_facts_hold_the_features_the_model_was_fitted_on(demo_record):
-    with open(demo_record / "model.pkl", "rb") as file:
-        model = pickle.load(file)
+    model = saved_model(demo_record)
     features = ["plan", "autopay", "tenure_months", "income", "referral_source"]
     features += ["device_os", "app_version", "channel", "offer", *DEMO_FEATURES]
 
@@ -315,8 +314,7 @@ def test_the_demo_early_stopping_experiment_keeps_fewer_trees_than_its_most(tmp_
 
     metrics = pipeline.run_experiment(settings, demo_table, tmp_path / "early_stopping")
 
-    with open(tmp_path / "early_stopping" / "model.pkl", "rb") as file:
-        kept = pickle.load(file).booster_.num_trees()
+    kept = saved_model(tmp_path / "early_stopping").booster_.num_trees()
     assert kept < settings["hyperparameters"]["n_estimators"]
     log = (tmp_path / "early_stopping" / "log.txt").read_text(encoding="utf-8")
     assert f"Early stopping kept {kept:,} trees of at most 2,000" in log
@@ -328,17 +326,16 @@ def test_the_demo_random_forest_experiment_fits_every_tree_of_a_random_forest(tm
 
     metrics = pipeline.run_experiment(settings, demo_table, tmp_path / "random_forest")
 
-    with open(tmp_path / "random_forest" / "model.pkl", "rb") as file:
-        model = pickle.load(file)
+    model = saved_model(tmp_path / "random_forest")
     assert model.get_params()["boosting_type"] == "rf"
     assert model.booster_.num_trees() == settings["hyperparameters"]["n_estimators"]
     assert auc_on_the_test_rows(metrics) > 0.7
 
 
 def auc_on_the_test_rows(metrics: pd.DataFrame) -> float:
-    """The AUC on all the test rows of a metrics table, of the predictions before any calibration."""
+    """The AUC on all the test rows of a metrics table."""
     is_auc = (metrics["row_set"] == "test") & (metrics["segment"] == "(all rows)") & (metrics["metric"] == "auc")
-    return metrics.loc[is_auc & (metrics["calibration"] == "before"), "value"].item()
+    return metrics.loc[is_auc, "value"].item()
 
 
 # --- the demo project's WoE model and IV model -------------------------------
@@ -424,7 +421,7 @@ def test_the_demo_tuned_experiment_with_random_search_runs_its_trials_and_fits_i
     assert trials.columns.tolist() == ["trial", "num_leaves", "learning_rate", "score"]
     assert len(trials) == settings["tune"]["trials"]
     is_auc = (metrics["row_set"] == "validation") & (metrics["segment"] == "(all rows)") & (metrics["metric"] == "auc")
-    validation_auc = metrics.loc[is_auc & (metrics["calibration"] == "before"), "value"].item()
+    validation_auc = metrics.loc[is_auc, "value"].item()
     assert trials["score"].max() == pytest.approx(validation_auc, abs=1e-12)
     assert auc_on_the_test_rows(metrics) > 0.7
 
@@ -522,10 +519,14 @@ def test_the_demo_project_s_experiments_run_as_one_batch_the_base_file_among_the
     assert tuned["error"].startswith(f"ValueError: {NO_BAYES_SEARCH}")
     finished = table[table["status"] == "finished"]
     assert finished["error"].isna().all()
-    assert (tmp_path / "records" / "calibrated" / "calibration.json").is_file()
+    # The calibrated experiment's model is its calibrated model, around the base model, with no calibration beside it.
+    calibrated = tmp_path / "records" / "calibrated"
+    assert not (calibrated / "calibration.json").exists()
+    assert type(pipeline.base_model(saved_model(calibrated))).__name__ == "LGBMClassifier"
     for _, row in finished.iterrows():
+        # Each metric once, the calibrated model's for the calibrated experiment.
         metrics = pd.read_csv(tmp_path / "records" / row["settings_file"].removesuffix(".yaml") / "metrics.csv")
+        assert "calibration" not in metrics
         is_main = (metrics["segment"] == "(all rows)") & (metrics["metric"] == "auc")
-        is_main &= metrics["calibration"] == "before"
         for row_set in ["test", "validation"]:
             assert row[f"{row_set}_value"] == metrics.loc[is_main & (metrics["row_set"] == row_set), "value"].item()

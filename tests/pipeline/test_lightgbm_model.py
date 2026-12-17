@@ -1,8 +1,6 @@
 """LightGBM in an experiment: early stopping on the validation rows, monotonic directions, and random forest."""
 
 import copy
-import json
-import pickle
 
 import pandas as pd
 import pytest
@@ -12,7 +10,7 @@ from at_ds_toolkit import pipeline
 
 from data.pipeline_evaluation import metrics_table
 from data.pipeline_experiment import experiment_rows
-from data.pipeline_runs import run, saved_model
+from data.pipeline_runs import read_json, run, saved_model
 from data.pipeline_settings import EXPERIMENT
 
 # Gradient boosting with far more trees than the 240 training rows of experiment_rows() can use, so early stopping
@@ -35,7 +33,7 @@ def fitted_model(tmp_path, settings: dict, name="record"):
 
 def treated_features(tmp_path, df: pd.DataFrame, name="record") -> pd.DataFrame:
     """The features of EXPERIMENT in df, with the categories the record in tmp_path / name learned applied."""
-    learned = json.loads((tmp_path / name / "treatment.json").read_text(encoding="utf-8"))[0]["learned"]
+    learned = read_json(tmp_path / name / "treatment.json")[0]["learned"]
     return pipeline.apply_categories(df[EXPERIMENT["features"]], learned)
 
 
@@ -86,8 +84,7 @@ def test_early_stopping_scores_every_row_with_the_trees_kept(tmp_path):
 
     metrics = pipeline.run_experiment(settings, df, tmp_path / "record")
 
-    with open(tmp_path / "record" / "model.pkl", "rb") as file:
-        model = pickle.load(file)
+    model = saved_model(tmp_path / "record")
     x_test = treated_features(tmp_path, df.loc[test_rows])
     kept = model.booster_.num_trees()
     predictions = pd.Series(model.predict_proba(x_test, num_iteration=kept)[:, 1], index=x_test.index)

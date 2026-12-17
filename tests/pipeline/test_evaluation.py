@@ -21,8 +21,8 @@ from data.pipeline_evaluation import (
     TRAINING_BASIC,
     TRAINING_PRO,
     VALIDATION,
+    VALIDATION_ALL_AT_HALF,
     VALIDATION_AT_THRESHOLDS,
-    VALIDATION_CALIBRATED_TO_HALF,
     expected_metrics,
     metric_rows,
     metrics_table,
@@ -219,57 +219,29 @@ def test_metrics_table_buckets_a_numeric_segment_learned_from_all_the_rows_of_ev
         assert in_set["n"].tolist() == n
 
 
-# --- before and after calibration ---------------------------------------------
+# --- one set of predictions -----------------------------------------------------
 
 
-def test_metrics_table_says_its_metrics_are_of_the_predictions_before_calibration():
+def test_metrics_table_has_no_calibration_column_and_gives_each_metric_once():
     scored = pd.DataFrame(SCORED)
 
-    metrics = metrics_table(scored["row_set"], scored["target"], scored["prediction"])
+    metrics = metrics_table(scored["row_set"], scored["target"], scored["prediction"], segments=scored[["plan"]])
 
-    assert metrics.columns.tolist() == [
-        "row_set",
-        "segment",
-        "level",
-        "calibration",
-        "metric",
-        "value",
-        "n",
-        "n_positive",
-    ]
-    assert set(metrics["calibration"]) == {"before"}
+    assert metrics.columns.tolist() == ["row_set", "segment", "level", "metric", "value", "n", "n_positive"]
+    assert not metrics.duplicated(["row_set", "segment", "level", "metric"]).any()
 
 
-def test_metrics_table_gives_the_metrics_after_calibration_below_those_before_it():
+def test_the_ece_and_target_rate_rises_use_the_deciles_of_the_predictions_given_ties_included():
     scored = pd.DataFrame(SCORED)
-    calibrated = scored["prediction"].where(scored["row_set"] != "validation", 0.5)
+    # The validation rows tied at 0.5, as a calibration can tie them: one decile, where they had three.
+    tied_validation = scored["prediction"].where(scored["row_set"] != "validation", 0.5)
 
-    metrics = metrics_table(scored["row_set"], scored["target"], scored["prediction"], calibrated=calibrated)
+    metrics = metrics_table(scored["row_set"], scored["target"], tied_validation)
 
-    before = metrics.iloc[: len(metrics) // 2].reset_index(drop=True)
-    after = metrics.iloc[len(metrics) // 2 :].reset_index(drop=True)
-    pd.testing.assert_frame_equal(before, expected_metrics())
-    expected_after = expected_metrics("after")
-    is_validation = expected_after["row_set"] == "validation"
-    expected_after.loc[is_validation, "value"] = list(VALIDATION_CALIBRATED_TO_HALF.values())
-    pd.testing.assert_frame_equal(after, expected_after)
-
-
-def test_metrics_table_repeats_each_segment_after_calibration_with_the_same_levels():
-    scored = pd.DataFrame(SCORED)
-
-    metrics = metrics_table(
-        scored["row_set"],
-        scored["target"],
-        scored["prediction"],
-        segments=scored[["plan"]],
-        min_rows=2,
-        calibrated=scored["prediction"],
-    )
-
-    before, after = metrics[metrics["calibration"] == "before"], metrics[metrics["calibration"] == "after"]
-    columns = ["row_set", "segment", "level", "metric", "value", "n", "n_positive"]
-    pd.testing.assert_frame_equal(after[columns].reset_index(drop=True), before[columns].reset_index(drop=True))
+    expected = expected_metrics()
+    is_validation = expected["row_set"] == "validation"
+    expected.loc[is_validation, "value"] = list(VALIDATION_ALL_AT_HALF.values())
+    pd.testing.assert_frame_equal(metrics, expected)
 
 
 # --- the metrics' names and directions ---------------------------------------
@@ -308,7 +280,7 @@ def test_metric_names_take_the_top_shares_with_no_default_as_the_settings_hold_t
         evaluation.metric_names([0.5])
 
 
-def test_the_metrics_table_fills_exactly_the_metric_names_for_each_row_set_segment_level_and_calibration():
+def test_the_metrics_table_fills_exactly_the_metric_names_for_each_row_set_segment_and_level():
     scored = pd.DataFrame(SCORED)
     thresholds, top_shares = [0.35, 0.5], [0.1, 0.25]
 
@@ -319,12 +291,11 @@ def test_the_metrics_table_fills_exactly_the_metric_names_for_each_row_set_segme
         thresholds=thresholds,
         segments=scored[["plan"]],
         min_rows=2,
-        calibrated=scored["prediction"],
         top_shares=top_shares,
     )
 
     names = evaluation.metric_names(thresholds, top_shares)
-    groups = metrics.groupby(["row_set", "segment", "level", "calibration"], sort=False)["metric"]
+    groups = metrics.groupby(["row_set", "segment", "level"], sort=False)["metric"]
     assert all(group.tolist() == names for _, group in groups)
 
 

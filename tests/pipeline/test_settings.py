@@ -7,14 +7,16 @@ from datetime import date, datetime
 import pytest
 
 from at_ds_toolkit import pipeline
-from at_ds_toolkit.pipeline.settings import read_project_settings
+from at_ds_toolkit.pipeline.settings import CALIBRATION_METHODS, read_project_settings
 
 from data.pipeline_settings import (
     DATE_SPLIT,
     DATE_SPLIT_YAML,
     EXPERIMENT,
     EXPERIMENT_YAML,
+    LOGISTIC,
     NOT_UPPER_CASE_TABLES,
+    SCORECARD_EXPERIMENT,
     UPPER_CASE_TABLES,
     not_upper_case_table_message,
 )
@@ -824,7 +826,7 @@ def test_check_experiment_settings_names_a_scorecard_value_of_the_wrong_type(set
 # --- calibrate and calibration_method ----------------------------------------
 
 
-@pytest.mark.parametrize("method", ["sigmoid", "isotonic"])
+@pytest.mark.parametrize("method", CALIBRATION_METHODS)
 def test_check_experiment_settings_accepts_calibration_on_with_either_method(method):
     pipeline.check_experiment_settings(changed(calibrate=True, calibration_method=method))
 
@@ -838,6 +840,37 @@ def test_check_experiment_settings_names_a_calibration_method_it_does_not_allow(
     message = "Setting 'calibration_method' must be one of 'sigmoid', 'isotonic', not 'platt'."
     with pytest.raises(ValueError, match="^" + re.escape(message) + "$"):
         pipeline.check_experiment_settings(changed(calibrate=True, calibration_method="platt"))
+
+
+# A whole experiment of each algorithm the settings allow.
+EXPERIMENT_OF = {
+    "lightgbm": EXPERIMENT,
+    "logistic": LOGISTIC,
+    "woe": EXPERIMENT | {"algorithm": "woe", "treatment": ["woe"]},
+    "iv": EXPERIMENT | {"algorithm": "iv", "treatment": ["woe"]},
+    "scorecard": SCORECARD_EXPERIMENT,
+}
+
+
+@pytest.mark.parametrize("algorithm", ["woe", "iv", "scorecard"])
+def test_check_experiment_settings_refuses_calibration_for_the_woe_iv_and_scorecard_models(algorithm):
+    settings = copy.deepcopy(EXPERIMENT_OF[algorithm]) | {"calibrate": True}
+    message = (
+        f"Setting 'calibrate' cannot be true for algorithm {algorithm!r}: "
+        "only 'lightgbm', 'logistic' can be calibrated."
+    )
+    with pytest.raises(ValueError, match="^" + re.escape(message) + "$"):
+        pipeline.check_experiment_settings(settings)
+
+
+@pytest.mark.parametrize("algorithm", ["lightgbm", "logistic", "woe", "iv", "scorecard"])
+def test_check_experiment_settings_accepts_calibration_off_or_left_out_for_every_algorithm(algorithm):
+    pipeline.check_experiment_settings(copy.deepcopy(EXPERIMENT_OF[algorithm]))
+    pipeline.check_experiment_settings(copy.deepcopy(EXPERIMENT_OF[algorithm]) | {"calibrate": False})
+
+
+def test_check_experiment_settings_accepts_calibration_on_for_the_logistic_regression():
+    pipeline.check_experiment_settings(copy.deepcopy(LOGISTIC) | {"calibrate": True, "calibration_method": "isotonic"})
 
 
 @pytest.mark.parametrize("value", ["yes", 1, None])

@@ -63,22 +63,6 @@ def test_the_calibration_plot_draws_each_row_sets_deciles_against_the_line_of_pe
     assert list(lines["validation"].get_ydata()) == [1.0, 0.0, 1.0, 0.0, 0.0]
 
 
-def test_the_calibration_plot_draws_each_row_set_before_and_after_calibration_when_it_was_calibrated():
-    rows = scored()
-    calibrated = pd.Series(0.5, index=rows.index)
-    calibration = pipeline.calibration_table(rows["row_set"], rows["target"], rows["prediction"], calibrated)
-
-    figure = plots.calibration_plot(calibration)
-
-    lines = {line.get_label(): line for line in figure.axes[0].get_lines()}
-    labels = [f"{row_set}, {which} calibration" for row_set in ROW_SETS for which in ["before", "after"]]
-    assert list(lines) == [*labels, "perfect calibration"]
-    assert list(lines["validation, before calibration"].get_xdata()) == [0.9, 0.7, 0.5, 0.3, 0.1]
-    assert list(lines["validation, after calibration"].get_xdata()) == [0.5] * 5
-    assert list(lines["validation, after calibration"].get_ydata()) == [1.0, 0.0, 1.0, 0.0, 0.0]
-    assert lines["test, after calibration"].get_color() == lines["test, before calibration"].get_color()
-
-
 def test_the_class_predictions_plot_draws_a_panel_for_each_row_set_with_both_classes():
     rows = scored()
 

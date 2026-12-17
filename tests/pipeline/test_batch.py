@@ -212,18 +212,18 @@ def test_run_batch_prints_its_closing_table_and_saves_it_as_batch_csv_in_the_rec
 CALIBRATED_YAML = EXPERIMENT_YAML + "calibrate: true\ncalibration_method: isotonic\n"
 
 
-def test_run_batch_gives_a_calibrated_experiment_s_main_metric_before_calibration(tmp_path):
+def test_run_batch_gives_a_calibrated_experiment_s_main_metric_the_calibrated_model_s(tmp_path):
     experiments = write_settings_files(tmp_path / "experiments", {"calibrated.yaml": CALIBRATED_YAML})
 
     table = pipeline.run_batch(experiments, experiment_rows(), tmp_path / "records")
 
+    # The metrics table of a calibrated experiment is of the calibrated model, each metric once.
     metrics = pd.read_csv(tmp_path / "records" / "calibrated" / "metrics.csv")
-    is_main = (metrics["segment"] == "(all rows)") & (metrics["metric"] == "auc")
-    assert set(metrics.loc[is_main, "calibration"]) == {"before", "after"}
+    assert "calibration" not in metrics
     assert table["status"].tolist() == ["finished"]
     for row_set in ["test", "validation"]:
-        is_before = is_main & (metrics["row_set"] == row_set) & (metrics["calibration"] == "before")
-        assert table[f"{row_set}_value"].item() == metrics.loc[is_before, "value"].item()
+        is_main = (metrics["segment"] == "(all rows)") & (metrics["metric"] == "auc") & (metrics["row_set"] == row_set)
+        assert table[f"{row_set}_value"].item() == metrics.loc[is_main, "value"].item()
 
 
 # --- skip_finished: the decision to skip a settings file, given the runs of the Snowflake experiment ---------------

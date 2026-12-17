@@ -100,7 +100,7 @@ src/at_ds_toolkit/pipeline/             training pipeline package, pandas only
     iv_model.py                         the IV model: fit and predict
     scorecard_model.py                  the scorecard: fit, predict, and the points of each level of each feature
     tuning.py                           the plain random search, the tuner outside Snowflake; the plain parts of Snowflake's tuner
-    calibration.py                      calibration by sigmoid or isotonic: a fit and an apply function
+    calibration.py                      calibration by sigmoid or isotonic: scikit-learn's CalibratedClassifierCV around the frozen fitted model, and its base model
     evaluation.py                       each metric's name and direction, the long metrics table, and the lift, top shares, confusion matrix, calibration and importance tables
     evaluation_record.py                writes the evaluation part of a record, write_evaluation: the metrics table, the evaluation tables and plots, LightGBM's built-in importance, the evaluation's log lines; each output fails alone, and the list of failures lives only here
     plots.py                            the plots of the record, and LightGBM's built-in importance plot, drawn with no display
@@ -135,7 +135,7 @@ projects/customer_churn/                the demo project, on the customer-churn 
     experiments/tuned.yaml              an ablation of the base: tuned by Snowflake's Bayesian search, so run as a job
     experiments/early_stopping.yaml     an ablation of the base: early stopping on the validation rows
     experiments/random_forest.yaml      an ablation of the base: a random forest
-    experiments/calibrated.yaml         an ablation of the base: calibrated on the validation rows
+    experiments/calibrated.yaml         the calibrated twin of the base: calibrated on the validation rows
     experiments/woe.yaml                the WoE model, after the woe step, a whole settings file
     experiments/iv.yaml                 the IV model, after the woe step, a whole settings file
     experiments/logistic.yaml           logistic regression, after impute, scale and one_hot, a whole settings file
@@ -152,7 +152,7 @@ tests/pipeline/test_lightgbm_model.py   early stopping, monotonic directions and
 tests/pipeline/test_lightgbm_importance.py  LightGBM's built-in importance: SHAP values that add up to the log odds, the table and plot in the record
 tests/pipeline/test_experiment_tuning.py  tuning, through the experiment stage
 tests/pipeline/test_snowflake_tuner.py  the plain parts of Snowflake's tuner: its search space, a trial's rounding, its table of trials, a trial scored in a worker that cannot import the toolkit
-tests/pipeline/test_experiment_calibration.py  calibration, through the experiment stage, for every algorithm
+tests/pipeline/test_experiment_calibration.py  calibration, through the experiment stage, for each algorithm that can be calibrated
 tests/pipeline/test_evaluation_tables.py  the lift, calibration and importance tables
 tests/pipeline/test_top_shares.py       the top shares table, the confusion matrix, and the lift and capture rate of each top share in the metrics table
 tests/pipeline/test_experiment_evaluation.py  the evaluation tables and plots in the record, through the experiment stage

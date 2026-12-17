@@ -119,6 +119,10 @@ SEARCHES = ["random", "bayes"]
 # The algorithms with no hyperparameters, so nothing to tune: an experiment of one of them takes no tune section.
 NOTHING_TO_TUNE = ["woe", "iv"]
 
+# The algorithms an experiment may calibrate. The WoE and IV models are plain dicts, which scikit-learn's calibration
+# cannot wrap, and a scorecard's points would stop adding up to the calibrated chance.
+CALIBRATED_ALGORITHMS = ["lightgbm", "logistic"]
+
 # The settings of an experiment settings file that change its base file's features. Resolving the base uses them up,
 # so they are never among the resolved settings.
 FEATURE_CHANGES = ["drop_features", "add_features"]
@@ -393,8 +397,14 @@ def _check_fit(settings: dict) -> None:
 
 
 def _check_calibration(settings: dict) -> None:
-    """Raise an error unless calibrate is true or false and the calibration method is a known one."""
-    _check_true_or_false(settings.get("calibrate", EXPERIMENT_DEFAULTS["calibrate"]), "calibrate")
+    """Raise an error unless calibrate is true or false, true only for CALIBRATED_ALGORITHMS, and the method is known."""
+    calibrate = settings.get("calibrate", EXPERIMENT_DEFAULTS["calibrate"])
+    _check_true_or_false(calibrate, "calibrate")
+    if calibrate and settings["algorithm"] not in CALIBRATED_ALGORITHMS:
+        raise ValueError(
+            f"Setting 'calibrate' cannot be true for algorithm {settings['algorithm']!r}: "
+            f"only {', '.join(map(repr, CALIBRATED_ALGORITHMS))} can be calibrated."
+        )
     _check_one_of(
         settings.get("calibration_method", DEFAULT_CALIBRATION_METHOD), CALIBRATION_METHODS, "calibration_method"
     )
