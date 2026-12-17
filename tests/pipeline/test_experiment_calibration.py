@@ -1,5 +1,5 @@
 """An experiment with calibrate on wraps its fitted model in CalibratedClassifierCV, fitted on the validation rows, saves
-that calibrated model as the model, and scores before (the base model) and after (the calibrated model) it."""
+that calibrated model as the model, and gives one set of metrics, the calibrated model's."""
 
 import copy
 from pathlib import Path
@@ -45,14 +45,9 @@ def calibrated(method: str = "sigmoid", algorithm: str = "lightgbm") -> dict:
     return EXPERIMENT_OF[algorithm]() | {"calibrate": True, "calibration_method": method}
 
 
-def value(metrics: pd.DataFrame, row_set: str, metric: str, calibration: str) -> float:
-    """A metric's value on all the rows of a row set, before or after calibration, from a metrics table."""
-    is_value = (
-        (metrics["row_set"] == row_set)
-        & (metrics["segment"] == "(all rows)")
-        & (metrics["metric"] == metric)
-        & (metrics["calibration"] == calibration)
-    )
+def value(metrics: pd.DataFrame, row_set: str, metric: str) -> float:
+    """A metric's value on all the rows of a row set, from a metrics table."""
+    is_value = (metrics["row_set"] == row_set) & (metrics["segment"] == "(all rows)") & (metrics["metric"] == metric)
     return metrics.loc[is_value, "value"].item()
 
 
@@ -81,25 +76,18 @@ def test_run_experiment_with_calibrate_on_saves_the_calibrated_model_as_the_mode
     assert sorted(path.name for path in record.iterdir()) == CALIBRATED_RECORD_FILES
 
 
-def test_run_experiment_with_calibrate_off_gives_the_metrics_before_calibration_only(tmp_path):
-    metrics = run(tmp_path, copy.deepcopy(EXPERIMENT) | {"calibrate": False, "calibration_method": "isotonic"})
-
-    assert set(metrics["calibration"]) == {"before"}
-    assert not (tmp_path / "record" / "calibration.json").exists()
-
-
 @pytest.mark.parametrize("method", ["sigmoid", "isotonic"])
-def test_run_experiment_with_calibrate_on_gives_the_metrics_before_and_after_calibration(tmp_path, method):
+def test_run_experiment_with_calibrate_on_gives_each_metric_once_with_no_calibration_column(tmp_path, method):
     uncalibrated = run(tmp_path, copy.deepcopy(EXPERIMENT), name="uncalibrated")
 
     metrics = run(tmp_path, calibrated(method))
 
-    columns = ["row_set", "segment", "level", "calibration", "metric", "value", "n", "n_positive"]
-    before = metrics[metrics["calibration"] == "before"].reset_index(drop=True)
-    after = metrics[metrics["calibration"] == "after"].reset_index(drop=True)
-    pd.testing.assert_frame_equal(before, uncalibrated)
-    assert after.columns.tolist() == columns
-    assert after[["row_set", "metric", "n", "n_positive"]].equals(before[["row_set", "metric", "n", "n_positive"]])
+    # The same rows as the twin with calibrate off, each metric of each row set, segment and level once.
+    columns = ["row_set", "segment", "level", "metric", "value", "n", "n_positive"]
+    assert metrics.columns.tolist() == columns
+    keys = ["row_set", "segment", "level", "metric", "n", "n_positive"]
+    pd.testing.assert_frame_equal(metrics[keys], uncalibrated[keys])
+    assert not metrics.duplicated(["row_set", "segment", "level", "metric"]).any()
     pd.testing.assert_frame_equal(pd.read_csv(tmp_path / "record" / "metrics.csv"), metrics)
 
 
@@ -185,9 +173,7 @@ def test_the_base_model_of_the_saved_model_scores_every_row_as_the_model_of_the_
 
 @pytest.mark.parametrize("method", ["sigmoid", "isotonic"])
 @pytest.mark.parametrize("algorithm", pipeline_settings.CALIBRATED_ALGORITHMS)
-def test_predict_proba_of_the_saved_model_on_the_treated_test_rows_gives_the_metrics_after_calibration(
-    tmp_path, algorithm, method
-):
+def test_predict_proba_of_the_saved_model_on_the_treated_test_rows_gives_the_metrics(tmp_path, algorithm, method):
     df = experiment_rows()
     test_rows = row_set_of(df, "test")
 
@@ -196,8 +182,8 @@ def test_predict_proba_of_the_saved_model_on_the_treated_test_rows_gives_the_met
     record = tmp_path / "record"
     scored = scores(saved_model(record), record, df[test_rows])
     rescored = metrics_table(pd.Series("test", index=scored.index), df.loc[test_rows, "churned"], scored)
-    for metric in ["auc", "log_loss", "brier_score", "mean_prediction"]:
-        assert value(rescored, "test", metric, "before") == pytest.approx(value(metrics, "test", metric, "after"))
+    for metric in ["auc", "log_loss", "brier_score", "mean_prediction", "ece", "target_rate_rises"]:
+        assert value(rescored, "test", metric) == pytest.approx(value(metrics, "test", metric))
 
 
 def test_run_experiment_with_calibrate_on_and_no_method_calibrates_by_sigmoid(tmp_path):
@@ -209,19 +195,19 @@ def test_run_experiment_with_calibrate_on_and_no_method_calibrates_by_sigmoid(tm
     assert saved_model(tmp_path / "record").method == "sigmoid"
 
 
-def test_run_experiment_logs_the_calibration_and_the_main_metric_before_it(tmp_path, capsys):
+def test_run_experiment_logs_the_calibration_and_the_calibrated_models_main_metric(tmp_path, capsys):
     metrics = run(tmp_path, calibrated("isotonic"))
 
     log = (tmp_path / "record" / "log.txt").read_text(encoding="utf-8")
     n_validation = metrics.loc[metrics["row_set"] == "validation", "n"].iloc[0]
-    test_before, validation_before = (value(metrics, row_set, "auc", "before") for row_set in ["test", "validation"])
+    test, validation = (value(metrics, row_set, "auc") for row_set in ["test", "validation"])
     assert (
         "Calibrated by isotonic, scikit-learn's CalibratedClassifierCV around the frozen fitted model, fitted on the "
         f"{n_validation:,} validation rows: the calibrated model is the model."
     ) in log.splitlines()
-    assert "The lift table of the test rows, before calibration:" in log
+    assert "The lift table of the test rows:" in log.splitlines()
+    assert "calibration:" not in log
     assert log.splitlines()[-1] == (
-        f"auc on the test rows: {test_before:.4f}, on the validation rows: {validation_before:.4f} "
-        "(the main metric, before calibration)."
+        f"auc on the test rows: {test:.4f}, on the validation rows: {validation:.4f} (the main metric)."
     )
     assert capsys.readouterr().out == log

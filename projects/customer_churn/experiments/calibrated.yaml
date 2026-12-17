@@ -1,6 +1,7 @@
-# An ablation of base.yaml: the same model, calibrated. A sigmoid calibration, the default calibration_method, is
-# fitted on the model's predictions for the validation rows and applied to every row's, so the metrics table gives
-# every metric before and after it. Base files and overrides are described on docs/pipeline/settings.md.
+# The calibrated twin of base.yaml: the same model, calibrated. A sigmoid calibration, the default calibration_method,
+# is fitted on the validation rows around the frozen model, and the calibrated model is the model, so every metric is
+# of it. To see what calibration changed, compare this experiment with base. Base files and overrides are described on
+# docs/pipeline/settings.md.
 
 base: base.yaml
 hypothesis: A sigmoid calibration on the validation rows brings the mean prediction to the target rate of the test rows.

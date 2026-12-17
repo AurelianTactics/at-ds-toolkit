@@ -336,9 +336,9 @@ def test_the_demo_random_forest_experiment_fits_every_tree_of_a_random_forest(tm
 
 
 def auc_on_the_test_rows(metrics: pd.DataFrame) -> float:
-    """The AUC on all the test rows of a metrics table, of the predictions before any calibration."""
+    """The AUC on all the test rows of a metrics table."""
     is_auc = (metrics["row_set"] == "test") & (metrics["segment"] == "(all rows)") & (metrics["metric"] == "auc")
-    return metrics.loc[is_auc & (metrics["calibration"] == "before"), "value"].item()
+    return metrics.loc[is_auc, "value"].item()
 
 
 # --- the demo project's WoE model and IV model -------------------------------
@@ -424,7 +424,7 @@ def test_the_demo_tuned_experiment_with_random_search_runs_its_trials_and_fits_i
     assert trials.columns.tolist() == ["trial", "num_leaves", "learning_rate", "score"]
     assert len(trials) == settings["tune"]["trials"]
     is_auc = (metrics["row_set"] == "validation") & (metrics["segment"] == "(all rows)") & (metrics["metric"] == "auc")
-    validation_auc = metrics.loc[is_auc & (metrics["calibration"] == "before"), "value"].item()
+    validation_auc = metrics.loc[is_auc, "value"].item()
     assert trials["score"].max() == pytest.approx(validation_auc, abs=1e-12)
     assert auc_on_the_test_rows(metrics) > 0.7
 
@@ -528,8 +528,9 @@ def test_the_demo_project_s_experiments_run_as_one_batch_the_base_file_among_the
     with open(calibrated / "model.pkl", "rb") as file:
         assert type(pipeline.base_model(pickle.load(file))).__name__ == "LGBMClassifier"
     for _, row in finished.iterrows():
+        # Each metric once, the calibrated model's for the calibrated experiment.
         metrics = pd.read_csv(tmp_path / "records" / row["settings_file"].removesuffix(".yaml") / "metrics.csv")
+        assert "calibration" not in metrics
         is_main = (metrics["segment"] == "(all rows)") & (metrics["metric"] == "auc")
-        is_main &= metrics["calibration"] == "before"
         for row_set in ["test", "validation"]:
             assert row[f"{row_set}_value"] == metrics.loc[is_main & (metrics["row_set"] == row_set), "value"].item()

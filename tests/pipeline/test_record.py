@@ -88,8 +88,8 @@ def test_running_an_experiment_again_a_second_later_gives_another_run_name():
 
 
 def metrics_rows(rows: list[tuple]) -> pd.DataFrame:
-    """A metrics table of the rows given, each (row set, segment, level, calibration, metric, value)."""
-    columns = ["row_set", "segment", "level", "calibration", "metric", "value"]
+    """A metrics table of the rows given, each (row set, segment, level, metric, value)."""
+    columns = ["row_set", "segment", "level", "metric", "value"]
     table = pd.DataFrame(rows, columns=columns)
     return table.assign(n=100, n_positive=20)
 
@@ -97,11 +97,11 @@ def metrics_rows(rows: list[tuple]) -> pd.DataFrame:
 def test_the_metrics_logged_are_those_of_all_the_rows_of_each_row_set_named_by_metric_and_row_set():
     metrics = metrics_rows(
         [
-            ("training", "(all rows)", "(all rows)", "before", "auc", 0.9),
-            ("training", "plan", "basic", "before", "auc", 0.7),
-            ("validation", "(all rows)", "(all rows)", "before", "auc", 0.8),
-            ("validation", "(all rows)", "(all rows)", "before", "precision_at_0.5", 0.6),
-            ("test", "(all rows)", "(all rows)", "before", "auc", 0.75),
+            ("training", "(all rows)", "(all rows)", "auc", 0.9),
+            ("training", "plan", "basic", "auc", 0.7),
+            ("validation", "(all rows)", "(all rows)", "auc", 0.8),
+            ("validation", "(all rows)", "(all rows)", "precision_at_0.5", 0.6),
+            ("test", "(all rows)", "(all rows)", "auc", 0.75),
         ]
     )
 
@@ -113,28 +113,16 @@ def test_the_metrics_logged_are_those_of_all_the_rows_of_each_row_set_named_by_m
     }
 
 
-def test_the_metrics_after_calibration_are_logged_beside_those_before_it():
-    metrics = metrics_rows(
-        [
-            ("validation", "(all rows)", "(all rows)", "before", "brier_score", 0.2),
-            ("validation", "(all rows)", "(all rows)", "after", "brier_score", 0.15),
-        ]
-    )
-
-    assert all_rows_metrics(metrics) == {"brier_score_validation": 0.2, "brier_score_validation_calibrated": 0.15}
-
-
-def test_a_logged_metric_is_named_by_metric_and_row_set_with_calibrated_after_calibration():
+def test_a_logged_metric_is_named_by_metric_and_row_set():
     assert logged_metric_name("auc", "validation") == "auc_validation"
     assert logged_metric_name("lift_top_0.1", "test") == "lift_top_0.1_test"
-    assert logged_metric_name("brier_score", "validation", calibrated=True) == "brier_score_validation_calibrated"
 
 
 def test_a_missing_metric_is_not_logged():
     metrics = metrics_rows(
         [
-            ("test", "(all rows)", "(all rows)", "before", "auc", 0.75),
-            ("test", "(all rows)", "(all rows)", "before", "precision_at_0.9", float("nan")),
+            ("test", "(all rows)", "(all rows)", "auc", 0.75),
+            ("test", "(all rows)", "(all rows)", "precision_at_0.9", float("nan")),
         ]
     )
 

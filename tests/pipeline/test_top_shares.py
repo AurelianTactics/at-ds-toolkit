@@ -229,10 +229,10 @@ def scored_for_metrics() -> pd.DataFrame:
     )
 
 
-def all_rows_values(metrics: pd.DataFrame, metric: str, calibration: str = "before") -> dict:
-    """Each row set's value of one metric on all its rows, for the predictions before or after calibration."""
+def all_rows_values(metrics: pd.DataFrame, metric: str) -> dict:
+    """Each row set's value of one metric on all its rows."""
     is_all = (metrics["segment"] == "(all rows)") & (metrics["metric"] == metric)
-    return metrics[is_all & (metrics["calibration"] == calibration)].set_index("row_set")["value"].to_dict()
+    return metrics[is_all].set_index("row_set")["value"].to_dict()
 
 
 def test_metric_names_end_with_the_lift_and_capture_rate_at_each_top_share():
@@ -254,9 +254,8 @@ def test_the_metrics_table_gives_the_lift_and_capture_rate_at_a_top_share_missin
         assert pd.isna(lift[row_set]) and pd.isna(capture_rate[row_set])
 
 
-def test_the_top_share_metrics_are_given_for_each_level_of_a_segment_and_after_calibration():
+def test_the_top_share_metrics_are_given_for_each_level_of_a_segment():
     scored = scored_for_metrics()
-    calibrated = scored["prediction"] / 2
 
     metrics = metrics_table(
         scored["row_set"],
@@ -264,14 +263,11 @@ def test_the_top_share_metrics_are_given_for_each_level_of_a_segment_and_after_c
         scored["prediction"],
         segments=scored[["plan"]],
         min_rows=1,
-        calibrated=calibrated,
         top_shares=[0.1],
     )
 
-    for (_, _, calibration), group in metrics.groupby(["row_set", "level", "calibration"], sort=False):
+    for _, group in metrics.groupby(["row_set", "level"], sort=False):
         assert group["metric"].tolist()[-2:] == ["lift_top_0.1", "capture_rate_top_0.1"]
-    # Halving every prediction keeps their order, so the top 0.1 holds the same rows after calibration.
-    assert all_rows_values(metrics, "lift_top_0.1", "after")["training"] == pytest.approx(3.0)
     # The basic plan's training rows are the 50 at odd places: their top 0.1 asks for 5 rows and is raised to 10, more
     # than it asks for, so its two metrics are missing.
     basic = metrics[(metrics["level"] == "basic") & (metrics["row_set"] == "training")].set_index("metric")["value"]

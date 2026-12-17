@@ -55,7 +55,8 @@ def run_batch(
     - ``settings_file``: the settings file's name
     - ``status``: ``finished`` or ``failed``
     - ``main_metric``: the ``main_metric`` setting, missing when failed
-    - ``test_value``: the main metric on all the test rows, before any calibration, missing when failed
+    - ``test_value``: the main metric on all the test rows, of the calibrated model with calibrate on, missing when
+      failed
     - ``validation_value``: the same on all the validation rows, beside it so that overfitting shows
     - ``run_time_seconds``: the seconds the experiment took, to a tenth of a second
     - ``error``: the first line of the error, missing when finished
@@ -120,8 +121,7 @@ def _run_one(settings_file: Path, df: pd.DataFrame, record: Path, git_commit: st
 
 
 def main_metric_values(metrics: pd.DataFrame | None, main_metric: str) -> tuple[float, float]:
-    """Return the main metric on all the test rows and on all the validation rows, before any calibration, as a closing
-    row gives them.
+    """Return the main metric on all the test rows and on all the validation rows, as a closing row gives them.
 
     ``metrics`` is an experiment's metrics table, or None when its metrics
     table failed: both values are then missing.

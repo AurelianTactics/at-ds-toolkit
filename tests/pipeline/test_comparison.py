@@ -155,9 +155,9 @@ def test_the_metric_columns_are_the_names_the_record_logs_a_runs_all_rows_metric
             "prediction": [(place + 1) / 601 for place in range(600)],
         }
     )
-    # A run's metrics table, with a threshold, the top 10% and calibration, logged as the Snowflake module logs it.
+    # A run's metrics table, with a threshold and the top 10%, logged as the Snowflake module logs it.
     metrics_table = pipeline.metrics_table(
-        scored["row_set"], scored["target"], scored["prediction"], [0.5], [0.1], None, 30, scored["prediction"]
+        scored["row_set"], scored["target"], scored["prediction"], [0.5], [0.1], None, 30
     )
     logged = all_rows_metrics(metrics_table)
     runs = pd.DataFrame({"run_name": [BASE], "status": ["FINISHED"]})
@@ -175,8 +175,8 @@ def test_the_metric_columns_are_the_names_the_record_logs_a_runs_all_rows_metric
         "capture_rate_top_0.1_test",
         "capture_rate_top_0.1_validation",
     ]
-    assert "auc_validation_calibrated" in table
     assert "precision_at_0.5_training" in table
+    assert not any(column.endswith("_calibrated") for column in table.columns)
 
 
 # --- the order of the rows ----------------------------------------------------

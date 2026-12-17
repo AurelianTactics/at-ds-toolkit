@@ -549,7 +549,7 @@ def test_run_experiment_fits_logistic_regression_with_the_hyperparameters_unchan
 def test_run_experiment_scores_logistic_regression_better_than_chance(tmp_path):
     metrics = logistic_record(tmp_path)["metrics"]
 
-    all_rows = metrics[(metrics["segment"] == "(all rows)") & (metrics["calibration"] == "before")]
+    all_rows = metrics[metrics["segment"] == "(all rows)"]
     # Every metric is given, but the lift and capture rate of a top share raised to 10 rows, missing by rule.
     assert all_rows.loc[~all_rows["metric"].str.contains("_top_"), "value"].notna().all()
     assert all_rows.loc[(all_rows["row_set"] == "test") & (all_rows["metric"] == "auc"), "value"].item() > 0.6

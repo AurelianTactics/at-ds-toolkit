@@ -75,14 +75,13 @@ def run_experiment(
        LightGBM the monotonic directions and early stopping on the
        validation rows (the WoE model and the IV model take no
        hyperparameters, and the log says so when some are given);
-    6. every row is scored; with ``calibrate`` on, the fitted model, the
-       base model, is wrapped in scikit-learn's ``CalibratedClassifierCV``
-       around it frozen (``calibrate_model``), by ``calibration_method``,
-       fitted on the validation rows and on nothing else, and that
-       calibrated model is the model; it scores every row too, so the
-       metrics are given before calibration (the base model's) and after it
-       (the calibrated model's). LightGBM's built-in importance and the
-       coefficients are of the base model;
+    6. with ``calibrate`` on, the fitted model, the base model, is wrapped
+       in scikit-learn's ``CalibratedClassifierCV`` around it frozen
+       (``calibrate_model``), by ``calibration_method``, fitted on the
+       validation rows and on nothing else, and that calibrated model is
+       the model from then on. LightGBM's built-in importance and the
+       coefficients are of the base model. Then the model scores every
+       row, and its predictions are the only ones evaluated;
     7. the evaluation part of the record is written by
        ``write_evaluation``: the metrics table, the evaluation tables and
        their plots, for LightGBM its built-in importance, and the log's
@@ -123,15 +122,11 @@ def run_experiment(
     training, validation = row_sets == "training", row_sets == "validation"
     learned_steps, x = _treatment(settings, df, y, training, folder)
     model = _fitted_model(settings, x, y, training, validation, learned_steps, tuner, folder)
-    predictions = pd.Series(predict(settings["algorithm"], model, x), index=df.index)
-    calibrated = None
     if settings["calibrate"]:
-        calibrated_model = _calibrate(settings, model, x, y, validation, folder)
-        write_model(folder, calibrated_model)
-        calibrated = pd.Series(predict(settings["algorithm"], calibrated_model, x), index=df.index)
-    else:
-        write_model(folder, model)
-    metrics = write_evaluation(folder, settings, df, row_sets, y, predictions, calibrated, model, learned_steps)
+        model = _calibrate(settings, model, x, y, validation, folder)
+    write_model(folder, model)
+    predictions = pd.Series(predict(settings["algorithm"], model, x), index=df.index)
+    metrics = write_evaluation(folder, settings, df, row_sets, y, predictions, model, learned_steps)
     write_run_facts(folder, _run_facts(settings, git_commit, table_rows, list(x.columns), row_sets, y, started))
     return metrics
 

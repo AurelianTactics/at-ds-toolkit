@@ -9,7 +9,6 @@ import pandas as pd
 from matplotlib.figure import Figure
 from sklearn.metrics import precision_recall_curve, roc_auc_score, roc_curve
 
-from .evaluation import AFTER_CALIBRATION, BEFORE_CALIBRATION
 from .row_sets import ROW_SETS
 
 # The size of each plot, in inches, and the dots per inch it is written at.
@@ -63,27 +62,13 @@ def calibration_plot(calibration: pd.DataFrame) -> Figure:
     ``calibration`` is the calibration table (``calibration_table``). A
     dashed line marks perfect calibration, where each decile's target rate
     equals its mean prediction; a point above it is a decile whose chances
-    are too low. When the table holds the predictions after calibration
-    too, each row set has a solid line before calibration and a dotted line
-    of the same colour after it, labelled so.
+    are too low. Each row set has one line, labelled by its name.
     """
     figure = Figure(figsize=PLOT_SIZE)
     ax = figure.subplots()
-    calibrated = (calibration["calibration"] == AFTER_CALIBRATION).any()
     for row_set in ROW_SETS:
-        in_set = calibration[(calibration["row_set"] == row_set) & (calibration["calibration"] == BEFORE_CALIBRATION)]
-        label = f"{row_set}, before calibration" if calibrated else row_set
-        (line,) = ax.plot(in_set["mean_prediction"], in_set["target_rate"], marker="o", label=label)
-        if calibrated:
-            after = calibration[(calibration["row_set"] == row_set) & (calibration["calibration"] == AFTER_CALIBRATION)]
-            ax.plot(
-                after["mean_prediction"],
-                after["target_rate"],
-                marker="s",
-                linestyle=":",
-                color=line.get_color(),
-                label=f"{row_set}, after calibration",
-            )
+        in_set = calibration[calibration["row_set"] == row_set]
+        ax.plot(in_set["mean_prediction"], in_set["target_rate"], marker="o", label=row_set)
     ax.plot([0, 1], [0, 1], linestyle="--", color="grey", label="perfect calibration")
     ax.set(title="Calibration by decile", xlabel="Mean prediction", ylabel="Target rate")
     ax.legend()

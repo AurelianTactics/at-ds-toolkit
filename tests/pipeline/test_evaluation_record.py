@@ -54,7 +54,7 @@ def evaluate(tmp_path, settings: dict, name: str = "record") -> pd.DataFrame | N
     """Call write_evaluation on the scored rows of SCORED_DECILES, with their plans, into tmp_path / name, and return
     what it returns.
 
-    The predictions are those of SCORED_DECILES, with no calibration. The
+    The predictions are those of SCORED_DECILES, with calibrate off. The
     model of settings, fitted on the training rows with the predictions as
     its one feature, is read only by the importance tables.
     """
@@ -65,7 +65,7 @@ def evaluate(tmp_path, settings: dict, name: str = "record") -> pd.DataFrame | N
     model = fit_model(settings["algorithm"], x[training], y[training], settings["hyperparameters"], settings["seed"])
     folder = tmp_path / name
     folder.mkdir()
-    return write_evaluation(folder, settings, df, row_sets, y, df["prediction"], None, model, [])
+    return write_evaluation(folder, settings, df, row_sets, y, df["prediction"], model, [])
 
 
 def files_written(tmp_path) -> list[str]:

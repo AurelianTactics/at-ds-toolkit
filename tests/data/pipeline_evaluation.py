@@ -98,8 +98,9 @@ VALIDATION = {
 
 # Test rows: two rows of the other class only, so no metric can be worked out: every one is missing.
 
-# The validation rows calibrated to 0.5 each: the classes are tied in every pair, and every row is given an even chance.
-VALIDATION_CALIBRATED_TO_HALF = {
+# The validation rows each predicted 0.5, as a calibration can tie them: the classes are tied in every pair, and every
+# row is given an even chance.
+VALIDATION_ALL_AT_HALF = {
     # Each of the 2 (positive, other) pairs is a tie, counting half.
     "auc": 0.5,
     "gini": 0.0,
@@ -114,11 +115,11 @@ VALIDATION_CALIBRATED_TO_HALF = {
     "baseline": 2 / 3,
     "mean_prediction": 0.5,
     "accuracy_always_no": 1 / 3,
-    # The deciles are those of the predictions before calibration, 1, 4 and 7, one row each, so each gap is
-    # |0.5 - target|. Had the deciles followed the calibrated predictions, all three rows, tied at 0.5, would be one
-    # decile, and the ECE |0.5 - 2 / 3| = 1 / 6.
-    "ece": 0.5,
-    # The same deciles, so the same target rates as before calibration: 1, 1, 0.
+    # The deciles are those of these predictions: the three rows, tied at 0.5, are one decile, decile 7, whose gap is
+    # |0.5 - 2 / 3|. Had the deciles followed the untied predictions of VALIDATION, 1, 4 and 7, one row each, every gap
+    # would be |0.5 - target| and the ECE 0.5.
+    "ece": 1 / 6,
+    # One decile, so the target rate never rises.
     "target_rate_rises": 0,
 }
 
@@ -243,7 +244,6 @@ def metrics_table(
     thresholds: list[float] | None = None,
     segments: pd.DataFrame | None = None,
     min_rows: int | None = None,
-    calibrated: pd.Series | None = None,
     top_shares: list[float] | None = None,
 ) -> pd.DataFrame:
     """``pipeline.metrics_table``, which takes every setting it reads, with the experiment's default thresholds and
@@ -259,22 +259,16 @@ def metrics_table(
         min_rows = EXPERIMENT_DEFAULTS["min_segment_rows"]
     if top_shares is None:
         top_shares = []
-    return pipeline.metrics_table(row_sets, target, predictions, thresholds, top_shares, segments, min_rows, calibrated)
+    return pipeline.metrics_table(row_sets, target, predictions, thresholds, top_shares, segments, min_rows)
 
 
-def metric_rows(
-    row_set: str, segment: str, level: str, values: dict, n: int, n_positive: int, calibration: str = "before"
-) -> pd.DataFrame:
-    """The rows of the long metrics table for one row set and one level of a segment, from a dict of metric values.
-
-    ``calibration`` says which predictions were scored: ``before`` calibration or ``after`` it.
-    """
+def metric_rows(row_set: str, segment: str, level: str, values: dict, n: int, n_positive: int) -> pd.DataFrame:
+    """The rows of the long metrics table for one row set and one level of a segment, from a dict of metric values."""
     return pd.DataFrame(
         {
             "row_set": row_set,
             "segment": segment,
             "level": level,
-            "calibration": calibration,
             "metric": list(values),
             "value": list(values.values()),
             "n": n,
@@ -283,17 +277,14 @@ def metric_rows(
     )
 
 
-def expected_metrics(calibration: str = "before") -> pd.DataFrame:
-    """The long metrics table of SCORED, with no segments and no thresholds, worked out by hand above.
-
-    ``calibration`` fills the column that says which predictions were scored.
-    """
+def expected_metrics() -> pd.DataFrame:
+    """The long metrics table of SCORED, with no segments and no thresholds, worked out by hand above."""
     missing = dict.fromkeys(METRIC_NAMES, math.nan)
     return pd.concat(
         [
-            metric_rows("training", "(all rows)", "(all rows)", TRAINING, 4, 2, calibration),
-            metric_rows("validation", "(all rows)", "(all rows)", VALIDATION, 3, 2, calibration),
-            metric_rows("test", "(all rows)", "(all rows)", missing, 2, 0, calibration),
+            metric_rows("training", "(all rows)", "(all rows)", TRAINING, 4, 2),
+            metric_rows("validation", "(all rows)", "(all rows)", VALIDATION, 3, 2),
+            metric_rows("test", "(all rows)", "(all rows)", missing, 2, 0),
         ],
         ignore_index=True,
     )

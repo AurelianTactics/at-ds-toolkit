@@ -6,11 +6,9 @@ import pytest
 from at_ds_toolkit import pipeline
 
 from data.pipeline_evaluation_tables import (
-    FLAT_CALIBRATED,
     LIFT_COLUMNS,
     SCORED_DECILES,
     expected_calibration_table,
-    expected_flat_calibration_table,
     expected_lift_table,
     importance_rows,
     score_by_signal,
@@ -99,16 +97,13 @@ def test_a_row_set_with_no_positive_rows_has_its_lift_interval_and_capture_rate_
 def test_putting_the_rows_in_another_order_changes_nothing_in_the_lift_and_calibration_tables_ties_included():
     # The test rows of SCORED_DECILES are all tied, with their positive rows first and last.
     scored = pd.DataFrame(SCORED_DECILES)
-    calibrated = scored["prediction"] / 2
     expected_lift = pipeline.lift_table(scored["row_set"], scored["target"], scored["prediction"])
-    expected_calibration = pipeline.calibration_table(
-        scored["row_set"], scored["target"], scored["prediction"], calibrated
-    )
+    expected_calibration = pipeline.calibration_table(scored["row_set"], scored["target"], scored["prediction"])
     shuffled = scored.sample(frac=1, random_state=0)
 
     for rows in [shuffled, shuffled.iloc[::-1]]:
         lift = pipeline.lift_table(rows["row_set"], rows["target"], rows["prediction"])
-        calibration = pipeline.calibration_table(rows["row_set"], rows["target"], rows["prediction"], calibrated)
+        calibration = pipeline.calibration_table(rows["row_set"], rows["target"], rows["prediction"])
 
         pd.testing.assert_frame_equal(lift, expected_lift, check_exact=True)
         pd.testing.assert_frame_equal(calibration, expected_calibration, check_exact=True)
@@ -194,13 +189,13 @@ def test_calibration_table_gives_each_deciles_mean_prediction_and_target_rate_wo
     pd.testing.assert_frame_equal(calibration, expected_calibration_table())
 
 
-def test_calibration_table_adds_the_calibrated_predictions_of_the_same_deciles_after_those_before():
+def test_calibration_table_reads_the_rows_by_their_index_not_their_place():
     scored = pd.DataFrame(SCORED_DECILES, index=range(100, 135))
-    calibrated = pd.Series(FLAT_CALIBRATED, index=scored.index[::-1])
+    prediction = scored["prediction"].iloc[::-1]
 
-    calibration = pipeline.calibration_table(scored["row_set"], scored["target"], scored["prediction"], calibrated)
+    calibration = pipeline.calibration_table(scored["row_set"], scored["target"], prediction)
 
-    pd.testing.assert_frame_equal(calibration, expected_flat_calibration_table())
+    pd.testing.assert_frame_equal(calibration, expected_calibration_table())
 
 
 # --- importance_table -------------------------------------------------------------
