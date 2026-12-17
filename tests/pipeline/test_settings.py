@@ -139,22 +139,34 @@ def test_check_experiment_settings_says_the_hyperparameters_are_a_mapping():
             "Setting 'algorithm' must be one of 'lightgbm', 'logistic', 'woe', 'iv', 'scorecard', not 'xgboost'.",
         ),
         (
-            changed(main_metric="accuracy"),
+            changed(main_metric="accuracy", top_shares=[]),
             (
                 "Setting 'main_metric' must be one of 'auc', 'gini', 'ks', 'log_loss', 'brier_score', 'average_precision', "
-                "'baseline', 'mean_prediction', not 'accuracy'."
+                "'baseline', 'mean_prediction', 'accuracy_always_no', 'ece', 'target_rate_rises', not 'accuracy'."
             ),
         ),
         (
-            changed(main_metric="precision_at_0.5", thresholds=[0.3]),
+            changed(main_metric="precision_at_0.5", thresholds=[0.3], top_shares=[]),
             (
                 "Setting 'main_metric' must be one of 'auc', 'gini', 'ks', 'log_loss', 'brier_score', 'average_precision', "
-                "'baseline', 'mean_prediction', 'precision_at_0.3', 'recall_at_0.3', not 'precision_at_0.5'."
+                "'baseline', 'mean_prediction', 'accuracy_always_no', 'ece', 'target_rate_rises', 'precision_at_0.3', "
+                "'recall_at_0.3', 'f1_at_0.3', 'accuracy_at_0.3', not 'precision_at_0.5'."
             ),
         ),
         (changed(thresholds=[0.5, 1]), "Setting 'thresholds' must hold numbers above 0 and below 1, not 1."),
         (changed(thresholds=[0.0]), "Setting 'thresholds' must hold numbers above 0 and below 1, not 0.0."),
         (changed(thresholds=[0.5, 0.2, 0.5]), "Setting 'thresholds' names 0.5 twice."),
+        (changed(top_shares=[0.1, 1]), "Setting 'top_shares' must hold numbers above 0 and below 1, not 1."),
+        (changed(top_shares=[0.0]), "Setting 'top_shares' must hold numbers above 0 and below 1, not 0.0."),
+        (changed(top_shares=[0.1, 0.05, 0.1]), "Setting 'top_shares' names 0.1 twice."),
+        (
+            changed(main_metric="lift_top_0.3", top_shares=[0.1]),
+            (
+                "Setting 'main_metric' must be one of 'auc', 'gini', 'ks', 'log_loss', 'brier_score', 'average_precision', "
+                "'baseline', 'mean_prediction', 'accuracy_always_no', 'ece', 'target_rate_rises', 'lift_top_0.1', "
+                "'capture_rate_top_0.1', not 'lift_top_0.3'."
+            ),
+        ),
         (changed(min_segment_rows=0), "Setting 'min_segment_rows' must be 1 or more, not 0."),
         (
             changed(treatment=["categories", "clip"]),
@@ -193,6 +205,9 @@ def test_check_experiment_settings_names_a_value_it_does_not_allow(settings, mes
         (changed(thresholds=0.5), "Setting 'thresholds' must be a list of numbers, not 0.5."),
         (changed(thresholds=[0.5, "0.7"]), "Setting 'thresholds' must be a list of numbers, not [0.5, '0.7']."),
         (changed(thresholds=[True]), "Setting 'thresholds' must be a list of numbers, not [True]."),
+        (changed(top_shares=0.1), "Setting 'top_shares' must be a list of numbers, not 0.1."),
+        (changed(top_shares=[0.1, "0.25"]), "Setting 'top_shares' must be a list of numbers, not [0.1, '0.25']."),
+        (changed(top_shares=[True]), "Setting 'top_shares' must be a list of numbers, not [True]."),
         (changed(segments="plan"), "Setting 'segments' must be a list of column names, not 'plan'."),
         (changed(segments=["plan", 3]), "Setting 'segments' must be a list of column names, not ['plan', 3]."),
         (changed(min_segment_rows=30.0), "Setting 'min_segment_rows' must be a whole number, not 30.0."),
@@ -259,14 +274,47 @@ def test_check_experiment_settings_accepts_no_segments_and_no_thresholds():
     pipeline.check_experiment_settings(changed(thresholds=[], segments=[]))
 
 
-@pytest.mark.parametrize("main_metric", ["gini", "ks", "brier_score", "average_precision", "mean_prediction"])
+@pytest.mark.parametrize(
+    "main_metric",
+    [
+        "gini",
+        "ks",
+        "brier_score",
+        "average_precision",
+        "mean_prediction",
+        "accuracy_always_no",
+        "ece",
+        "target_rate_rises",
+    ],
+)
 def test_check_experiment_settings_accepts_any_metric_of_the_metrics_table_as_the_main_metric(main_metric):
     pipeline.check_experiment_settings(changed(main_metric=main_metric))
 
 
-@pytest.mark.parametrize("main_metric", ["precision_at_0.5", "recall_at_0.25"])
-def test_check_experiment_settings_accepts_precision_or_recall_at_a_threshold_named_as_the_main_metric(main_metric):
+@pytest.mark.parametrize("main_metric", ["precision_at_0.5", "recall_at_0.25", "f1_at_0.5", "accuracy_at_0.25"])
+def test_check_experiment_settings_accepts_a_metric_at_a_threshold_named_as_the_main_metric(main_metric):
     pipeline.check_experiment_settings(changed(main_metric=main_metric, thresholds=[0.5, 0.25]))
+
+
+@pytest.mark.parametrize("main_metric", ["lift_top_0.01", "capture_rate_top_0.1", "lift_top_0.25"])
+def test_check_experiment_settings_accepts_the_lift_or_capture_rate_at_a_default_top_share_as_the_main_metric(
+    main_metric,
+):
+    pipeline.check_experiment_settings(changed(main_metric=main_metric))
+
+
+def test_check_experiment_settings_accepts_the_lift_or_capture_rate_at_a_top_share_the_settings_name():
+    pipeline.check_experiment_settings(changed(main_metric="lift_top_0.3", top_shares=[0.3, 0.02]))
+    pipeline.check_experiment_settings(changed(main_metric="capture_rate_top_0.02", top_shares=[0.3, 0.02]))
+
+
+def test_check_experiment_settings_accepts_no_top_shares():
+    pipeline.check_experiment_settings(changed(top_shares=[]))
+
+
+def test_check_experiment_settings_refuses_a_top_share_metric_once_top_shares_leaves_its_share_out():
+    with pytest.raises(ValueError, match=r"^Setting 'main_metric' must be one of .*, not 'lift_top_0\.1'\.$"):
+        pipeline.check_experiment_settings(changed(main_metric="lift_top_0.1", top_shares=[0.05]))
 
 
 # --- check_experiment_settings: the split by dates -----------------------------------------------------------------
@@ -570,6 +618,20 @@ def test_check_experiment_settings_says_an_algorithm_with_nothing_to_tune_takes_
                 "'average_precision', not 'baseline'."
             ),
         ),
+        (
+            tune_changed(metric="lift_top_0.1"),
+            (
+                "Setting 'tune.metric' must be one of 'auc', 'gini', 'ks', 'log_loss', 'brier_score', "
+                "'average_precision', not 'lift_top_0.1'."
+            ),
+        ),
+        (
+            tune_changed(metric="capture_rate_top_0.1"),
+            (
+                "Setting 'tune.metric' must be one of 'auc', 'gini', 'ks', 'log_loss', 'brier_score', "
+                "'average_precision', not 'capture_rate_top_0.1'."
+            ),
+        ),
         (tune_changed(search="grid"), "Setting 'tune.search' must be one of 'random', 'bayes', not 'grid'."),
         (tune_changed(trials=0), "Setting 'tune.trials' must be 1 or more, not 0."),
         (tune_changed(ranges={}), "Setting 'tune.ranges' must give a range for one or more hyperparameters, not none."),
@@ -584,6 +646,18 @@ def test_check_experiment_settings_says_an_algorithm_with_nothing_to_tune_takes_
     ],
 )
 def test_check_experiment_settings_names_a_tune_value_it_does_not_allow(settings, message):
+    with pytest.raises(ValueError, match="^" + re.escape(message) + "$"):
+        pipeline.check_experiment_settings(settings)
+
+
+@pytest.mark.parametrize("metric", ["accuracy_always_no", "ece", "target_rate_rises", "f1_at_0.5", "accuracy_at_0.5"])
+def test_check_experiment_settings_refuses_the_metrics_main_metric_may_name_but_tuning_may_not(metric):
+    settings = tune_changed(metric=metric) | {"thresholds": [0.5], "main_metric": metric}
+
+    message = (
+        "Setting 'tune.metric' must be one of 'auc', 'gini', 'ks', 'log_loss', 'brier_score', "
+        f"'average_precision', not {metric!r}."
+    )
     with pytest.raises(ValueError, match="^" + re.escape(message) + "$"):
         pipeline.check_experiment_settings(settings)
 

@@ -10,7 +10,7 @@ PyYAML reads yaml 1.1: `yes`, `no`, `on` and `off` are booleans, a date such as 
 
 `resolve_experiment_settings(path)` reads an experiment settings file and returns its resolved settings: the file's own settings, laid over those of its base file when it names one (see [Base files and overrides](#base-files-and-overrides)). `check_experiment_settings(settings)` checks the resolved settings; [the experiment stage](experiment.md) runs it first. So an ablation is checked as the whole experiment it resolves to: a typo in it is named, and a setting neither it nor its base gives is missing.
 
-Every setting below must be given, in the file or its base, but for `date`, `split.by`, `treatment_settings` with the settings under it, `early_stopping_rounds`, `monotonic`, `segments`, `min_segment_rows`, `thresholds`, `calibrate`, `calibration_method`, `hypothesis`, `tune` and `scorecard` (whose own settings must be given when they are; `algorithm: scorecard` needs `scorecard`) and the three settings that only an ablation gives (`base`, `drop_features` and `add_features`). The settings of the `split` section hang on its `method`: each entry says which method takes it, and a setting of the other method, such as `test_rate` with `method: dates`, stops the experiment as an unknown setting does. A setting of the wrong type, such as a seed written `"7"`, raises a TypeError, but a setting that takes one of a list of values, such as `algorithm`, raises a ValueError for any value not in its list, and so does a `monotonic` direction; any other fault raises a ValueError. The demo project's base file, `projects/customer_churn/experiments/base.yaml`, gives every setting that must be given.
+Every setting below must be given, in the file or its base, but for `date`, `split.by`, `treatment_settings` with the settings under it, `early_stopping_rounds`, `monotonic`, `segments`, `min_segment_rows`, `thresholds`, `top_shares`, `calibrate`, `calibration_method`, `hypothesis`, `tune` and `scorecard` (whose own settings must be given when they are; `algorithm: scorecard` needs `scorecard`) and the three settings that only an ablation gives (`base`, `drop_features` and `add_features`). The settings of the `split` section hang on its `method`: each entry says which method takes it, and a setting of the other method, such as `test_rate` with `method: dates`, stops the experiment as an unknown setting does. A setting of the wrong type, such as a seed written `"7"`, raises a TypeError, but a setting that takes one of a list of values, such as `algorithm`, raises a ValueError for any value not in its list, and so does a `monotonic` direction; any other fault raises a ValueError. The demo project's base file, `projects/customer_churn/experiments/base.yaml`, gives every setting that must be given.
 
 ```yaml
 table: CUSTOMER_CHURN_FEATURES_V1
@@ -190,7 +190,11 @@ Optional, 30 when not given: the fewest rows a level of a segment needs for its 
 
 ### `thresholds`
 
-Optional, `[]` when not given, so there are none: the thresholds to give precision and recall at, as a list of numbers above 0 and below 1, none named twice. A row is predicted to be of the positive class when its prediction is at or above the threshold. Each adds the metrics `precision_at_<threshold>` and `recall_at_<threshold>`, such as `precision_at_0.5`.
+Optional, `[]` when not given, so there are none: the thresholds to give precision, recall, F1 and accuracy at, as a list of numbers above 0 and below 1, none named twice. A row is predicted to be of the positive class when its prediction is at or above the threshold. Each adds the metrics `precision_at_<threshold>`, `recall_at_<threshold>`, `f1_at_<threshold>` and `accuracy_at_<threshold>`, such as `f1_at_0.5` (see [Metrics](experiment.md#metrics)), and a row for each row set in the confusion matrix (see [Top shares and the confusion matrix](experiment.md#top-shares-and-the-confusion-matrix)).
+
+### `top_shares`
+
+Optional, `[0.01, 0.05, 0.1, 0.25]` when not given: the top shares to read the model at, the top 1%, 5%, 10% and 25% of each row set by default, as a list of numbers above 0 and below 1, none named twice. Name your team's real capacity here when you know it, such as `[0.03]` for a team that works 3% of the leads. An empty list, `[]`, gives none. Each top share adds a row for each row set to `top_shares.csv` and to `confusion_matrix.csv`, and the metrics `lift_top_<share>` and `capture_rate_top_<share>`, such as `lift_top_0.1` (see [Top shares and the confusion matrix](experiment.md#top-shares-and-the-confusion-matrix)). A fault, such as `[0.1, 1]` or a share named twice, stops the experiment before any file is written, with one line that names the setting.
 
 ### `tune`
 
@@ -208,7 +212,7 @@ The WoE model and the IV model have nothing to tune: a `tune` section with `algo
 
 ### `tune.metric`
 
-Required in the `tune` section. The metric that scores each trial on the validation rows: `auc`, `gini`, `ks` or `average_precision`, where higher is better, or `log_loss` or `brier_score`, where lower is better (see [Metrics](experiment.md#metrics)). The baseline and the mean prediction cannot score a trial, nor can precision or recall at a threshold. It may differ from `main_metric`.
+Required in the `tune` section. The metric that scores each trial on the validation rows: `auc`, `gini`, `ks` or `average_precision`, where higher is better, or `log_loss` or `brier_score`, where lower is better (see [Metrics](experiment.md#metrics)). The baseline, the mean prediction, `accuracy_always_no`, `ece` and `target_rate_rises` cannot score a trial, nor can any metric at a threshold, nor the lift or the capture rate at a top share. It may differ from `main_metric`.
 
 ### `tune.trials`
 
@@ -232,7 +236,7 @@ Optional, `sigmoid` when not given: how the calibration is fitted, `sigmoid`, a 
 
 ### `main_metric`
 
-Required. The metric the log reports on all the validation rows: one of the metrics table's metrics, `auc`, `gini`, `ks`, `log_loss`, `brier_score`, `average_precision`, `baseline` or `mean_prediction`, or precision or recall at a threshold the `thresholds` setting names, such as `precision_at_0.5`. Any other value stops the experiment with one line. With `calibrate` on, it is the metric of the predictions before calibration, which was fitted on the validation rows, so experiments with and without calibration compare on the same footing.
+Required. The metric the log reports on all the test rows and on all the validation rows, and the closing table of a [batch](batch.md#the-closing-table) gives as `test_value` and `validation_value`: one of the metrics table's metrics, `auc`, `gini`, `ks`, `log_loss`, `brier_score`, `average_precision`, `baseline`, `mean_prediction`, `accuracy_always_no`, `ece` or `target_rate_rises`, or precision, recall, F1 or accuracy at a threshold the `thresholds` setting names, such as `precision_at_0.5` or `f1_at_0.5`, or the lift or the capture rate at a top share the `top_shares` setting names, or its default names, such as `lift_top_0.1`. Any other value stops the experiment with one line. The [comparison table](comparison.md) puts runs in order by it on the test rows, lowest first for `log_loss`, `brier_score`, `ece` and `target_rate_rises`, which are better low. With `calibrate` on, it is the metric of the predictions before calibration, which was fitted on the validation rows, so experiments with and without calibration compare on the same footing.
 
 ### `hypothesis`
 

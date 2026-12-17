@@ -19,9 +19,26 @@ metrics = pipeline.run_experiment(settings, data_df, "records/base")
 6. **Fits the algorithm** on the training rows (see [Algorithms](#algorithms)), with the best trial's hyperparameters when it was tuned.
 7. **Scores every row**, and with `calibrate` on, fits a calibration on the model's predictions for the validation rows and applies it to the predictions of every row (see [Calibration](#calibration)).
 8. **Works out the metrics table** for each row set and each level of each segment, before and after calibration when it is on (see [Metrics](#metrics)).
-9. **Writes the evaluation tables and plots**: the lift and calibration tables by decile for each row set, the importance table on the test rows, and six plots (see [Evaluation tables and plots](#evaluation-tables-and-plots)).
+9. **Writes the evaluation tables and plots**: the lift and calibration tables by decile for each row set, the top shares table and the confusion matrix for each row set, the importance table on the test rows, and the plots (see [Evaluation tables and plots](#evaluation-tables-and-plots)); for LightGBM, its built-in importance too (see [LightGBM's built-in importance](#lightgbms-built-in-importance)).
 
-Steps 3 to 7 add lines to the log, and the main metric on the validation rows is its last line. Each line is printed as it is written.
+Steps 3 to 7 add lines to the log. It then ends with the lift table of the test rows and one line with the main metric on the test rows and on the validation rows (see [Reading the results on the test rows](#reading-the-results-on-the-test-rows)); when an output of the evaluation failed, a line for each and their count follow them (see [What stops an experiment and what does not](#what-stops-an-experiment-and-what-does-not)). Each line is printed as it is written.
+
+## What stops an experiment and what does not
+
+**Up to the scoring of the rows, any error stops the experiment**, as it always has: a fault in the settings, a [check before fitting](#checks-before-fitting) (a row set with a single class among them), learning the treatment steps, a tuning trial that cannot be scored, fitting, scoring the rows and calibration. Run alone, the experiment raises the error; in an [experiment batch](batch.md#a-failed-experiment), the experiment is failed and the batch moves on.
+
+**Once the model is fitted and every row scored, a metric, table or plot that raises does not stop the experiment** (steps 8 and 9). It is left out, and every other output is still worked out and written, so the experiment ends as finished:
+
+- **A metric that fails** is missing in the metrics table for the groups of rows it failed on: each row set, segment's level and calibration is a group. Every other metric of those rows, and every other group, is still given.
+- **A table or plot that fails** is not written. A plot drawn from a table that failed is not written either: `lift_by_decile.png` and `cumulative_gains.png` from `lift_by_decile.csv`, `calibration_by_decile.png` from `calibration_by_decile.csv`, `importance.png` from `importance.csv` and `lightgbm_importance.png` from `lightgbm_importance.csv`. Every other table and plot is.
+- **It is never silent.** After the main metric, the log has one line per output that failed, naming it and giving the first line of its error, as in `Failed and left out: roc.png: ValueError: ...`. A metric is named as in `metric brier_score`, and one that failed on several groups of rows gets one line that counts them, as in `Failed and left out: metric brier_score on 11 groups of rows: ...`, with the first group's error. The last line of the log counts the outputs that failed, and the full tracebacks are in the record's `failed_outputs.txt`, each after a line naming its output. With no failure there is no such line and no such file.
+- **A metric missing by rule is not a failure** and gets no line: rows that do not hold both classes, a segment's level below `min_segment_rows`, precision at a threshold no row reaches (F1 there is 0), and the lift and capture rate of a top share that holds more rows than it asks for.
+- **The metrics table as a whole** is worked out and written as one output too, named `metrics.csv`. When it raises outside a single metric, such as in learning a segment's levels, or as it is written, `metrics.csv` is not written and the log has its line, as for a table; the main metric is then missing, as below, and no metric is logged to the experiment's run.
+- **When the main metric is missing**, the log says so, as in `auc on the test rows: missing, on the validation rows: missing (the main metric).`; a batch's [closing table](batch.md#the-closing-table) has the experiment `finished` with its values missing, and the [comparison table](comparison.md) puts the run last. When the lift table failed, the log has no lift table before the main metric.
+
+An interrupt, such as Ctrl+C, still stops the experiment wherever it is.
+
+In code, each output of the evaluation is worked out through one plain function of `evaluation.py`, `try_output(name, work_out, failures)`: it calls `work_out`, a function that takes no arguments, and returns what it returns; when that raises, it adds the output's name, the error and its traceback to the list `failures` and returns None. A new metric, table or plot of the evaluation goes through it too, named as the log names it: a table or plot by its file name, a metric as `metric <name>`. Called with `failures` None, as a table function called alone in a notebook calls it, the error is raised as it would be without it.
 
 ## Checks before fitting
 
@@ -167,7 +184,7 @@ An experiment with `calibrate: true` calibrates its model: one decision per expe
 
 Either way, the mean calibrated prediction of the validation rows is their target rate; a test holds this for every algorithm. The calibration is saved in the record beside the model as `calibration.json`, a readable dict: `{"method": "sigmoid", "slope": ..., "intercept": ...}`, or `{"method": "isotonic", "predictions": [...], "calibrated": [...]}`, the corners of the step line. Every algorithm can be calibrated, as the calibration sees only the model's predictions.
 
-**The validation rows are used for tuning, early stopping and calibration, so only the test rows judge a model** ([ADR 0006](../adr/0006-fitted-treatment-is-plain-functions-inside-an-experiment.md)). Every trial is scored on them, early stopping picks the number of trees on them, and the calibration is fitted on them, so the metrics of the validation rows lean towards the model, and those after calibration most. Read the test rows' metrics, before and after calibration, to judge it. The trials of tuning are scored before calibration, and the main metric in the log and in an [experiment batch](batch.md)'s closing table is the one before calibration, so experiments with and without calibration compare on the same footing.
+**The validation rows are used for tuning, early stopping and calibration, so only the test rows judge a model** ([ADR 0006](../adr/0006-fitted-treatment-is-plain-functions-inside-an-experiment.md)). Every trial is scored on them, early stopping picks the number of trees on them, and the calibration is fitted on them, so the metrics of the validation rows lean towards the model, and those after calibration most. Read the test rows' metrics, before and after calibration, to judge it; the log, a batch's closing table and the comparison table give the test rows first (see [Reading the results on the test rows](#reading-the-results-on-the-test-rows)). The trials of tuning are scored before calibration, and the main metric in the log, in an [experiment batch](batch.md)'s closing table and in the [comparison table](comparison.md)'s order is the one before calibration, so experiments with and without calibration compare on the same footing.
 
 ## Metrics
 
@@ -194,10 +211,19 @@ Every experiment writes the same metrics, worked out on the predicted chance of 
 | `average_precision` | The area under the precision-recall curve, as scikit-learn works it out: the precision at each prediction, from the highest down, weighted by the rise in recall there. Read it against the baseline, which is what a model no better than chance gets. |
 | `baseline` | The target rate of the rows. |
 | `mean_prediction` | The mean prediction of the rows. Far from the baseline, the model's chances are not the target rates seen. |
+| `accuracy_always_no` | The accuracy of always predicting the other class: `1 - baseline`, the share of the rows of the other class. Read every `accuracy_at_<t>` beside it. |
+| `ece` | The expected calibration error: the average, weighted by rows, of the gap between each decile's mean prediction and its target rate, the gap taken without its sign. 0 is a model whose chances are the target rates seen in every decile. Lower is better. It can be worked out by hand from the [calibration table](#evaluation-tables-and-plots): `sum(n * abs(mean_prediction - target_rate)) / sum(n)` over a row set's deciles. After calibration it uses the deciles of the predictions before calibration, as the calibration table does, so only the mean predictions move. |
+| `target_rate_rises` | How many deciles have a higher target rate than the decile before them, deciles with no rows skipped. 0 means the target rate never rises down the deciles, as for a model that puts the rows in a good order; each rise is a place where a lower decile holds more of the positive class than the one above it. Lower is better. It uses the deciles of the predictions before calibration, after calibration too, so it is the same before and after. |
 | `precision_at_<t>` | For each threshold `t` the `thresholds` setting names: of the rows predicted at or above `t`, the share of the positive class. Missing when no row is at or above `t`. |
 | `recall_at_<t>` | Of the positive class's rows, the share predicted at or above `t`. |
+| `f1_at_<t>` | The F1 of the positive class at `t`: `2 * TP / (2 * TP + FP + FN)`, where TP are the positive-class rows at or above `t`, FP the other-class rows at or above it and FN the positive-class rows below it. It is the harmonic mean of precision and recall, and 0, not missing, when no row is at or above `t`. |
+| `accuracy_at_<t>` | The share of all the rows whose class `t` gets right: positive-class rows at or above it and other-class rows below it. |
+| `lift_top_<s>` | For each top share `s` the `top_shares` setting names, `[0.01, 0.05, 0.1, 0.25]` when not given: the lift of the top share, as in `top_shares.csv`, such as `lift_top_0.1`. Missing when the top share holds more than the `ceil(s * n)` rows it asks for, so a number named for the top 10% never covers more than that (see [Top shares and the confusion matrix](#top-shares-and-the-confusion-matrix)). After calibration, the top share is taken from the order of the calibrated predictions, and isotonic calibration gives many rows the same prediction: a tie then often widens the top share, which leaves `lift_top_<s>` and `capture_rate_top_<s>` after calibration missing where they are given before it. |
+| `capture_rate_top_<s>` | The capture rate of the top share, as in `top_shares.csv`, such as `capture_rate_top_0.1`, missing when its lift is. |
 
-AUC, Gini, KS and average precision say how well the model ranks the rows; log loss, the Brier score and the mean prediction against the baseline say how near its chances are to the target rates. The gap between the training rows and the held-out rows shows overfitting.
+AUC, Gini, KS and average precision say how well the model ranks the rows; log loss, the Brier score, the ECE and the mean prediction against the baseline say how near its chances are to the target rates. The gap between the training rows and the held-out rows shows overfitting.
+
+**Precision, recall and F1 are of the positive class only**, the rows worth finding, such as the leads that convert: the many rows of the other class never flatter them. **Read accuracy beside `accuracy_always_no`.** When the positive class is rare, a model that predicts the other class for every row is right for most rows, so an accuracy near `accuracy_always_no` says nothing about the model, however high it is.
 
 Each column the `segments` setting names repeats every metric for each of its levels, in each row set, so the table shows where the model is weak. The column need not be a feature. Its levels follow the level rules, as the EDA tables form them: its 10 most frequent values then `(other)`, or a numeric column's at most 10 equal-frequency buckets (each of its values, when it has 10 or fewer), then `(missing)`. They are learned once from all the experiment's rows and given to each row set, so a level means the same in every row set, and every row set lists every level, with its rows or none.
 
@@ -205,19 +231,23 @@ A level with fewer rows than `min_segment_rows` (30 unless the settings say), or
 
 ## Evaluation tables and plots
 
-Beside the metrics table, every experiment writes the same tables and plots, for every algorithm, with no setting to pick among them.
+Beside the metrics table, every experiment writes the same tables and plots, for every algorithm, with no setting to pick among them. A LightGBM experiment writes its built-in importance too (see [LightGBM's built-in importance](#lightgbms-built-in-importance)).
 
-**Deciles.** The lift and calibration tables put each row set's rows in deciles of the prediction: decile 1 holds its highest tenth of predictions and decile 10 its lowest. The row at place p from the highest, of n rows, is in decile `(p - 1) * 10 // n + 1`, so the deciles differ in size by at most one row. Rows with the same prediction are placed in their order in the table, so they can fall in two deciles; a model with few distinct predictions, such as the WoE model on few features, has deciles that split its ties. A row set of fewer than 10 rows leaves some deciles with none, and a decile with no rows has no row in the tables.
+**Start reading a record with the lift table and the cumulative gains**, `lift_by_decile.csv` and `cumulative_gains.png`, on the test rows. Together they answer the question that decides between two models that put rows in order, such as leads to work: how much better than the baseline are the rows at the top of the order, how sure is that, and what share of all the positive class do they hold? The metrics table and the other plots then say the rest.
+
+**Deciles.** The lift and calibration tables, and the `ece` and `target_rate_rises` metrics, put each row set's rows in deciles of the prediction: decile 1 holds its highest tenth of predictions and decile 10 its lowest. The rows are put in order of the prediction, the highest first, and rows with the same prediction, a tied group, all take the place of the group's last row; with that place p, of n rows, the decile is `(p - 1) * 10 // n + 1`. So rows with the same prediction are always in the same decile, and the order of the rows in the table changes nothing, which matters because a Snowflake table has no row order; a test holds this. With no tied predictions the deciles differ in size by at most one row. A tied group that would cross a decile's edge goes whole into the later decile, so a decile can hold more or less than a tenth of the rows, as its `share` in the lift table shows, and a decile can be left with no rows: a model whose highest prediction is shared by more than a tenth of the rows, such as the WoE model on few features, has no decile 1. A row set of fewer than 10 rows leaves some deciles with none too. A decile with no rows has no row in the tables. `deciles(predictions)` in `evaluation.py` is the one place the rule is worked out.
 
 | Table | Function | What it shows |
 | --- | --- | --- |
-| `lift_by_decile.csv` | `lift_table(row_sets, target, predictions)` | For each row set and decile: its rows (`n`), its positive-class rows (`n_positive`), its target rate, and its `lift`, the target rate over the row set's baseline. A lift of 2 in decile 1 means the highest tenth of predictions holds twice the row set's share of the positive class; a model that ranks well has lifts that fall from decile 1 to decile 10. |
+| `lift_by_decile.csv` | `lift_table(row_sets, target, predictions)` | For each row set and decile: its rows, positive-class rows, target rate and lift, the lift interval, and the same counted from decile 1 down to it, with the capture rate (see [The lift table](#the-lift-table)). |
+| `top_shares.csv` | `top_shares_table(row_sets, target, predictions, top_shares)` | For each row set and top share: the share asked for, its rows and the share of the rows it actually holds, its positive-class rows, target rate, lift and lift interval, capture rate and mean prediction (see [Top shares and the confusion matrix](#top-shares-and-the-confusion-matrix)). |
+| `confusion_matrix.csv` | `confusion_matrix_table(row_sets, target, predictions, thresholds, top_shares)` | For each row set, at each threshold and each top share: the true positives, false positives, false negatives and true negatives (see [Top shares and the confusion matrix](#top-shares-and-the-confusion-matrix)). |
 | `calibration_by_decile.csv` | `calibration_table(row_sets, target, predictions, calibrated=None)` | For each row set and decile: its rows (`n`), its `mean_prediction` beside its `target_rate`. Where the two are near, the model's chances are the target rates seen; a target rate above the mean prediction means the chances are too low there. A `calibration` column says which predictions a row is of, as in the metrics table: with `calibrate` off every row is `before`; with it on, every row `before` comes first, then the same deciles `after`. The deciles follow the predictions before calibration in both, so a decile holds the same rows and target rate before and after, and only its mean prediction moves. |
 | `importance.csv` | `importance_table(score_rows, features, target, seed)` | For each feature, how far the AUC on the test rows falls when its values are shuffled (`auc_drop`), and the spread of that fall (`auc_drop_std`), the largest fall first. |
 
 **Importance** is as the glossary defines it: the fall in a model's score, the AUC on the test rows, when one feature's values are shuffled. Each feature in turn is shuffled among the test rows 5 times, the other features left as they were, and each fall is the AUC of the test rows as they are less the AUC with the feature shuffled; `auc_drop` is the mean of the 5 falls and `auc_drop_std` their standard deviation. The shuffles are drawn from `numpy.random.default_rng(seed)` with the experiment's seed, so the same data, settings and seed give the same importance table; a test holds this. A feature is shuffled as the table holds it, before the treatment steps, and the shuffled rows are treated and scored as every row is, so a feature counts once however many columns its treatment makes, and importance means the same for every algorithm, the WoE model and the IV model included. A fall near 0 is a feature the model makes no use of on the test rows, and a fall below 0 means shuffling happened to help. Correlated features share their importance: shuffling one leaves the other to carry what they both tell, so each can look less important than the pair is.
 
-The six plots, as `.png`:
+The plots, as `.png`:
 
 | Plot | What it shows |
 | --- | --- |
@@ -226,11 +256,199 @@ The six plots, as `.png`:
 | `calibration_by_decile.png` | Each row set's deciles from the calibration table, the target rate against the mean prediction, with a dashed line where the two are equal: perfect calibration. With `calibrate` on, each row set has a solid line before calibration and a dotted line of the same colour after it, so the plot shows how far calibration moved each decile towards the dashed line. |
 | `class_predictions.png` | A panel per row set, each with a histogram of the predictions of each class: the share of the class's rows in each of 20 equal ranges from 0 to 1. The less the two overlap, the better the model separates the classes. |
 | `lift_by_decile.png` | Each row set's lift by decile from the lift table, with a dashed line at a lift of 1. |
+| `cumulative_gains.png` | The cumulative gains: each row set's capture rate against the cumulative share of its rows, from the lift table. Each curve starts at 0 and 0 and has a point at the end of each decile, at the actual cumulative share of the rows, so it stays right when ties make the deciles uneven. A dashed line marks a model no better than chance, which reaches 10% of the positive class in the first 10% of the rows; the further a curve is above it, the more of the positive class the top of the order holds. A row set with no positive-class rows has no curve. |
 | `importance.png` | A bar per feature of its mean fall in AUC on the test rows, the largest at the top, each with a line one standard deviation either side. |
 
 Only the calibration table and plot show the predictions after calibration. Every other table and plot is of the model's predictions before it: calibration keeps or nearly keeps the order of the predictions, so the deciles, the curves and the falls in AUC say the same either way, and the importance shuffles the features of the model, not of the calibration.
 
 The ROC and precision-recall plots leave out a row set that does not hold both classes, and the predictions plot a class with no rows in a row set; the checks before fitting make sure an experiment's row sets hold both. The plots are drawn on matplotlib figures made directly, never through pyplot, so no figure is opened or displayed, and a notebook, a test and a job with no screen write them the same way; a test holds that running an experiment leaves no figure open.
+
+### The lift table
+
+`lift_by_decile.csv` has a row per row set and decile that has rows, the row sets in the order training, validation, test and the deciles from 1. A lift is a target rate over the row set's baseline, the target rate of all its rows.
+
+| Column | What it holds |
+| --- | --- |
+| `row_set`, `decile` | the row set, and the decile: 1 for the highest predictions |
+| `n` | the decile's rows |
+| `share` | `n` over the row set's rows: a tenth, unless ties moved rows into or out of the decile |
+| `n_positive` | the decile's positive-class rows |
+| `target_rate` | `n_positive / n` |
+| `lift` | the target rate over the baseline. A lift of 2 in decile 1 means the highest tenth of predictions holds twice the row set's share of the positive class; a model that ranks well has lifts that fall from decile 1 to decile 10 |
+| `lift_low`, `lift_high` | the lift interval: the low and high ends of the 95% Wilson interval of the decile's target rate, each divided by the baseline (see [The Wilson interval behind the lift interval](#the-wilson-interval-behind-the-lift-interval)) |
+| `cumulative_n`, `cumulative_share` | the rows from decile 1 down to this decile, and their share of the row set's rows |
+| `cumulative_n_positive` | the positive-class rows from decile 1 down to this decile |
+| `cumulative_target_rate` | `cumulative_n_positive / cumulative_n` |
+| `cumulative_lift` | the cumulative target rate over the baseline: the lift of working every row from decile 1 down to this one |
+| `capture_rate` | `cumulative_n_positive` over the row set's positive-class rows: the share of all the positive class reached by working the rows from decile 1 down to this one |
+
+The last decile of a row set reaches all of it: its `cumulative_n` and `cumulative_n_positive` are all the row set's rows and positive-class rows, its capture rate is 1 and its cumulative lift is 1. A row set with no positive-class rows has every lift, its interval, the cumulative lift and the capture rate missing, and raises nothing.
+
+**In sales terms**, for a model that scores leads, where a lead that converts is a positive-class row, the columns read:
+
+| Sales term | Column |
+| --- | --- |
+| Leads | `n` |
+| Opps | `n_positive` |
+| Conv. rate | `target_rate` |
+| Lift | `lift` |
+| Cumulative capture | `capture_rate` |
+| Cumulative lift | `cumulative_lift` |
+
+The columns keep general names, because the toolkit is not only for leads.
+
+**The lift interval** is the range a decile's lift plausibly lies in, given how few or many rows it has: the fewer the rows, the wider it is; it is missing when the lift is, and [The Wilson interval behind the lift interval](#the-wilson-interval-behind-the-lift-interval) gives its formula and a worked example.
+
+### The Wilson interval behind the lift interval
+
+**The question it answers.** A decile's rows are a sample: the leads of another month, scored by the same model, would give a somewhat different target rate in decile 1, and so a different lift. The lift interval answers "how far from the lift seen could this model's lift in this decile plausibly be?" A small group's lift is less sure than a large one's: 3 positive-class rows of 10 and 30 of 100 are both a target rate of 0.3, but one positive-class row more or fewer moves the first by 0.1 and the second by 0.01. So the fewer the rows, the wider the interval.
+
+**The formula.** For a group of rows, such as a decile:
+
+- `n` is the group's rows, and `k` its positive-class rows;
+- `k / n` is its target rate;
+- `z` is 1.96, the number of standard errors either side that gives a 95% interval;
+- `b` is the row set's baseline, the target rate of all its rows.
+
+The ends of the 95% Wilson interval of the target rate are
+
+`(k + z**2 / 2 - z * sqrt(k * (n - k) / n + z**2 / 4)) / (n + z**2)` and `(k + z**2 / 2 + z * sqrt(k * (n - k) / n + z**2 / 4)) / (n + z**2)`
+
+and the lift interval is each end divided by `b`. The middle of the interval, `(k + z**2 / 2) / (n + z**2)`, is the target rate pulled a little towards 0.5, the more so the fewer the rows.
+
+**Why not the target rate plus or minus a margin.** The simple interval, `k / n` plus or minus `z * sqrt((k / n) * (1 - k / n) / n)`, fails for small groups and for target rates near 0 or 1:
+
+- With no positive-class rows, or all of them, its margin is 0: 0 of 10 rows gives an interval of 0 to 0, as if 10 rows made the target rate certain. The Wilson interval of 0 of 10 is 0 to 0.2775.
+- Near 0 its low end falls below 0, a target rate that cannot be: 1 of 10 gives -0.0859 to 0.2859. The Wilson interval of 1 of 10 is 0.0179 to 0.4042.
+- For a small group, it holds the true target rate less often than the 95 times in 100 it claims.
+
+The Wilson interval always stays between 0 and 1 and holds the true target rate about as often as it claims, even for small groups. For a large group with a target rate away from 0 and 1, the two give nearly the same ends.
+
+**A worked example.** A row set of 100 rows holds 10 positive-class rows. Its decile 1, the 10 rows with the highest predictions, holds 3 of them. Each number below is worked out from the ones above it; a test hands these rows to the lift table and holds its target rate, lift, the ends of the Wilson interval and the lift interval to the numbers in the last column.
+
+| Symbol | What it is | Worked out | Value |
+| --- | --- | --- | --- |
+| `N` | the row set's rows | given | 100 |
+| `K` | the row set's positive-class rows | given | 10 |
+| `b` | the baseline | `K / N` = 10 / 100 | 0.1 |
+| `n` | decile 1's rows | given | 10 |
+| `k` | decile 1's positive-class rows | given | 3 |
+| `p` | decile 1's target rate | `k / n` = 3 / 10 | 0.3 |
+| `lift` | decile 1's lift | `p / b` = 0.3 / 0.1 | 3 |
+| `z**2` | z squared | 1.96 * 1.96 | 3.8416 |
+| `middle` | the top of the middle | `k + z**2 / 2` = 3 + 1.9208 | 4.9208 |
+| `margin` | the top of the margin | `z * sqrt(k * (n - k) / n + z**2 / 4)` = 1.96 * sqrt(2.1 + 0.9604) = 1.96 * 1.74940 | 3.42882 |
+| `bottom` | the bottom of both ends | `n + z**2` = 10 + 3.8416 | 13.8416 |
+| `low` | the low end of the Wilson interval | `(middle - margin) / bottom` = 1.49198 / 13.8416 | 0.10779 |
+| `high` | the high end of the Wilson interval | `(middle + margin) / bottom` = 8.34962 / 13.8416 | 0.60323 |
+| `lift_low` | the low end of the lift interval | `low / b` = 0.10779 / 0.1 | 1.0779 |
+| `lift_high` | the high end of the lift interval | `high / b` = 0.60323 / 0.1 | 6.0323 |
+
+So decile 1's lift is 3, with a lift interval of 1.08 to 6.03: with only 10 rows, the model's lift in decile 1 could plausibly be anywhere from about 1, no better than chance, to about 6. The interval is not even about the lift, 1.92 below it and 3.03 above, because a target rate cannot fall below 0 and the Wilson interval is pulled towards 0.5.
+
+**How to read it.**
+
+- **The baseline is taken as known.** Only the group's rows are treated as a sample; both ends are divided by the row set's baseline as if it were exact. Its own noise is left out, so the interval is a little narrower than it would be with it, most for a small row set.
+- **The interval is of one model at a time.** It says how sure one model's lift in one group is, not whether one model's lift is higher than another's.
+- **Overlapping intervals do not show two models to be equal.** Two intervals can overlap while one model is truly better: the gap between two lifts is surer than each lift alone suggests, and two models scored on the same rows share those rows, so their lifts are not independent. Telling whether one model's lift beats another's on the same rows needs a test of the gap, which the pipeline does not give.
+- **95% is of the method, not of one interval.** Worked out this way on many samples, about 95 intervals in 100 hold the true target rate; any one interval either holds it or not.
+
+On the demo project, the base experiment's lift in the top 10% of its 966 validation rows is 2.29, with a lift interval of 1.84 to 2.74; drawing the rows again with replacement 1,000 times (a bootstrap) gives 1.87 to 2.79, so the formula and the draws nearly agree at that size.
+
+**Read more:** [the Wilson score interval](https://en.wikipedia.org/wiki/Binomial_proportion_confidence_interval#Wilson_score_interval), in Wikipedia's "Binomial proportion confidence interval" article, with the other intervals it is compared with.
+
+### Top shares and the confusion matrix
+
+A top share is the rows with the highest predictions, down to a share of a row set's rows: the leads a team would work. The `top_shares` setting names the shares, the top 1%, 5%, 10% and 25% when not given, so the model can be read at the size a sales team works: how good the top leads are, and what is caught and missed.
+
+**Which rows a top share holds.** Of a row set's n rows, a top share asks for `ceil(share * n)` rows, or 10 if that is more (or n, when n is below 10), so a top 1% is never a handful of rows. It treats ties as the deciles do: it takes whole tied groups of predictions from the top while they fit, so a tied group that would cross its edge is left out whole and the top share holds fewer rows than it asks for. When that gives fewer than 10 rows (or n), it takes in whole tied groups until it has them, so the top share holds more. The product is rounded before `ceil`, so a floating-point error, such as `0.07 * 200 = 14.000000000000002`, never adds a row. With no ties and at least 10 rows to ask for, the top 10% and decile 1 hold the same rows, with the same lift and lift interval; a test holds this.
+
+`top_shares.csv` has a row per row set and top share, the row sets in the order training, validation, test and the top shares in the order the setting names them. It is of the predictions before calibration.
+
+| Column | What it holds |
+| --- | --- |
+| `row_set` | the row set |
+| `top_share` | the share asked for, such as `0.1` |
+| `n` | the rows the top share holds |
+| `share` | `n` over the row set's rows: the share it actually holds, as `share` is in the lift table. It differs from `top_share` when the 10-row minimum raised it or a tie narrowed or widened it |
+| `n_positive` | its positive-class rows |
+| `target_rate` | `n_positive / n`: what is elsewhere called **precision @k** |
+| `lift` | the target rate over the row set's baseline |
+| `lift_low`, `lift_high` | the lift interval, worked out as in the lift table (see [The Wilson interval behind the lift interval](#the-wilson-interval-behind-the-lift-interval)) |
+| `capture_rate` | `n_positive` over the row set's positive-class rows: what is elsewhere called **recall @k** |
+| `mean_prediction` | the mean prediction of its rows. Set beside the target rate, it says whether the chances given to the best leads can be believed |
+
+The metrics table repeats the lift and the capture rate of each top share as `lift_top_<share>` and `capture_rate_top_<share>`, for every row set and every level of a segment, before and after calibration, so they are logged to a run like any other metric (see [Metrics](#metrics)). There they are missing when the top share holds more rows than the `ceil(share * n)` it asks for, raised to 10 rows or widened by a tie, so a number named for the top 10% never covers more than that; `top_shares.csv` still gives the row, with the share it actually holds. After calibration, the top share follows the order of the calibrated predictions, so isotonic calibration, which gives many rows the same prediction, often widens it by a tie and leaves both metrics missing after calibration; `top_shares.csv` is of the predictions before calibration only. Accuracy, F1, log loss and AUC are not worked out for a top share: at a fixed share of the same rows, accuracy and F1 put models in the same order as the lift does, and log loss can reward the worse model.
+
+`confusion_matrix.csv` has a row per row set and each threshold or top share, the row sets in order, then within each every threshold of the `thresholds` setting and then every top share, in the order given. A threshold or a top share picks the rows predicted positive, the leads worked: at a threshold, the rows predicted at or above it, as for `precision_at_<t>` and `recall_at_<t>`; at a top share, the rows of the top shares table. It is of the predictions before calibration, and has no plot.
+
+| Column | What it holds | In terms of leads |
+| --- | --- | --- |
+| `row_set` | the row set | |
+| `cut` | whether the row is of a threshold or a top share: `threshold` or `top share` | |
+| `cut_value` | the threshold, or the top share asked for | |
+| `n` | the row set's rows, which the four counts add up to | all the leads |
+| `true_positives` | positive-class rows predicted positive | converters worked |
+| `false_positives` | other rows predicted positive | non-converters worked |
+| `false_negatives` | positive-class rows not predicted positive | converters missed |
+| `true_negatives` | other rows not predicted positive | non-converters left alone |
+
+So "if we work the top 10%, how many converters do we miss?" is `false_negatives` in the row whose `cut` is `top share` and whose `cut_value` is 0.1. At a threshold, `true_positives / (true_positives + false_positives)` is `precision_at_<t>` and `true_positives / (true_positives + false_negatives)` is `recall_at_<t>`; a test holds this.
+
+A top shares table or confusion matrix that fails, or a top share's metric, follows the rule of the other outputs: it is left out and logged (see [What stops an experiment and what does not](#what-stops-an-experiment-and-what-does-not)).
+
+### LightGBM's built-in importance
+
+A LightGBM experiment writes two more files: its built-in importance, what the model itself says about its features, beside the importance from shuffling. An experiment of any other algorithm writes neither, as what its model says about its features is in the record already: the coefficients of logistic regression and the scorecard, the scorecard's points, and the information values of the WoE and IV models in `model.json`.
+
+| File | Function | What it shows |
+| --- | --- | --- |
+| `lightgbm_importance.csv` | `lightgbm_importance_table(model, x, seed)` | A row per column the model was given, the largest gain first: its `gain`, the total gain of the splits on it; its `splits`, how many splits use it; and its `mean_abs_shap`, the mean absolute SHAP value of the test rows. |
+| `lightgbm_importance.png` | | Two panels, each with a bar per feature, in the table's order, the largest gain at the top: the gain on the left, the mean absolute SHAP value on the right, so the two views can be compared feature by feature. |
+
+- **The SHAP values** are LightGBM's own feature contributions (`pred_contrib`), so no package is added. `lightgbm_shap_values(model, x)`, a function of the module `lightgbm_model.py` that the package does not export, gives them for each row: a column per feature, then `expected_value`, on the log odds of the positive class, so a row's contributions and the expected value add up to the log odds of its prediction; a test holds this for gradient boosting and for a random forest. A random forest's prediction is the mean of its trees, while LightGBM adds up the trees' contributions, so for a random forest they are divided by the number of trees, which puts them on the same scale as gradient boosting's.
+- **The rows** are the test rows, treated as the model's rows are, or 10,000 of them drawn with the experiment's seed when there are more: SHAP values take time, and on one thread 99,560 rows took 35 seconds for the demo project's base model and 259 seconds for its random forest. The same data, settings and seed give the same table, with more than 10,000 test rows too; a test holds this.
+- **With early stopping**, the gain, the split counts and the SHAP values are of the trees the model kept; a test holds this.
+
+**How to read it.** The gain and the split counts come from fitting on the training rows, not from held-out rows, and they favour features with many distinct values, which offer more places to split: a feature can gain much from fitting noise. The mean absolute SHAP value says how much a feature moves the predictions, and not in which direction. The importance from shuffling, `importance.csv`, is the one to trust: it is worked out on the test rows, and says how far the model's score falls without the feature. The built-in importance shows what the model used in fitting; a feature high there and low in `importance.csv` was used more than it helps.
+
+A table or plot of the built-in importance that fails follows the rule of the other outputs: it is left out and logged, and the plot is not drawn when the table failed (see [What stops an experiment and what does not](#what-stops-an-experiment-and-what-does-not)).
+
+## Reading the results on the test rows
+
+The test rows judge a model, so wherever the results are read, the test rows come first, with the validation rows beside them so that overfitting shows. The validation rows chose the trials, the trees and the calibration, so a model fits them a little better than new rows; a value on the validation rows well above the one on the test rows says it fits them much better, which is overfitting.
+
+- **The log ends with the lift table of the test rows**, then one line with the main metric on the test rows and on the validation rows. The lift table gives each decile's rows, positive-class rows, target rate and lift, its lift interval, then the cumulative share of the rows, the capture rate and the cumulative lift, every rate, lift and share to three decimals: the values of `lift_by_decile.csv` (see [The lift table](#the-lift-table), whose sales terms read the same columns). With `calibrate` on, both name themselves as before calibration, as in `The lift table of the test rows, before calibration:` and `auc on the test rows: 0.7970, on the validation rows: 0.7902 (the main metric, before calibration).` When an output of the evaluation failed, its lines and their count still come after them, the count last.
+- **A batch's closing table** has `test_value`, then `validation_value`, in a notebook and in a job (see [The closing table](batch.md#the-closing-table)).
+- **The comparison table** is ordered by the main metric on the test rows, and after `status` come the main metric, the lift at the top 10% and the capture rate at the top 10%, each on the test and then the validation rows (see [The comparison table](comparison.md#how-to-read-it)).
+
+For the demo project's base experiment, the log ends:
+
+```text
+The lift table of the test rows:
+ decile   n  n_positive  target_rate  lift  lift_low  lift_high  cumulative_share  capture_rate  cumulative_lift
+      1 104          65        0.625 2.498     2.114      2.845             0.100         0.250            2.498
+      2 104          48        0.462 1.844     1.474      2.226             0.200         0.435            2.171
+      3 104          54        0.519 2.075     1.695      2.449             0.300         0.642            2.139
+      4 104          29        0.279 1.114     0.806      1.485             0.400         0.754            1.883
+      5 104          27        0.260 1.037     0.739      1.404             0.500         0.858            1.714
+      6 104          10        0.096 0.384     0.212      0.671             0.601         0.896            1.492
+      7 104           9        0.087 0.346     0.185      0.625             0.701         0.931            1.328
+      8 104           7        0.067 0.269     0.132      0.529             0.801         0.958            1.196
+      9 104           6        0.058 0.231     0.107      0.480             0.901         0.981            1.089
+     10 103           5        0.049 0.194     0.084      0.434             1.000         1.000            1.000
+auc on the test rows: 0.7970, on the validation rows: 0.7902 (the main metric).
+```
+
+Working the top 10% of these test rows reaches 25% of the positive class, at 2.5 times the baseline's target rate; the top 30% reaches 64%.
+
+Every one of these is of the predictions before calibration. Tuning, early stopping and calibration stay on the validation rows, so the test rows are still never used to choose anything inside an experiment: changing only the test rows leaves the trials and the calibration unchanged, and tests hold both.
+
+### Choosing between experiments
+
+Inside an experiment the test rows choose nothing, but the owner who keeps the best of many experiments by their scores on the same test rows uses those rows to choose. Each score holds some luck of the rows drawn, and the best of many scores is more likely than the others to hold good luck, so **the winner looks a little too good**: its test value is a little higher than it would score on new rows. The more experiments compared, and the nearer their scores, as when their lift intervals overlap, the more of the winner's lead may be luck. The order is still worth reading; it is the winning number that leans high.
+
+To check a candidate on fresh rows, a [split by dates](#the-split-by-dates) can name a later test range: run the candidate again with only `split.test` changed to a range after every row the experiments were compared on (see [`split.test`](settings.md#splittest)). Its training and validation rows are as they were, so the model is fitted as before, and the later range's rows are ones no choice was made on. Scoring a saved model on a new table, with the full evaluation, is on the backlog.
 
 ## The record
 
@@ -241,13 +459,16 @@ The record is one folder holding everything the experiment writes about itself:
 | `settings.yaml` | the resolved settings, the `hypothesis` among them, with no `base` left in them, so the record stays exact after the base file is edited |
 | `metrics.csv` | the metrics table; a level whose text pandas reads as missing, such as an empty text, reads back as it was written with `pd.read_csv(path, keep_default_na=False, na_values={"value": [""]})` |
 | `lift_by_decile.csv`, `calibration_by_decile.csv`, `importance.csv` | the lift and calibration tables by decile of each row set, and the importance table on the test rows (see [Evaluation tables and plots](#evaluation-tables-and-plots)) |
-| `roc.png`, `precision_recall.png`, `calibration_by_decile.png`, `class_predictions.png`, `lift_by_decile.png`, `importance.png` | the six plots (see [Evaluation tables and plots](#evaluation-tables-and-plots)) |
+| `top_shares.csv`, `confusion_matrix.csv` | the top shares table and the confusion matrix of each row set (see [Top shares and the confusion matrix](#top-shares-and-the-confusion-matrix)) |
+| `roc.png`, `precision_recall.png`, `calibration_by_decile.png`, `class_predictions.png`, `lift_by_decile.png`, `cumulative_gains.png`, `importance.png` | the plots (see [Evaluation tables and plots](#evaluation-tables-and-plots)) |
+| `lightgbm_importance.csv`, `lightgbm_importance.png` | LightGBM only: its built-in importance, the gain, split counts and mean absolute SHAP value of each column the model was given, and their plot (see [LightGBM's built-in importance](#lightgbms-built-in-importance)) |
 | `model.pkl` | the fitted LightGBM model, logistic regression or the scorecard's logistic regression, as one file written with Python's pickle |
 | `model.json` | in place of `model.pkl`, the WoE model or the IV model as its readable tables: `baseline`, its `log_odds`, and for each feature its `weight` (1 in the WoE model, its share of the total IV in the IV model), its `iv` and its `woe` table |
 | `treatment.json` | the learned values of every treatment step, in order: a list of `{"step": name, "learned": values}` |
 | `calibration.json` | with `calibrate` on only: the calibration fitted on the validation rows, applied after the model (see [Calibration](#calibration)) |
 | `trials.csv` | with a `tune` section only: the table of trials, a row per trial with its number (`trial`), the value of each tuned hyperparameter, and its `score` on the validation rows |
-| `log.txt` | the log: each row set's row count and target rate, the rows a split by dates left out, the treatment steps, the tuning (the number of trials, the best score and the best hyperparameters), the fit (with the monotonic directions enforced, the number of trees early stopping kept, and any setting not used), the calibration, and the main metric on all the validation rows, before calibration |
+| `log.txt` | the log: each row set's row count and target rate, the rows a split by dates left out, the treatment steps, the tuning (the number of trials, the best score and the best hyperparameters), the fit (with the monotonic directions enforced, the number of trees early stopping kept, and any setting not used), the calibration, then the lift table of the test rows and the main metric on all the test rows and on all the validation rows, before calibration (see [Reading the results on the test rows](#reading-the-results-on-the-test-rows)); then, when an output of the evaluation failed, a line for each and their count |
+| `failed_outputs.txt` | only when a metric, table or plot of the evaluation failed: the full traceback of each failure, after a line naming its output (see [What stops an experiment and what does not](#what-stops-an-experiment-and-what-does-not)). It is not the `traceback.txt` of a failed experiment |
 | `coefficients.csv` | logistic regression and the scorecard only: one row for the intercept, named `(intercept)`, then one per feature the model was given, with the columns `feature` and `coefficient` |
 | `points.csv` | the scorecard only: the points of each level of each feature, with the columns `feature`, `level`, `woe` and `points` (see [The scorecard's points](#the-scorecards-points)); read it with `pd.read_csv(path, keep_default_na=False)` so that a level such as an empty text reads back as it was written |
 | `run_facts.yaml` | the run facts: what is needed to repeat the experiment and to know what it ran on (see [The run facts](#the-run-facts)) |

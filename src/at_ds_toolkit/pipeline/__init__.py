@@ -9,9 +9,17 @@ package's rules for targets and levels, so every area agrees.
 from .batch import run_batch
 from .calibration import apply_calibration, fit_calibration
 from .comparison import comparison_table
-from .evaluation import calibration_table, importance_table, lift_table, metrics_table
+from .evaluation import (
+    calibration_table,
+    confusion_matrix_table,
+    importance_table,
+    lift_table,
+    metrics_table,
+    top_shares_table,
+)
 from .experiment import run_experiment
 from .features import run_features
+from .lightgbm_model import lightgbm_importance_table
 from .pull import run_pull
 from .row_sets import assign_row_sets
 from .settings import (
@@ -52,6 +60,7 @@ __all__ = [
     "check_pull_settings",
     "check_register_settings",
     "comparison_table",
+    "confusion_matrix_table",
     "fit_calibration",
     "importance_table",
     "learn_categories",
@@ -60,6 +69,7 @@ __all__ = [
     "learn_scale",
     "learn_woe",
     "lift_table",
+    "lightgbm_importance_table",
     "metrics_table",
     "random_search",
     "read_settings",
@@ -68,4 +78,5 @@ __all__ = [
     "run_experiment",
     "run_features",
     "run_pull",
+    "top_shares_table",
 ]

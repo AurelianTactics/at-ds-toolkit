@@ -1,18 +1,44 @@
-"""The experiment stage writes the lift, calibration and importance tables and the six plots into the record."""
+"""The experiment stage writes the lift, top shares, confusion matrix, calibration and importance tables and the plots
+into the record."""
 
 import copy
+import io
 import json
+import math
 import pickle
 
 import matplotlib.pyplot as plt
 import pandas as pd
+import pytest
 
 from at_ds_toolkit import pipeline
+from at_ds_toolkit.pipeline.record import all_rows_metrics
 
-from data.pipeline_evaluation_tables import PLOT_FILES, PNG_SIGNATURE
+from data.pipeline_evaluation_tables import (
+    CONFUSION_MATRIX_COLUMNS,
+    LIFT_COLUMNS,
+    PLOT_FILES,
+    PNG_SIGNATURE,
+    TOP_SHARES_COLUMNS,
+)
 from data.pipeline_experiment import experiment_rows
 from data.pipeline_runs import run
 from data.pipeline_settings import EXPERIMENT
+
+# The columns of the lift table the log gives for the test rows, in its order: the owner's, the lift interval and the
+# cumulative share of the rows.
+LOGGED_LIFT_COLUMNS = [
+    "decile",
+    "n",
+    "n_positive",
+    "target_rate",
+    "lift",
+    "lift_low",
+    "lift_high",
+    "cumulative_share",
+    "capture_rate",
+    "cumulative_lift",
+]
 
 
 def all_rows_value(metrics: pd.DataFrame, column: str, metric: str = "auc", calibration: str = "before") -> pd.Series:
@@ -34,12 +60,155 @@ def test_run_experiment_writes_a_lift_table_whose_deciles_hold_every_row_of_each
 
     lift = pd.read_csv(tmp_path / "record" / "lift_by_decile.csv")
 
-    assert list(lift.columns) == ["row_set", "decile", "n", "n_positive", "target_rate", "lift"]
+    assert list(lift.columns) == LIFT_COLUMNS
     assert lift["decile"].tolist() == list(range(1, 11)) * 3
     by_row_set = lift.groupby("row_set", sort=False)[["n", "n_positive"]].sum()
     assert by_row_set.index.tolist() == ["training", "validation", "test"]
     pd.testing.assert_series_equal(by_row_set["n"], all_rows_value(metrics, "n"), check_names=False)
     pd.testing.assert_series_equal(by_row_set["n_positive"], all_rows_value(metrics, "n_positive"), check_names=False)
+
+
+def test_the_last_decile_of_each_row_set_in_the_record_reaches_all_its_rows_with_capture_rate_and_lift_1(tmp_path):
+    metrics = run(tmp_path)
+
+    lift = pd.read_csv(tmp_path / "record" / "lift_by_decile.csv")
+
+    last = lift.groupby("row_set", sort=False).tail(1).set_index("row_set")
+    pd.testing.assert_series_equal(last["cumulative_n"], all_rows_value(metrics, "n"), check_names=False)
+    pd.testing.assert_series_equal(
+        last["cumulative_n_positive"], all_rows_value(metrics, "n_positive"), check_names=False
+    )
+    assert last["capture_rate"].tolist() == pytest.approx([1, 1, 1])
+    assert last["cumulative_lift"].tolist() == pytest.approx([1, 1, 1])
+    assert (lift["lift_low"] <= lift["lift"]).all() and (lift["lift"] <= lift["lift_high"]).all()
+
+
+def test_the_log_ends_with_the_lift_table_of_the_test_rows_as_in_the_record_then_the_main_metric(tmp_path):
+    run(tmp_path)
+
+    lines = (tmp_path / "record" / "log.txt").read_text(encoding="utf-8").splitlines()
+    lift = pd.read_csv(tmp_path / "record" / "lift_by_decile.csv")
+
+    header = lines.index("The lift table of the test rows:")
+    assert lines[-1].startswith("auc on the test rows: ")
+    logged = pd.read_csv(io.StringIO("\n".join(lines[header + 1 : -1])), sep=r"\s+")
+    assert logged.columns.tolist() == LOGGED_LIFT_COLUMNS
+    expected = lift.loc[lift["row_set"] == "test", LOGGED_LIFT_COLUMNS].reset_index(drop=True)
+    pd.testing.assert_frame_equal(logged, expected, check_dtype=False, check_exact=False, atol=0.0005)
+
+
+def all_rows_metric(metrics: pd.DataFrame, metric: str, row_set: str, calibration: str = "before") -> float:
+    """One metric's value on all the rows of one row set, before or after calibration."""
+    return all_rows_value(metrics, "value", metric, calibration)[row_set]
+
+
+# --- top shares and the confusion matrix ------------------------------------------
+
+
+def test_a_settings_file_without_top_shares_writes_the_top_shares_table_of_the_default_top_shares(tmp_path):
+    metrics = run(tmp_path)
+
+    top_shares = pd.read_csv(tmp_path / "record" / "top_shares.csv")
+
+    assert list(top_shares.columns) == TOP_SHARES_COLUMNS
+    assert top_shares[["row_set", "top_share"]].values.tolist() == [
+        [row_set, share] for row_set in ["training", "validation", "test"] for share in [0.01, 0.05, 0.1, 0.25]
+    ]
+    rows = all_rows_value(metrics, "n")
+    assert top_shares["share"].tolist() == pytest.approx((top_shares["n"] / top_shares["row_set"].map(rows)).tolist())
+    # Every row set has more than 10 rows, and its top 0.01 asks for fewer, so it holds at least 10.
+    assert (top_shares.loc[top_shares["top_share"] == 0.01, "n"] >= 10).all()
+
+
+def test_each_top_share_metric_is_that_of_the_top_shares_table_and_missing_where_the_top_share_was_widened(tmp_path):
+    metrics = run(tmp_path)
+
+    top_shares = pd.read_csv(tmp_path / "record" / "top_shares.csv")
+
+    rows = all_rows_value(metrics, "n")
+    widened = 0
+    for row in top_shares.itertuples():
+        lift = all_rows_metric(metrics, f"lift_top_{row.top_share}", row.row_set)
+        capture_rate = all_rows_metric(metrics, f"capture_rate_top_{row.top_share}", row.row_set)
+        if row.n > math.ceil(round(row.top_share * rows[row.row_set], 9)):
+            widened += 1
+            assert math.isnan(lift) and math.isnan(capture_rate)
+        else:
+            assert lift == pytest.approx(row.lift)
+            assert capture_rate == pytest.approx(row.capture_rate)
+    # The top 0.01 of each row set is raised to 10 rows at least, so at least those 3 are widened.
+    assert widened >= 3
+
+
+def test_run_experiment_writes_a_confusion_matrix_whose_counts_add_up_and_agree_with_precision_and_recall(tmp_path):
+    settings = copy.deepcopy(EXPERIMENT) | {"thresholds": [0.2, 0.5], "top_shares": [0.1, 0.25]}
+    metrics = run(tmp_path, settings)
+
+    confusion = pd.read_csv(tmp_path / "record" / "confusion_matrix.csv")
+    top_shares = pd.read_csv(tmp_path / "record" / "top_shares.csv").set_index(["row_set", "top_share"])
+
+    assert list(confusion.columns) == CONFUSION_MATRIX_COLUMNS
+    assert confusion[["row_set", "cut", "cut_value"]].values.tolist() == [
+        [row_set, cut, value]
+        for row_set in ["training", "validation", "test"]
+        for cut, value in [("threshold", 0.2), ("threshold", 0.5), ("top share", 0.1), ("top share", 0.25)]
+    ]
+    counts = confusion[["true_positives", "false_positives", "false_negatives", "true_negatives"]].sum(axis="columns")
+    assert counts.tolist() == confusion["n"].tolist() == confusion["row_set"].map(all_rows_value(metrics, "n")).tolist()
+    for row in confusion.itertuples():
+        worked = row.true_positives + row.false_positives
+        if row.cut == "threshold":
+            precision = all_rows_metric(metrics, f"precision_at_{row.cut_value}", row.row_set)
+            recall = all_rows_metric(metrics, f"recall_at_{row.cut_value}", row.row_set)
+            assert recall == pytest.approx(row.true_positives / (row.true_positives + row.false_negatives))
+            if worked:
+                assert precision == pytest.approx(row.true_positives / worked)
+            else:
+                assert math.isnan(precision)
+        else:
+            top_share = top_shares.loc[(row.row_set, row.cut_value)]
+            assert (worked, row.true_positives) == (top_share["n"], top_share["n_positive"])
+
+
+def test_an_empty_list_of_top_shares_gives_no_top_share_rows_and_no_top_share_metrics(tmp_path):
+    settings = copy.deepcopy(EXPERIMENT) | {"thresholds": [0.5], "top_shares": []}
+    metrics = run(tmp_path, settings)
+
+    top_shares = pd.read_csv(tmp_path / "record" / "top_shares.csv")
+    confusion = pd.read_csv(tmp_path / "record" / "confusion_matrix.csv")
+
+    assert list(top_shares.columns) == TOP_SHARES_COLUMNS
+    assert top_shares.empty
+    assert confusion["cut"].unique().tolist() == ["threshold"]
+    assert not metrics["metric"].str.contains("_top_").any()
+
+
+def test_the_top_share_metrics_are_logged_to_a_run_before_and_after_calibration(tmp_path):
+    settings = copy.deepcopy(EXPERIMENT) | {"calibrate": True, "top_shares": [0.25], "main_metric": "lift_top_0.25"}
+    metrics = run(tmp_path, settings)
+
+    logged = all_rows_metrics(metrics)
+
+    for row_set in ["training", "validation", "test"]:
+        for metric in ["lift_top_0.25", "capture_rate_top_0.25"]:
+            for suffix in ["", "_calibrated"]:
+                value = all_rows_metric(metrics, metric, row_set, "after" if suffix else "before")
+                assert logged.get(f"{metric}_{row_set}{suffix}", math.nan) == pytest.approx(value, nan_ok=True)
+    assert "lift_top_0.25_test" in logged
+    log = (tmp_path / "record" / "log.txt").read_text(encoding="utf-8")
+    assert "lift_top_0.25 on the test rows:" in log
+
+
+def test_a_fault_of_top_shares_stops_the_experiment_before_any_file_is_written(tmp_path):
+    settings = copy.deepcopy(EXPERIMENT) | {"top_shares": [0.1, 1.5]}
+
+    with pytest.raises(ValueError, match=r"^Setting 'top_shares' must hold numbers above 0 and below 1, not 1\.5\.$"):
+        run(tmp_path, settings)
+
+    assert not (tmp_path / "record").exists()
+
+
+# --- the calibration table --------------------------------------------------------
 
 
 def test_run_experiment_writes_a_calibration_table_whose_deciles_average_to_the_mean_prediction(tmp_path):
@@ -68,6 +237,39 @@ def test_run_experiment_with_calibration_writes_the_calibration_table_before_and
     for which in ["before", "after"]:
         mean_prediction = all_rows_value(metrics, "value", "mean_prediction", which)
         pd.testing.assert_series_equal(decile_mean_predictions(calibration, which), mean_prediction, check_names=False)
+
+
+def decile_ece(calibration: pd.DataFrame, which: str) -> pd.Series:
+    """Each row set's expected calibration error, before or after calibration, worked out from the calibration table."""
+    deciles = calibration[calibration["calibration"] == which].copy()
+    deciles["weighted_gap"] = deciles["n"] * (deciles["mean_prediction"] - deciles["target_rate"]).abs()
+    sums = deciles.groupby("row_set", sort=False)[["weighted_gap", "n"]].sum()
+    return sums["weighted_gap"] / sums["n"]
+
+
+def test_the_ece_of_each_row_set_before_and_after_calibration_is_the_one_worked_out_from_the_calibration_table(
+    tmp_path,
+):
+    settings = copy.deepcopy(EXPERIMENT) | {"calibrate": True, "calibration_method": "isotonic"}
+
+    metrics = run(tmp_path, settings)
+
+    calibration = pd.read_csv(tmp_path / "record" / "calibration_by_decile.csv")
+    for which in ["before", "after"]:
+        ece = all_rows_value(metrics, "value", "ece", which)
+        pd.testing.assert_series_equal(ece, decile_ece(calibration, which), check_names=False)
+
+
+def test_the_new_metrics_of_all_the_rows_are_logged_to_a_run_as_the_other_metrics_are(tmp_path):
+    settings = copy.deepcopy(EXPERIMENT) | {"calibrate": True, "thresholds": [0.5]}
+
+    metrics = run(tmp_path, settings)
+
+    logged = all_rows_metrics(metrics)
+    for metric in ["accuracy_always_no", "ece", "target_rate_rises", "f1_at_0.5", "accuracy_at_0.5"]:
+        for row_set in ["training", "validation", "test"]:
+            assert f"{metric}_{row_set}" in logged
+            assert f"{metric}_{row_set}_calibrated" in logged
 
 
 def test_run_experiment_writes_the_importance_of_each_feature_on_the_test_rows(tmp_path):
@@ -99,7 +301,7 @@ def test_run_experiment_gives_the_same_importance_table_for_the_same_data_settin
     pd.testing.assert_frame_equal(first, second)
 
 
-def test_run_experiment_writes_the_six_plots_as_png_without_opening_a_figure(tmp_path, shown_figures):
+def test_run_experiment_writes_the_plots_as_png_without_opening_a_figure(tmp_path, shown_figures):
     run(tmp_path)
 
     for name in PLOT_FILES:

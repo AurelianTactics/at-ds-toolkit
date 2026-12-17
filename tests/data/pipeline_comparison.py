@@ -11,10 +11,22 @@ as ``SHOW RUNS`` gives each run's status:
   named by metric and row set; a failed run has every metric missing.
 
 Four runs: the base (no hypothesis, as a base has none), two ablations, and
-a failed run whose settings were logged but no metric. By ``auc_validation``,
-best first: FEWER_LEAVES (0.81), BASE (0.80), DROP_INCOME (0.74), then TYPO
-with none. By ``log_loss_validation``, lowest first: BASE (0.41), FEWER_LEAVES
-(0.44), DROP_INCOME (0.52), then TYPO.
+a failed run whose settings were logged but no metric. The base was logged
+before the lift and capture rate at the top shares were metrics, so it has
+them missing.
+
+The test rows put the runs in another order than the validation rows, so a
+table ordered by one cannot pass for the other:
+
+- by ``auc_test``, best first: DROP_INCOME (0.80), BASE (0.79), FEWER_LEAVES
+  (0.77), then TYPO with none; by ``auc_validation``: FEWER_LEAVES (0.81),
+  BASE (0.80), DROP_INCOME (0.74);
+- by ``log_loss_test``, lowest first: BASE (0.42), DROP_INCOME (0.45),
+  FEWER_LEAVES (0.50), then TYPO; by ``log_loss_validation``: BASE (0.41),
+  FEWER_LEAVES (0.44), DROP_INCOME (0.52);
+- by ``lift_top_0.1_test``, best first: DROP_INCOME (2.9), FEWER_LEAVES
+  (2.7), then BASE and TYPO with none, in the order given; by
+  ``lift_top_0.1_validation``: FEWER_LEAVES (3.0), DROP_INCOME (2.6).
 """
 
 import math
@@ -50,9 +62,14 @@ NAN = math.nan
 METRICS = pd.DataFrame(
     {
         "run_name": [BASE, DROP_INCOME, TYPO, FEWER_LEAVES],
-        "auc_test": [0.79, 0.73, NAN, 0.80],
+        "auc_test": [0.79, 0.80, NAN, 0.77],
         "auc_training": [0.95, 0.90, NAN, 0.88],
         "auc_validation": [0.80, 0.74, NAN, 0.81],
+        "capture_rate_top_0.1_test": [NAN, 0.30, NAN, 0.28],
+        "capture_rate_top_0.1_validation": [NAN, 0.27, NAN, 0.31],
+        "lift_top_0.1_test": [NAN, 2.9, NAN, 2.7],
+        "lift_top_0.1_validation": [NAN, 2.6, NAN, 3.0],
+        "log_loss_test": [0.42, 0.45, NAN, 0.50],
         "log_loss_validation": [0.41, 0.52, NAN, 0.44],
     }
 )

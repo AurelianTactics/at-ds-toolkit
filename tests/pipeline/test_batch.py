@@ -152,10 +152,11 @@ def test_run_batch_records_an_experiment_that_raises_with_its_traceback_beside_i
 # --- the closing table -------------------------------------------------------
 
 
-def validation_auc(record: Path) -> float:
-    """The AUC on the validation rows, read back from a record's metrics.csv."""
+def all_rows_auc(record: Path, row_set: str) -> float:
+    """The AUC on all the rows of ``row_set``, read back from a record's metrics.csv."""
     metrics = pd.read_csv(record / "metrics.csv")
-    return metrics.loc[(metrics["row_set"] == "validation") & (metrics["metric"] == "auc"), "value"].item()
+    is_auc = (metrics["row_set"] == row_set) & (metrics["segment"] == "(all rows)") & (metrics["metric"] == "auc")
+    return metrics.loc[is_auc, "value"].item()
 
 
 def test_run_batch_ends_with_a_table_of_each_experiment_in_name_order_that_shows_the_failure(tmp_path, capsys):
@@ -172,10 +173,15 @@ def test_run_batch_ends_with_a_table_of_each_experiment_in_name_order_that_shows
             "settings_file": ["a_bad_seed.yaml", "base.yaml", "fewer_trees.yaml"],
             "status": ["failed", "finished", "finished"],
             "main_metric": [None, "auc", "auc"],
+            "test_value": [
+                float("nan"),
+                all_rows_auc(records / "base", "test"),
+                all_rows_auc(records / "fewer_trees", "test"),
+            ],
             "validation_value": [
                 float("nan"),
-                validation_auc(records / "base"),
-                validation_auc(records / "fewer_trees"),
+                all_rows_auc(records / "base", "validation"),
+                all_rows_auc(records / "fewer_trees", "validation"),
             ],
             "error": ["TypeError: Setting 'seed' must be a whole number, not '7'.", None, None],
         }
@@ -184,7 +190,7 @@ def test_run_batch_ends_with_a_table_of_each_experiment_in_name_order_that_shows
     # A check of settings that fails takes far less than the tenth of a second the run time is rounded to.
     assert table["run_time_seconds"].dtype == "float64"
     assert (table["run_time_seconds"] >= 0).all()
-    assert table.columns.tolist().index("run_time_seconds") == 4
+    assert table.columns.tolist().index("run_time_seconds") == 5
 
 
 def test_run_batch_prints_its_closing_table_and_saves_it_as_batch_csv_in_the_records_folder(tmp_path, capsys):
@@ -212,11 +218,12 @@ def test_run_batch_gives_a_calibrated_experiment_s_main_metric_before_calibratio
     table = pipeline.run_batch(experiments, experiment_rows(), tmp_path / "records")
 
     metrics = pd.read_csv(tmp_path / "records" / "calibrated" / "metrics.csv")
-    is_main = (metrics["row_set"] == "validation") & (metrics["segment"] == "(all rows)") & (metrics["metric"] == "auc")
+    is_main = (metrics["segment"] == "(all rows)") & (metrics["metric"] == "auc")
     assert set(metrics.loc[is_main, "calibration"]) == {"before", "after"}
     assert table["status"].tolist() == ["finished"]
-    before = metrics.loc[is_main & (metrics["calibration"] == "before"), "value"].item()
-    assert table["validation_value"].item() == before
+    for row_set in ["test", "validation"]:
+        is_before = is_main & (metrics["row_set"] == row_set) & (metrics["calibration"] == "before")
+        assert table[f"{row_set}_value"].item() == metrics.loc[is_before, "value"].item()
 
 
 # --- skip_finished: the decision to skip a settings file, given the runs of the Snowflake experiment ---------------

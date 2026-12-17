@@ -13,14 +13,26 @@ from sklearn.linear_model import LogisticRegression
 
 from at_ds_toolkit import pipeline
 
-from data.pipeline_evaluation_tables import EVALUATION_FILES
+from data.pipeline_evaluation import DEFAULT_TOP_SHARE_METRICS, METRIC_NAMES
+from data.pipeline_evaluation_tables import EVALUATION_FILES, LIGHTGBM_EVALUATION_FILES
 from data.pipeline_experiment import DATED_EXPERIMENT_SPLIT, dated_experiment_rows, experiment_rows
 from data.pipeline_runs import read_json, run
 from data.pipeline_settings import EXPERIMENT, LOGISTIC
 
-# The files of a record folder.
+# How many metrics the metrics table gives each group of rows with no threshold named and the default top shares.
+N_METRICS = len(METRIC_NAMES) + len(DEFAULT_TOP_SHARE_METRICS)
+
+# The files of a LightGBM experiment's record folder.
 RECORD_FILES = sorted(
-    ["log.txt", "metrics.csv", "model.pkl", "run_facts.yaml", "settings.yaml", "treatment.json", *EVALUATION_FILES]
+    [
+        "log.txt",
+        "metrics.csv",
+        "model.pkl",
+        "run_facts.yaml",
+        "settings.yaml",
+        "treatment.json",
+        *LIGHTGBM_EVALUATION_FILES,
+    ]
 )
 
 
@@ -49,16 +61,15 @@ def test_run_experiment_gives_every_metric_of_all_rows_of_each_row_set(tmp_path)
 
     metrics = run(tmp_path, df=df)
 
-    assert metrics["row_set"].tolist() == ["training"] * 8 + ["validation"] * 8 + ["test"] * 8
-    metrics_names = ["auc", "gini", "ks", "log_loss", "brier_score", "average_precision", "baseline", "mean_prediction"]
-    assert metrics["metric"].tolist() == metrics_names * 3
+    assert metrics["row_set"].tolist() == ["training"] * N_METRICS + ["validation"] * N_METRICS + ["test"] * N_METRICS
+    assert metrics["metric"].tolist() == (METRIC_NAMES + DEFAULT_TOP_SHARE_METRICS) * 3
     assert set(metrics["segment"]) == {"(all rows)"}
     assert set(metrics["level"]) == {"(all rows)"}
     for row_set in ["training", "validation", "test"]:
         in_set = metrics[metrics["row_set"] == row_set]
-        assert in_set["n"].tolist() == [(row_sets == row_set).sum()] * 8
-        assert in_set["n_positive"].tolist() == [df.loc[row_sets == row_set, "churned"].sum()] * 8
-    assert metrics["value"].notna().all()
+        assert in_set["n"].tolist() == [(row_sets == row_set).sum()] * N_METRICS
+        assert in_set["n_positive"].tolist() == [df.loc[row_sets == row_set, "churned"].sum()] * N_METRICS
+    assert metrics.loc[metrics["metric"].isin(METRIC_NAMES), "value"].notna().all()
     # The target follows the features, so the model ranks the held-out rows better than chance.
     assert metrics.loc[(metrics["row_set"] == "test") & (metrics["metric"] == "auc"), "value"].item() > 0.6
 
@@ -112,7 +123,9 @@ def test_run_experiment_saves_the_model_that_gave_the_metrics(tmp_path):
     x_test = pipeline.apply_categories(df.loc[test_rows, EXPERIMENT["features"]], learned)
     predictions = pd.Series(model.predict_proba(x_test)[:, 1], index=x_test.index)
     rescored = pipeline.metrics_table(pd.Series("test", index=x_test.index), df.loc[test_rows, "churned"], predictions)
-    assert rescored["value"].iloc[-8:].tolist() == metrics["value"].iloc[-8:].tolist()
+    rescored = rescored[rescored["row_set"] == "test"]
+    test_metrics = metrics[(metrics["row_set"] == "test") & metrics["metric"].isin(rescored["metric"])]
+    assert rescored["value"].tolist() == test_metrics["value"].tolist()
 
 
 def test_run_experiment_gives_the_same_metrics_for_the_same_data_and_settings(tmp_path):
@@ -137,10 +150,14 @@ def test_run_experiment_writes_a_log_of_the_row_sets_the_fit_and_the_main_metric
 
     log = (tmp_path / "record" / "log.txt").read_text(encoding="utf-8")
     n_training = metrics.loc[0, "n"]
-    validation_auc = metrics.loc[(metrics["row_set"] == "validation") & (metrics["metric"] == "auc"), "value"].item()
+    is_auc = (metrics["segment"] == "(all rows)") & (metrics["metric"] == "auc")
+    test_auc = metrics.loc[is_auc & (metrics["row_set"] == "test"), "value"].item()
+    validation_auc = metrics.loc[is_auc & (metrics["row_set"] == "validation"), "value"].item()
     assert f"{n_training:,} training rows" in log
     assert "Fitted lightgbm" in log
-    assert f"auc on the validation rows: {validation_auc:.4f}" in log
+    assert log.splitlines()[-1] == (
+        f"auc on the test rows: {test_auc:.4f}, on the validation rows: {validation_auc:.4f} (the main metric)."
+    )
     assert capsys.readouterr().out == log
 
 
@@ -231,10 +248,11 @@ def test_run_experiment_repeats_the_metrics_for_each_level_of_each_segment_and_a
     for row_set in ["training", "validation", "test"]:
         assert segment.loc[segment["row_set"] == row_set, "level"].tolist() == ["monthly", "yearly", "two_year"]
     assert {"precision_at_0.5", "recall_at_0.5"} <= set(metrics["metric"])
-    # Each level of the training rows holds more than 30 rows of both classes, so its metrics are worked out.
+    # Each level of the training rows holds more than 30 rows of both classes, so its metrics are worked out, but
+    # precision at a threshold no row may reach and the metrics of a top share raised to 10 rows.
     training = metrics[(metrics["segment"] == "contract_type") & (metrics["row_set"] == "training")]
     assert (training["n"] >= 30).all()
-    assert training.loc[~training["metric"].str.startswith("precision"), "value"].notna().all()
+    assert training.loc[~training["metric"].str.contains("precision|_top_"), "value"].notna().all()
 
 
 def test_run_experiment_gives_missing_metrics_to_a_level_with_fewer_rows_than_min_segment_rows(tmp_path):
@@ -243,17 +261,21 @@ def test_run_experiment_gives_missing_metrics_to_a_level_with_fewer_rows_than_mi
     metrics = run(tmp_path, settings=settings)
 
     assert metrics.loc[metrics["segment"] == "contract_type", "value"].isna().all()
-    assert metrics.loc[metrics["segment"] == "(all rows)", "value"].notna().all()
+    all_rows = metrics[(metrics["segment"] == "(all rows)") & ~metrics["metric"].str.contains("_top_")]
+    assert all_rows["value"].notna().all()
 
 
-def test_run_experiment_logs_the_main_metric_of_all_the_validation_rows_when_there_are_segments(tmp_path):
+def test_run_experiment_logs_the_main_metric_of_all_the_test_and_validation_rows_when_there_are_segments(tmp_path):
     settings = copy.deepcopy(EXPERIMENT) | {"segments": ["contract_type"], "main_metric": "ks"}
 
     metrics = run(tmp_path, settings=settings)
 
-    is_main = (metrics["row_set"] == "validation") & (metrics["segment"] == "(all rows)") & (metrics["metric"] == "ks")
+    is_main = (metrics["segment"] == "(all rows)") & (metrics["metric"] == "ks")
+    test_ks, validation_ks = (
+        metrics.loc[is_main & (metrics["row_set"] == r), "value"].item() for r in ["test", "validation"]
+    )
     log = (tmp_path / "record" / "log.txt").read_text(encoding="utf-8")
-    assert f"ks on the validation rows: {metrics.loc[is_main, 'value'].item():.4f}" in log
+    assert f"ks on the test rows: {test_ks:.4f}, on the validation rows: {validation_ks:.4f}" in log
 
 
 def test_run_experiment_says_a_segment_is_not_in_the_dataframe(tmp_path):
@@ -341,7 +363,8 @@ def test_run_experiment_saves_the_woe_model_that_gave_the_metrics(tmp_path):
     score = model["log_odds"] + sum(feature["weight"] * x_test[name] for name, feature in model["features"].items())
     predictions = 1 / (1 + np.exp(-score))
     rescored = pipeline.metrics_table(pd.Series("test", index=x_test.index), df.loc[test_rows, "churned"], predictions)
-    assert rescored["value"].iloc[-2:].tolist() == pytest.approx(metrics["value"].iloc[-2:].tolist())
+    test_metrics = metrics[(metrics["row_set"] == "test") & metrics["metric"].isin(rescored["metric"])]
+    assert rescored["value"].iloc[-2:].tolist() == pytest.approx(test_metrics["value"].iloc[-2:].tolist())
     # The target follows the features, so the model ranks the test rows better than chance.
     assert metrics.loc[(metrics["row_set"] == "test") & (metrics["metric"] == "auc"), "value"].item() > 0.6
 
@@ -395,7 +418,7 @@ def test_run_experiment_by_dates_scores_the_rows_of_each_range_and_leaves_out_th
     metrics = run(tmp_path, dates_experiment(), dated_experiment_rows())
 
     # 238 training, 61 validation and 61 test rows; the 5 rows with a missing date and the 35 in 2024 are left out.
-    assert metrics["n"].tolist() == [238] * 8 + [61] * 8 + [61] * 8
+    assert metrics["n"].tolist() == [238] * N_METRICS + [61] * N_METRICS + [61] * N_METRICS
 
 
 def test_run_experiment_by_dates_logs_the_rows_of_each_range_and_the_rows_left_out(tmp_path):
@@ -406,7 +429,8 @@ def test_run_experiment_by_dates_logs_the_rows_of_each_range_and_the_rows_left_o
     assert "61 validation rows" in log
     assert "61 test rows" in log
     assert "Rows left out of every row set: 35 outside every date range and 5 with a missing date." in log
-    assert metrics["value"].notna().all()
+    # Every metric is given, but the lift and capture rate of a top share raised to 10 rows, missing by rule.
+    assert metrics.loc[~metrics["metric"].str.contains("_top_"), "value"].notna().all()
 
 
 def test_run_experiment_by_dates_samples_the_validation_rows_from_the_training_range(tmp_path):
@@ -418,7 +442,7 @@ def test_run_experiment_by_dates_samples_the_validation_rows_from_the_training_r
 
     n_validation = (row_sets == "validation").sum()
     # The 238 rows of the training range are shared between the training and the validation rows.
-    assert metrics["n"].tolist() == [238 - n_validation] * 8 + [n_validation] * 8 + [61] * 8
+    assert metrics["n"].tolist() == [238 - n_validation] * N_METRICS + [n_validation] * N_METRICS + [61] * N_METRICS
     log = (tmp_path / "record" / "log.txt").read_text(encoding="utf-8")
     assert "The validation rows are a sample of the training range, by the hash of 'customer_id'." in log
 
@@ -486,7 +510,8 @@ def test_run_experiment_scores_logistic_regression_better_than_chance(tmp_path):
     metrics = logistic_record(tmp_path)["metrics"]
 
     all_rows = metrics[(metrics["segment"] == "(all rows)") & (metrics["calibration"] == "before")]
-    assert all_rows["value"].notna().all()
+    # Every metric is given, but the lift and capture rate of a top share raised to 10 rows, missing by rule.
+    assert all_rows.loc[~all_rows["metric"].str.contains("_top_"), "value"].notna().all()
     assert all_rows.loc[(all_rows["row_set"] == "test") & (all_rows["metric"] == "auc"), "value"].item() > 0.6
 
 

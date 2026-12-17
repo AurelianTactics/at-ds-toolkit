@@ -29,7 +29,10 @@ POINTS_FILE = "points.csv"
 RUN_FACTS_FILE = "run_facts.yaml"
 TRIALS_FILE = "trials.csv"
 TRACEBACK_FILE = "traceback.txt"
+FAILED_OUTPUTS_FILE = "failed_outputs.txt"
 LIFT_FILE = "lift_by_decile.csv"
+TOP_SHARES_FILE = "top_shares.csv"
+CONFUSION_MATRIX_FILE = "confusion_matrix.csv"
 CALIBRATION_TABLE_FILE = "calibration_by_decile.csv"
 IMPORTANCE_FILE = "importance.csv"
 ROC_PLOT_FILE = "roc.png"
@@ -37,7 +40,10 @@ PRECISION_RECALL_PLOT_FILE = "precision_recall.png"
 CALIBRATION_PLOT_FILE = "calibration_by_decile.png"
 CLASS_PREDICTIONS_PLOT_FILE = "class_predictions.png"
 LIFT_PLOT_FILE = "lift_by_decile.png"
+CUMULATIVE_GAINS_PLOT_FILE = "cumulative_gains.png"
 IMPORTANCE_PLOT_FILE = "importance.png"
+LIGHTGBM_IMPORTANCE_FILE = "lightgbm_importance.csv"
+LIGHTGBM_IMPORTANCE_PLOT_FILE = "lightgbm_importance.png"
 # The name the hash of the resolved settings is logged under in a run, beside the settings.
 SETTINGS_HASH_NAME = "settings_hash"
 # The status of a run that ended as finished, and of one that ended as failed, as Snowflake writes them.
@@ -172,6 +178,17 @@ def write_traceback(folder: Path, text: str) -> None:
     """Write the traceback of a failed experiment as the record's ``traceback.txt``, making the folder if need be."""
     folder.mkdir(parents=True, exist_ok=True)
     (folder / TRACEBACK_FILE).write_text(text, encoding="utf-8")
+
+
+def write_failed_outputs(folder: Path, failures: list[dict]) -> None:
+    """Write the full traceback of each output of the evaluation that failed as the record's ``failed_outputs.txt``.
+
+    ``failures`` is the list ``try_output`` filled, in the order the outputs
+    failed: each traceback follows a line naming its output. The file is
+    not ``traceback.txt``, which only a failed experiment has.
+    """
+    text = "".join(f"{failure['name']}:\n{failure['traceback']}\n" for failure in failures)
+    (folder / FAILED_OUTPUTS_FILE).write_text(text, encoding="utf-8")
 
 
 def flatten_settings(settings: dict, prefix: str = "") -> dict:

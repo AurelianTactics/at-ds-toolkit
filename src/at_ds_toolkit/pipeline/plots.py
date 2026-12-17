@@ -133,6 +133,33 @@ def lift_plot(lift: pd.DataFrame) -> Figure:
     return figure
 
 
+def cumulative_gains_plot(lift: pd.DataFrame) -> Figure:
+    """Return the cumulative gains plot: each row set's capture rate against the cumulative share of its rows.
+
+    ``lift`` is the lift table (``lift_table``). Each curve starts at 0
+    and 0 and has a point at the end of each decile that has rows, at the
+    actual cumulative share of the rows, so it stays right when ties make
+    the deciles uneven. A dashed line marks a model no better than chance,
+    which reaches 10% of the positive class in 10% of the rows. A row set
+    with no positive rows has no capture rate, and no curve.
+    """
+    figure = Figure(figsize=PLOT_SIZE)
+    ax = figure.subplots()
+    for row_set in ROW_SETS:
+        in_set = lift[lift["row_set"] == row_set]
+        if in_set.empty or in_set["capture_rate"].isna().any():
+            continue
+        ax.plot([0, *in_set["cumulative_share"]], [0, *in_set["capture_rate"]], marker="o", label=row_set)
+    ax.plot([0, 1], [0, 1], linestyle="--", color="grey", label="no better than chance")
+    ax.set(
+        title="Cumulative gains",
+        xlabel="Share of the rows, highest predictions first",
+        ylabel="Capture rate: share of the positive class reached",
+    )
+    ax.legend()
+    return figure
+
+
 def importance_plot(importance: pd.DataFrame) -> Figure:
     """Return the importance plot: a bar per feature of its mean fall in AUC on the test rows, with its spread.
 
@@ -145,6 +172,25 @@ def importance_plot(importance: pd.DataFrame) -> Figure:
     ax.barh(importance["feature"][::-1], importance["auc_drop"][::-1], xerr=importance["auc_drop_std"][::-1])
     ax.axvline(0, color="grey")
     ax.set(title="Importance on the test rows", xlabel="Fall in AUC when the feature is shuffled")
+    return figure
+
+
+def lightgbm_importance_plot(importance: pd.DataFrame) -> Figure:
+    """Return the plot of LightGBM's built-in importance: a panel of each feature's gain, and one of its SHAP value.
+
+    ``importance`` is LightGBM's built-in importance table
+    (``lightgbm_importance_table``), the largest gain first. Both panels
+    keep its order, the largest gain at the top, so a feature is on the same
+    line in each: the left panel is its gain on the training rows, the right
+    its mean absolute SHAP value on the test rows.
+    """
+    figure = Figure(figsize=(1.6 * PLOT_SIZE[0], max(PLOT_SIZE[1], 0.3 * len(importance))), layout="constrained")
+    gain, shap = figure.subplots(1, 2)
+    features = importance["feature"][::-1]
+    gain.barh(features, importance["gain"][::-1])
+    gain.set(title="Gain, on the training rows", xlabel="Total gain of the feature's splits")
+    shap.barh(features, importance["mean_abs_shap"][::-1])
+    shap.set(title="Mean absolute SHAP value, on the test rows", xlabel="Mean absolute SHAP value (log odds)")
     return figure
 
 

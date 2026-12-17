@@ -17,7 +17,7 @@ table = pipeline.run_batch("projects/customer_churn/experiments", data_df, "reco
 
 ## A failed experiment
 
-Each experiment runs inside its own `try`/`except`. An experiment that raises any error is failed, and the batch moves on to the next settings file. That includes a settings file that fails the [check of settings](experiment.md#what-it-does-in-order), a base file that cannot be read, and a [check before fitting](experiment.md#checks-before-fitting) that stops the experiment. An interrupt, such as Ctrl+C, still stops the whole batch.
+Each experiment runs inside its own `try`/`except`. An experiment that raises any error is failed, and the batch moves on to the next settings file. That includes a settings file that fails the [check of settings](experiment.md#what-it-does-in-order), a base file that cannot be read, and a [check before fitting](experiment.md#checks-before-fitting) that stops the experiment. An interrupt, such as Ctrl+C, still stops the whole batch. A metric, table or plot of the evaluation that fails does not fail the experiment: it is left out and logged, and the experiment is `finished`, with its `test_value` and `validation_value` missing when the main metric is what failed (see [What stops an experiment and what does not](experiment.md#what-stops-an-experiment-and-what-does-not)).
 
 A failed experiment's record folder holds what the experiment wrote before it failed, and two things more:
 
@@ -37,8 +37,11 @@ The batch ends with one table, a row per settings file in the order run. It is p
 | `settings_file` | the settings file's name, such as `drop_income.yaml` |
 | `status` | `finished` or `failed` |
 | `main_metric` | the experiment's `main_metric` setting, such as `auc`; missing when it failed |
-| `validation_value` | the main metric on all the validation rows, from the experiment's metrics table, of the predictions before calibration (see [Calibration](experiment.md#calibration)); missing when it failed |
+| `test_value` | the main metric on all the test rows, from the experiment's metrics table, of the predictions before calibration (see [Calibration](experiment.md#calibration)); missing when it failed |
+| `validation_value` | the same on all the validation rows, beside it so that overfitting shows: the validation rows chose the trials, the trees and the calibration, so a `validation_value` well above the `test_value` says the model fits them better than new rows; missing when it failed |
 | `run_time_seconds` | the seconds the experiment took, failed or finished, to a tenth of a second |
 | `error` | the first line of the error, after the name of its type; missing when it finished |
+
+Read `test_value` to compare the experiments of a batch: the test rows judge a model, as they order the [comparison table](comparison.md). Choosing the best of many experiments on the same test rows still makes the winner look a little too good (see [Choosing between experiments](experiment.md#choosing-between-experiments)).
 
 The demo project's `experiments/` folder runs as one batch: its base file, six ablations (one of them calibrated, and one, `tuned.yaml`, tuned by Snowflake's Bayesian search), the WoE model, the IV model, logistic regression and the scorecard. A test runs it on the demo csv and checks that every experiment finished but `tuned.yaml`, which the plain random search stops outside a job (see [Tuning](experiment.md#tuning)), so the batch shows a failure that stops none of the experiments after it; run as a job, every one finishes. Another test runs a folder with a failing settings file and checks that the others ran and that the closing table shows the failure.

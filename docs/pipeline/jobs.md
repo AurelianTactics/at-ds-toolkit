@@ -33,7 +33,9 @@ The job entry, inside the job, for the experiment stage:
 3. logs the record to the run, in the Snowflake experiment the project settings name (created when it is missing): the resolved settings, flattened to dotted names such as `split.seed`; `settings_hash`, the SHA-256 of the resolved settings as JSON with their names sorted; the metrics of the segment `(all rows)` of each row set, named by metric and row set, such as `auc_validation`, and `auc_validation_calibrated` after calibration, leaving out a missing metric; and every file of the record folder, under `record/`;
 4. ends the run as finished.
 
-**A failed experiment** is logged too. When anything fails, a settings file that fails its check among them, the traceback goes into the record as `traceback.txt` with a last line of `log.txt` naming the error, the record is logged to the run as above (with no metrics, and with no settings when the settings file could not be read), and the run ends as failed. The error is then raised again, so the job ends failed too. When logging itself fails part-way, the run is ended as failed before that error is raised, so no run is left running: Snowflake's tracking holds one active run for the whole job, and a run left running would stop every later experiment of a batch job at its start.
+A metric, table or plot of the evaluation that fails does not fail the experiment: the run ends as finished, a failed metric is left out of the logged metrics as any missing metric is, and the record logged holds `failed_outputs.txt` (see [What stops an experiment and what does not](experiment.md#what-stops-an-experiment-and-what-does-not)).
+
+**A failed experiment** is logged too. When anything else fails, a settings file that fails its check among them, the traceback goes into the record as `traceback.txt` with a last line of `log.txt` naming the error, the record is logged to the run as above (with no metrics, and with no settings when the settings file could not be read), and the run ends as failed. The error is then raised again, so the job ends failed too. When logging itself fails part-way, the run is ended as failed before that error is raised, so no run is left running: Snowflake's tracking holds one active run for the whole job, and a run left running would stop every later experiment of a batch job at its start.
 
 The job entry, for the pull:
 
@@ -94,7 +96,19 @@ Set up once, as for the proving job (see [What to set up](proving-job.md#what-to
    - The first argument is the project folder, the second the stage, `experiment`, and the third the settings file's path in the project folder. Any experiment settings file of the folder may be given, such as `experiments/drop_income.yaml`.
    - `--connection`: the connection of the connection file to use, when it is not the default one.
 
-   The command prints the job's id, waits, prints the job's log (the experiment's log lines among it, ending `Logged the record to the run BASE_... of the Snowflake experiment CUSTOMER_CHURN, finished.`) and ends with `Job ... ended with status DONE.`
+   The command prints the job's id, waits, prints the job's log and ends with `Job ... ended with status DONE.` The experiment's log lines end with the lift table of the test rows and the main metric on the test rows and on the validation rows, as it ends in a notebook (see [Reading the results on the test rows](experiment.md#reading-the-results-on-the-test-rows)), and one line more says where the record went:
+
+   ```text
+   The lift table of the test rows:
+    decile   n  n_positive  target_rate  lift  lift_low  lift_high  cumulative_share  capture_rate  cumulative_lift
+         1 104          65        0.625 2.498     2.114      2.845             0.100         0.250            2.498
+         ...
+        10 103           5        0.049 0.194     0.084      0.434             1.000         1.000            1.000
+   auc on the test rows: 0.7970, on the validation rows: 0.7902 (the main metric).
+   Logged the record to the run BASE_... of the Snowflake experiment CUSTOMER_CHURN, finished.
+   ```
+
+   The numbers are those of the demo csv run in a notebook; on the table the pull wrote they may differ a little.
 
 6. **Run the three as one end-to-end run.** Steps 3 to 5 have written both tables, so first drop them, or the pull stops at once (see [A refresh](#a-refresh) for the other ways):
 
@@ -124,8 +138,8 @@ Open the Snowflake experiment `CUSTOMER_CHURN` in Snowsight's experiments page (
 
 - **The run**, named `BASE_<start time>`, with the status finished.
 - **Its settings**, which Snowsight labels "Parameters": every resolved setting, by its dotted name, such as `seed`, `split.method`, `split.test_rate` and `hyperparameters.num_leaves`, a list such as `features` as its text, and `settings_hash`. Two runs of the same resolved settings have the same `settings_hash`.
-- **Its metrics**: the metrics of all the rows of each row set, such as `auc_training`, `auc_validation` and `auc_test`, `log_loss_validation`, and `precision_at_0.5_validation` for a threshold of 0.5. The gap between `auc_training` and `auc_test` shows overfitting. Select runs to compare them side by side.
-- **Its files**, which Snowsight labels "Artifacts", under `record/`: every file of the record (see [The record](experiment.md#the-record)), `settings.yaml`, `metrics.csv`, the tables, the six plots, `model.pkl`, `treatment.json`, `log.txt` and `run_facts.yaml`, whose `git_commit` is the commit the submit command read.
+- **Its metrics**: the metrics of all the rows of each row set, such as `auc_training`, `auc_validation` and `auc_test`, `log_loss_validation`, `lift_top_0.1_test` and `capture_rate_top_0.1_test`, and `precision_at_0.5_validation` for a threshold of 0.5. Judge the model by the test rows; the gap between `auc_training` or `auc_validation` and `auc_test` shows overfitting. Select runs to compare them side by side.
+- **Its files**, which Snowsight labels "Artifacts", under `record/`: every file of the record (see [The record](experiment.md#the-record)), `settings.yaml`, `metrics.csv`, the tables, the plots, for LightGBM its built-in importance, `model.pkl`, `treatment.json`, `log.txt` and `run_facts.yaml`, whose `git_commit` is the commit the submit command read.
 
 To see a failed run, save a copy of `experiments/base.yaml` as `typo.yaml` in the project folder, beside `project.yaml` and outside `experiments/`, with a misspelt setting added, such as `sed: 8`, and submit it, naming `typo.yaml`. The job ends failed; the run `TYPO_<start time>` has the status failed, its settings, and `record/traceback.txt` and `record/log.txt`, whose last line is `The experiment failed: ValueError: Unknown experiment setting 'sed'.` The copy stays out of `experiments/` because the demo project's tests run every settings file of that folder, and a misspelt one would fail them; outside it, no test reads it.
 
@@ -139,7 +153,7 @@ uv run python scripts/submit_job.py projects/customer_churn experiment experimen
 
 The job entry runs every `.yaml` file of the folder, the base file among them, one at a time, in name order, as the plain experiment batch does. For each, it prints `Experiment 2 of 11: calibrated.yaml`, then runs it as it runs one settings file (see [What a job does](#what-a-job-does)): it reads the table the settings name, runs the experiment, tuned by Snowflake's tuner when it has a `tune` section (see [Run the demo project's tuned experiment as a job](#run-the-demo-projects-tuned-experiment-as-a-job)), and **logs its record to its own run as soon as it ends**, finished or failed. So the runs that finished survive a job that is killed part-way, by a timeout or by hand. An experiment that fails stops none after it.
 
-The job ends with a closing table, printed in its log: the columns of the [experiment batch's closing table](batch.md#the-closing-table), and `run_name`, the run each experiment was logged to. `status` is `finished`, `failed` or `skipped`. When any experiment failed, the job then ends failed, so `Job ... ended with status FAILED` says to read the table.
+The job ends with a closing table, printed in its log: the columns of the [experiment batch's closing table](batch.md#the-closing-table), `test_value` then `validation_value` among them, and `run_name`, the run each experiment was logged to. `status` is `finished`, `failed` or `skipped`. When any experiment failed, the job then ends failed, so `Job ... ended with status FAILED` says to read the table.
 
 ### Run it again with `--skip-finished`
 
@@ -219,3 +233,5 @@ The proving job proved each kind of call. These were not proved by it, and the s
 - That `tune.randint(low, high)` leaves out `high`, as Snowflake's docs say, so a range of two integers is passed with its high one higher: the proving job drew `num_leaves` from `randint(4, 32)`, which does not show it.
 - That the runs of a Snowflake experiment read back inside a job, as `--skip-finished` reads them: the proving job never read runs. It uses the comparison table's calls (see [the comparison table's list](comparison.md#what-the-owner-proves-by-running-it)): `snowflake.read_run_settings`, from `list_params()`, a column per setting with `settings_hash` among them; then `snowflake.read_run_statuses`, from `SHOW RUNS IN EXPERIMENT`, whose `metadata` column holds each run's status as JSON. Each first sets the Snowflake experiment, which creates it when it is missing, because `SHOW RUNS` fails on one that does not exist. Prove that a run ended with `end_run()` reads back as `FINISHED`, one ended with `end_run(status="FAILED")` as `FAILED`, and that `settings_hash` reads back as the text logged, by running a batch job twice as above.
 - That a batch job's runs are logged as each experiment ends: cancel a batch job part-way and check that the runs of the experiments that ended are there.
+
+To run the demo project's whole batch once and check by hand every output spec #164 added, the lift table, the top shares, the confusion matrix, the new metrics, LightGBM's built-in importance and the test rows first, see [Checking the outputs in Snowflake by hand](check-in-snowflake.md): one PowerShell block saves the job's log, the comparison table and each new run's files to a local folder.

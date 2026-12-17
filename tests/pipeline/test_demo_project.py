@@ -13,7 +13,7 @@ import yaml
 from at_ds_toolkit import pipeline
 from at_ds_toolkit.pipeline.settings import ALGORITHMS
 
-from data.pipeline_evaluation_tables import EVALUATION_FILES
+from data.pipeline_evaluation_tables import EVALUATION_FILES, LIGHTGBM_EVALUATION_FILES
 
 REPO = Path(__file__).parent.parent.parent
 DEMO_PROJECT = REPO / "projects" / "customer_churn"
@@ -121,7 +121,7 @@ def test_the_demo_project_runs_from_the_demo_csv_through_its_pull_features_and_e
 
     assert set(DEMO_FEATURES) <= set(settings["features"])
     files = ["log.txt", "metrics.csv", "model.pkl", "run_facts.yaml", "settings.yaml", "treatment.json"]
-    assert sorted(path.name for path in demo_record.iterdir()) == sorted(files + EVALUATION_FILES)
+    assert sorted(path.name for path in demo_record.iterdir()) == sorted(files + LIGHTGBM_EVALUATION_FILES)
     assert pipeline.read_settings(demo_record / "settings.yaml") == settings
     all_rows = metrics[metrics["segment"] == "(all rows)"]
     assert all_rows.drop_duplicates("row_set")["n"].sum() == len(demo_table) == 4_978
@@ -523,8 +523,9 @@ def test_the_demo_project_s_experiments_run_as_one_batch_the_base_file_among_the
     finished = table[table["status"] == "finished"]
     assert finished["error"].isna().all()
     assert (tmp_path / "records" / "calibrated" / "calibration.json").is_file()
-    for name, value in zip(finished["settings_file"].str.removesuffix(".yaml"), finished["validation_value"]):
-        metrics = pd.read_csv(tmp_path / "records" / name / "metrics.csv")
-        is_main = (metrics["row_set"] == "validation") & (metrics["segment"] == "(all rows)")
-        is_main &= (metrics["metric"] == "auc") & (metrics["calibration"] == "before")
-        assert value == metrics.loc[is_main, "value"].item()
+    for _, row in finished.iterrows():
+        metrics = pd.read_csv(tmp_path / "records" / row["settings_file"].removesuffix(".yaml") / "metrics.csv")
+        is_main = (metrics["segment"] == "(all rows)") & (metrics["metric"] == "auc")
+        is_main &= metrics["calibration"] == "before"
+        for row_set in ["test", "validation"]:
+            assert row[f"{row_set}_value"] == metrics.loc[is_main & (metrics["row_set"] == row_set), "value"].item()

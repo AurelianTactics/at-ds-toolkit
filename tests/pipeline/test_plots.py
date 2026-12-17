@@ -1,4 +1,4 @@
-"""The six plots of an experiment are drawn with no display, each showing the row sets where that applies."""
+"""The plots of an experiment are drawn with no display, each showing the row sets where that applies."""
 
 import matplotlib.pyplot as plt
 import pandas as pd
@@ -111,6 +111,34 @@ def test_the_lift_plot_draws_each_row_sets_lift_by_decile():
     assert list(lines["validation"].get_ydata()) == pytest.approx([2.5, 0, 2.5, 0, 0])
 
 
+def test_the_cumulative_gains_plot_draws_each_row_sets_capture_rate_against_its_cumulative_share_from_0():
+    rows = scored()
+    lift = pipeline.lift_table(rows["row_set"], rows["target"], rows["prediction"])
+
+    figure = plots.cumulative_gains_plot(lift)
+
+    lines = {line.get_label(): line for line in figure.axes[0].get_lines()}
+    assert list(lines) == [*ROW_SETS, "no better than chance"]
+    # Validation: one row in each of 5 deciles, with the 2 positive rows in the first and the third.
+    assert list(lines["validation"].get_xdata()) == pytest.approx([0, 0.2, 0.4, 0.6, 0.8, 1.0])
+    assert list(lines["validation"].get_ydata()) == pytest.approx([0, 0.5, 0.5, 1, 1, 1])
+    # Test: all 10 rows are tied, so in one decile, which reaches every row and every positive row at once.
+    assert list(lines["test"].get_xdata()) == pytest.approx([0, 1])
+    assert list(lines["test"].get_ydata()) == pytest.approx([0, 1])
+    chance = lines["no better than chance"]
+    assert (list(chance.get_xdata()), list(chance.get_ydata()), chance.get_linestyle()) == ([0, 1], [0, 1], "--")
+
+
+def test_the_cumulative_gains_plot_leaves_out_a_row_set_with_no_positive_rows():
+    rows = scored()
+    rows.loc[rows["row_set"] == "test", "target"] = 0
+    lift = pipeline.lift_table(rows["row_set"], rows["target"], rows["prediction"])
+
+    figure = plots.cumulative_gains_plot(lift)
+
+    assert legend_texts(figure) == ["training", "validation", "no better than chance"]
+
+
 def test_the_importance_plot_draws_a_bar_for_each_feature_the_largest_at_the_top():
     rows = importance_rows()
     features = ["ignored", "signal", "constant"]
@@ -123,12 +151,35 @@ def test_the_importance_plot_draws_a_bar_for_each_feature_the_largest_at_the_top
     assert labels_top_to_bottom == ["signal", "ignored", "constant"]
 
 
+def test_the_lightgbm_importance_plot_has_a_panel_for_gain_and_one_for_shap_the_largest_gain_at_the_top():
+    importance = pd.DataFrame(
+        {
+            "feature": ["tenure", "contract", "region"],
+            "gain": [30.0, 20.0, 10.0],
+            "splits": [12, 8, 3],
+            "mean_abs_shap": [0.1, 0.5, 0.2],
+        }
+    )
+
+    figure = plots.lightgbm_importance_plot(importance)
+
+    gain, shap = figure.axes
+    assert gain.get_title() == "Gain, on the training rows"
+    assert shap.get_title() == "Mean absolute SHAP value, on the test rows"
+    for ax, widths in [(gain, [30.0, 20.0, 10.0]), (shap, [0.1, 0.5, 0.2])]:
+        labels_top_to_bottom = [label.get_text() for label in ax.get_yticklabels()][::-1]
+        assert labels_top_to_bottom == ["tenure", "contract", "region"]
+        assert [bar.get_width() for bar in ax.patches][::-1] == pytest.approx(widths)
+
+
 def test_the_plots_open_no_pyplot_figure_so_nothing_is_displayed(shown_figures):
     rows = scored()
     calibration = pipeline.calibration_table(rows["row_set"], rows["target"], rows["prediction"])
+    lift = pipeline.lift_table(rows["row_set"], rows["target"], rows["prediction"])
 
     plots.roc_plot(rows["row_set"], rows["target"], rows["prediction"])
     plots.calibration_plot(calibration)
+    plots.cumulative_gains_plot(lift)
     plt.show()
 
     assert plt.get_fignums() == []

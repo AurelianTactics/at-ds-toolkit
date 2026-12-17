@@ -145,6 +145,37 @@ def test_a_settings_file_that_cannot_be_read_is_logged_failed_with_no_settings(t
     assert re.fullmatch(r"MISSING_\d{8}_\d{6}", logged["run_name"])
 
 
+def fail(*args, **kwargs):
+    """Stand in for the metrics table, and raise."""
+    raise ValueError("Made to fail.")
+
+
+def test_an_experiment_whose_metrics_table_failed_is_logged_finished_with_no_metrics(
+    tmp_path, snowflake_calls, monkeypatch
+):
+    monkeypatch.setattr(pipeline.experiment, "metrics_table", fail)
+    folder = project_folder(tmp_path, EXPERIMENT_YAML)
+
+    job.run_experiment_job(None, PROJECT, folder, "experiments/base.yaml", None, tmp_path / "record")
+
+    [logged] = snowflake_calls["log_record"]
+    assert (logged["failed"], logged["metrics"]) == (False, None)
+    assert "metrics.csv" not in logged["files"]
+
+
+def test_a_batch_job_row_of_an_experiment_whose_metrics_table_failed_is_finished_with_the_value_missing(
+    tmp_path, snowflake_calls, monkeypatch
+):
+    monkeypatch.setattr(pipeline.experiment, "metrics_table", fail)
+    folder = project_folder(tmp_path, EXPERIMENT_YAML)
+
+    table = job.run_batch_job(None, PROJECT, folder, "experiments", None, tmp_path / "records", skip_finished=False)
+
+    assert table["status"].tolist() == ["finished"]
+    assert table["main_metric"].tolist() == ["auc"]
+    assert table[["test_value", "validation_value"]].isna().all().all()
+
+
 def test_the_job_entry_tunes_an_experiment_with_snowflakes_tuner(tmp_path, snowflake_calls, monkeypatch):
     tuned = []
 
@@ -224,6 +255,7 @@ def test_a_batch_job_ends_with_a_closing_table_of_each_experiment_and_its_run(tm
         "settings_file",
         "status",
         "main_metric",
+        "test_value",
         "validation_value",
         "run_time_seconds",
         "error",
@@ -237,7 +269,8 @@ def test_a_batch_job_ends_with_a_closing_table_of_each_experiment_and_its_run(tm
     assert capsys.readouterr().out.endswith(table.to_string(index=False) + "\n")
     # The same experiments run as a plain experiment batch, on the rows the stand-in read_table hands over.
     plain = pipeline.run_batch(folder / "experiments", experiment_rows(), tmp_path / "plain_records")
-    pd.testing.assert_series_equal(table["validation_value"], plain["validation_value"])
+    pd.testing.assert_frame_equal(table[["test_value", "validation_value"]], plain[["test_value", "validation_value"]])
+    assert table.loc[0, ["test_value", "validation_value"]].isna().all()
 
 
 def test_a_log_call_that_raises_ends_its_run_failed_so_the_next_experiment_of_the_batch_still_logs(

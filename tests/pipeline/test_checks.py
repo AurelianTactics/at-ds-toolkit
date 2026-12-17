@@ -39,7 +39,8 @@ def test_run_experiment_takes_a_true_false_target(tmp_path):
 
     metrics = run(tmp_path, df=df)
 
-    assert metrics["value"].notna().all()
+    # Every metric is given, but the lift and capture rate of a top share raised to 10 rows, missing by rule.
+    assert metrics.loc[~metrics["metric"].str.contains("_top_"), "value"].notna().all()
 
 
 def test_run_experiment_stops_when_the_target_is_not_in_the_table(tmp_path):
@@ -152,4 +153,5 @@ def test_run_experiment_fits_a_feature_that_is_constant_only_in_the_held_out_row
 
     metrics = run(tmp_path, df=df)
 
-    assert metrics["value"].notna().all()
+    # Every metric is given, but the lift and capture rate of a top share raised to 10 rows, missing by rule.
+    assert metrics.loc[~metrics["metric"].str.contains("_top_"), "value"].notna().all()

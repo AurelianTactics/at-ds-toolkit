@@ -210,7 +210,7 @@ def read_run_metrics(session: Session, snowflake_experiment: str) -> pd.DataFram
 def read_comparison_table(session: Session, snowflake_experiment: str, main_metric: str | None = None) -> pd.DataFrame:
     """Read every run of the Snowflake experiment ``snowflake_experiment`` and return the comparison table.
 
-    One row per run, best first by the main metric on the validation rows,
+    One row per run, best first by the main metric on the test rows,
     as ``comparison_table`` builds it from the runs' statuses, settings and
     metrics; ``main_metric`` is passed to it. Call it from a notebook on the
     owner's machine, with a session from ``connect``.

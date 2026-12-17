@@ -2,7 +2,10 @@
 
 import math
 
+import numpy as np
 import pandas as pd
+import pytest
+from sklearn.metrics import accuracy_score, f1_score
 
 from at_ds_toolkit import pipeline
 
@@ -10,6 +13,9 @@ from data.pipeline_evaluation import (
     METRIC_NAMES,
     PLAN_COUNTS,
     SCORED,
+    TIED,
+    TIED_AT_THRESHOLDS,
+    TIED_METRICS,
     TRAINING,
     TRAINING_AT_THRESHOLDS,
     TRAINING_BASIC,
@@ -66,6 +72,49 @@ def test_metrics_table_gives_missing_precision_when_no_row_is_at_or_above_the_th
     assert training["recall_at_0.95"] == 0.0
 
 
+def test_metrics_table_gives_the_metrics_of_deciles_worked_out_by_hand_with_deciles_left_empty_by_ties():
+    tied = pd.DataFrame(TIED)
+
+    metrics = pipeline.metrics_table(tied["row_set"], tied["target"], tied["prediction"])
+
+    test = metrics[metrics["row_set"] == "test"].set_index("metric")["value"]
+    assert test[list(TIED_METRICS)].to_dict() == pytest.approx(TIED_METRICS)
+
+
+def test_metrics_table_gives_f1_and_accuracy_at_each_threshold_worked_out_by_hand_with_f1_0_where_no_row_reaches_it():
+    tied = pd.DataFrame(TIED)
+
+    metrics = pipeline.metrics_table(tied["row_set"], tied["target"], tied["prediction"], thresholds=[0.5, 0.55, 0.95])
+
+    test = metrics[metrics["row_set"] == "test"].set_index("metric")["value"]
+    assert test[list(TIED_AT_THRESHOLDS)].to_dict() == pytest.approx(TIED_AT_THRESHOLDS)
+    assert math.isnan(test["precision_at_0.95"])
+
+
+def test_metrics_table_gives_f1_and_accuracy_at_each_threshold_as_scikit_learn_does():
+    rng = np.random.default_rng(7)
+    rows = pd.DataFrame(
+        {
+            "row_set": rng.choice(["training", "validation", "test"], 300),
+            "target": rng.integers(0, 2, 300),
+            "prediction": rng.random(300).round(2),
+        }
+    )
+    thresholds = [0.1, 0.25, 0.5, 0.73, 0.9]
+
+    metrics = pipeline.metrics_table(rows["row_set"], rows["target"], rows["prediction"], thresholds=thresholds)
+
+    for row_set in ["training", "validation", "test"]:
+        in_set = rows[rows["row_set"] == row_set]
+        values = metrics[metrics["row_set"] == row_set].set_index("metric")["value"]
+        for threshold in thresholds:
+            predicted = (in_set["prediction"] >= threshold).astype(int)
+            assert values[f"f1_at_{threshold}"] == pytest.approx(
+                f1_score(in_set["target"], predicted, average="binary")
+            )
+            assert values[f"accuracy_at_{threshold}"] == pytest.approx(accuracy_score(in_set["target"], predicted))
+
+
 def test_metrics_table_repeats_every_metric_for_each_level_of_a_segment_in_each_row_set():
     scored = pd.DataFrame(SCORED)
 
@@ -116,9 +165,30 @@ def test_metrics_table_gives_missing_metrics_to_a_level_with_fewer_rows_than_the
     plan = metrics[metrics["segment"] == "plan"]
     assert plan["value"].isna().all()
     # The row counts are still shown, and the minimum does not apply to all the rows of a row set.
-    assert plan.loc[plan["row_set"] == "training", "n"].tolist() == [2] * 8 + [2] * 8 + [0] * 8
+    n_metrics = len(METRIC_NAMES)
+    assert plan.loc[plan["row_set"] == "training", "n"].tolist() == [2] * n_metrics + [2] * n_metrics + [0] * n_metrics
     all_rows = metrics[metrics["segment"] == "(all rows)"].reset_index(drop=True)
     pd.testing.assert_frame_equal(all_rows, expected_metrics())
+
+
+def test_metrics_table_gives_missing_metrics_at_thresholds_to_a_level_below_the_minimum_or_of_a_single_class():
+    scored = pd.DataFrame(SCORED)
+
+    metrics = pipeline.metrics_table(
+        scored["row_set"],
+        scored["target"],
+        scored["prediction"],
+        thresholds=[0.5],
+        segments=scored[["plan"]],
+        min_rows=3,
+    )
+
+    at_threshold = metrics[metrics["metric"].isin(["f1_at_0.5", "accuracy_at_0.5"])]
+    # Every level of the plan segment holds 2 rows or fewer, and the test rows hold a single class.
+    assert at_threshold.loc[at_threshold["segment"] == "plan", "value"].isna().all()
+    assert at_threshold.loc[at_threshold["row_set"] == "test", "value"].isna().all()
+    all_rows = at_threshold[(at_threshold["segment"] == "(all rows)") & (at_threshold["row_set"] != "test")]
+    assert all_rows["value"].tolist() == pytest.approx([2 / 3, 0.75, 1.0, 1.0])
 
 
 def test_metrics_table_buckets_a_numeric_segment_learned_from_all_the_rows_of_every_row_set():

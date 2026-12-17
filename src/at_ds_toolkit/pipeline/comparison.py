@@ -7,10 +7,17 @@ with no connection.
 
 import pandas as pd
 
-from .evaluation import HIGHER_IS_BETTER
+from .evaluation import LOWER_IS_BETTER
 
 # The settings of a run the comparison table shows, beside its name and status.
 SHOWN_SETTINGS = ["hypothesis", "algorithm"]
+
+# The metrics the comparison table shows first after the main metric: the lift and the capture rate at the top 10%.
+FRONT_METRICS = ["lift_top_0.1", "capture_rate_top_0.1"]
+
+# The row sets each metric shown first is given for, in their order: the test rows judge a model, and the validation
+# rows beside them show overfitting.
+FRONT_ROW_SETS = ["test", "validation"]
 
 
 def comparison_table(
@@ -25,28 +32,53 @@ def comparison_table(
     metric, named by metric and row set, such as ``auc_validation``.
 
     The table's columns are ``run_name``, ``hypothesis``, ``algorithm``,
-    ``status``, lower-cased, as in ``finished`` or ``failed``, then each
-    metric. A setting or a metric a run did not log, as a failed run logs no
-    metric, is missing.
+    ``status``, lower-cased, as in ``finished`` or ``failed``, then the
+    metrics: first the main metric, the lift at the top 10% and the capture
+    rate at the top 10%, each on the test rows and then on the validation
+    rows, as in ``auc_test``, ``auc_validation``, ``lift_top_0.1_test``,
+    ``lift_top_0.1_validation``, ``capture_rate_top_0.1_test`` and
+    ``capture_rate_top_0.1_validation``, then every other metric in name
+    order. A column that no run logged is left out, and a main metric that
+    is one of the two at the top 10% is shown once. A setting or a metric a
+    run did not log, as a failed run logs no metric and a run logged before
+    a metric was added lacks it, is missing.
 
-    The rows are ordered by the main metric on all the validation rows,
-    before any calibration, as in ``auc_validation``, best first: highest
-    first, or lowest first for a metric that is better low, such as log
-    loss. Runs with the metric missing come last. The main metric is the
+    The rows are ordered by the main metric on all the test rows, before
+    any calibration, as in ``auc_test``, best first: highest first, or
+    lowest first for a metric of ``LOWER_IS_BETTER``, such as log loss or
+    the ECE. Runs with the metric missing come last. The main metric is the
     runs' ``main_metric`` setting, unless ``main_metric`` gives another;
     runs that name more than one, with none given, raise a ValueError. When
-    no run logged the main metric, the rows keep the order of ``runs``.
+    no run logged the main metric on the test rows, the rows keep the order
+    of ``runs``.
     """
     main_metric = main_metric or _runs_main_metric(settings)
     shown = settings.reindex(columns=["run_name", *SHOWN_SETTINGS])
     table = runs[["run_name"]].merge(shown, on="run_name", how="left")
     table["status"] = runs["status"].str.lower().to_numpy()
-    table = table.merge(metrics, on="run_name", how="left")
-    column = f"{main_metric}_validation"
+    table = table.merge(metrics[["run_name", *_metric_columns(metrics, main_metric)]], on="run_name", how="left")
+    column = f"{main_metric}_test"
     if column not in table:
         return table
-    ascending = not HIGHER_IS_BETTER.get(main_metric, True)
+    ascending = main_metric in LOWER_IS_BETTER
     return table.sort_values(column, ascending=ascending, na_position="last", kind="stable").reset_index(drop=True)
+
+
+def _metric_columns(metrics: pd.DataFrame, main_metric: str | None) -> list[str]:
+    """The metric columns of ``metrics`` in the comparison table's order: the main metric, the lift and the capture
+    rate at the top 10%, each on the test and then the validation rows, then the others in name order.
+
+    A column ``metrics`` does not have is left out, and none is given twice.
+    """
+    logged = [column for column in metrics.columns if column != "run_name"]
+    first_metrics = [main_metric, *FRONT_METRICS] if main_metric else FRONT_METRICS
+    first = []
+    for metric in first_metrics:
+        for row_set in FRONT_ROW_SETS:
+            column = f"{metric}_{row_set}"
+            if column in logged and column not in first:
+                first.append(column)
+    return first + sorted(column for column in logged if column not in first)
 
 
 def _runs_main_metric(settings: pd.DataFrame) -> str | None:
