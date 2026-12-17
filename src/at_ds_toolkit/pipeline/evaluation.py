@@ -95,9 +95,6 @@ CONFUSION_MATRIX_COLUMNS = [
     "true_negatives_share",
 ]
 
-# The row sets of the key metrics table, one column each after `metric`, in its order: the test rows first.
-KEY_METRICS_ROW_SETS = ["test", "training", "validation"]
-
 # How many times the importance table shuffles each feature's values.
 IMPORTANCE_SHUFFLES = 5
 
@@ -314,7 +311,7 @@ def key_metrics_table(metrics: pd.DataFrame, top_shares: list[float]) -> pd.Data
     """
     all_rows = metrics[metrics["segment"] == ALL_ROWS]
     by_row_set = all_rows.pivot(index="metric", columns="row_set", values="value")
-    key = by_row_set.reindex(index=key_metric_names(top_shares), columns=KEY_METRICS_ROW_SETS)
+    key = by_row_set.reindex(index=key_metric_names(top_shares), columns=ROW_SETS)
     return key.rename_axis(index="metric", columns=None).reset_index()
 
 
