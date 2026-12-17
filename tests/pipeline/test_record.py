@@ -10,7 +10,13 @@ from datetime import UTC, date, datetime
 
 import pandas as pd
 
-from at_ds_toolkit.pipeline.record import all_rows_metrics, flatten_settings, run_name, settings_hash
+from at_ds_toolkit.pipeline.record import (
+    all_rows_metrics,
+    flatten_settings,
+    logged_metric_name,
+    run_name,
+    settings_hash,
+)
 
 
 def test_flattening_names_a_setting_in_a_section_by_its_section_and_its_name():
@@ -116,6 +122,12 @@ def test_the_metrics_after_calibration_are_logged_beside_those_before_it():
     )
 
     assert all_rows_metrics(metrics) == {"brier_score_validation": 0.2, "brier_score_validation_calibrated": 0.15}
+
+
+def test_a_logged_metric_is_named_by_metric_and_row_set_with_calibrated_after_calibration():
+    assert logged_metric_name("auc", "validation") == "auc_validation"
+    assert logged_metric_name("lift_top_0.1", "test") == "lift_top_0.1_test"
+    assert logged_metric_name("brier_score", "validation", calibrated=True) == "brier_score_validation_calibrated"
 
 
 def test_a_missing_metric_is_not_logged():

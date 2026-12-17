@@ -9,7 +9,7 @@ from pathlib import Path
 import yaml
 
 from .calibration import CALIBRATION_METHODS
-from .evaluation import TUNE_METRICS, metric_names
+from .evaluation import TUNE_METRICS, metric_direction, metric_names
 
 # The experiment settings, each with whether it must be given. A split by dates needs the date.
 EXPERIMENT_SETTINGS = {
@@ -109,7 +109,7 @@ TUNE_SETTINGS = {
     "ranges": True,
 }
 
-# The values some settings may take; main_metric takes one of the metrics table's metric_names.
+# The values some settings may take; main_metric takes one of the metrics table's metric_names that has a direction.
 ALGORITHMS = ["lightgbm", "logistic", "woe", "iv", "scorecard"]
 TREATMENT_STEPS = ["categories", "impute", "scale", "one_hot", "woe"]
 SPLIT_METHODS = ["random", "dates"]
@@ -319,8 +319,18 @@ def _check_evaluation(settings: dict) -> None:
     top_shares = settings.get("top_shares", EXPERIMENT_DEFAULTS["top_shares"])
     _check_numbers_above_0_and_below_1(top_shares, "top_shares")
     _check_one_of(settings["main_metric"], metric_names(thresholds, top_shares), "main_metric")
+    _check_main_metric_direction(settings["main_metric"])
     _check_list_of_names(settings.get("segments", EXPERIMENT_DEFAULTS["segments"]), "segments", "column")
     _check_count(settings.get("min_segment_rows", EXPERIMENT_DEFAULTS["min_segment_rows"]), "min_segment_rows")
+
+
+def _check_main_metric_direction(main_metric: str) -> None:
+    """Raise a ValueError naming main_metric when it is a metric with no direction, such as the baseline."""
+    if metric_direction(main_metric) is None:
+        raise ValueError(
+            f"Setting 'main_metric' must be a metric for which higher, or lower, is better, not {main_metric!r}, "
+            "which only describes the rows."
+        )
 
 
 def _check_treatment_and_its_settings(settings: dict) -> None:

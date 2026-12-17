@@ -349,8 +349,23 @@ def test_every_threshold_metric_and_every_top_share_metric_is_higher_is_better()
     assert evaluation.TOP_SHARE_METRIC_DIRECTIONS == {"lift": "higher", "capture_rate": "higher"}
 
 
-def test_the_metrics_better_low_are_those_the_directions_call_lower():
-    assert evaluation.LOWER_IS_BETTER == ["log_loss", "brier_score", "ece", "target_rate_rises"]
+@pytest.mark.parametrize(
+    ("name", "direction"),
+    [
+        ("auc", "higher"),
+        ("log_loss", "lower"),
+        ("target_rate_rises", "lower"),
+        ("baseline", None),
+        ("accuracy_always_no", None),
+        ("accuracy_at_0.5", "higher"),
+        ("f1_at_0.25", "higher"),
+        ("lift_top_0.1", "higher"),
+        ("capture_rate_top_0.01", "higher"),
+        ("no_such_metric", None),
+    ],
+)
+def test_the_direction_of_a_metric_name_is_its_base_metrics_or_its_familys(name, direction):
+    assert evaluation.metric_direction(name) == direction
 
 
 def test_metric_value_gives_one_base_metric_of_the_predictions_worked_out_by_hand():

@@ -44,10 +44,6 @@ TOP_SHARE_METRIC_DIRECTIONS = {
 # The metrics that can score a tuning trial, in their order; tuning reads each one's direction from METRIC_DIRECTIONS.
 TUNE_METRICS = ["auc", "gini", "ks", "log_loss", "brier_score", "average_precision"]
 
-# The metrics that are better low, which puts experiments in order lowest first, every other metric highest first.
-# No threshold or top-share metric is better low, so the base metrics' directions give them all.
-LOWER_IS_BETTER = [metric for metric, direction in METRIC_DIRECTIONS.items() if direction == "lower"]
-
 # The values of the metrics table's calibration column: which predictions a row's metric is of.
 BEFORE_CALIBRATION = "before"
 AFTER_CALIBRATION = "after"
@@ -131,6 +127,27 @@ def top_share_metric_name(metric: str, share: float) -> str:
     The share is written as Python writes the number.
     """
     return f"{metric}_top_{share}"
+
+
+def metric_direction(name: str) -> str | None:
+    """Return the direction of a metric of the metrics table, by its name: ``"higher"``, ``"lower"`` or None.
+
+    A base metric, such as ``auc`` or ``baseline``, has its direction in
+    ``METRIC_DIRECTIONS``. A metric at a threshold or at a top share, such
+    as ``precision_at_0.5`` or ``lift_top_0.1``, has its family's, from
+    ``THRESHOLD_METRIC_DIRECTIONS`` or ``TOP_SHARE_METRIC_DIRECTIONS``. A
+    name that is no metric's has None, as a metric with no direction does.
+    """
+    if name in METRIC_DIRECTIONS:
+        return METRIC_DIRECTIONS[name]
+    # Each family's name with the number left off, such as precision_at_ or lift_top_.
+    for metric, direction in THRESHOLD_METRIC_DIRECTIONS.items():
+        if name.startswith(threshold_metric_name(metric, "")):
+            return direction
+    for metric, direction in TOP_SHARE_METRIC_DIRECTIONS.items():
+        if name.startswith(top_share_metric_name(metric, "")):
+            return direction
+    return None
 
 
 def metric_names(thresholds: list[float], top_shares: list[float] | None = None) -> list[str]:
