@@ -52,7 +52,7 @@ The defaults filled in, each written once, beside the list of experiment setting
 | `calibrate` | `false` | not given |
 | `calibration_method` | `sigmoid` | not given, and `calibrate` is `true` |
 | `split.by` | the `key` | not given, and the split hashes rows: `method: random`, or `method: dates` with `validation: sample` |
-| `treatment_settings` | `{}`, then the settings below of each step `treatment` lists | not given |
+| `treatment_settings` | `{}`, then the settings below of each step `treatment` lists; so always there, `{}` when no listed step takes a setting | not given |
 | `treatment_settings.one_hot.top_n` | `10` | not given, and `treatment` lists `one_hot` |
 | `treatment_settings.woe.n_buckets` | `10` | not given, and `treatment` lists `woe` |
 | `treatment_settings.woe.top_n` | `10` | not given, and `treatment` lists `woe` |
@@ -145,7 +145,7 @@ Required. The treatment steps, by name, in the order they are learned and applie
 
 ### `treatment_settings`
 
-Optional, every step taking its defaults when not given: a mapping of a treatment step's name to that step's own settings, below. Only `one_hot` and `woe` have settings; a step not given here takes its defaults, which the resolved settings hold for each step `treatment` lists, and for no other. A step's settings are checked whether or not `treatment` lists the step, but used only when it does.
+Optional, every step taking its defaults when not given: a mapping of a treatment step's name to that step's own settings, below. Only `one_hot` and `woe` have settings; a step not given here takes its defaults, which the resolved settings hold for each step `treatment` lists, and for no other. `treatment_settings` is always in the resolved settings: as `{}` when no step `treatment` lists takes a setting and none is given, so that the experiment reads it plainly. A step's settings are checked whether or not `treatment` lists the step, but used only when it does.
 
 ```yaml
 treatment: [woe]

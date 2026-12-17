@@ -239,7 +239,7 @@ def test_metric_names_end_with_the_lift_and_capture_rate_at_each_top_share():
     names = pipeline.evaluation.metric_names([0.5], [0.1, 0.25])
 
     assert names[-4:] == ["lift_top_0.1", "capture_rate_top_0.1", "lift_top_0.25", "capture_rate_top_0.25"]
-    assert names[:-4] == pipeline.evaluation.metric_names([0.5])
+    assert names[:-4] == pipeline.evaluation.metric_names([0.5], [])
 
 
 def test_the_metrics_table_gives_the_lift_and_capture_rate_at_a_top_share_missing_where_it_was_widened():

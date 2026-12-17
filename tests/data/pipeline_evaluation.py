@@ -5,6 +5,7 @@ import math
 import pandas as pd
 
 from at_ds_toolkit import pipeline
+from at_ds_toolkit.pipeline.settings import EXPERIMENT_DEFAULTS
 
 # Each row's row set, target, prediction and plan, the row sets mixed. Plan is a segment's column.
 SCORED = {
@@ -241,15 +242,24 @@ def metrics_table(
     predictions: pd.Series,
     thresholds: list[float] | None = None,
     segments: pd.DataFrame | None = None,
-    min_rows: int = 30,
+    min_rows: int | None = None,
     calibrated: pd.Series | None = None,
     top_shares: list[float] | None = None,
 ) -> pd.DataFrame:
-    """``pipeline.metrics_table``, which takes every setting it reads, with no thresholds, no top shares, no segments and
-    30 rows the fewest of a segment's level, unless given: the table most of these tests need."""
-    return pipeline.metrics_table(
-        row_sets, target, predictions, thresholds or [], top_shares or [], segments, min_rows, calibrated
-    )
+    """``pipeline.metrics_table``, which takes every setting it reads, with the experiment's default thresholds and
+    fewest rows of a segment's level, from ``EXPERIMENT_DEFAULTS``, no segments and no top shares, unless given: the
+    table most of these tests need.
+
+    No top shares, unlike the experiment's default, keeps the expected tables
+    of these tests short; the tests of the top shares give them.
+    """
+    if thresholds is None:
+        thresholds = EXPERIMENT_DEFAULTS["thresholds"]
+    if min_rows is None:
+        min_rows = EXPERIMENT_DEFAULTS["min_segment_rows"]
+    if top_shares is None:
+        top_shares = []
+    return pipeline.metrics_table(row_sets, target, predictions, thresholds, top_shares, segments, min_rows, calibrated)
 
 
 def metric_rows(

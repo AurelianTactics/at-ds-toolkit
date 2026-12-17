@@ -13,7 +13,9 @@ from ..eda.pandas_eda._helpers import ALL_ROWS, _auc, _column_levels
 from .row_sets import ROW_SETS
 
 # Each metric's direction: "higher" when a higher value is better, "lower" when a lower one is, None when neither is,
-# for a number that only describes the rows. Adding a metric is one entry here and one line in _metric_values.
+# for a number that only describes the rows. Adding a base metric is one entry here and one line in _metric_values;
+# adding a metric at each threshold or at each top share is one entry in its dict below and two lines in the loop over
+# the thresholds or the top shares in _metric_values, one naming it and one working it out.
 # The base metrics of the metrics table, in its order, before the metrics at each threshold and each top share.
 METRIC_DIRECTIONS = {
     "auc": "higher",
@@ -150,7 +152,7 @@ def metric_direction(name: str) -> str | None:
     return None
 
 
-def metric_names(thresholds: list[float], top_shares: list[float] | None = None) -> list[str]:
+def metric_names(thresholds: list[float], top_shares: list[float]) -> list[str]:
     """Return the names of the metrics table's metrics, in its order, with the metrics at each threshold and at each
     top share.
 
@@ -158,14 +160,15 @@ def metric_names(thresholds: list[float], top_shares: list[float] | None = None)
     ``THRESHOLD_METRIC_DIRECTIONS`` at each threshold, in the order given,
     such as ``precision_at_0.5`` (``threshold_metric_name``), then those of
     ``TOP_SHARE_METRIC_DIRECTIONS`` at each of ``top_shares``, in the order
-    given, such as ``lift_top_0.1`` (``top_share_metric_name``); none when
-    ``top_shares`` is None.
+    given, such as ``lift_top_0.1`` (``top_share_metric_name``). Either list
+    may be empty. Both take no default here: an experiment's resolved
+    settings hold them (ADR 0007).
     """
     at_thresholds = [
         threshold_metric_name(metric, threshold) for threshold in thresholds for metric in THRESHOLD_METRIC_DIRECTIONS
     ]
     at_top_shares = [
-        top_share_metric_name(metric, share) for share in top_shares or [] for metric in TOP_SHARE_METRIC_DIRECTIONS
+        top_share_metric_name(metric, share) for share in top_shares for metric in TOP_SHARE_METRIC_DIRECTIONS
     ]
     return list(METRIC_DIRECTIONS) + at_thresholds + at_top_shares
 

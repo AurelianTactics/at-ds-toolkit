@@ -5,10 +5,16 @@ A module of its own, not part of the evaluation module, because the record
 module imports the evaluation module, so the evaluation module cannot import
 the record's file names.
 
-Each function that works out or writes an output is called through the
-module that does the work, as in ``evaluation.lift_table``,
-``plots.roc_plot`` or ``record.write_metrics``, so a test makes an output
-fail by replacing the function in that module.
+The functions that can make one output fail alone are called through the
+module that does the work, so that a test makes that output fail by
+replacing the function in that module: the metrics table and each
+evaluation table (as in ``evaluation.lift_table``), each plot (as in
+``plots.roc_plot``), LightGBM's built-in importance table
+(``lightgbm_model.lightgbm_importance_table``) and the writing of the
+metrics table (``record.write_metrics``). The functions that write a
+table's or a plot's file, the failed outputs and the log lines
+(``write_table``, ``write_plot``, ``write_failed_outputs`` and
+``log_line``) are imported by name: no test makes them fail.
 """
 
 from pathlib import Path

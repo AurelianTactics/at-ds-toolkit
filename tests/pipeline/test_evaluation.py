@@ -303,6 +303,11 @@ def test_metric_names_give_the_base_metrics_then_four_at_each_threshold_then_two
     ]
 
 
+def test_metric_names_take_the_top_shares_with_no_default_as_the_settings_hold_them():
+    with pytest.raises(TypeError, match="top_shares"):
+        evaluation.metric_names([0.5])
+
+
 def test_the_metrics_table_fills_exactly_the_metric_names_for_each_row_set_segment_level_and_calibration():
     scored = pd.DataFrame(SCORED)
     thresholds, top_shares = [0.35, 0.5], [0.1, 0.25]
@@ -323,42 +328,24 @@ def test_the_metrics_table_fills_exactly_the_metric_names_for_each_row_set_segme
     assert all(group.tolist() == names for _, group in groups)
 
 
-def test_each_base_metric_is_higher_or_lower_is_better_or_has_no_direction():
-    assert evaluation.METRIC_DIRECTIONS == {
-        "auc": "higher",
-        "gini": "higher",
-        "ks": "higher",
-        "log_loss": "lower",
-        "brier_score": "lower",
-        "average_precision": "higher",
-        "baseline": None,
-        "mean_prediction": None,
-        "accuracy_always_no": None,
-        "ece": "lower",
-        "target_rate_rises": "lower",
-    }
-
-
-def test_every_threshold_metric_and_every_top_share_metric_is_higher_is_better():
-    assert evaluation.THRESHOLD_METRIC_DIRECTIONS == {
-        "precision": "higher",
-        "recall": "higher",
-        "f1": "higher",
-        "accuracy": "higher",
-    }
-    assert evaluation.TOP_SHARE_METRIC_DIRECTIONS == {"lift": "higher", "capture_rate": "higher"}
-
-
 @pytest.mark.parametrize(
     ("name", "direction"),
     [
         ("auc", "higher"),
+        ("gini", "higher"),
+        ("ks", "higher"),
         ("log_loss", "lower"),
-        ("target_rate_rises", "lower"),
+        ("brier_score", "lower"),
+        ("average_precision", "higher"),
         ("baseline", None),
+        ("mean_prediction", None),
         ("accuracy_always_no", None),
-        ("accuracy_at_0.5", "higher"),
+        ("ece", "lower"),
+        ("target_rate_rises", "lower"),
+        ("precision_at_0.5", "higher"),
+        ("recall_at_0.3", "higher"),
         ("f1_at_0.25", "higher"),
+        ("accuracy_at_0.5", "higher"),
         ("lift_top_0.1", "higher"),
         ("capture_rate_top_0.01", "higher"),
         ("no_such_metric", None),
