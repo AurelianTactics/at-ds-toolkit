@@ -716,8 +716,8 @@ def check_pull_settings(settings: dict) -> None:
     The error is one line that names the setting: a ValueError for an
     unknown or a missing setting, a TypeError for a value of the wrong
     type, and a ValueError for a table name that is not upper case
-    (``_check_table_name``). Whether the treatment functions are in the project's Python file
-    is checked when the pull runs.
+    (``_check_table_name``). Whether the treatment functions are in the
+    project's Python file is checked when the pull runs.
     """
     _check_names(settings, PULL_SETTINGS, "", "pull")
     _check_name(settings["sql"], "sql", "a file name")
@@ -741,8 +741,8 @@ def check_features_settings(settings: dict) -> None:
     The error is one line that names the setting: a ValueError for an
     unknown or a missing setting, a TypeError for a value of the wrong
     type, and a ValueError for a table name that is not upper case
-    (``_check_table_name``). Whether the feature functions are in the project's Python file is
-    checked when the features stage runs.
+    (``_check_table_name``). Whether the feature functions are in the
+    project's Python file is checked when the features stage runs.
     """
     _check_names(settings, FEATURES_SETTINGS, "", "features")
     _check_table_name(settings["read_table"], "read_table")
