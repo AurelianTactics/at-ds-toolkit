@@ -144,12 +144,12 @@ def test_the_top_shares_table_gives_each_row_set_and_top_share_in_order_and_the_
     reordered = pipeline.top_shares_table(shuffled["row_set"], shuffled["target"], shuffled["prediction"], [0.25, 0.01])
 
     assert table[["row_set", "top_share", "n"]].values.tolist() == [
+        ["test", 0.25, 12],
+        ["test", 0.01, 12],
         ["training", 0.25, 10],
         ["training", 0.01, 10],
         ["validation", 0.25, 10],
         ["validation", 0.01, 10],
-        ["test", 0.25, 12],
-        ["test", 0.01, 12],
     ]
     pd.testing.assert_frame_equal(reordered, table, check_exact=True)
     # The training rows: 3 positive of 30, a baseline of 0.1; the validation rows: 2 of 12, 1/6; on every row of each.
@@ -232,9 +232,9 @@ def test_the_four_counts_add_up_to_the_rows_of_every_row_set_at_every_cut():
 
     table = pipeline.confusion_matrix_table(scored["row_set"], scored["target"], scored["prediction"], [0.5], [0.1])
 
-    assert table["row_set"].tolist() == ["training", "training", "validation", "validation", "test", "test"]
+    assert table["row_set"].tolist() == ["test", "test", "training", "training", "validation", "validation"]
     counts = table[["true_positives", "false_positives", "false_negatives", "true_negatives"]].sum(axis="columns")
-    assert counts.tolist() == table["n"].tolist() == [30, 30, 12, 12, 15, 15]
+    assert counts.tolist() == table["n"].tolist() == [15, 15, 30, 30, 12, 12]
 
 
 # --- the metrics table -----------------------------------------------------------

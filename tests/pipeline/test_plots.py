@@ -10,7 +10,7 @@ from at_ds_toolkit.pipeline import plots
 
 from data.pipeline_evaluation_tables import SCORED_DECILES, importance_rows, score_by_signal
 
-ROW_SETS = ["training", "validation", "test"]
+ROW_SETS = ["test", "training", "validation"]
 
 
 def scored() -> pd.DataFrame:
@@ -29,13 +29,13 @@ def test_the_roc_plot_draws_a_curve_for_each_row_set_with_its_auc():
     figure = plots.roc_plot(rows["row_set"], rows["target"], rows["prediction"])
 
     assert legend_texts(figure) == [
+        # Test: every prediction is the same, so every pair is a tie, counting half.
+        "test (AUC 0.500)",
         # Training: the positive rows at places 5, 8 and 12 have 1, 3 and 6 other rows above them, so 10 of the
         # 6 * 14 (positive, other) pairs are the wrong way round: 74 / 84.
         "training (AUC 0.881)",
         # Validation: the positive rows 0.9 and 0.5 are above 3 and 2 of the 3 other rows: 5 / 6.
         "validation (AUC 0.833)",
-        # Test: every prediction is the same, so every pair is a tie, counting half.
-        "test (AUC 0.500)",
     ]
 
 
@@ -45,9 +45,9 @@ def test_the_precision_recall_plot_draws_a_curve_for_each_row_set_with_its_basel
     figure = plots.precision_recall_plot(rows["row_set"], rows["target"], rows["prediction"])
 
     assert legend_texts(figure) == [
+        "test (baseline 0.200)",
         "training (baseline 0.300)",
         "validation (baseline 0.400)",
-        "test (baseline 0.200)",
     ]
 
 
@@ -80,7 +80,7 @@ def test_the_curves_and_histograms_leave_out_a_row_set_or_class_with_no_rows():
     class_predictions = plots.class_predictions_plot(rows["row_set"], rows["target"], rows["prediction"])
 
     assert [text.split(" ")[0] for text in legend_texts(roc)] == ["training", "validation"]
-    assert legend_texts(class_predictions) == ["target 0", "target 1"] * 2 + ["target 0"]
+    assert legend_texts(class_predictions) == ["target 0"] + ["target 0", "target 1"] * 2
 
 
 def test_the_lift_plot_draws_each_row_sets_lift_by_decile():

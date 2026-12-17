@@ -189,15 +189,15 @@ TRAINING_PRO = {
 }
 # Each (row set, level) of the plan segment with its row count and count of the positive class.
 PLAN_COUNTS = [
+    ("test", "basic", 1, 0),
+    ("test", "pro", 1, 0),
+    ("test", "(missing)", 0, 0),
     ("training", "basic", 2, 1),
     ("training", "pro", 2, 1),
     ("training", "(missing)", 0, 0),
     ("validation", "basic", 1, 0),
     ("validation", "pro", 1, 1),
     ("validation", "(missing)", 1, 1),
-    ("test", "basic", 1, 0),
-    ("test", "pro", 1, 0),
-    ("test", "(missing)", 0, 0),
 ]
 
 
@@ -282,9 +282,9 @@ def expected_metrics() -> pd.DataFrame:
     missing = dict.fromkeys(METRIC_NAMES, math.nan)
     return pd.concat(
         [
+            metric_rows("test", "(all rows)", "(all rows)", missing, 2, 0),
             metric_rows("training", "(all rows)", "(all rows)", TRAINING, 4, 2),
             metric_rows("validation", "(all rows)", "(all rows)", VALIDATION, 3, 2),
-            metric_rows("test", "(all rows)", "(all rows)", missing, 2, 0),
         ],
         ignore_index=True,
     )

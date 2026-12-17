@@ -269,7 +269,7 @@ def test_the_demo_run_facts_hold_the_row_count_and_the_target_rate_of_each_row_s
 
     row_sets = run_facts(demo_record)["row_sets"]
 
-    assert list(row_sets) == ["training", "validation", "test"]
+    assert list(row_sets) == ["test", "training", "validation"]
     assert sum(facts["rows"] for facts in row_sets.values()) == 4_978
     for row_set, facts in row_sets.items():
         assert facts["rows"] == counts.loc[row_set, "n"]

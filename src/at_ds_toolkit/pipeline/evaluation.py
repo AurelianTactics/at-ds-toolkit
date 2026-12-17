@@ -241,8 +241,10 @@ def metrics_table(
     other metric is still given. With ``failures`` None, such an error is
     raised.
 
-    The columns:
-    - ``row_set``: ``training``, ``validation`` or ``test``, in that order;
+    The rows of all the rows of each row set come first, then the rows of
+    the segments; within each, the rows are in the order of their row set,
+    then segment, then level, then metric. The columns:
+    - ``row_set``: ``test``, ``training`` or ``validation``, in that order;
     - ``segment`` and ``level``: the segment's column and level as text,
       both ``(all rows)`` for all the rows of the row set; the segments in
       the order of the columns of ``segments``, each level in level order;
@@ -260,6 +262,8 @@ def metrics_table(
         in_set = row_sets == row_set
         values = _metric_values(target[in_set], predictions[in_set], thresholds, top_shares, failures)
         rows += _rows_of(row_set, ALL_ROWS, ALL_ROWS, values, target[in_set])
+    for row_set in ROW_SETS:
+        in_set = row_sets == row_set
         for name, (places, order) in segment_levels.items():
             for place, level in enumerate(order):
                 in_level = in_set & (places == place)
@@ -483,7 +487,7 @@ def lift_table(row_sets: pd.Series, target: pd.Series, predictions: pd.Series) -
     row set's share of positive rows.
 
     The columns, a row per decile that has rows, row sets in the order
-    training, validation, test, deciles from 1:
+    test, training, validation, deciles from 1:
     - ``row_set`` and ``decile``;
     - ``n``: the count of the decile's rows, and ``share``, that over the
       row set's rows, a tenth unless ties moved rows between deciles;
@@ -601,7 +605,7 @@ def top_shares_table(
     @k, and its capture rate recall @k.
 
     The columns, a row per row set that has rows and top share, row sets in
-    the order training, validation, test, top shares in the order given:
+    the order test, training, validation, top shares in the order given:
     - ``row_set``;
     - ``top_share``: the share asked for;
     - ``n``: the count of the rows it holds, and ``share``, that over the
@@ -662,7 +666,7 @@ def confusion_matrix_table(
     ``top_shares_table``.
 
     The columns, a row per row set that has rows and threshold or top
-    share, row sets in the order training, validation, test, then each of
+    share, row sets in the order test, training, validation, then each of
     ``thresholds`` and then each of ``top_shares``, in the order given:
     - ``row_set``;
     - ``cut``: whether the row is of a threshold or a top share,
@@ -732,7 +736,7 @@ def calibration_table(row_sets: pd.Series, target: pd.Series, predictions: pd.Se
     target rates seen has each decile's mean prediction near its target rate.
 
     The columns, a row per decile that has rows, the row sets in the order
-    training, validation, test, and the deciles from 1:
+    test, training, validation, and the deciles from 1:
     - ``row_set``;
     - ``decile``;
     - ``n``: the count of rows;
