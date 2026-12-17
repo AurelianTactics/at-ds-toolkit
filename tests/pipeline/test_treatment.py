@@ -11,6 +11,8 @@ from at_ds_toolkit import pipeline
 from at_ds_toolkit.eda import pandas_eda
 from at_ds_toolkit.pipeline.treatment import apply_treatment, learn_treatment, one_hot_column_name
 
+from data.pipeline_experiment import experiment_rows
+from data.pipeline_settings import EXPERIMENT
 from data.pipeline_treatment import (
     CATEGORIES,
     IMPUTE,
@@ -287,15 +289,35 @@ def test_scale_after_one_hot_learns_only_the_numeric_features_not_the_one_hot_co
     assert learned_steps[1] == {"step": "scale", "learned": TENURE_SCALE}
 
 
-def test_scale_after_one_hot_leaves_every_one_hot_column_0_1_and_standardises_the_numeric_features():
+def test_scale_after_one_hot_leaves_every_one_hot_column_0_1_in_every_row_set():
+    df = experiment_rows()
+    row_sets = pipeline.assign_row_sets(df, EXPERIMENT["split"], "customer_id")
+    features = df[["contract_type", "tenure_months"]].copy()
+    # The validation and test rows also hold a level the training rows never had and missing values, so their (other)
+    # and (missing) columns hold 1s where the training rows' are all 0.
+    held_out = row_sets != "training"
+    features.loc[held_out & (df.index % 5 == 0), "contract_type"] = "lifetime"
+    features.loc[held_out & (df.index % 5 == 1), "contract_type"] = None
+    learned_steps = learned_treatment(features[row_sets == "training"], ["one_hot", "scale"])
+
+    for row_set in ["training", "validation", "test"]:
+        one_hot = apply_treatment(features[row_sets == row_set], learned_steps).drop(columns="tenure_months")
+        assert sorted(one_hot.columns) == [
+            "contract_type__missing",
+            "contract_type__other",
+            "contract_type_monthly",
+            "contract_type_two_year",
+            "contract_type_yearly",
+        ]
+        assert one_hot.isin([0, 1]).all().all(), row_set
+        assert (one_hot.sum(axis=1) == 1).all(), row_set
+
+
+def test_scale_after_one_hot_standardises_the_numeric_features():
     learned_steps = learned_treatment(pd.DataFrame(TRAINING), ["one_hot", "scale"])
 
-    for rows in [TRAINING, OTHER_ROWS]:
-        treated = apply_treatment(pd.DataFrame(rows), learned_steps)
-        one_hot = treated.drop(columns="tenure_months")
-        # contract_type's and plan's three levels and autopay's two, each then (other) and (missing).
-        assert len(one_hot.columns) == (3 + 2) + (3 + 2) + (2 + 2)
-        assert one_hot.isin([0, 1]).all().all()
+    treated = apply_treatment(pd.DataFrame(OTHER_ROWS), learned_steps)
+
     assert treated["tenure_months"].tolist() == [(9 - 4.0) / 2.0, (10 - 4.0) / 2.0, (11 - 4.0) / 2.0]
 
 
