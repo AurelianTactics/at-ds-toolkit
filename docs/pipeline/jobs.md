@@ -29,13 +29,13 @@ The submit command:
 The job entry, inside the job, for the experiment stage:
 
 1. names the run by the settings file and the start time, in UTC, as `DROP_INCOME_20261215_150427` for `experiments/drop_income.yaml`, so running a settings file again never collides with an earlier run;
-2. resolves the settings and checks them, reads the table they name into a DataFrame, and runs the experiment ([`run_experiment`](experiment.md)) into a record folder on the job's disk;
-3. logs the record to the run, in the Snowflake experiment the project settings name (created when it is missing): the resolved settings, flattened to dotted names such as `split.seed`; `settings_hash`, the SHA-256 of the resolved settings as JSON with their names sorted; the metrics of the segment `(all rows)` of each row set, named by metric and row set, such as `auc_validation`, and `auc_validation_calibrated` after calibration, leaving out a missing metric; and every file of the record folder, under `record/`;
+2. resolves the settings (`resolve_experiment_settings`: laid over the base file, checked, and given every default, see [Resolving, checking and filling](settings.md#resolving-checking-and-filling)), reads the table they name into a DataFrame, and runs the experiment ([`run_experiment`](experiment.md)) into a record folder on the job's disk;
+3. logs the record to the run, in the Snowflake experiment the project settings name (created when it is missing): the resolved settings, the filled defaults among them, flattened to dotted names such as `split.seed`; `settings_hash`, the SHA-256 of the resolved settings as JSON with their names sorted, so it holds the filled defaults too; the metrics of the segment `(all rows)` of each row set, named by metric and row set, such as `auc_validation`, and `auc_validation_calibrated` after calibration, leaving out a missing metric; and every file of the record folder, under `record/`;
 4. ends the run as finished.
 
 A metric, table or plot of the evaluation that fails does not fail the experiment: the run ends as finished, a failed metric is left out of the logged metrics as any missing metric is, and the record logged holds `failed_outputs.txt` (see [What stops an experiment and what does not](experiment.md#what-stops-an-experiment-and-what-does-not)).
 
-**A failed experiment** is logged too. When anything else fails, a settings file that fails its check among them, the traceback goes into the record as `traceback.txt` with a last line of `log.txt` naming the error, the record is logged to the run as above (with no metrics, and with no settings when the settings file could not be read), and the run ends as failed. The error is then raised again, so the job ends failed too. When logging itself fails part-way, the run is ended as failed before that error is raised, so no run is left running: Snowflake's tracking holds one active run for the whole job, and a run left running would stop every later experiment of a batch job at its start.
+**A failed experiment** is logged too. When anything else fails, a settings file that fails its check among them, the traceback goes into the record as `traceback.txt` with a last line of `log.txt` naming the error, the record is logged to the run as above (with no metrics, and with no settings when the settings file could not be read or failed its check), and the run ends as failed. The error is then raised again, so the job ends failed too. When logging itself fails part-way, the run is ended as failed before that error is raised, so no run is left running: Snowflake's tracking holds one active run for the whole job, and a run left running would stop every later experiment of a batch job at its start.
 
 The job entry, for the pull:
 
@@ -137,11 +137,11 @@ Either way, the end-to-end run checks before the pull runs that each stage reads
 Open the Snowflake experiment `CUSTOMER_CHURN` in Snowsight's experiments page (under AI & ML), in the project's database and schema. It holds one run per experiment submitted.
 
 - **The run**, named `BASE_<start time>`, with the status finished.
-- **Its settings**, which Snowsight labels "Parameters": every resolved setting, by its dotted name, such as `seed`, `split.method`, `split.test_rate` and `hyperparameters.num_leaves`, a list such as `features` as its text, and `settings_hash`. Two runs of the same resolved settings have the same `settings_hash`.
+- **Its settings**, which Snowsight labels "Parameters": every resolved setting, by its dotted name, such as `seed`, `split.method`, `split.test_rate` and `hyperparameters.num_leaves`, a list such as `features` as its text, and `settings_hash`. They hold the defaults the settings file leaves out, such as `top_shares` and `split.by`. Two runs of the same resolved settings have the same `settings_hash`.
 - **Its metrics**: the metrics of all the rows of each row set, such as `auc_training`, `auc_validation` and `auc_test`, `log_loss_validation`, `lift_top_0.1_test` and `capture_rate_top_0.1_test`, and `precision_at_0.5_validation` for a threshold of 0.5. Judge the model by the test rows; the gap between `auc_training` or `auc_validation` and `auc_test` shows overfitting. Select runs to compare them side by side.
 - **Its files**, which Snowsight labels "Artifacts", under `record/`: every file of the record (see [The record](experiment.md#the-record)), `settings.yaml`, `metrics.csv`, the tables, the plots, for LightGBM its built-in importance, `model.pkl`, `treatment.json`, `log.txt` and `run_facts.yaml`, whose `git_commit` is the commit the submit command read.
 
-To see a failed run, save a copy of `experiments/base.yaml` as `typo.yaml` in the project folder, beside `project.yaml` and outside `experiments/`, with a misspelt setting added, such as `sed: 8`, and submit it, naming `typo.yaml`. The job ends failed; the run `TYPO_<start time>` has the status failed, its settings, and `record/traceback.txt` and `record/log.txt`, whose last line is `The experiment failed: ValueError: Unknown experiment setting 'sed'.` The copy stays out of `experiments/` because the demo project's tests run every settings file of that folder, and a misspelt one would fail them; outside it, no test reads it.
+To see a failed run, save a copy of `experiments/base.yaml` as `typo.yaml` in the project folder, beside `project.yaml` and outside `experiments/`, with a misspelt setting added, such as `sed: 8`, and submit it, naming `typo.yaml`. The job ends failed; the run `TYPO_<start time>` has the status failed, no settings, as its settings file failed its check, and `record/traceback.txt` and `record/log.txt`, whose last line is `The experiment failed: ValueError: Unknown experiment setting 'sed'.` The copy stays out of `experiments/` because the demo project's tests run every settings file of that folder, and a misspelt one would fail them; outside it, no test reads it.
 
 ## Run an experiment batch as a job
 
@@ -163,12 +163,14 @@ When a batch job was killed part-way, or some of its experiments failed and have
 uv run python scripts/submit_job.py projects/customer_churn experiment experiments --connection at_ds_toolkit --skip-finished
 ```
 
-Before the first experiment, the job reads the runs of the project's Snowflake experiment once. Each settings file is then resolved, and skipped when the Snowflake experiment already holds a **finished** run of that file with the **same `settings_hash`**, the hash of its resolved settings:
+Before the first experiment, the job reads the runs of the project's Snowflake experiment once. Each settings file is then resolved, and skipped when the Snowflake experiment already holds a **finished** run of that file with the **same `settings_hash`**, the hash of its resolved settings, which hold every default it leaves out ([ADR 0007](../adr/0007-resolved-settings-hold-every-default.md)). The skip decision, the settings logged and the record all start from the same resolved settings:
 
 - A run is of a settings file when its name is the file's name, upper-cased, then a start time: `DROP_INCOME_20261215_150427` is a run of `drop_income.yaml`, and `DROP_INCOME_V2_...` is not.
-- A settings file whose resolved settings changed since its finished run, by an edit to it or to its base file, has a new hash and runs again.
+- A settings file whose resolved settings changed since its finished run, by an edit to it or to its base file, or by a change to a default it relies on, such as the default top shares, has a new hash and runs again.
 - A settings file whose only runs failed runs again.
-- A settings file that cannot be resolved is never skipped: it runs, fails, and is logged as failed.
+- A settings file that cannot be resolved, one that fails its check among them, is never skipped: it runs, fails, and is logged as failed, with no settings.
+
+**The first `--skip-finished` batch after the resolved settings came to hold every default reruns every settings file once.** A run from before then has a hash of its settings without the defaults, which no settings file's hash now matches, and its logged settings lack the defaults. From the runs of that batch on, a settings file is skipped as above.
 
 A skipped experiment reads no table and logs no run. Its row of the closing table has the status `skipped`, and its `run_name` is the finished run that skipped it, the latest when there are several. `--skip-finished` is given only with a folder; with one settings file the submit command stops before it connects.
 

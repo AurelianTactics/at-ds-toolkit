@@ -7,8 +7,6 @@ import pandas as pd
 import pytest
 from sklearn.metrics import accuracy_score, f1_score
 
-from at_ds_toolkit import pipeline
-
 from data.pipeline_evaluation import (
     METRIC_NAMES,
     PLAN_COUNTS,
@@ -25,13 +23,14 @@ from data.pipeline_evaluation import (
     VALIDATION_CALIBRATED_TO_HALF,
     expected_metrics,
     metric_rows,
+    metrics_table,
 )
 
 
 def test_metrics_table_gives_each_metric_of_each_row_set_worked_out_by_hand():
     scored = pd.DataFrame(SCORED)
 
-    metrics = pipeline.metrics_table(scored["row_set"], scored["target"], scored["prediction"])
+    metrics = metrics_table(scored["row_set"], scored["target"], scored["prediction"])
 
     pd.testing.assert_frame_equal(metrics, expected_metrics())
 
@@ -40,7 +39,7 @@ def test_metrics_table_reads_the_rows_by_their_index_not_their_place():
     scored = pd.DataFrame(SCORED, index=range(100, 109))
     prediction = scored["prediction"].iloc[::-1]
 
-    metrics = pipeline.metrics_table(scored["row_set"], scored["target"], prediction)
+    metrics = metrics_table(scored["row_set"], scored["target"], prediction)
 
     pd.testing.assert_frame_equal(metrics, expected_metrics())
 
@@ -48,7 +47,7 @@ def test_metrics_table_reads_the_rows_by_their_index_not_their_place():
 def test_metrics_table_adds_precision_and_recall_at_each_threshold_named():
     scored = pd.DataFrame(SCORED)
 
-    metrics = pipeline.metrics_table(scored["row_set"], scored["target"], scored["prediction"], thresholds=[0.35, 0.5])
+    metrics = metrics_table(scored["row_set"], scored["target"], scored["prediction"], thresholds=[0.35, 0.5])
 
     missing = dict.fromkeys([*METRIC_NAMES, *TRAINING_AT_THRESHOLDS], math.nan)
     expected = pd.concat(
@@ -65,7 +64,7 @@ def test_metrics_table_adds_precision_and_recall_at_each_threshold_named():
 def test_metrics_table_gives_missing_precision_when_no_row_is_at_or_above_the_threshold():
     scored = pd.DataFrame(SCORED)
 
-    metrics = pipeline.metrics_table(scored["row_set"], scored["target"], scored["prediction"], thresholds=[0.95])
+    metrics = metrics_table(scored["row_set"], scored["target"], scored["prediction"], thresholds=[0.95])
 
     training = metrics[metrics["row_set"] == "training"].set_index("metric")["value"]
     assert math.isnan(training["precision_at_0.95"])
@@ -75,7 +74,7 @@ def test_metrics_table_gives_missing_precision_when_no_row_is_at_or_above_the_th
 def test_metrics_table_gives_the_metrics_of_deciles_worked_out_by_hand_with_deciles_left_empty_by_ties():
     tied = pd.DataFrame(TIED)
 
-    metrics = pipeline.metrics_table(tied["row_set"], tied["target"], tied["prediction"])
+    metrics = metrics_table(tied["row_set"], tied["target"], tied["prediction"])
 
     test = metrics[metrics["row_set"] == "test"].set_index("metric")["value"]
     assert test[list(TIED_METRICS)].to_dict() == pytest.approx(TIED_METRICS)
@@ -84,7 +83,7 @@ def test_metrics_table_gives_the_metrics_of_deciles_worked_out_by_hand_with_deci
 def test_metrics_table_gives_f1_and_accuracy_at_each_threshold_worked_out_by_hand_with_f1_0_where_no_row_reaches_it():
     tied = pd.DataFrame(TIED)
 
-    metrics = pipeline.metrics_table(tied["row_set"], tied["target"], tied["prediction"], thresholds=[0.5, 0.55, 0.95])
+    metrics = metrics_table(tied["row_set"], tied["target"], tied["prediction"], thresholds=[0.5, 0.55, 0.95])
 
     test = metrics[metrics["row_set"] == "test"].set_index("metric")["value"]
     assert test[list(TIED_AT_THRESHOLDS)].to_dict() == pytest.approx(TIED_AT_THRESHOLDS)
@@ -102,7 +101,7 @@ def test_metrics_table_gives_f1_and_accuracy_at_each_threshold_as_scikit_learn_d
     )
     thresholds = [0.1, 0.25, 0.5, 0.73, 0.9]
 
-    metrics = pipeline.metrics_table(rows["row_set"], rows["target"], rows["prediction"], thresholds=thresholds)
+    metrics = metrics_table(rows["row_set"], rows["target"], rows["prediction"], thresholds=thresholds)
 
     for row_set in ["training", "validation", "test"]:
         in_set = rows[rows["row_set"] == row_set]
@@ -118,7 +117,7 @@ def test_metrics_table_gives_f1_and_accuracy_at_each_threshold_as_scikit_learn_d
 def test_metrics_table_repeats_every_metric_for_each_level_of_a_segment_in_each_row_set():
     scored = pd.DataFrame(SCORED)
 
-    metrics = pipeline.metrics_table(
+    metrics = metrics_table(
         scored["row_set"], scored["target"], scored["prediction"], segments=scored[["plan"]], min_rows=2
     )
 
@@ -143,7 +142,7 @@ def test_metrics_table_repeats_every_metric_for_each_level_of_a_segment_in_each_
 def test_metrics_table_gives_each_row_set_its_all_rows_metrics_before_its_segments():
     scored = pd.DataFrame(SCORED)
 
-    metrics = pipeline.metrics_table(
+    metrics = metrics_table(
         scored["row_set"], scored["target"], scored["prediction"], segments=scored[["plan"]], min_rows=2
     )
 
@@ -158,7 +157,7 @@ def test_metrics_table_gives_each_row_set_its_all_rows_metrics_before_its_segmen
 def test_metrics_table_gives_missing_metrics_to_a_level_with_fewer_rows_than_the_minimum():
     scored = pd.DataFrame(SCORED)
 
-    metrics = pipeline.metrics_table(
+    metrics = metrics_table(
         scored["row_set"], scored["target"], scored["prediction"], segments=scored[["plan"]], min_rows=3
     )
 
@@ -174,7 +173,7 @@ def test_metrics_table_gives_missing_metrics_to_a_level_with_fewer_rows_than_the
 def test_metrics_table_gives_missing_metrics_at_thresholds_to_a_level_below_the_minimum_or_of_a_single_class():
     scored = pd.DataFrame(SCORED)
 
-    metrics = pipeline.metrics_table(
+    metrics = metrics_table(
         scored["row_set"],
         scored["target"],
         scored["prediction"],
@@ -202,7 +201,7 @@ def test_metrics_table_buckets_a_numeric_segment_learned_from_all_the_rows_of_ev
         }
     )
 
-    metrics = pipeline.metrics_table(rows["row_set"], rows["target"], rows["prediction"], segments=rows[["age"]])
+    metrics = metrics_table(rows["row_set"], rows["target"], rows["prediction"], segments=rows[["age"]])
 
     # The 10 equal-frequency buckets of all 40 ages hold 4 ages each, the same in every row set.
     buckets = ["(-0.001, 3.9]", "(3.9, 7.8]", "(7.8, 11.7]", "(11.7, 15.6]", "(15.6, 19.5]"]
@@ -224,7 +223,7 @@ def test_metrics_table_buckets_a_numeric_segment_learned_from_all_the_rows_of_ev
 def test_metrics_table_says_its_metrics_are_of_the_predictions_before_calibration():
     scored = pd.DataFrame(SCORED)
 
-    metrics = pipeline.metrics_table(scored["row_set"], scored["target"], scored["prediction"])
+    metrics = metrics_table(scored["row_set"], scored["target"], scored["prediction"])
 
     assert metrics.columns.tolist() == [
         "row_set",
@@ -243,7 +242,7 @@ def test_metrics_table_gives_the_metrics_after_calibration_below_those_before_it
     scored = pd.DataFrame(SCORED)
     calibrated = scored["prediction"].where(scored["row_set"] != "validation", 0.5)
 
-    metrics = pipeline.metrics_table(scored["row_set"], scored["target"], scored["prediction"], calibrated=calibrated)
+    metrics = metrics_table(scored["row_set"], scored["target"], scored["prediction"], calibrated=calibrated)
 
     before = metrics.iloc[: len(metrics) // 2].reset_index(drop=True)
     after = metrics.iloc[len(metrics) // 2 :].reset_index(drop=True)
@@ -257,7 +256,7 @@ def test_metrics_table_gives_the_metrics_after_calibration_below_those_before_it
 def test_metrics_table_repeats_each_segment_after_calibration_with_the_same_levels():
     scored = pd.DataFrame(SCORED)
 
-    metrics = pipeline.metrics_table(
+    metrics = metrics_table(
         scored["row_set"],
         scored["target"],
         scored["prediction"],

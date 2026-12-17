@@ -13,9 +13,7 @@ from .algorithms import check_features, fit_model, predict
 from .calibration import apply_calibration, fit_calibration
 from .checks import check_row_sets, check_table
 from .evaluation import (
-    DEFAULT_TOP_SHARES,
     HIGHER_IS_BETTER,
-    MIN_SEGMENT_ROWS,
     _metric,
     calibration_table,
     confusion_matrix_table,
@@ -60,7 +58,7 @@ from .record import (
     write_trials,
 )
 from .row_sets import ROW_SETS, assign_row_sets
-from .settings import DEFAULT_CALIBRATION_METHOD, NOTHING_TO_TUNE, check_experiment_settings
+from .settings import NOTHING_TO_TUNE, check_experiment_settings, fill_experiment_defaults
 from .treatment import apply_treatment, learn_treatment
 from .tuning import random_search
 
@@ -93,12 +91,16 @@ def run_experiment(
     """Run one experiment on the rows of ``df``, write its record into ``record_folder``, and return its metrics table,
     or None when the metrics table failed.
 
-    ``settings`` is the experiment's resolved settings, checked first by
-    ``check_experiment_settings``, and the table next by ``check_table``
-    (the target, the key, the listed features); a fault stops the
-    experiment before any file is written. Then, in order:
+    ``settings`` is the experiment's resolved settings, or settings written
+    in code, such as a test's or a notebook's. They are checked first by
+    ``check_experiment_settings``, then given the default of each setting
+    they leave out that has one (``fill_experiment_defaults``), which
+    changes nothing in resolved settings, and the table is checked next by
+    ``check_table`` (the target, the key, the listed features); a fault
+    stops the experiment before any file is written. Then, in order:
 
-    1. the record folder is made and the settings written into it;
+    1. the record folder is made and the settings, their defaults filled,
+       written into it;
     2. each row is assigned to the training, validation or test rows
        (``assign_row_sets``); with a split by dates, the rows in no date
        range and the rows with a missing date are left out, and counted in
@@ -127,8 +129,7 @@ def run_experiment(
        set, and for each level of each column the ``segments`` setting
        names, with precision, recall, F1 and accuracy at each of the
        ``thresholds``, and the lift and capture rate at each of the
-       ``top_shares`` (``DEFAULT_TOP_SHARES`` when the setting is not
-       given); with calibration on, before and after it;
+       ``top_shares``; with calibration on, before and after it;
     8. the lift and calibration tables by decile (``lift_table``,
        ``calibration_table``), the top shares table (``top_shares_table``)
        and the confusion matrix at each threshold and top share
@@ -185,7 +186,9 @@ def run_experiment(
     segment, or a date column of a split by dates, that is not in ``df``.
     """
     started = datetime.now(UTC)
-    _check_settings_and_table(settings, df)
+    check_experiment_settings(settings)
+    settings = fill_experiment_defaults(settings)
+    _check_table(settings, df)
     folder = start_record(record_folder, settings)
     table_rows = len(df)
     df, row_sets, y = _row_sets_of_rows(settings, df, folder)
@@ -194,7 +197,7 @@ def run_experiment(
     model = _fitted_model(settings, x, y, training, validation, learned_steps, tuner, folder)
     predictions = pd.Series(predict(settings["algorithm"], model, x), index=df.index)
     calibrated = None
-    if settings.get("calibrate", False):
+    if settings["calibrate"]:
         calibrated = _calibrate(settings, predictions, y, validation, folder)
     failures = []
     metrics = try_output(
@@ -219,11 +222,10 @@ def run_experiment(
     return metrics
 
 
-def _check_settings_and_table(settings: dict, df: pd.DataFrame) -> None:
-    """Check the settings, then the table (the target, the key, the listed features), then that each segment is in it."""
-    check_experiment_settings(settings)
+def _check_table(settings: dict, df: pd.DataFrame) -> None:
+    """Check the table (the target, the key, the listed features), then that each segment is in it."""
     check_table(df, settings)
-    _check_columns_exist(df, settings.get("segments", []))
+    _check_columns_exist(df, settings["segments"])
 
 
 def _row_sets_of_rows(settings: dict, df: pd.DataFrame, folder: Path) -> tuple[pd.DataFrame, pd.Series, pd.Series]:
@@ -252,8 +254,9 @@ def _treatment(
     The experiment stops when the algorithm cannot use the treated features.
     """
     features = settings["features"]
-    treatment_settings = settings.get("treatment_settings", {})
-    learned_steps = learn_treatment(df.loc[training, features], settings["treatment"], y[training], treatment_settings)
+    learned_steps = learn_treatment(
+        df.loc[training, features], settings["treatment"], y[training], settings["treatment_settings"]
+    )
     write_treatment(folder, learned_steps)
     x = apply_treatment(df[features], learned_steps)
     steps = ", ".join(settings["treatment"]) or "none"
@@ -309,10 +312,17 @@ def _write_metrics_table(
 
     A metric that raises is missing, and added to ``failures``.
     """
-    thresholds, min_rows = settings.get("thresholds", []), settings.get("min_segment_rows", MIN_SEGMENT_ROWS)
-    segments = df[settings.get("segments", [])]
-    top_shares = settings.get("top_shares", DEFAULT_TOP_SHARES)
-    metrics = metrics_table(row_sets, y, predictions, thresholds, segments, min_rows, calibrated, failures, top_shares)
+    metrics = metrics_table(
+        row_sets,
+        y,
+        predictions,
+        settings["thresholds"],
+        settings["top_shares"],
+        df[settings["segments"]],
+        settings["min_segment_rows"],
+        calibrated,
+        failures,
+    )
     write_metrics(folder, metrics)
     return metrics
 
@@ -344,7 +354,7 @@ def _evaluation_tables(
     Each table is worked out through ``try_output``, named by its file: one
     that raises is None and is added to ``failures``.
     """
-    thresholds, top_shares = settings.get("thresholds", []), settings.get("top_shares", DEFAULT_TOP_SHARES)
+    thresholds, top_shares = settings["thresholds"], settings["top_shares"]
 
     def score_rows(rows: pd.DataFrame):
         return predict(settings["algorithm"], model, apply_treatment(rows, learned_steps))
@@ -549,12 +559,11 @@ def _row_sets_line(row_sets: pd.Series, y: pd.Series, settings: dict) -> str:
         rate = y[in_set].mean() if in_set.any() else float("nan")
         parts.append(f"{in_set.sum():,} {row_set} rows (target rate {rate:.3f})")
     split = settings["split"]
-    by = split.get("by", settings["key"])
     if split["method"] == "random":
-        return f"Row sets by the hash of {by!r}: {', '.join(parts)}."
+        return f"Row sets by the hash of {split['by']!r}: {', '.join(parts)}."
     line = f"Row sets by the dates in {settings['date']!r}: {', '.join(parts)}."
     if split["validation"] == "sample":
-        line += f" The validation rows are a sample of the training range, by the hash of {by!r}."
+        line += f" The validation rows are a sample of the training range, by the hash of {split['by']!r}."
     return line
 
 
@@ -641,9 +650,9 @@ def _calibrate(settings: dict, predictions: pd.Series, y: pd.Series, validation:
     """Fit the calibration on the model's predictions for the validation rows, write it and its log line, and return
     the calibrated predictions of every row.
 
-    The method is the ``calibration_method`` setting, sigmoid when it is not given.
+    The method is the ``calibration_method`` setting.
     """
-    method = settings.get("calibration_method", DEFAULT_CALIBRATION_METHOD)
+    method = settings["calibration_method"]
     calibration = fit_calibration(predictions[validation], y[validation], method)
     write_calibration(folder, calibration)
     log_line(

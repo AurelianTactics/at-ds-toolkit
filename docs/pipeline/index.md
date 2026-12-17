@@ -33,7 +33,7 @@ The pipeline has four stages, each run by itself from its own settings file. The
 - **pandas only** ([ADR 0001](../adr/0001-mirrored-pandas-and-polars-packages.md)): there is no polars version.
 - **No module imports Snowflake but the Snowflake module**, `snowflake.py` ([ADR 0005](../adr/0005-every-snowflake-call-sits-in-one-module.md)). The stage functions take resolved settings and DataFrames and write a record to a local folder, so they run and are tested with no connection. A test fails if any other module of the package imports Snowflake. The package's `__init__.py` does not import the Snowflake module either: the job entry and the submit command import it as `from at_ds_toolkit.pipeline import snowflake`.
 - **The same rules as the pandas EDA package.** The pipeline reuses the pandas EDA package's private helpers (`src/at_ds_toolkit/eda/pandas_eda/_helpers.py`) for the target rules, the column kinds and the levels, as the modelling package does, so a target and a level mean the same in every area. It calls the helpers, not the public EDA functions, which display their tables.
-- **Plain functions.** A settings file is read into a plain dict, its base file resolved by one plain function and the result checked by another; each treatment step is one learn function and one apply function; each algorithm is a small module with a fit function and a predict function, picked by name with a plain `if`/`elif`.
+- **Plain functions.** A settings file is read into a plain dict, its base file resolved by one plain function, the result checked by another and its defaults filled by a third; each treatment step is one learn function and one apply function; each algorithm is a small module with a fit function and a predict function, picked by name with a plain `if`/`elif`.
 - **Anything learned from data is learned from the training rows only** ([ADR 0006](../adr/0006-fitted-treatment-is-plain-functions-inside-an-experiment.md)).
 - **Pins move together only when Snowflake upgrades its runtime** ([ADR 0002](../adr/0002-pin-to-snowflake-container-runtime.md)). PyYAML, which reads the settings files, and snowflake-ml-python and snowflake-snowpark-python, which the proving job uses, are each pinned to the version runtime 3.1 ships, and so is every package they bring in.
 
@@ -44,8 +44,8 @@ Use the vocabulary in [`GLOSSARY.md`](../../GLOSSARY.md). Keep each function sho
 
 ## Adding to the pipeline
 
-- **A setting:** add it to its stage's dict of known settings in `settings.py`, with whether it must be given, and check its value in that stage's check function; add its entry to the [settings page](settings.md), under its stage's heading, starting with `Required` or with `Optional` and what is used when it is not given. A test fails if either is missing.
-- **A treatment step:** write its learn and apply functions in `treatment.py`, the learn function returning a plain dict that can be written as JSON, learned from the training rows only; add its name to `TREATMENT_STEPS` in `settings.py`, and its own settings, if any, to `TREATMENT_STEP_SETTINGS`; test that its learned values do not change when only the validation and test rows change; and add it to [the treatment steps](experiment.md#treatment-steps).
+- **A setting:** add it to its stage's dict of known settings in `settings.py`, with whether it must be given, and check its value in that stage's check function; an optional experiment setting with a default value gets it in `settings.py` too, filled by `fill_experiment_defaults`, and is read plainly wherever it is used ([ADR 0007](../adr/0007-resolved-settings-hold-every-default.md)); add its entry to the [settings page](settings.md), under its stage's heading, starting with `Required` or with `Optional` and what is used when it is not given. A test fails if either is missing.
+- **A treatment step:** write its learn and apply functions in `treatment.py`, the learn function returning a plain dict that can be written as JSON, learned from the training rows only; add its name to `TREATMENT_STEPS` in `settings.py`, and its own settings, if any, to `TREATMENT_STEP_SETTINGS` and their defaults to `TREATMENT_STEP_DEFAULTS`; test that its learned values do not change when only the validation and test rows change; and add it to [the treatment steps](experiment.md#treatment-steps).
 - **An algorithm:** write a small module with a `fit` and a `predict` function, pick it by name in each `if`/`elif` of `algorithms.py`, add its name to `ALGORITHMS` in `settings.py`, add an experiment of it to the demo project's `experiments/` folder (a test fails if an algorithm has none), and add it to [the algorithms](experiment.md#algorithms).
 - **A Snowflake call:** write it as a plain function in `snowflake.py`, the only module that imports Snowflake, and list what the owner must prove by running it under the page of the stage that uses it, as CI cannot run it.
 
@@ -88,7 +88,7 @@ The record is written to `records/drop_income/`, which git ignores.
 ```
 src/at_ds_toolkit/pipeline/             training pipeline package, pandas only
     __init__.py                         imports the public functions, lists them in __all__
-    settings.py                         reads a settings file into a dict; resolves an experiment's base; checks the settings of each stage and of the project
+    settings.py                         reads a settings file into a dict; resolves an experiment's settings (its base, the check, every default); checks the settings of each stage and of the project
     row_sets.py                         assigns each row to the training, validation or test rows by a hash
     checks.py                           the checks before fitting, of the table and of the row sets
     treatment.py                        the treatment steps: a learn and an apply function for each
@@ -143,7 +143,8 @@ tests/pipeline/test_<module>.py         tests, one file per module (test_woe_mod
                                           algorithms.py, logistic_model.py and project.py, tested through the
                                           experiment, scorecard, pull and features tests
 tests/pipeline/test_experiment_scorecard.py  the scorecard's coefficients and points, through the experiment stage
-tests/pipeline/test_resolve_settings.py resolving a base file: each merge rule gives the resolved settings expected
+tests/pipeline/test_resolve_settings.py resolving a base file: each merge rule gives the resolved settings expected; a
+                                          failed check raises from it, and every default is filled after the check
 tests/pipeline/test_demo_project.py     runs the demo project's pull, features and experiments on the demo csv, the experiments one at a time and as one batch; it has an experiment for each algorithm
 tests/pipeline/test_lightgbm_model.py   early stopping, monotonic directions and random forest, through the experiment stage
 tests/pipeline/test_lightgbm_importance.py  LightGBM's built-in importance: SHAP values that add up to the log odds, the table and plot in the record

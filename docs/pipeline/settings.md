@@ -8,7 +8,7 @@ PyYAML reads yaml 1.1: `yes`, `no`, `on` and `off` are booleans, a date such as 
 
 ## Experiment settings
 
-`resolve_experiment_settings(path)` reads an experiment settings file and returns its resolved settings: the file's own settings, laid over those of its base file when it names one (see [Base files and overrides](#base-files-and-overrides)). `check_experiment_settings(settings)` checks the resolved settings; [the experiment stage](experiment.md) runs it first. So an ablation is checked as the whole experiment it resolves to: a typo in it is named, and a setting neither it nor its base gives is missing.
+`resolve_experiment_settings(path)` reads an experiment settings file and returns its resolved settings, in three steps (see [Resolving, checking and filling](#resolving-checking-and-filling)): the file's own settings are laid over those of its base file when it names one (see [Base files and overrides](#base-files-and-overrides)), then checked by `check_experiment_settings(settings)`, then given the default of each setting they leave out that has one, by `fill_experiment_defaults(settings)`. So an ablation is checked as the whole experiment it resolves to: a typo in it is named, and a setting neither it nor its base gives is missing.
 
 Every setting below must be given, in the file or its base, but for `date`, `split.by`, `treatment_settings` with the settings under it, `early_stopping_rounds`, `monotonic`, `segments`, `min_segment_rows`, `thresholds`, `top_shares`, `calibrate`, `calibration_method`, `hypothesis`, `tune` and `scorecard` (whose own settings must be given when they are; `algorithm: scorecard` needs `scorecard`) and the three settings that only an ablation gives (`base`, `drop_features` and `add_features`). The settings of the `split` section hang on its `method`: each entry says which method takes it, and a setting of the other method, such as `test_rate` with `method: dates`, stops the experiment as an unknown setting does. A setting of the wrong type, such as a seed written `"7"`, raises a TypeError, but a setting that takes one of a list of values, such as `algorithm`, raises a ValueError for any value not in its list, and so does a `monotonic` direction; any other fault raises a ValueError. The demo project's base file, `projects/customer_churn/experiments/base.yaml`, gives every setting that must be given.
 
@@ -32,6 +32,37 @@ hyperparameters: {n_estimators: 200, learning_rate: 0.05, n_jobs: 1, determinist
 thresholds: [0.5]
 main_metric: auc
 ```
+
+### Resolving, checking and filling
+
+An experiment's resolved settings are the settings it runs with, and the settings its record, its run and its hash say it ran with ([ADR 0007](../adr/0007-resolved-settings-hold-every-default.md)). `resolve_experiment_settings(path)` makes them in three steps, in this order:
+
+1. **Resolving**: the settings file is laid over its base file, when it names one (see [Base files and overrides](#base-files-and-overrides)). No `base`, `drop_features` or `add_features` is left.
+2. **Checking**: `check_experiment_settings(settings)` checks the settings, and stops at the first fault with one line that names the setting. A settings file that fails its check raises from `resolve_experiment_settings`, so nothing reads settings that have not passed it.
+3. **Filling**: `fill_experiment_defaults(settings)` returns the settings with the default of each setting they leave out that has one. It runs after the check, so it trusts the settings' shapes, and filling settings that are already filled changes nothing.
+
+The defaults filled in, each written once, beside the list of experiment settings, in `settings.py`:
+
+| Setting | Filled in with | When |
+|---|---|---|
+| `thresholds` | `[]`, no thresholds | not given |
+| `top_shares` | `[0.01, 0.05, 0.1, 0.25]` | not given |
+| `segments` | `[]`, no segments | not given |
+| `min_segment_rows` | `30` | not given |
+| `calibrate` | `false` | not given |
+| `calibration_method` | `sigmoid` | not given, and `calibrate` is `true` |
+| `split.by` | the `key` | not given, and the split hashes rows: `method: random`, or `method: dates` with `validation: sample` |
+| `treatment_settings` | `{}`, then the settings below of each step `treatment` lists | not given |
+| `treatment_settings.one_hot.top_n` | `10` | not given, and `treatment` lists `one_hot` |
+| `treatment_settings.woe.n_buckets` | `10` | not given, and `treatment` lists `woe` |
+| `treatment_settings.woe.top_n` | `10` | not given, and `treatment` lists `woe` |
+| `treatment_settings.woe.edges` | `{}`, no edges given | not given, and `treatment` lists `woe` |
+
+`hypothesis`, `tune`, `date`, `monotonic`, `early_stopping_rounds` and `scorecard` have no default: each switches something on by being given, so stays absent when not given. Every function that reads a setting reads it plainly, with no default of its own: the metrics table and the `one_hot` and `woe` steps take these values as arguments.
+
+So a record's `settings.yaml`, the settings logged to its run and their `settings_hash` list the defaults a settings file leaves out, and a changed default changes the hash: `--skip-finished` then runs the settings file again (see [Run it again with `--skip-finished`](jobs.md#run-it-again-with---skip-finished)). A base file and an ablation that only repeats it resolve to the same settings and the same hash.
+
+[The experiment stage](experiment.md)'s `run_experiment` checks and fills the settings it is given too, so settings written in code, such as a test's or a notebook's, get their defaults, and resolved settings pass through it unchanged.
 
 ### `table`
 
@@ -114,7 +145,7 @@ Required. The treatment steps, by name, in the order they are learned and applie
 
 ### `treatment_settings`
 
-Optional, every step taking its defaults when not given: a mapping of a treatment step's name to that step's own settings, below. Only `one_hot` and `woe` have settings; a step not given here takes its defaults. A step's settings are checked whether or not `treatment` lists the step, but used only when it does.
+Optional, every step taking its defaults when not given: a mapping of a treatment step's name to that step's own settings, below. Only `one_hot` and `woe` have settings; a step not given here takes its defaults, which the resolved settings hold for each step `treatment` lists, and for no other. A step's settings are checked whether or not `treatment` lists the step, but used only when it does.
 
 ```yaml
 treatment: [woe]
@@ -232,7 +263,7 @@ Optional, `false` when not given: whether the experiment calibrates its model, `
 
 ### `calibration_method`
 
-Optional, `sigmoid` when not given: how the calibration is fitted, `sigmoid`, a slope and an intercept on the log odds of the predictions, which keeps their order, or `isotonic`, a step line of the target rates that never falls as the prediction rises. It is checked whatever `calibrate` says, but used only when `calibrate` is `true`, so a base file may give it with `calibrate: false` and an ablation switch calibration on.
+Optional, `sigmoid` when not given: how the calibration is fitted, `sigmoid`, a slope and an intercept on the log odds of the predictions, which keeps their order, or `isotonic`, a step line of the target rates that never falls as the prediction rises. It is checked whatever `calibrate` says, but used only when `calibrate` is `true`, so a base file may give it with `calibrate: false` and an ablation switch calibration on. Its default is filled into the resolved settings only when `calibrate` is `true`, so a record never names a method for a model that was not calibrated.
 
 ### `main_metric`
 
@@ -269,7 +300,7 @@ drop_features: [income]
 - **A list replaces the base's list whole.** `treatment: []` leaves no treatment step, and `features: [plan, tenure_months]` fits on those two features only, so the result is never a mix the owner did not write. Any other value, such as `seed: 8`, replaces the base's value.
 - **`drop_features` and `add_features` change the base's features** without repeating the whole list: the dropped features are removed, then the added ones put at the end.
 
-The resolved settings, with no `base`, `drop_features` or `add_features` left in them, are what the check sees and what the record holds, so the record stays exact after the base file is edited. The demo project's `experiments/` folder holds its base file, six ablations of it, and four whole settings files of the other algorithms: `logistic.yaml`, `woe.yaml`, `iv.yaml` and `scorecard.yaml`.
+The settings laid over the base, with no `base`, `drop_features` or `add_features` left in them, are what the check sees; with their defaults filled, they are the resolved settings the record holds, so the record stays exact after the base file is edited. The demo project's `experiments/` folder holds its base file, six ablations of it, and four whole settings files of the other algorithms: `logistic.yaml`, `woe.yaml`, `iv.yaml` and `scorecard.yaml`.
 
 ## Pull settings
 

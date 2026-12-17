@@ -1,7 +1,8 @@
 """Hand-built settings for the training pipeline's tests: one whole experiment settings file.
 
-``EXPERIMENT_YAML`` is the text of a settings file, and ``EXPERIMENT`` the
-plain dict it reads as. Each test that changes a setting changes a deep copy
+``EXPERIMENT_YAML`` is the text of a settings file, ``EXPERIMENT`` the
+plain dict it reads as, and ``EXPERIMENT_RESOLVED`` its resolved settings,
+every default filled. Each test that changes a setting changes a deep copy
 of ``EXPERIMENT``. ``DATE_SPLIT`` is a split by dates with ranges that do not
 overlap, and ``DATE_SPLIT_YAML`` its text in a settings file.
 """
@@ -46,6 +47,19 @@ EXPERIMENT = {
         "verbose": -1,
     },
     "main_metric": "auc",
+}
+
+# EXPERIMENT's resolved settings: EXPERIMENT with the default of each setting it leaves out that has one, written out
+# by hand from the settings page (ADR 0007). Its random split hashes the key, and its one treatment step takes no
+# setting, so its treatment_settings are empty.
+EXPERIMENT_RESOLVED = EXPERIMENT | {
+    "split": EXPERIMENT["split"] | {"by": "customer_id"},
+    "thresholds": [],
+    "top_shares": [0.01, 0.05, 0.1, 0.25],
+    "segments": [],
+    "min_segment_rows": 30,
+    "calibrate": False,
+    "treatment_settings": {},
 }
 
 # A split by dates: the training rows in the first half of 2023, the validation rows in July and the test rows in August.

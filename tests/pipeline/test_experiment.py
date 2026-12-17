@@ -13,11 +13,11 @@ from sklearn.linear_model import LogisticRegression
 
 from at_ds_toolkit import pipeline
 
-from data.pipeline_evaluation import DEFAULT_TOP_SHARE_METRICS, METRIC_NAMES
+from data.pipeline_evaluation import DEFAULT_TOP_SHARE_METRICS, METRIC_NAMES, metrics_table
 from data.pipeline_evaluation_tables import EVALUATION_FILES, LIGHTGBM_EVALUATION_FILES
 from data.pipeline_experiment import DATED_EXPERIMENT_SPLIT, dated_experiment_rows, experiment_rows
 from data.pipeline_runs import read_json, run
-from data.pipeline_settings import EXPERIMENT, LOGISTIC
+from data.pipeline_settings import EXPERIMENT, EXPERIMENT_RESOLVED, LOGISTIC
 
 # How many metrics the metrics table gives each group of rows with no threshold named and the default top shares.
 N_METRICS = len(METRIC_NAMES) + len(DEFAULT_TOP_SHARE_METRICS)
@@ -42,11 +42,19 @@ def test_run_experiment_writes_the_record_files(tmp_path):
     assert sorted(path.name for path in (tmp_path / "record").iterdir()) == RECORD_FILES
 
 
-def test_run_experiment_writes_the_resolved_settings(tmp_path):
+def test_run_experiment_writes_the_settings_written_in_code_with_their_defaults_filled(tmp_path):
     run(tmp_path)
 
     written = yaml.safe_load((tmp_path / "record" / "settings.yaml").read_text(encoding="utf-8"))
-    assert written == EXPERIMENT
+    assert written == EXPERIMENT_RESOLVED
+
+
+def test_run_experiment_writes_resolved_settings_unchanged(tmp_path):
+    settings = copy.deepcopy(EXPERIMENT_RESOLVED) | {"top_shares": [0.2], "segments": ["contract_type"]}
+
+    run(tmp_path, settings=settings)
+
+    assert yaml.safe_load((tmp_path / "record" / "settings.yaml").read_text(encoding="utf-8")) == settings
 
 
 def test_run_experiment_returns_the_metrics_table_and_writes_it_as_csv(tmp_path):
@@ -122,7 +130,7 @@ def test_run_experiment_saves_the_model_that_gave_the_metrics(tmp_path):
     learned = json.loads((tmp_path / "record" / "treatment.json").read_text(encoding="utf-8"))[0]["learned"]
     x_test = pipeline.apply_categories(df.loc[test_rows, EXPERIMENT["features"]], learned)
     predictions = pd.Series(model.predict_proba(x_test)[:, 1], index=x_test.index)
-    rescored = pipeline.metrics_table(pd.Series("test", index=x_test.index), df.loc[test_rows, "churned"], predictions)
+    rescored = metrics_table(pd.Series("test", index=x_test.index), df.loc[test_rows, "churned"], predictions)
     rescored = rescored[rescored["row_set"] == "test"]
     test_metrics = metrics[(metrics["row_set"] == "test") & metrics["metric"].isin(rescored["metric"])]
     assert rescored["value"].tolist() == test_metrics["value"].tolist()
@@ -330,7 +338,11 @@ def test_run_experiment_learns_the_woe_step_from_the_training_rows_with_its_sett
 
     written = read_json(tmp_path / "record" / "treatment.json")
     learned = pipeline.learn_woe(
-        df.loc[training, EXPERIMENT["features"]], df.loc[training, "churned"], {"edges": {"tenure_months": [1, 12, 72]}}
+        df.loc[training, EXPERIMENT["features"]],
+        df.loc[training, "churned"],
+        n_buckets=4,
+        top_n=10,
+        edges={"tenure_months": [1, 12, 72]},
     )
     assert written == [{"step": "woe", "learned": learned}]
     assert list(learned["tenure_months"]["woe"]) == ["(0.999, 12.0]", "(12.0, 72.0]"]
@@ -362,7 +374,7 @@ def test_run_experiment_saves_the_woe_model_that_gave_the_metrics(tmp_path):
     x_test = pipeline.apply_woe(df.loc[test_rows, EXPERIMENT["features"]], learned)
     score = model["log_odds"] + sum(feature["weight"] * x_test[name] for name, feature in model["features"].items())
     predictions = 1 / (1 + np.exp(-score))
-    rescored = pipeline.metrics_table(pd.Series("test", index=x_test.index), df.loc[test_rows, "churned"], predictions)
+    rescored = metrics_table(pd.Series("test", index=x_test.index), df.loc[test_rows, "churned"], predictions)
     test_metrics = metrics[(metrics["row_set"] == "test") & metrics["metric"].isin(rescored["metric"])]
     assert rescored["value"].iloc[-2:].tolist() == pytest.approx(test_metrics["value"].iloc[-2:].tolist())
     # The target follows the features, so the model ranks the test rows better than chance.

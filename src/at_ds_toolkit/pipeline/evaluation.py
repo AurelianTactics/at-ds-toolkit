@@ -31,8 +31,6 @@ METRICS = [
 BEFORE_CALIBRATION = "before"
 AFTER_CALIBRATION = "after"
 
-# The fewest rows a level of a segment needs for its metrics, unless the min_segment_rows setting gives another.
-MIN_SEGMENT_ROWS = 30
 # The level rules' numbers for a segment's levels: its most frequent values, or the buckets of a numeric column.
 SEGMENT_TOP_N = 10
 SEGMENT_BUCKETS = 10
@@ -40,9 +38,7 @@ SEGMENT_BUCKETS = 10
 # The z of a 95% interval, the lift interval's: 1.96 standard errors either side.
 WILSON_Z = 1.96
 
-# The top shares of an experiment whose top_shares setting names none, and the fewest rows a top share holds, unless
-# its row set has fewer.
-DEFAULT_TOP_SHARES = [0.01, 0.05, 0.1, 0.25]
+# The fewest rows a top share holds, unless its row set has fewer.
 TOP_SHARE_FEWEST_ROWS = 10
 # The columns of the top shares table, in its order.
 TOP_SHARES_COLUMNS = [
@@ -137,12 +133,12 @@ def metrics_table(
     row_sets: pd.Series,
     target: pd.Series,
     predictions: pd.Series,
-    thresholds: list[float] | None = None,
-    segments: pd.DataFrame | None = None,
-    min_rows: int = MIN_SEGMENT_ROWS,
+    thresholds: list[float],
+    top_shares: list[float],
+    segments: pd.DataFrame | None,
+    min_rows: int,
     calibrated: pd.Series | None = None,
     failures: list[dict] | None = None,
-    top_shares: list[float] | None = None,
 ) -> pd.DataFrame:
     """Return the long metrics table of the predictions: one row per row set, segment, level, calibration and metric.
 
@@ -154,7 +150,10 @@ def metrics_table(
     then every metric of the calibrated ones, in the same order. The metrics are those of
     ``METRICS``, then precision, recall, F1 and accuracy at each of
     ``thresholds``, then the lift and the capture rate at each of
-    ``top_shares``. A row is predicted to be of the positive class when its
+    ``top_shares``; each may be an empty list. ``thresholds``,
+    ``top_shares``, ``segments`` and ``min_rows`` take no default here: an
+    experiment gives them from its resolved settings, which hold every
+    default (ADR 0007). A row is predicted to be of the positive class when its
     prediction is at or above the threshold; precision, recall and F1 are of
     the positive class, and F1 is 0 at a threshold no row reaches. The ECE
     and the target rate rises use the deciles (``deciles``) of the rows'
@@ -166,7 +165,8 @@ def metrics_table(
 
     The metrics are worked out for all the rows of each row set, the
     segment ``(all rows)``, then for each level of each column of
-    ``segments``, a DataFrame matched by its index. A column's levels follow
+    ``segments``, a DataFrame matched by its index, or None for no
+    segments. A column's levels follow
     the level rules (its 10 most frequent values, or a numeric column's
     values or at most 10 equal-frequency buckets, then ``(other)`` and
     ``(missing)``), learned once from all the rows of ``row_sets``, so a
@@ -196,7 +196,6 @@ def metrics_table(
     - ``value``: the metric's value;
     - ``n`` and ``n_positive``: the count of rows and of positive-class rows.
     """
-    thresholds, top_shares = thresholds or [], top_shares or []
     target = target.loc[row_sets.index]
     scored = {
         calibration: chances.loc[row_sets.index] for calibration, chances in _before_and_after(predictions, calibrated)
@@ -569,8 +568,8 @@ def top_shares_table(
     ``row_sets``, ``target`` (0/1 integers) and ``predictions`` are matched
     by their index, as in ``lift_table``. A top share is the rows with the
     highest predictions, down to a share of the row set's rows, such as
-    0.1 for the top 10% (``DEFAULT_TOP_SHARES`` are the experiment's when
-    its settings name none). Of n rows, it asks for ``ceil(share * n)``
+    0.1 for the top 10% (an experiment's ``top_shares`` setting gives
+    them). Of n rows, it asks for ``ceil(share * n)``
     rows, or 10 if that is more (or n, when n is below 10), and takes whole
     tied groups of predictions from the top while they fit, so it can hold
     fewer rows than it asks for. When that gives fewer than 10 rows (or n),

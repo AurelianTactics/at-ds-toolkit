@@ -23,7 +23,7 @@ def fitted_scorecard(scaling: dict) -> tuple[pd.Series, pd.Series]:
     points of its levels and the odds of the other class against the positive class that the scorecard gives it.
     """
     training, target = pd.DataFrame(TRAINING), pd.Series(TARGET, name="churned")
-    learned = pipeline.learn_woe(training, target, WOE_SETTINGS)
+    learned = pipeline.learn_woe(training, target, **WOE_SETTINGS)
     x = pipeline.apply_woe(training, learned)
     model = scorecard_model.fit(x, target, {}, seed=0)
     table = scorecard_model.points(logistic_model.coefficients(model), learned, scaling)
@@ -43,7 +43,7 @@ def test_the_points_of_a_rows_levels_add_up_to_the_logistic_regressions_score_sc
 
 def test_the_points_of_a_row_with_missing_values_add_up_to_its_score():
     training, target = pd.DataFrame(TRAINING), pd.Series(TARGET, name="churned")
-    learned = pipeline.learn_woe(training, target, WOE_SETTINGS)
+    learned = pipeline.learn_woe(training, target, **WOE_SETTINGS)
     model = scorecard_model.fit(pipeline.apply_woe(training, learned), target, {}, seed=0)
     table = scorecard_model.points(logistic_model.coefficients(model), learned, SCALING)
     # The training rows had no missing value, so both features' missing values are levels they never had.

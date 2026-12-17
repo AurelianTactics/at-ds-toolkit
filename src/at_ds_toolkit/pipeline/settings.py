@@ -1,5 +1,7 @@
-"""Settings files: read a yaml file into a plain dict, resolve an experiment's base file, and check the settings of each stage."""
+"""Settings files: read a yaml file into a plain dict, resolve an experiment's settings, and check the settings of each
+stage."""
 
+import copy
 import itertools
 from datetime import date, datetime
 from pathlib import Path
@@ -7,7 +9,7 @@ from pathlib import Path
 import yaml
 
 from .calibration import CALIBRATION_METHODS
-from .evaluation import DEFAULT_TOP_SHARES, HIGHER_IS_BETTER, MIN_SEGMENT_ROWS, metric_names
+from .evaluation import HIGHER_IS_BETTER, metric_names
 
 # The experiment settings, each with whether it must be given. A split by dates needs the date.
 EXPERIMENT_SETTINGS = {
@@ -36,13 +38,31 @@ EXPERIMENT_SETTINGS = {
     "scorecard": False,
 }
 
-# The calibration method an experiment with calibrate on uses when the calibration_method setting is not given.
+# The default of each optional experiment setting that has one, filled in by fill_experiment_defaults when the settings
+# leave it out (ADR 0007): no thresholds, four top shares, no segments, 30 rows at least in a segment's level for its
+# metrics, and no calibration. The other optional settings switch something on by being given, so have no default.
+EXPERIMENT_DEFAULTS = {
+    "thresholds": [],
+    "top_shares": [0.01, 0.05, 0.1, 0.25],
+    "segments": [],
+    "min_segment_rows": 30,
+    "calibrate": False,
+}
+
+# The calibration method filled in when calibrate is on and the calibration_method setting is not given.
 DEFAULT_CALIBRATION_METHOD = "sigmoid"
 
 # The settings each treatment step takes under treatment_settings, each with whether it must be given.
 TREATMENT_STEP_SETTINGS = {
     "one_hot": {"top_n": False},
     "woe": {"n_buckets": False, "top_n": False, "edges": False},
+}
+
+# The default of each setting of each treatment step that takes any, filled in for each step the treatment lists: the
+# 10 most frequent levels of a categorical feature, at most 10 buckets of a numeric one, and no bucket edges given.
+TREATMENT_STEP_DEFAULTS = {
+    "one_hot": {"top_n": 10},
+    "woe": {"n_buckets": 10, "top_n": 10, "edges": {}},
 }
 
 # The algorithms that score a row from the WoE the woe step gives it, so need it as the last treatment step.
@@ -120,7 +140,60 @@ def read_settings(path: str | Path) -> dict:
 
 
 def resolve_experiment_settings(path: str | Path) -> dict:
-    """Read the experiment settings file at ``path``, resolve its base file, and return the resolved settings, unchecked.
+    """Read the experiment settings file at ``path`` and return its resolved settings: laid over its base file, checked,
+    and with every default filled in.
+
+    The settings file is laid over the base file it names, if any
+    (``_laid_over_base``), then checked (``check_experiment_settings``),
+    which raises at the first fault with one line that names the setting,
+    then given the default of each setting it leaves out that has one
+    (``fill_experiment_defaults``). These are the settings the record
+    writes, the run of the project's Snowflake experiment logs and the
+    ``settings_hash`` is taken of (ADR 0007).
+    """
+    settings = _laid_over_base(path)
+    check_experiment_settings(settings)
+    return fill_experiment_defaults(settings)
+
+
+def fill_experiment_defaults(settings: dict) -> dict:
+    """Return a copy of checked experiment settings with the default of every setting they leave out that has one.
+
+    Filled in when not given (``EXPERIMENT_DEFAULTS``): ``thresholds``
+    (none), ``top_shares`` (1%, 5%, 10% and 25%), ``segments`` (none),
+    ``min_segment_rows`` (30) and ``calibrate`` (off); then
+    ``calibration_method`` (sigmoid), only when ``calibrate`` is on;
+    ``split.by`` (the key), when the split hashes rows: a random split, or
+    a split by dates whose validation rows are sampled; and
+    ``treatment_settings``, holding the settings of each step the
+    treatment lists that takes any (``TREATMENT_STEP_DEFAULTS``), each
+    default filled in beside those given. ``treatment_settings`` is always
+    there, empty when no listed step takes a setting and none are given.
+
+    ``hypothesis``, ``tune``, ``date``, ``monotonic``,
+    ``early_stopping_rounds`` and ``scorecard`` switch something on by
+    being given, so stay absent when not given. The settings must have
+    passed ``check_experiment_settings``, so their shapes are trusted.
+    Filling settings that are already filled returns them unchanged, and
+    the settings given are left as they were.
+    """
+    filled = copy.deepcopy(settings)
+    for name, default in EXPERIMENT_DEFAULTS.items():
+        filled.setdefault(name, copy.deepcopy(default))
+    if filled["calibrate"]:
+        filled.setdefault("calibration_method", DEFAULT_CALIBRATION_METHOD)
+    split = filled["split"]
+    if split["method"] == "random" or split["validation"] == "sample":
+        split.setdefault("by", filled["key"])
+    treatment_settings = filled.setdefault("treatment_settings", {})
+    for step in filled["treatment"]:
+        if step in TREATMENT_STEP_DEFAULTS:
+            treatment_settings[step] = copy.deepcopy(TREATMENT_STEP_DEFAULTS[step]) | treatment_settings.get(step, {})
+    return filled
+
+
+def _laid_over_base(path: str | Path) -> dict:
+    """Read the experiment settings file at ``path``, lay it over its base file, and return its settings, unchecked.
 
     A file with no ``base`` is a whole experiment, returned as it reads. A
     file that names a ``base``, by a path relative to itself, has its
@@ -132,9 +205,8 @@ def resolve_experiment_settings(path: str | Path) -> dict:
       ``add_features`` adds features at its end, in the order given;
     - the base's ``hypothesis`` is never taken: it belongs to the base.
 
-    The resolved settings hold no ``base``, ``drop_features`` or
-    ``add_features``; check them with ``check_experiment_settings``. A
-    base file that names a base of its own, dropping a feature the base
+    The settings returned hold no ``base``, ``drop_features`` or
+    ``add_features``. A base file that names a base of its own, dropping a feature the base
     does not list, adding one it already lists, giving ``features`` with
     either, or either in a file with no base raises a ValueError that
     names it; a ``base`` that is not text, or a change to the features
@@ -242,13 +314,13 @@ def _check_split_names(split) -> None:
 def _check_evaluation(settings: dict) -> None:
     """Raise an error at the first fault of the thresholds, the top shares, the main metric, the segments or the min
     segment rows."""
-    thresholds = settings.get("thresholds", [])
+    thresholds = settings.get("thresholds", EXPERIMENT_DEFAULTS["thresholds"])
     _check_numbers_above_0_and_below_1(thresholds, "thresholds")
-    top_shares = settings.get("top_shares", DEFAULT_TOP_SHARES)
+    top_shares = settings.get("top_shares", EXPERIMENT_DEFAULTS["top_shares"])
     _check_numbers_above_0_and_below_1(top_shares, "top_shares")
     _check_one_of(settings["main_metric"], metric_names(thresholds, top_shares), "main_metric")
-    _check_list_of_names(settings.get("segments", []), "segments", "column")
-    _check_count(settings.get("min_segment_rows", MIN_SEGMENT_ROWS), "min_segment_rows")
+    _check_list_of_names(settings.get("segments", EXPERIMENT_DEFAULTS["segments"]), "segments", "column")
+    _check_count(settings.get("min_segment_rows", EXPERIMENT_DEFAULTS["min_segment_rows"]), "min_segment_rows")
 
 
 def _check_treatment_and_its_settings(settings: dict) -> None:
@@ -288,7 +360,7 @@ def _check_fit(settings: dict) -> None:
 
 def _check_calibration(settings: dict) -> None:
     """Raise an error unless calibrate is true or false and the calibration method is a known one."""
-    _check_true_or_false(settings.get("calibrate", False), "calibrate")
+    _check_true_or_false(settings.get("calibrate", EXPERIMENT_DEFAULTS["calibrate"]), "calibrate")
     _check_one_of(
         settings.get("calibration_method", DEFAULT_CALIBRATION_METHOD), CALIBRATION_METHODS, "calibration_method"
     )
@@ -464,7 +536,7 @@ def _check_woe_settings(woe: dict) -> None:
     for name in ["n_buckets", "top_n"]:
         if name in woe:
             _check_count(woe[name], f"treatment_settings.woe.{name}")
-    edges = woe.get("edges", {})
+    edges = woe.get("edges", TREATMENT_STEP_DEFAULTS["woe"]["edges"])
     _check_mapping(edges, "treatment_settings.woe.edges")
     for feature, feature_edges in edges.items():
         _check_edges(feature, feature_edges)

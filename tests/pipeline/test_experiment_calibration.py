@@ -9,6 +9,7 @@ import pytest
 from at_ds_toolkit import pipeline
 from at_ds_toolkit.pipeline import settings as pipeline_settings
 
+from data.pipeline_evaluation import metrics_table
 from data.pipeline_evaluation_tables import LIGHTGBM_EVALUATION_FILES
 from data.pipeline_experiment import experiment_rows
 from data.pipeline_runs import read_json, run
@@ -158,7 +159,7 @@ def test_the_saved_calibration_applied_after_the_saved_model_gives_the_metrics_a
     predictions = lightgbm_predictions(record, df[test_rows])
     calibration = read_json(record / "calibration.json")
     scored = pd.Series(pipeline.apply_calibration(predictions, calibration), index=predictions.index)
-    rescored = pipeline.metrics_table(pd.Series("test", index=scored.index), df.loc[test_rows, "churned"], scored)
+    rescored = metrics_table(pd.Series("test", index=scored.index), df.loc[test_rows, "churned"], scored)
     for metric in ["auc", "log_loss", "brier_score", "mean_prediction"]:
         assert value(rescored, "test", metric, "before") == pytest.approx(value(metrics, "test", metric, "after"))
 

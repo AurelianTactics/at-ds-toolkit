@@ -10,7 +10,6 @@ imports Snowflake, so CI tests it with no connection (docs/pipeline/jobs.md).
 from pathlib import Path
 
 from .settings import (
-    check_experiment_settings,
     check_features_settings,
     check_pull_settings,
     read_settings,
@@ -55,7 +54,8 @@ def check_end_to_end_settings(project_folder: str | Path, settings_paths: list[s
 
     ``settings_paths`` is the pull's, the features stage's and the
     experiment's settings file, in that order, each a path in
-    ``project_folder``. Each is read and checked as its stage checks it.
+    ``project_folder``. Each is read and checked as its stage checks it:
+    the experiment's by resolving it (``resolve_experiment_settings``).
     A features stage that reads another table than the pull writes, or an
     experiment that reads another table than the features stage writes,
     raises a ValueError naming both tables, so a refresh never trains on an
@@ -67,7 +67,6 @@ def check_end_to_end_settings(project_folder: str | Path, settings_paths: list[s
     features = read_settings(Path(project_folder) / features_path)
     check_features_settings(features)
     experiment = resolve_experiment_settings(Path(project_folder) / experiment_path)
-    check_experiment_settings(experiment)
     if features["read_table"] != pull["write_table"]:
         raise ValueError(
             f"The features stage reads {features['read_table']}, not {pull['write_table']}, the table the pull writes."

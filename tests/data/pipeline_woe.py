@@ -8,8 +8,10 @@ no rows gets half a row added to both its counts (the half-row rule).
 
 import math
 
-# Learned with two top levels and two buckets.
-WOE_SETTINGS = {"top_n": 2, "n_buckets": 2}
+# Learned with two top levels and two buckets, and no bucket edges given: the woe step's settings, as learn_woe takes them.
+WOE_SETTINGS = {"top_n": 2, "n_buckets": 2, "edges": {}}
+# The woe step's default settings, which the resolved settings fill in: ten top levels and ten buckets, no edges given.
+WOE_DEFAULT_SETTINGS = {"top_n": 10, "n_buckets": 10, "edges": {}}
 
 TRAINING = {
     "contract_type": [

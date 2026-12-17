@@ -20,7 +20,7 @@ from at_ds_toolkit.pipeline.record import settings_hash
 
 from data.pipeline_experiment import experiment_rows
 from data.pipeline_runs import load_script
-from data.pipeline_settings import EXPERIMENT, EXPERIMENT_YAML
+from data.pipeline_settings import EXPERIMENT, EXPERIMENT_RESOLVED, EXPERIMENT_YAML
 from data.pipeline_snowflake import StandInSession, StandInTracking
 
 REPO_DIR = Path(__file__).parent.parent
@@ -109,7 +109,7 @@ def test_the_job_entry_reads_the_table_runs_the_experiment_and_logs_its_record_t
     assert logged["snowflake_experiment"] == "CHURN"
     assert logged["run_name"] == name
     assert re.fullmatch(r"BASE_\d{8}_\d{6}", name)
-    assert logged["settings"] == EXPERIMENT
+    assert logged["settings"] == EXPERIMENT_RESOLVED
     assert isinstance(logged["metrics"], pd.DataFrame)
     assert logged["failed"] is False
     assert {"settings.yaml", "metrics.csv", "model.pkl", "log.txt", "run_facts.yaml"} <= set(logged["files"])
@@ -119,6 +119,24 @@ def test_the_job_entry_reads_the_table_runs_the_experiment_and_logs_its_record_t
 def test_a_failed_experiment_logs_its_record_with_its_traceback_to_a_run_marked_failed_and_fails_the_job(
     tmp_path, snowflake_calls
 ):
+    folder = project_folder(tmp_path, EXPERIMENT_YAML.replace("churned", "no_such_column"))
+
+    with pytest.raises(ValueError, match="no_such_column"):
+        job.run_experiment_job(None, PROJECT, folder, "experiments/base.yaml", None, tmp_path / "record")
+
+    assert snowflake_calls["read_table"] == ["CHURN_FEATURES_V1"]
+    [logged] = snowflake_calls["log_record"]
+    assert logged["failed"] is True
+    assert logged["metrics"] is None
+    assert logged["settings"] == EXPERIMENT_RESOLVED | {"target": "no_such_column"}
+    assert "traceback.txt" in logged["files"]
+    log = (logged["record_folder"] / "log.txt").read_text(encoding="utf-8")
+    assert log.splitlines()[-1].startswith("The experiment failed: ValueError:")
+
+
+def test_a_settings_file_that_fails_its_check_is_logged_failed_with_its_traceback_and_no_settings(
+    tmp_path, snowflake_calls
+):
     folder = project_folder(tmp_path, EXPERIMENT_YAML + "sed: 8\n")
 
     with pytest.raises(ValueError, match="Unknown experiment setting 'sed'"):
@@ -126,9 +144,7 @@ def test_a_failed_experiment_logs_its_record_with_its_traceback_to_a_run_marked_
 
     assert snowflake_calls["read_table"] == []
     [logged] = snowflake_calls["log_record"]
-    assert logged["failed"] is True
-    assert logged["metrics"] is None
-    assert logged["settings"] == EXPERIMENT | {"sed": 8}
+    assert (logged["failed"], logged["settings"], logged["metrics"]) == (True, None, None)
     assert "traceback.txt" in logged["files"]
     log = (logged["record_folder"] / "log.txt").read_text(encoding="utf-8")
     assert log.splitlines()[-1] == "The experiment failed: ValueError: Unknown experiment setting 'sed'."
@@ -206,7 +222,7 @@ def test_job_entry_takes_skip_finished_and_runs_without_it_by_default():
 # An ablation of base.yaml that runs, and one that fails the check of settings; its name sorts it first.
 FEWER_TREES_YAML = "base: base.yaml\nhypothesis: Ten trees do as well as twenty.\nhyperparameters: {n_estimators: 10}\n"
 BAD_SEED_YAML = 'base: base.yaml\nseed: "7"\n'
-FEWER_TREES = EXPERIMENT | {
+FEWER_TREES = EXPERIMENT_RESOLVED | {
     "hypothesis": "Ten trees do as well as twenty.",
     "hyperparameters": EXPERIMENT["hyperparameters"] | {"n_estimators": 10},
 }
@@ -241,7 +257,7 @@ def test_a_batch_job_logs_each_experiment_to_its_own_run_as_it_ends_and_a_failur
     assert [call["failed"] for call in logged] == [True, False, False]
     # Each run is logged when its experiment ends, before the next experiment starts.
     assert folders_when_logged == [["a_bad_seed"], ["a_bad_seed", "base"], ["a_bad_seed", "base", "fewer_trees"]]
-    assert [call["settings"] for call in logged[1:]] == [EXPERIMENT, FEWER_TREES]
+    assert [call["settings"] for call in logged] == [None, EXPERIMENT_RESOLVED, FEWER_TREES]
     assert snowflake_calls["read_table"] == ["CHURN_FEATURES_V1", "CHURN_FEATURES_V1"]
 
 
@@ -324,7 +340,7 @@ def test_with_skip_finished_a_batch_job_skips_a_settings_file_with_a_finished_ru
     settings = pd.DataFrame(
         {
             "run_name": run_names,
-            "settings_hash": [settings_hash(EXPERIMENT), "an earlier hash", settings_hash(FEWER_TREES)],
+            "settings_hash": [settings_hash(EXPERIMENT_RESOLVED), "an earlier hash", settings_hash(FEWER_TREES)],
         }
     )
     read = []
@@ -351,6 +367,24 @@ def test_with_skip_finished_a_batch_job_skips_a_settings_file_with_a_finished_ru
     skipped = table.iloc[1]
     assert (skipped["run_name"], skipped["main_metric"], skipped["error"]) == ("BASE_20261214_090000", None, None)
     assert not (tmp_path / "records" / "base").exists()
+
+
+def test_with_skip_finished_a_run_hashed_without_the_filled_defaults_does_not_skip_its_settings_file(
+    tmp_path, snowflake_calls, monkeypatch
+):
+    # A run from before the resolved settings held every default: its hash is of the settings file laid over its base
+    # alone, so the first batch with skip_finished after the change runs the settings file again.
+    statuses = pd.DataFrame({"run_name": ["BASE_20261214_090000"], "status": ["FINISHED"]})
+    settings = pd.DataFrame({"run_name": ["BASE_20261214_090000"], "settings_hash": [settings_hash(EXPERIMENT)]})
+    monkeypatch.setattr(job.snowflake, "read_run_statuses", lambda session, snowflake_experiment: statuses)
+    monkeypatch.setattr(job.snowflake, "read_run_settings", lambda session, snowflake_experiment: settings)
+    folder = project_folder(tmp_path, EXPERIMENT_YAML)
+
+    table = job.run_batch_job(None, PROJECT, folder, "experiments", None, tmp_path / "records", skip_finished=True)
+
+    assert table["status"].tolist() == ["finished"]
+    [logged] = snowflake_calls["log_record"]
+    assert logged["settings"] == EXPERIMENT_RESOLVED
 
 
 def test_a_batch_job_tunes_each_experiment_with_a_tune_section_with_snowflakes_tuner(

@@ -37,7 +37,8 @@ def run_batch(
 
     ``path`` is one experiment settings file, or a folder whose ``.yaml``
     files are each one, a base file among them. They are run one at a time,
-    in name order, each resolved with ``resolve_experiment_settings`` and run
+    in name order, each resolved with ``resolve_experiment_settings`` (laid
+    over its base file, checked and given every default) and run
     with ``run_experiment`` into its own record folder in ``records_folder``,
     named for its settings file without ``.yaml``. ``git_commit`` and
     ``tuner`` are passed to each experiment: ``tuner`` is the plain random

@@ -16,6 +16,7 @@ from data.pipeline_woe import (
     TARGET,
     TENURE_IV,
     TRAINING,
+    WOE_DEFAULT_SETTINGS,
     WOE_MODEL_SCORE,
     WOE_SETTINGS,
 )
@@ -24,7 +25,7 @@ from data.pipeline_woe import (
 def fitted(model_module) -> tuple[dict, pd.DataFrame]:
     """The model of model_module fitted on the hand-built training rows after the woe step, and those treated rows."""
     training, target = pd.DataFrame(TRAINING), pd.Series(TARGET, name="churned")
-    learned = pipeline.learn_woe(training, target, WOE_SETTINGS)
+    learned = pipeline.learn_woe(training, target, **WOE_SETTINGS)
     x = pipeline.apply_woe(training, learned)
     return model_module.fit(x, target, learned), x
 
@@ -87,7 +88,7 @@ def test_the_iv_model_weighs_every_feature_0_when_no_feature_has_any_iv():
     # Both classes spread the same over each level, so every WoE and every IV is 0.
     training = pd.DataFrame({"plan": ["a", "a", "b", "b"]})
     target = pd.Series([1, 0, 1, 0])
-    learned = pipeline.learn_woe(training, target, {})
+    learned = pipeline.learn_woe(training, target, **WOE_DEFAULT_SETTINGS)
 
     model = iv_model.fit(pipeline.apply_woe(training, learned), target, learned)
 
