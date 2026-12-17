@@ -8,7 +8,7 @@ import yaml
 
 from at_ds_toolkit import pipeline
 
-from data.pipeline_settings import DATE_SPLIT, EXPERIMENT, EXPERIMENT_RESOLVED, EXPERIMENT_YAML
+from data.pipeline_settings import DATE_SPLIT, DATE_SPLIT_YAML, EXPERIMENT, EXPERIMENT_RESOLVED, EXPERIMENT_YAML
 
 
 def resolved(tmp_path, ablation: str, base: str = EXPERIMENT_YAML) -> dict:
@@ -46,6 +46,12 @@ def test_resolve_experiment_settings_changes_one_split_setting_and_keeps_the_oth
 
     split = {"method": "random", "seed": 12, "test_rate": 0.2, "validation_rate": 0.25, "by": "customer_id"}
     assert settings == expected(split=split)
+
+
+def test_resolve_experiment_settings_takes_a_split_of_another_method_whole_in_place_of_the_base_s(tmp_path):
+    settings = resolved(tmp_path, "base: base.yaml\ndate: signup_date\n" + DATE_SPLIT_YAML)
+
+    assert settings == expected(date="signup_date", split=DATE_SPLIT)
 
 
 def test_resolve_experiment_settings_merges_a_mapping_key_by_key_at_any_depth(tmp_path):
