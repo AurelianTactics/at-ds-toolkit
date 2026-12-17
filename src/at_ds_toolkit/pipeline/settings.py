@@ -691,8 +691,9 @@ def check_pull_settings(settings: dict) -> None:
     """Check a pull's settings and return nothing; raise an error at the first fault.
 
     The error is one line that names the setting: a ValueError for an
-    unknown or a missing setting, and a TypeError for a value of the wrong
-    type. Whether the treatment functions are in the project's Python file
+    unknown or a missing setting, a TypeError for a value of the wrong
+    type, and a ValueError for a table name that is not upper case
+    (``_check_table_name``). Whether the treatment functions are in the project's Python file
     is checked when the pull runs.
     """
     _check_names(settings, PULL_SETTINGS, "", "pull")
@@ -715,14 +716,15 @@ def check_features_settings(settings: dict) -> None:
     """Check the features stage's settings and return nothing; raise an error at the first fault.
 
     The error is one line that names the setting: a ValueError for an
-    unknown or a missing setting, and a TypeError for a value of the wrong
-    type. Whether the feature functions are in the project's Python file is
+    unknown or a missing setting, a TypeError for a value of the wrong
+    type, and a ValueError for a table name that is not upper case
+    (``_check_table_name``). Whether the feature functions are in the project's Python file is
     checked when the features stage runs.
     """
     _check_names(settings, FEATURES_SETTINGS, "", "features")
-    _check_name(settings["read_table"], "read_table", "a table name")
+    _check_table_name(settings["read_table"], "read_table")
     _check_list_of_names(settings["feature_functions"], "feature_functions", "function")
-    _check_name(settings["write_table"], "write_table", "a table name")
+    _check_table_name(settings["write_table"], "write_table")
     _check_true_or_false(settings["overwrite"], "overwrite")
 
 

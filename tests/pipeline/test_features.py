@@ -103,3 +103,19 @@ def test_check_features_settings_names_a_missing_setting(name):
 def test_check_features_settings_names_a_setting_of_the_wrong_type(name, value, message):
     with pytest.raises(TypeError, match=message):
         pipeline.check_features_settings(features_changed(**{name: value}))
+
+
+@pytest.mark.parametrize("name", ["read_table", "write_table"])
+def test_check_features_settings_refuses_a_table_that_is_not_upper_case_in_one_line_naming_the_setting_and_name(name):
+    message = (
+        rf"^Setting {name!r} must be an upper-case Snowflake table name: capital letters, digits and "
+        r"underscores, starting with a letter or an underscore, not 'customer_churn'\.$"
+    )
+    with pytest.raises(ValueError, match=message):
+        pipeline.check_features_settings(features_changed(**{name: "customer_churn"}))
+
+
+@pytest.mark.parametrize("name", ["read_table", "write_table"])
+@pytest.mark.parametrize("table", ["CUSTOMER_CHURN", "CHURN_2026", "_STAGING"])
+def test_check_features_settings_accepts_an_upper_case_table(name, table):
+    pipeline.check_features_settings(features_changed(**{name: table}))
