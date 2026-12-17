@@ -187,7 +187,8 @@ def test_a_settings_file_without_top_shares_writes_the_top_shares_table_of_the_d
         [row_set, share] for row_set in ROW_SET_ORDER for share in [0.01, 0.05, 0.1, 0.25]
     ]
     rows = all_rows_value(metrics, "n")
-    assert top_shares["share"].tolist() == pytest.approx((top_shares["n"] / top_shares["row_set"].map(rows)).tolist())
+    expected = (top_shares["n"] / top_shares["row_set"].map(rows)).tolist()
+    assert top_shares["share"].tolist() == pytest.approx(expected, abs=0.0005)
     # Every row set has more than 10 rows, and its top 0.01 asks for fewer, so it holds at least 10.
     assert (top_shares.loc[top_shares["top_share"] == 0.01, "n"] >= 10).all()
 
@@ -206,8 +207,9 @@ def test_each_top_share_metric_is_that_of_the_top_shares_table_and_missing_where
             widened += 1
             assert math.isnan(lift) and math.isnan(capture_rate)
         else:
-            assert lift == pytest.approx(row.lift)
-            assert capture_rate == pytest.approx(row.capture_rate)
+            # The metrics table keeps full precision; top_shares.csv is rounded to 3 decimals.
+            assert lift == pytest.approx(row.lift, abs=0.0005)
+            assert capture_rate == pytest.approx(row.capture_rate, abs=0.0005)
     # The top 0.01 of each row set is raised to 10 rows at least, so at least those 3 are widened.
     assert widened >= 3
 
@@ -351,6 +353,53 @@ def test_the_key_metrics_follow_the_top_shares_of_the_settings_in_their_order(tm
     assert key["metric"].tolist() == ["auc", *top_share_rows, "baseline", "target_rate_rises"]
 
 
+# --- rounding as the files are written ---------------------------------------------
+
+# The evaluation tables the record writes rounded to 3 decimals.
+ROUNDED_CSVS = [
+    "metrics.csv",
+    "metrics_key.csv",
+    "lift_by_decile.csv",
+    "top_shares.csv",
+    "confusion_matrix.csv",
+    "calibration_by_decile.csv",
+]
+# The columns that name a row by a setting's value, which keep the value the settings give.
+NAMING_COLUMNS = ["top_share", "cut_value"]
+
+
+def most_decimals(table: pd.DataFrame, skip: list[str]) -> int:
+    """The most decimals any number of the table's number columns has, leaving out the columns of ``skip``."""
+    numbers = table.select_dtypes("number").drop(columns=skip, errors="ignore")
+    values = numbers.stack().dropna()
+    return max((len(f"{value!r}".partition(".")[2]) for value in values.tolist()), default=0)
+
+
+def test_the_evaluation_csvs_are_rounded_to_3_decimals_and_the_values_that_name_a_row_keep_the_settings(tmp_path):
+    # A threshold and a top share of 4 decimals each: the rows they name keep them whole.
+    settings = copy.deepcopy(EXPERIMENT) | {"thresholds": [0.2345], "top_shares": [0.1234, 0.25]}
+    run(tmp_path, settings)
+
+    record = tmp_path / "record"
+    for name in ROUNDED_CSVS:
+        table = pd.read_csv(record / name)
+        assert most_decimals(table, NAMING_COLUMNS) <= 3, name
+    top_shares = pd.read_csv(record / "top_shares.csv")
+    assert top_shares["top_share"].unique().tolist() == [0.1234, 0.25]
+    confusion = pd.read_csv(record / "confusion_matrix.csv")
+    assert confusion["cut_value"].unique().tolist() == [0.2345, 0.1234, 0.25]
+
+
+def test_importance_csv_and_the_metrics_table_returned_are_not_rounded(tmp_path):
+    metrics = run(tmp_path)
+
+    record = tmp_path / "record"
+    assert most_decimals(pd.read_csv(record / "importance.csv"), []) > 3
+    assert most_decimals(metrics[["value"]], []) > 3
+    written = pd.read_csv(record / "metrics.csv")
+    assert written["value"].tolist() == pytest.approx(metrics["value"].round(3).tolist(), nan_ok=True)
+
+
 # --- the calibration table --------------------------------------------------------
 
 
@@ -361,7 +410,10 @@ def test_run_experiment_writes_a_calibration_table_whose_deciles_average_to_the_
 
     assert list(calibration.columns) == ["row_set", "decile", "n", "mean_prediction", "target_rate"]
     mean_prediction = all_rows_value(metrics, "value", "mean_prediction")
-    pd.testing.assert_series_equal(decile_mean_predictions(calibration), mean_prediction, check_names=False)
+    # Each decile's mean prediction is rounded to 3 decimals in the file, so their average is off by 0.0005 at most.
+    pd.testing.assert_series_equal(
+        decile_mean_predictions(calibration), mean_prediction, check_names=False, rtol=0, atol=0.0005
+    )
 
 
 def test_run_experiment_with_calibration_writes_the_calibration_table_of_the_calibrated_models_deciles(tmp_path):
@@ -374,9 +426,12 @@ def test_run_experiment_with_calibration_writes_the_calibration_table_of_the_cal
     record = tmp_path / "record"
     scores = model_scores(saved_model(record), record, df)
     expected = pipeline.calibration_table(row_sets, df["churned"], scores)
-    pd.testing.assert_frame_equal(calibration, expected)
+    # The file is rounded to 3 decimals.
+    pd.testing.assert_frame_equal(calibration, expected, rtol=0, atol=0.0005)
     mean_prediction = all_rows_value(metrics, "value", "mean_prediction")
-    pd.testing.assert_series_equal(decile_mean_predictions(calibration), mean_prediction, check_names=False)
+    pd.testing.assert_series_equal(
+        decile_mean_predictions(calibration), mean_prediction, check_names=False, rtol=0, atol=0.0005
+    )
 
 
 def decile_ece(calibration: pd.DataFrame) -> pd.Series:
@@ -400,7 +455,8 @@ def test_the_ece_and_target_rate_rises_of_each_row_set_are_those_worked_out_from
 
     table = pd.read_csv(tmp_path / "record" / "calibration_by_decile.csv")
     ece = all_rows_value(metrics, "value", "ece")
-    pd.testing.assert_series_equal(ece, decile_ece(table), check_names=False)
+    # The file's mean predictions and target rates are each rounded to 3 decimals, so each gap is off by 0.001 at most.
+    pd.testing.assert_series_equal(ece, decile_ece(table), check_names=False, rtol=0, atol=0.001)
     rises = all_rows_value(metrics, "value", "target_rate_rises")
     pd.testing.assert_series_equal(rises, decile_target_rate_rises(table).astype(float), check_names=False)
 

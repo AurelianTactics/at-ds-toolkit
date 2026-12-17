@@ -75,7 +75,9 @@ def test_run_experiment_with_calibrate_on_gives_each_metric_once_with_no_calibra
     keys = ["row_set", "segment", "level", "metric", "n", "n_positive"]
     pd.testing.assert_frame_equal(metrics[keys], uncalibrated[keys])
     assert not metrics.duplicated(["row_set", "segment", "level", "metric"]).any()
-    pd.testing.assert_frame_equal(pd.read_csv(tmp_path / "record" / "metrics.csv"), metrics)
+    # metrics.csv is the metrics table rounded to 3 decimals.
+    written = pd.read_csv(tmp_path / "record" / "metrics.csv")
+    pd.testing.assert_frame_equal(written, metrics, check_exact=False, rtol=0, atol=0.0005)
 
 
 @pytest.mark.parametrize("algorithm", pipeline_settings.CALIBRATED_ALGORITHMS)

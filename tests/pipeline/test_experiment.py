@@ -59,7 +59,9 @@ def test_run_experiment_writes_resolved_settings_unchanged(tmp_path):
 def test_run_experiment_returns_the_metrics_table_and_writes_it_as_csv(tmp_path):
     metrics = run(tmp_path)
 
-    pd.testing.assert_frame_equal(pd.read_csv(tmp_path / "record" / "metrics.csv"), metrics)
+    # metrics.csv is the metrics table rounded to 3 decimals.
+    written = pd.read_csv(tmp_path / "record" / "metrics.csv")
+    pd.testing.assert_frame_equal(written, metrics, check_exact=False, rtol=0, atol=0.0005)
 
 
 def test_run_experiment_gives_every_metric_of_all_rows_of_each_row_set(tmp_path):

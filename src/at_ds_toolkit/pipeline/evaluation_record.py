@@ -110,6 +110,12 @@ def write_evaluation(
     6. the log's lift table of the test rows, then its main metric line,
        then a line for each output that failed and their count.
 
+    ``metrics.csv``, ``metrics_key.csv`` and the lift, top shares,
+    confusion matrix and calibration tables are rounded to 3 decimals as
+    they are written (``record.write_table``); the importance tables are
+    not, and the metrics table returned and the main metric line keep full
+    precision.
+
     Each metric, table and plot is worked out through ``try_output``, so one
     that raises stops nothing else: a metric that fails is missing for the
     rows it failed on, a table or plot that fails is not written, nor a plot

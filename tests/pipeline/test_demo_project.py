@@ -546,5 +546,7 @@ def test_the_demo_project_s_experiments_run_as_one_batch_the_base_file_among_the
         metrics = pd.read_csv(tmp_path / "records" / row["settings_file"].removesuffix(".yaml") / "metrics.csv")
         assert "calibration" not in metrics
         is_main = (metrics["segment"] == "(all rows)") & (metrics["metric"] == "auc")
+        # The closing table keeps full precision; metrics.csv is rounded to 3 decimals.
         for row_set in ["test", "validation"]:
-            assert row[f"{row_set}_value"] == metrics.loc[is_main & (metrics["row_set"] == row_set), "value"].item()
+            written = metrics.loc[is_main & (metrics["row_set"] == row_set), "value"].item()
+            assert row[f"{row_set}_value"] == pytest.approx(written, abs=0.0005)

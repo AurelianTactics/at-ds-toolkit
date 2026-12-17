@@ -108,7 +108,9 @@ def test_write_evaluation_writes_the_metrics_table_every_evaluation_table_and_pl
     metrics = evaluate(tmp_path, LOGISTIC)
 
     assert files_written(tmp_path) == sorted(["metrics.csv", "metrics_key.csv", "log.txt", *EVALUATION_FILES])
-    pd.testing.assert_frame_equal(pd.read_csv(tmp_path / "record" / "metrics.csv"), metrics, check_dtype=False)
+    # metrics.csv is the metrics table rounded to 3 decimals.
+    written = pd.read_csv(tmp_path / "record" / "metrics.csv")
+    pd.testing.assert_frame_equal(written, metrics, check_dtype=False, check_exact=False, rtol=0, atol=0.0005)
 
 
 def test_write_evaluation_writes_lightgbms_built_in_importance_for_lightgbm(tmp_path):
