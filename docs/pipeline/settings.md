@@ -297,6 +297,7 @@ drop_features: [income]
 
 - **One level of base.** A base file is a whole experiment by itself and runs as one. A base file that names a base of its own stops the experiment with one line, so the settings that ran are never at the end of a chain.
 - **A mapping merges key by key, at any depth.** `hyperparameters: {num_leaves: 7}` changes `num_leaves` and keeps every other hyperparameter of the base, and `split: {seed: 12}` changes the split's seed and keeps its rates.
+- **A `split` that changes the kind of split replaces the base's whole.** When the file's `split` gives a `method`, or a `validation`, that differs from the base's, such as `method: dates` over a base's `method: random`, or a `validation` range over a base's `validation: sample`, the file's `split` is the whole split and none of the base's is kept, since the base's settings for the other kind of split would be unknown to it. So such a `split` gives every setting its kind takes. When it changes neither, it merges key by key as any mapping does.
 - **A list replaces the base's list whole.** `treatment: []` leaves no treatment step, and `features: [plan, tenure_months]` fits on those two features only, so the result is never a mix the owner did not write. Any other value, such as `seed: 8`, replaces the base's value.
 - **`drop_features` and `add_features` change the base's features** without repeating the whole list: the dropped features are removed, then the added ones put at the end.
 

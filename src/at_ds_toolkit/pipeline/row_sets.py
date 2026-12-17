@@ -88,14 +88,17 @@ def _in_range(days: pd.Series, day_range: list) -> pd.Series:
 def _hash_numbers(df: pd.DataFrame, split: dict, key: str) -> pd.Series:
     """Each row's hash number from 0 to 1: its value in the column ``split["by"]``, or in the key, hashed with the split seed.
 
-    A column that is not in ``df``, or that has a missing value, raises a ValueError.
+    The numbers are plain floats whatever the column's dtype: a ``category``
+    column is read as its values, so it gives the numbers of the same values
+    held as plain values. A column that is not in ``df``, or that has a
+    missing value, raises a ValueError.
     """
     by = split.get("by", key)
     _check_columns_exist(df, [by])
     n_missing = int(df[by].isna().sum())
     if n_missing > 0:
         raise ValueError(f"Column {by!r}, which the split hashes, has {n_missing:,} missing values.")
-    return df[by].map(lambda value: _hash_number(split["seed"], value))
+    return df[by].astype(object).map(lambda value: _hash_number(split["seed"], value))
 
 
 def _hash_number(seed: int, value) -> float:

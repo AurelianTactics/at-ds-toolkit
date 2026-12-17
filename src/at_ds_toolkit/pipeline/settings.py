@@ -200,6 +200,8 @@ def _laid_over_base(path: str | Path) -> dict:
     settings laid over the base file's:
 
     - a mapping in both is merged key by key, at any depth;
+    - but a ``split`` that gives a ``method`` or a ``validation`` that
+      differs from the base's replaces the base's split whole;
     - a list, or any other value, replaces the base's;
     - ``drop_features`` removes features from the base's ``features``, then
       ``add_features`` adds features at its end, in the order given;
@@ -225,6 +227,8 @@ def _laid_over_base(path: str | Path) -> dict:
     base = _read_base(Path(path), settings.pop("base"))
     base.pop("hypothesis", None)
     resolved = _merged(base, settings)
+    if _changes_split_kind(base.get("split"), settings.get("split")):
+        resolved["split"] = settings["split"]
     if changes:
         drop, add = resolved.pop("drop_features", []), resolved.pop("add_features", [])
         resolved["features"] = _changed_features(base.get("features", []), drop, add)
@@ -246,6 +250,18 @@ def _read_base(path: Path, base) -> dict:
             f"Base file {base_path} names a base of its own, {settings['base']!r}: a base file must be a whole experiment."
         )
     return settings
+
+
+def _changes_split_kind(base_split, split) -> bool:
+    """Whether a settings file's split gives a ``method`` or a ``validation`` that differs from its base file's split.
+
+    Such a split replaces the base's whole, as the base's settings for the
+    other kind of split would be unknown to it. A split or a base split that
+    is not a mapping is left to the merge and the check.
+    """
+    if not isinstance(base_split, dict) or not isinstance(split, dict):
+        return False
+    return any(name in split and split[name] != base_split.get(name) for name in ["method", "validation"])
 
 
 def _merged(base: dict, overrides: dict) -> dict:
