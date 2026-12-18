@@ -16,8 +16,8 @@ import yaml
 from at_ds_toolkit.pipeline.job_rules import (
     ALLOWED_IMPORTS,
     JOIN_CONDITIONS,
-    REFUSED_CALLS,
     REFUSED_JOINS,
+    REFUSED_NAMES,
     REFUSED_SQL_TEXTS,
     REFUSED_SQL_WORDS,
     approval_lines,
@@ -321,21 +321,56 @@ def test_an_import_inside_a_function_is_refused():
     assert functions_faults(source) == [f"line 5: import of 'snowflake.snowpark' {REFUSED_IMPORT}"]
 
 
-@pytest.mark.parametrize("name", ["open", "eval", "exec", "__import__", "print"])
-def test_each_refused_call_is_one_line_naming_its_line_and_the_name(name):
+# The names a project's functions.py may not use, as the spec and its review give them (#206).
+NAMES_REFUSED = [
+    "open", "eval", "exec", "__import__", "print",
+    "getattr", "setattr", "globals", "locals", "vars", "compile", "__builtins__",
+]  # fmt: skip
+REFUSED_NAME = (
+    "is refused: a project's functions may not use open, eval, exec, __import__, print, getattr, setattr, globals, "
+    "locals, vars, compile or __builtins__, nor any name or attribute that starts and ends with __."
+)
+
+
+@pytest.mark.parametrize("name", NAMES_REFUSED)
+def test_each_refused_name_called_is_one_line_naming_its_line_and_the_name(name):
     source = f"import pandas as pd\n\n\ndef f(df):\n    {name}('x')\n    return df\n"
 
-    refused = "a project's functions may not call open, eval, exec, __import__ or print."
-    assert functions_faults(source) == [f"line 5: a call to {name!r} is refused: {refused}"]
+    assert functions_faults(source) == [f"line 5: the name {name!r} {REFUSED_NAME}"]
 
 
-def test_a_method_of_the_same_name_as_a_refused_call_is_allowed():
-    assert functions_faults("def f(df):\n    return df.eval('a + b')\n") == []
+@pytest.mark.parametrize("name", NAMES_REFUSED)
+def test_a_refused_name_is_refused_however_it_is_used_not_only_when_called(name):
+    source = f"def f(df):\n    g = {name}\n    return g(df)\n"
+
+    assert functions_faults(source) == [f"line 2: the name {name!r} {REFUSED_NAME}"]
 
 
-def test_the_allowed_imports_and_the_refused_calls_are_held_as_written():
+def test_a_refused_name_given_another_name_and_then_called_is_refused():
+    assert functions_faults("def f(df):\n    write = open\n    write('x', 'w')\n    return df\n") == [
+        f"line 2: the name 'open' {REFUSED_NAME}"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("source", "fault"),
+    [
+        ("def f(df):\n    return __name__\n", f"line 2: the name '__name__' {REFUSED_NAME}"),
+        ("def f(df):\n    return df.__class__\n", f"line 2: the attribute '__class__' {REFUSED_NAME}"),
+        ("def f(df):\n    return ().__class__.__base__\n", f"line 2: the attribute '__base__' {REFUSED_NAME}"),
+    ],
+)
+def test_a_name_or_an_attribute_that_starts_and_ends_with_two_underscores_is_refused(source, fault):
+    assert fault in functions_faults(source)
+
+
+def test_a_method_of_the_same_name_as_a_refused_name_is_allowed():
+    assert functions_faults("def f(df):\n    return df.eval('a + b').pipe(df.compile)\n") == []
+
+
+def test_the_allowed_imports_and_the_refused_names_are_held_as_written():
     assert ALLOWED_IMPORTS == ["pandas", "numpy", "re", "math", "datetime"]
-    assert REFUSED_CALLS == ["open", "eval", "exec", "__import__", "print"]
+    assert REFUSED_NAMES == NAMES_REFUSED
 
 
 def test_several_faults_are_given_one_line_each_in_line_order():

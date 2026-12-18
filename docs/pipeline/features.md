@@ -27,7 +27,7 @@ As a job, the rule for its table is the pull's: the stage writes its table with 
 
 A feature function is a plain function of the project's `functions.py` that takes a DataFrame and returns a DataFrame with one or more columns added. Like a treatment function of [the pull](pull.md#treatment-functions), it can be read, tested and called in a notebook on a sample, and it should return a new DataFrame rather than change the one given.
 
-The file may import only `pandas`, `numpy`, `re`, `math` and `datetime`, and may not call `open`, `eval`, `exec`, `__import__` or `print`: see [what a project's functions may import and call](pull.md#what-a-projects-functions-may-import-and-call).
+The file may import only `pandas`, `numpy`, `re`, `math` and `datetime`, and may not use `open`, `eval`, `exec`, `__import__`, `print` and a few names more, called or not: see [what a project's functions may import and call](pull.md#what-a-projects-functions-may-import-and-call).
 
 ## The demo project
 

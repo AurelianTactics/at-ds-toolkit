@@ -63,9 +63,9 @@ Return a new DataFrame (`df.assign(...)`, `df[...]`, `df.drop_duplicates()`) rat
 
 ### What a project's functions may import and call
 
-A project's `functions.py` may import only `pandas`, `numpy`, `re`, `math` and `datetime`, by `import` or by `from`, wherever the import is written, inside a function too. It may not call `open`, `eval`, `exec`, `__import__` or `print`, so a project's functions cannot reach the session, write a file, run hidden code or print a value into the job's log. A method of the same name, such as `df.eval(...)`, is allowed.
+A project's `functions.py` may import only `pandas`, `numpy`, `re`, `math` and `datetime`, by `import` or by `from`, wherever the import is written, inside a function too. It may not call `open`, `eval`, `exec`, `__import__` or `print`, so a project's functions cannot reach the session, write a file, run hidden code or print a value into the job's log. Nor may it use `getattr`, `setattr`, `globals`, `locals`, `vars`, `compile` or `__builtins__`, which reach a name by its text, or any name or attribute that starts and ends with `__`, such as `__class__`. Each of these names is refused wherever it is used, not only when it is called, so `write = open` is refused too. A method of the same name, such as `df.eval(...)`, is allowed.
 
-This is a [job rule](jobs.md#job-rules): `check_project` reads the file with Python's `ast`, never importing it, and gives each refusal as one line with the line number and the name at fault, such as `functions.py: line 3: import of 'os' is refused: ...`. The two lists are `ALLOWED_IMPORTS` and `REFUSED_CALLS` in `job_rules.py`, and a test holds each as written. The file is still any Python, so the rule is a second line, not the barrier ([ADR 0008](../adr/0008-grants-are-the-barrier-job-rules-the-second-line.md)).
+This is a [job rule](jobs.md#job-rules): `check_project` reads the file with Python's `ast`, never importing it, and gives each refusal as one line with the line number and the name at fault, such as `functions.py: line 3: import of 'os' is refused: ...`. The two lists are `ALLOWED_IMPORTS` and `REFUSED_NAMES` in `job_rules.py`, and a test holds each as written. The file is still any Python, so the rule is a second line, not the barrier ([ADR 0008](../adr/0008-grants-are-the-barrier-job-rules-the-second-line.md)).
 
 ## The demo project
 

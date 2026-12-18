@@ -45,8 +45,12 @@ FUNCTIONS_FILE = "functions.py"
 SETTINGS_SUFFIXES = [".yaml", ".yml"]
 # The only packages a project's functions.py may import, by import or by from, anywhere in the file.
 ALLOWED_IMPORTS = ["pandas", "numpy", "re", "math", "datetime"]
-# The names a project's functions.py may not call: they write a file, run hidden code, or print a value into the log.
-REFUSED_CALLS = ["open", "eval", "exec", "__import__", "print"]
+# The names a project's functions.py may not use, called or not: they write a file, run hidden code, print a value into
+# the log, or reach another name by its text. Any name or attribute that starts and ends with __ is refused too.
+REFUSED_NAMES = [
+    "open", "eval", "exec", "__import__", "print",
+    "getattr", "setattr", "globals", "locals", "vars", "compile", "__builtins__",
+]  # fmt: skip
 
 # The SQL rule: a pull's SQL is one statement, with no semicolon, whose first word is one of these.
 SQL_FIRST_WORDS = ["select", "with"]
@@ -267,25 +271,30 @@ def check_settings_file(project_folder: Path, path: Path, project: dict | None) 
 def functions_faults(source: str) -> list[str]:
     """Return the faults of a project's ``functions.py``, given as its text, one line each, in line order; [] when none.
 
-    The file is read with Python's ``ast`` and never imported. Every
-    ``import`` and ``from``, wherever it is written, inside a function too,
-    must name a package of ``ALLOWED_IMPORTS``, and no call may be to a name
-    of ``REFUSED_CALLS``. A method of the same name, such as ``df.eval``,
-    is not refused. Each line starts with the line number of the fault, such
-    as ``line 3: import of 'os' is refused: ...``. A file that is not Python
-    gives one line, where it stops being Python.
+    The file is read with Python's ``ast`` and never imported, and checked
+    twice: its imports (``import_faults``) and the names it uses
+    (``name_faults``). Each line starts with the line number of the fault,
+    such as ``line 3: import of 'os' is refused: ...``. A file that is not
+    Python gives one line, where it stops being Python.
     """
-    allowed = ", ".join(ALLOWED_IMPORTS[:-1]) + " and " + ALLOWED_IMPORTS[-1]
-    refused = ", ".join(REFUSED_CALLS[:-1]) + " or " + REFUSED_CALLS[-1]
     try:
         tree = ast.parse(source)
     except SyntaxError as error:
         return [f"line {error.lineno}: {error.msg}"]
+    faults = import_faults(tree) + name_faults(tree)
+    return [f"line {line}: {message}" for line, message in sorted(faults)]
+
+
+def import_faults(tree: ast.Module) -> list[tuple[int, str]]:
+    """Return each import of a project's ``functions.py`` that names no package of ``ALLOWED_IMPORTS``, as its line
+    number and the fault, in any order.
+
+    Every ``import`` and ``from`` is checked, wherever it is written,
+    inside a function too.
+    """
+    allowed = ", ".join(ALLOWED_IMPORTS[:-1]) + " and " + ALLOWED_IMPORTS[-1]
     faults = []
     for node in ast.walk(tree):
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in REFUSED_CALLS:
-            message = f"a call to {node.func.id!r} is refused: a project's functions may not call {refused}."
-            faults.append((node.lineno, message))
         if isinstance(node, ast.Import):
             names = [alias.name for alias in node.names]
         # A relative import, from . or from .name, names no package of the list, so it is refused.
@@ -297,7 +306,33 @@ def functions_faults(source: str) -> list[str]:
             if name.split(".")[0] not in ALLOWED_IMPORTS:
                 message = f"import of {name!r} is refused: a project's functions may import only {allowed}."
                 faults.append((node.lineno, message))
-    return [f"line {line}: {message}" for line, message in sorted(faults)]
+    return faults
+
+
+def name_faults(tree: ast.Module) -> list[tuple[int, str]]:
+    """Return each use of a refused name in a project's ``functions.py``, as its line number and the fault, in any
+    order.
+
+    A name of ``REFUSED_NAMES`` is refused wherever it is used, not only
+    called, so ``write = open`` is refused too; so is any name or attribute
+    that starts and ends with ``__``, such as ``__builtins__`` or
+    ``df.__class__``. A method of the same name as a refused name, such as
+    ``df.eval`` or ``df.compile``, is not refused.
+    """
+    refused = ", ".join(REFUSED_NAMES[:-1]) + " or " + REFUSED_NAMES[-1]
+    rule = f"a project's functions may not use {refused}, nor any name or attribute that starts and ends with __."
+    faults = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and (node.id in REFUSED_NAMES or is_dunder(node.id)):
+            faults.append((node.lineno, f"the name {node.id!r} is refused: {rule}"))
+        if isinstance(node, ast.Attribute) and is_dunder(node.attr):
+            faults.append((node.lineno, f"the attribute {node.attr!r} is refused: {rule}"))
+    return faults
+
+
+def is_dunder(name: str) -> bool:
+    """Return whether the name starts and ends with ``__``, as ``__class__`` does."""
+    return len(name) > 4 and name.startswith("__") and name.endswith("__")
 
 
 def check_sql_in_project(project_folder: Path, sql: str) -> None:
