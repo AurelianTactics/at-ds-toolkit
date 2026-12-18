@@ -10,6 +10,7 @@ runs. Nothing here imports Snowflake, so CI tests it with no connection
 (docs/pipeline/jobs.md).
 """
 
+import ast
 from pathlib import Path
 
 from .settings import (
@@ -27,6 +28,10 @@ from .settings import (
 STAGES = ["pull", "features", "experiment", "end_to_end", "register"]
 # The folder of the job's directory that holds the project folder, beside the job entry.
 PROJECT_DIR = "project"
+# The project's one Python file, in the project folder, which the pull and the features stage look their functions up in.
+FUNCTIONS_FILE = "functions.py"
+# The only packages a project's functions.py may import, by import or by from, anywhere in the file.
+ALLOWED_IMPORTS = ["pandas", "numpy", "re", "math", "datetime"]
 
 
 def settings_count_fault(stage: str, more_settings: list[str]) -> str | None:
@@ -76,6 +81,9 @@ def project_faults(project_folder: str | Path) -> list[str]:
         except Exception as error:  # noqa: BLE001
             message = str(error).splitlines()[0] if str(error) else type(error).__name__
             faults.append(f"{path.relative_to(folder).as_posix()}: {message}")
+    functions = folder / FUNCTIONS_FILE
+    if functions.exists():
+        faults += [f"{FUNCTIONS_FILE}: {fault}" for fault in functions_faults(functions.read_text(encoding="utf-8"))]
     return faults
 
 
@@ -130,6 +138,34 @@ def check_settings_file(project_folder: Path, path: Path) -> None:
         check_register_settings(settings)
     else:
         resolve_experiment_settings(path)
+
+
+def functions_faults(source: str) -> list[str]:
+    """Return the faults of a project's ``functions.py``, given as its text, one line each; an empty list when none.
+
+    The file is read with Python's ``ast`` and never imported. Every
+    ``import`` and ``from``, wherever it is written, inside a function too,
+    must name a package of ``ALLOWED_IMPORTS``. Each line starts with the
+    line number of the fault, such as
+    ``line 3: import of 'os' is refused: ...``.
+    """
+    allowed = ", ".join(ALLOWED_IMPORTS[:-1]) + " and " + ALLOWED_IMPORTS[-1]
+    faults = []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Import):
+            names = [alias.name for alias in node.names]
+        # A relative import, from . or from .name, names no package of the list, so it is refused.
+        elif isinstance(node, ast.ImportFrom):
+            names = ["." * node.level + (node.module or "")]
+        else:
+            continue
+        for name in names:
+            if name.split(".")[0] not in ALLOWED_IMPORTS:
+                faults.append(
+                    f"line {node.lineno}: import of {name!r} is refused: "
+                    f"a project's functions may import only {allowed}."
+                )
+    return faults
 
 
 def check_sql_in_project(project_folder: Path, sql: str) -> None:
