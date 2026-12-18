@@ -54,6 +54,7 @@ from at_ds_toolkit.pipeline.job_rules import (
     check_end_to_end_settings,
     check_overwrite,
     check_project,
+    check_sql,
     settings_count_fault,
 )
 from at_ds_toolkit.pipeline.record import (
@@ -382,8 +383,9 @@ def run_pull_job(session, project_folder: str | Path, settings_path: str) -> str
     ``settings_path`` is the pull settings file's path in
     ``project_folder``. The settings are read and checked, and the
     overwrite rule is checked (``check_overwrite``) before the SQL runs.
-    Then the SQL file they name is run (``snowflake.run_sql``), the
-    treatment functions are applied to its rows (``run_pull``), and the
+    The SQL file they name is read and held to the SQL rule again
+    (``check_sql``), just before it is run (``snowflake.run_sql``). Then
+    the treatment functions are applied to its rows (``run_pull``), and the
     result is written as the table ``write_table`` names
     (``snowflake.write_table``).
     """
@@ -392,6 +394,7 @@ def run_pull_job(session, project_folder: str | Path, settings_path: str) -> str
     table = settings["write_table"]
     check_overwrite(table, snowflake.table_exists(session, table), settings["overwrite"])
     sql = (Path(project_folder) / settings["sql"]).read_text(encoding="utf-8")
+    check_sql(sql)
     df = snowflake.run_sql(session, sql)
     pulled = run_pull(settings, df, project_folder)
     snowflake.write_table(session, pulled, table)

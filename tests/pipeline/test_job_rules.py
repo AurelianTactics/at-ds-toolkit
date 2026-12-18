@@ -13,9 +13,14 @@ import yaml
 
 from at_ds_toolkit.pipeline.job_rules import (
     ALLOWED_IMPORTS,
+    JOIN_CONDITIONS,
     REFUSED_CALLS,
+    REFUSED_JOINS,
+    REFUSED_SQL_TEXTS,
+    REFUSED_SQL_WORDS,
     check_end_to_end_settings,
     check_overwrite,
+    check_sql,
     functions_faults,
     project_faults,
     settings_count_fault,
@@ -277,3 +282,195 @@ def test_a_project_folder_with_no_functions_py_breaks_no_job_rule(tmp_path):
     (folder / "functions.py").unlink()
 
     assert project_faults(folder) == []
+
+
+# --- the SQL rule: a pull is one select -------------------------------------------
+
+# Each SQL text the SQL rule passes.
+PASSING_SQL = [
+    "select * from A.B.C",
+    "SELECT * FROM A.B.C",
+    "with t as (select 1 from A.B.C) select * from t",
+    "-- a comment first\nselect 1 from A.B.C",
+    "/* a block comment */ select 1 from A.B.C",
+    "select 1 from A.B.C where x = 'a;b'",
+    "select 1 from A.B.C -- a comment;",
+]
+
+
+@pytest.mark.parametrize("sql", PASSING_SQL)
+def test_the_sql_rule_passes_one_select(sql):
+    check_sql(sql)
+
+
+def test_a_pulls_sql_that_breaks_the_sql_rule_is_a_fault_of_the_project_naming_the_pulls_settings_file(tmp_path):
+    folder = project_copy(tmp_path)
+    (folder / "pull.sql").write_text("-- the pull\ndrop table CUSTOMER_CHURN_RAW\n", encoding="utf-8")
+
+    assert project_faults(folder) == ["pull.yaml: The pull's SQL must start with select or with, not 'drop'."]
+
+
+def test_the_demo_projects_sql_passes_the_sql_rule():
+    check_sql((DEMO_PROJECT / "pull.sql").read_text(encoding="utf-8"))
+
+
+# Each SQL text the SQL rule refuses, with the one line it refuses it with.
+REFUSED_SQL = [
+    ("", "The pull's SQL is empty: it must be one select."),
+    ("-- only a comment\n", "The pull's SQL is empty: it must be one select."),
+    ("select 1 from A.B.C;", "The pull's SQL must be one statement with no semicolon, and it has ';'."),
+    ("select 1; select 2", "The pull's SQL must be one statement with no semicolon, and it has ';'."),
+    ("show tables", "The pull's SQL must start with select or with, not 'show'."),
+    ("(select 1)", "The pull's SQL must start with select or with, not '('."),
+]
+
+
+@pytest.mark.parametrize(("sql", "fault"), REFUSED_SQL)
+def test_the_sql_rule_refuses_sql_that_is_not_one_select_with_one_line_naming_the_rule_and_the_word(sql, fault):
+    with pytest.raises(ValueError) as raised:
+        check_sql(sql)
+
+    assert str(raised.value) == fault
+
+
+# The words the SQL rule refuses outside comments and quoted text, as the spec gives them (#206).
+REFUSED_WORDS = [
+    "insert", "update", "delete", "merge", "drop", "create", "alter", "truncate", "grant", "revoke", "call",
+    "execute", "copy", "put", "get", "remove", "use", "set", "begin", "commit", "undrop", "into",
+]  # fmt: skip
+
+
+def test_the_refused_words_are_held_as_written():
+    assert REFUSED_SQL_WORDS == REFUSED_WORDS
+
+
+@pytest.mark.parametrize("word", REFUSED_WORDS)
+@pytest.mark.parametrize("case", [str.lower, str.upper, str.title])
+def test_the_sql_rule_refuses_each_refused_word_in_any_case(word, case):
+    sql = f"select x from A.B.C where {case(word)} = 1"
+
+    with pytest.raises(ValueError) as raised:
+        check_sql(sql)
+
+    assert str(raised.value) == (
+        f"The pull's SQL must not use the word {word!r}, outside comments and quoted text: it could change something."
+    )
+
+
+@pytest.mark.parametrize("word", REFUSED_WORDS)
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "select x from A.B.C -- {word} the table\n",
+        "/* {word} */ select x from A.B.C",
+        "select x from A.B.C where y = '{word}'",
+        'select "{word}" from A.B.C',
+    ],
+)
+def test_a_refused_word_in_a_comment_or_in_quoted_text_passes(word, sql):
+    check_sql(sql.format(word=word))
+
+
+def test_the_refused_texts_are_held_as_written():
+    assert REFUSED_SQL_TEXTS == ["system$", ".nextval", "$$"]
+
+
+@pytest.mark.parametrize(
+    ("sql", "text"),
+    [
+        ("select system$whitelist() from A.B.C", "system$"),
+        ("select SYSTEM$CLUSTERING_INFORMATION('A.B.C')", "system$"),
+        ("select SEQ.NEXTVAL from A.B.C", ".nextval"),
+        ("select seq . nextval from A.B.C", ".nextval"),
+        ("select $$ hidden code $$ from A.B.C", "$$"),
+    ],
+)
+def test_the_sql_rule_refuses_a_system_function_a_sequences_next_value_and_dollar_quoted_text(sql, text):
+    with pytest.raises(ValueError) as raised:
+        check_sql(sql)
+
+    assert str(raised.value) == (
+        f"The pull's SQL must not use {text!r}, outside comments and quoted text: "
+        "no system function, no sequence and no $$ text."
+    )
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "select 'system$whitelist()', 'seq.nextval', '$$' from A.B.C",
+        "select x from A.B.C -- system$whitelist() seq.nextval $$\n",
+    ],
+)
+def test_a_refused_text_in_a_comment_or_in_quoted_text_passes(sql):
+    check_sql(sql)
+
+
+def test_the_join_lists_are_held_as_written():
+    assert REFUSED_JOINS == ["cross join", "natural join"]
+    assert JOIN_CONDITIONS == ["on", "using"]
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "select * from A.B.C a join D.E.F d on a.id = d.id",
+        "select * from A.B.C a LEFT OUTER JOIN D.E.F d ON a.id = d.id",
+        "select * from A.B.C a inner join D.E.F d using (id) where a.x = 1",
+        "select * from A.B.C a join (select id from D.E.F) d on a.id = d.id",
+        "select * from A.B.C a join D.E.F d on a.id = d.id full join G.H.I g using (id)",
+        "select * from A.B.C where id in (select id from D.E.F a join G.H.I g on a.id = g.id)",
+        "with t as (select * from A.B.C a join D.E.F d on a.id = d.id) select * from t",
+        "select a, b from A.B.C",
+    ],
+)
+def test_the_sql_rule_passes_every_join_with_on_or_using(sql):
+    check_sql(sql)
+
+
+@pytest.mark.parametrize(
+    ("sql", "fault"),
+    [
+        (
+            "select * from A.B.C a cross join D.E.F d",
+            "The pull's SQL must not use a cross join or a natural join, and it has 'cross join'.",
+        ),
+        (
+            "select * from A.B.C a NATURAL JOIN D.E.F d",
+            "The pull's SQL must not use a cross join or a natural join, and it has 'natural join'.",
+        ),
+        (
+            "select * from A.B.C a, D.E.F d where a.id = d.id",
+            "The pull's SQL must not put a comma between tables, as in 'A.B.C a, D.E.F d': join them with on or using.",
+        ),
+        (
+            "select * from A.B.C a join D.E.F d",
+            "The pull's SQL must give every join an on or a using, and its 'join D.E.F d' has none.",
+        ),
+        (
+            "select * from A.B.C a left join D.E.F d where a.id = d.id",
+            "The pull's SQL must give every join an on or a using, and its 'left join D.E.F d' has none.",
+        ),
+        (
+            "select * from A.B.C a join D.E.F d on a.id = d.id join G.H.I g",
+            "The pull's SQL must give every join an on or a using, and its 'join G.H.I g' has none.",
+        ),
+        (
+            "select * from A.B.C where id in (select id from D.E.F d join G.H.I g)",
+            "The pull's SQL must give every join an on or a using, and its 'join G.H.I g' has none.",
+        ),
+        (
+            "with t as (select * from A.B.C a join D.E.F d) select * from t",
+            "The pull's SQL must give every join an on or a using, and its 'join D.E.F d' has none.",
+        ),
+        (
+            "select * from A.B.C a join",
+            "The pull's SQL must give every join an on or a using, and its 'join' has none.",
+        ),
+    ],
+)
+def test_the_sql_rule_refuses_a_join_that_could_multiply_rows(sql, fault):
+    with pytest.raises(ValueError) as raised:
+        check_sql(sql)
+
+    assert str(raised.value) == fault
