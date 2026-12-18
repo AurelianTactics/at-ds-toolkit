@@ -124,3 +124,26 @@ def test_a_settings_file_that_is_not_a_mapping_is_a_fault(tmp_path):
     assert project_faults(folder) == [
         f"features.yaml: Settings file {folder / 'features.yaml'} must hold a mapping of settings."
     ]
+
+
+SNOWFLAKE_NAME_SETTINGS = ["database", "schema", "compute_pool", "snowflake_stage", "snowflake_experiment"]
+
+
+@pytest.mark.parametrize("name", SNOWFLAKE_NAME_SETTINGS)
+@pytest.mark.parametrize("value", ["at_ds_toolkit", "DB; DROP TABLE T", "DB.PIPELINE", '"DB"', "1DB"])
+def test_a_project_setting_that_names_a_snowflake_object_must_be_a_plain_upper_case_name(tmp_path, name, value):
+    folder = project_copy(tmp_path)
+    write_settings(folder / "project.yaml", read_settings(folder / "project.yaml") | {name: value})
+
+    fault = (
+        f"project.yaml: Setting {name!r} must be a plain upper-case Snowflake name: capital letters, digits and "
+        f"underscores, starting with a letter or an underscore, not {value!r}."
+    )
+    assert project_faults(folder) == [fault]
+
+
+def test_the_runtime_keeps_its_own_check_as_text_and_is_not_held_to_a_snowflake_name(tmp_path):
+    folder = project_copy(tmp_path)
+    write_settings(folder / "project.yaml", read_settings(folder / "project.yaml") | {"runtime": "3.1"})
+
+    assert project_faults(folder) == []
