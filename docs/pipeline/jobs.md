@@ -18,7 +18,8 @@ A job rule is a fixed rule a job must pass before it reads or writes on Snowflak
 
 - the project settings, `project.yaml`, are checked (see [Project settings](settings.md#project-settings)): each setting that names a Snowflake object must be a plain upper-case name;
 - every other settings file of the project folder, in its folders too, is checked as its stage checks it. Hidden files and folders and Python's caches are left out, as the submit command leaves them out of a job. A settings file is told by the setting only its stage has: a pull's has `sql`, the features stage's `feature_functions` and the register stage's `model_name`. Any other is an experiment's, wherever it is, and is resolved over its base file, so a fault of a base file is a fault of each ablation of it;
-- a pull's `sql` must name a file in the project folder, not one outside it by `..` or by an absolute path.
+- a pull's `sql` must name a file in the project folder, not one outside it by `..` or by an absolute path;
+- a pull's SQL must be one select that passes the SQL rule (see [The SQL rule](pull.md#the-sql-rule)): no semicolon, none of the refused words, no `system$`, `.nextval` or `$$`, and every join with `on` or `using`.
 
 A settings file with several faults gives only its first. The submit command runs these rules first, before it connects, and the job entry runs them first, inside the job, before it reads or writes; a fault stops either, with every fault listed. No setting or flag skips them. A faulty file stops every job of the project, not only a job that uses that file: a fault in an experiment settings file stops a pull too.
 
@@ -60,7 +61,7 @@ The job entry, for the pull:
 
 1. reads the pull settings and checks them;
 2. checks the overwrite rule: when the table `write_table` names already exists, and the settings do not say `overwrite: true`, the pull stops with one line, `The table CUSTOMER_CHURN already exists: give the table a new name, or set overwrite: true to replace it.`, before its SQL runs;
-3. runs the SQL file `sql` names, one select statement with no closing semicolon, in the project's database and schema, and reads its rows into a DataFrame;
+3. reads the SQL file `sql` names and holds it to the SQL rule again (see [The SQL rule](pull.md#the-sql-rule)), then runs it, in the project's database and schema, and reads its rows into a DataFrame;
 4. applies the treatment functions ([`run_pull`](pull.md)) and writes the result as the table `write_table` names, replacing it when `overwrite: true` allowed it, and prints a line with its rows and columns.
 
 For the features stage it does the same, but reads the table `read_table` names in place of running SQL, and applies the feature functions ([`run_features`](features.md)). The overwrite rule is checked before the table is read.

@@ -168,10 +168,14 @@ def check_sql(sql: str) -> None:
 
     The SQL rule is a list of what is allowed, read with sqlparse: one
     statement, with no semicolon, whose first word is ``select`` or
-    ``with`` (``SQL_FIRST_WORDS``). Comments are left out before any word
-    is looked at. It is a job rule, not the barrier: it refuses some
-    harmless SQL, and it cannot see a side effect inside a function a
-    select calls (ADR 0008).
+    ``with`` (``SQL_FIRST_WORDS``); none of the refused words
+    (``REFUSED_SQL_WORDS``), in any case, and none of the refused texts,
+    ``system$``, ``.nextval`` and ``$$`` (``REFUSED_SQL_TEXTS``), each
+    looked for outside comments and quoted text; and every join with an
+    ``on`` or a ``using`` (``check_from_or_join``). It is a job rule, not
+    the barrier: it refuses some harmless SQL, such as a column named
+    ``set``, and it cannot see a side effect inside a function a select
+    calls (ADR 0008).
     """
     code = sql_code_tokens(sql)
     if not code:

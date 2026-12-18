@@ -322,7 +322,7 @@ overwrite: false
 
 ### `sql`
 
-Required. The name of the pull's SQL file, in the project folder, or in a folder of it, such as `sql/pull.sql`. A name that leaves the project folder, by `..` or by an absolute path, stops the job before it is submitted with one line, so that a pull runs only SQL that belongs to its project (see [Job rules](jobs.md#job-rules)).
+Required. The name of the pull's SQL file, in the project folder, or in a folder of it, such as `sql/pull.sql`. A name that leaves the project folder, by `..` or by an absolute path, stops the job before it is submitted with one line, so that a pull runs only SQL that belongs to its project (see [Job rules](jobs.md#job-rules)). The SQL in the file must be one select that passes the SQL rule (see [The SQL rule](pull.md#the-sql-rule)).
 
 ### `treatment_functions`
 

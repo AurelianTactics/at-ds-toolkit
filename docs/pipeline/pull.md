@@ -17,6 +17,26 @@ pulled_df = pipeline.run_pull(settings, data_df, "projects/customer_churn")
 
 As a job, the pull stops with one line if a table of the name `write_table` gives already exists, unless the settings say `overwrite: true`, so data that other experiments ran on is never silently replaced ([ADR 0005](../adr/0005-every-snowflake-call-sits-in-one-module.md)). It checks this before it runs its SQL, so no time is spent on a pull that cannot be written.
 
+## The SQL rule
+
+A pull is one select. Its SQL file must pass the SQL rule, a job rule (see [Job rules](jobs.md#job-rules)) read with sqlparse, in `check_sql` of `src/at_ds_toolkit/pipeline/job_rules.py`. The rule is a list of what is allowed:
+
+- **One statement, with no semicolon**, not even a closing one, whose first word is `select` or `with`. A comment before it is allowed.
+- **None of these words**, in any case: `insert`, `update`, `delete`, `merge`, `drop`, `create`, `alter`, `truncate`, `grant`, `revoke`, `call`, `execute`, `copy`, `put`, `get`, `remove`, `use`, `set`, `begin`, `commit`, `undrop` and `into`.
+- **No `system$` function, no `.nextval` and no `$$`**, so a select cannot call a system function, advance a sequence or hide code in `$$` text.
+- **Every join has `on` or `using`**: no `cross join`, no `natural join` and no comma between tables, so a pull cannot multiply its rows by mistake.
+
+The words and the texts are looked for outside comments and quoted text only: `where status = 'update'` and `-- drop the old rows` pass, and so does a name in double quotes, such as `"SET"`. Each list is a constant of the module, and a test holds each as written, so an edit that shortens one fails.
+
+The submit command runs the rule on the pull's SQL file before the job is submitted, with every other job rule, and the job entry runs it again, inside the job, just before the SQL is run. A refusal is one line that names the rule broken and the word at fault, after the pull's settings file:
+
+```text
+pull.yaml: The pull's SQL must not use the word 'drop', outside comments and quoted text: it could change something.
+pull.yaml: The pull's SQL must give every join an on or a using, and its 'left join SALES.PUBLIC.ORDERS o' has none.
+```
+
+The SQL rule is a second line, not the barrier: the role's grants are ([ADR 0008](../adr/0008-grants-are-the-barrier-job-rules-the-second-line.md)). Being a list of what is allowed, it refuses some harmless SQL, such as a column named `set` or `get`, or a join that is meant to pair every row; name such a column in double quotes, or write the join with `on`. And it cannot see a side effect inside a function a select calls: a select that calls a function that changes something passes.
+
 ## Treatment functions
 
 A treatment function is a plain function of the project's `functions.py` that takes a DataFrame and returns a DataFrame. It is treatment that needs nothing learned: dropping duplicate rows, making a sentinel missing, writing one level one way. Treatment that learns its values from data, such as filling a missing value with a median, is a treatment step of the experiment instead, learned from the training rows only ([ADR 0006](../adr/0006-fitted-treatment-is-plain-functions-inside-an-experiment.md)).
