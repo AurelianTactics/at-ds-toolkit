@@ -77,27 +77,57 @@ def check_session(session: Session) -> dict:
 
 
 def connect(connection: str | None, database: str, schema: str) -> Session:
-    """Return a session from the owner's own Snowflake connection file, working in ``database`` and ``schema``.
+    """Return a session from the user's own Snowflake connection file, checked, working in ``database`` and ``schema``.
 
     The connection is the one named ``connection`` in the connection file
     (``~/.snowflake/connections.toml``), or its default one when None, so
-    no account and no credential is ever in a settings file. Run on the
-    owner's machine.
+    no account and no credential is ever in a settings file. The session is
+    checked first (``check_session``), which prints its role, database,
+    schema and secondary roles and raises when a secondary role is still
+    active. Then a ValueError is raised when the connection's own database
+    is not ``database``, the project's: the connection file and
+    ``project.yaml`` must name the same data science database, so a
+    ``project.yaml`` pointed at another database stops before anything is
+    uploaded. Run on the user's machine.
     """
     if connection is None:
         session = Session.builder.create()
     else:
         session = Session.builder.config("connection_name", connection).create()
-    session.use_database(database)
+    found = check_session(session)
+    if found["database"] != database:
+        raise ValueError(
+            f"The connection's database is {found['database']}, not {database}, the project's database: "
+            "the connection file and project.yaml must name the same data science database."
+        )
     session.use_schema(schema)
     return session
 
 
-def job_session(database: str, schema: str) -> Session:
-    """Return the session a job runs with, working in ``database`` and ``schema``. Run inside a job."""
+def current_role(session: Session) -> str:
+    """Return the session's role, as the session check reads it, for the submit command to pass to the job."""
+    return session.sql(SESSION_QUERY).collect()[0][0]
+
+
+def job_session(database: str, schema: str, role: str) -> Session:
+    """Return the session a job runs with, checked: its role ``role``, its database ``database``, its schema ``schema``.
+
+    The session is used as Snowflake starts it, in the database and schema
+    the job was submitted to, never moved. It is checked first
+    (``check_session``), which prints the job's first log lines and raises
+    when a secondary role is still active. Then a ValueError naming the
+    first that differs is raised when its role is not ``role``, the one the
+    submit command found, or its database or schema is not the project's.
+    Run inside a job.
+    """
     session = Session.builder.getOrCreate()
-    session.use_database(database)
-    session.use_schema(schema)
+    found = check_session(session)
+    if found["role"] != role:
+        raise ValueError(f"The job's role is {found['role']}, not {role}, the role the submit command found.")
+    if found["database"] != database:
+        raise ValueError(f"The job's database is {found['database']}, not {database}, the project's.")
+    if found["schema"] != schema:
+        raise ValueError(f"The job's schema is {found['schema']}, not {schema}, the project's.")
     return session
 
 

@@ -176,3 +176,27 @@ class StandInTracking:
         if self.session.raise_in == call:
             self.session.raise_in = None
             raise RuntimeError(f"{call} failed.")
+
+
+def stand_in_session_class(session: StandInSession):
+    """A stand-in for Snowpark's ``Session`` class, whose builder hands out ``session``.
+
+    A test puts it in place of ``Session`` in the Snowflake module
+    (``monkeypatch.setattr(snowflake, "Session", stand_in_session_class(session))``),
+    so ``connect`` and ``job_session`` run as written. The builder's
+    ``config`` is kept in ``session.config``.
+    """
+    session.config = {}
+
+    class Builder:
+        def config(self, key: str, value: str):
+            session.config[key] = value
+            return self
+
+        def create(self):
+            return session
+
+        def getOrCreate(self):
+            return session
+
+    return SimpleNamespace(builder=Builder())
