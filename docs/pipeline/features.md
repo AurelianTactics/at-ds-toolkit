@@ -27,6 +27,8 @@ As a job, the overwrite rule is the pull's: the stage stops with one line if a t
 
 A feature function is a plain function of the project's `functions.py` that takes a DataFrame and returns a DataFrame with one or more columns added. Like a treatment function of [the pull](pull.md#treatment-functions), it can be read, tested and called in a notebook on a sample, and it should return a new DataFrame rather than change the one given.
 
+The file may import only `pandas`, `numpy`, `re`, `math` and `datetime`, and may not call `open`, `eval`, `exec`, `__import__` or `print`: see [what a project's functions may import and call](pull.md#what-a-projects-functions-may-import-and-call).
+
 ## The demo project
 
 The demo project's features stage, `projects/customer_churn/features.yaml`, reads `CUSTOMER_CHURN`, the table its pull writes, names two feature functions and writes `CUSTOMER_CHURN_FEATURES_V1`, the table its base experiment names:

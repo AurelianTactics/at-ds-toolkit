@@ -10,6 +10,7 @@ runs. Nothing here imports Snowflake, so CI tests it with no connection
 (docs/pipeline/jobs.md).
 """
 
+import ast
 from pathlib import Path
 
 from .settings import (
@@ -27,6 +28,12 @@ from .settings import (
 STAGES = ["pull", "features", "experiment", "end_to_end", "register"]
 # The folder of the job's directory that holds the project folder, beside the job entry.
 PROJECT_DIR = "project"
+# The project's one Python file, in the project folder, which the pull and the features stage look their functions up in.
+FUNCTIONS_FILE = "functions.py"
+# The only packages a project's functions.py may import, by import or by from, anywhere in the file.
+ALLOWED_IMPORTS = ["pandas", "numpy", "re", "math", "datetime"]
+# The names a project's functions.py may not call: they write a file, run hidden code, or print a value into the log.
+REFUSED_CALLS = ["open", "eval", "exec", "__import__", "print"]
 
 
 def settings_count_fault(stage: str, more_settings: list[str]) -> str | None:
@@ -65,7 +72,9 @@ def project_faults(project_folder: str | Path) -> list[str]:
     starts with the file at fault, by its path in the project folder, then
     the first line of the fault, such as
     ``project.yaml: Missing project setting 'schema'.``. A settings file
-    with several faults gives only its first.
+    with several faults gives only its first. The project's ``functions.py``,
+    when it has one, is checked last, and gives every fault it has, one line
+    each (``functions_faults``).
     """
     folder = Path(project_folder)
     faults = []
@@ -76,6 +85,9 @@ def project_faults(project_folder: str | Path) -> list[str]:
         except Exception as error:  # noqa: BLE001
             message = str(error).splitlines()[0] if str(error) else type(error).__name__
             faults.append(f"{path.relative_to(folder).as_posix()}: {message}")
+    functions = folder / FUNCTIONS_FILE
+    if functions.exists():
+        faults += [f"{FUNCTIONS_FILE}: {fault}" for fault in functions_faults(functions.read_text(encoding="utf-8"))]
     return faults
 
 
@@ -130,6 +142,42 @@ def check_settings_file(project_folder: Path, path: Path) -> None:
         check_register_settings(settings)
     else:
         resolve_experiment_settings(path)
+
+
+def functions_faults(source: str) -> list[str]:
+    """Return the faults of a project's ``functions.py``, given as its text, one line each, in line order; [] when none.
+
+    The file is read with Python's ``ast`` and never imported. Every
+    ``import`` and ``from``, wherever it is written, inside a function too,
+    must name a package of ``ALLOWED_IMPORTS``, and no call may be to a name
+    of ``REFUSED_CALLS``. A method of the same name, such as ``df.eval``,
+    is not refused. Each line starts with the line number of the fault, such
+    as ``line 3: import of 'os' is refused: ...``. A file that is not Python
+    gives one line, where it stops being Python.
+    """
+    allowed = ", ".join(ALLOWED_IMPORTS[:-1]) + " and " + ALLOWED_IMPORTS[-1]
+    refused = ", ".join(REFUSED_CALLS[:-1]) + " or " + REFUSED_CALLS[-1]
+    try:
+        tree = ast.parse(source)
+    except SyntaxError as error:
+        return [f"line {error.lineno}: {error.msg}"]
+    faults = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in REFUSED_CALLS:
+            message = f"a call to {node.func.id!r} is refused: a project's functions may not call {refused}."
+            faults.append((node.lineno, message))
+        if isinstance(node, ast.Import):
+            names = [alias.name for alias in node.names]
+        # A relative import, from . or from .name, names no package of the list, so it is refused.
+        elif isinstance(node, ast.ImportFrom):
+            names = ["." * node.level + (node.module or "")]
+        else:
+            names = []
+        for name in names:
+            if name.split(".")[0] not in ALLOWED_IMPORTS:
+                message = f"import of {name!r} is refused: a project's functions may import only {allowed}."
+                faults.append((node.lineno, message))
+    return [f"line {line}: {message}" for line, message in sorted(faults)]
 
 
 def check_sql_in_project(project_folder: Path, sql: str) -> None:
