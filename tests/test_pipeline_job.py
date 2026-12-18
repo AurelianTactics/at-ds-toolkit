@@ -8,6 +8,7 @@ a table and keep what would be logged. Each script is loaded from its file,
 as the job and the owner run it.
 """
 
+import io
 import re
 from pathlib import Path
 from types import SimpleNamespace
@@ -588,9 +589,17 @@ def submitted(monkeypatch):
     return jobs
 
 
+class Terminal(io.StringIO):
+    """A stand-in for standard input when it is a terminal, holding what the user types."""
+
+    def isatty(self) -> bool:
+        return True
+
+
 def test_the_submit_command_passes_the_role_it_found_to_the_job(monkeypatch, submitted, capsys):
     session = StandInSession(role="DS_ROLE", database="AT_DS_TOOLKIT", schema="PUBLIC")
     monkeypatch.setattr(submit.snowflake, "Session", stand_in_session_class(session))
+    monkeypatch.setattr("sys.stdin", Terminal("CUSTOMER_CHURN\n"))
 
     submit.main(["projects/customer_churn", "pull", "pull.yaml"])
 
@@ -648,3 +657,107 @@ def test_the_job_entry_stops_before_reading_or_writing_when_its_session_is_not_t
     # Only the session check was sent: no SQL was run and no table was read or written.
     assert session.statements == ["USE SECONDARY ROLES NONE", job_in_directory.snowflake.SESSION_QUERY]
     assert session.tables == {}
+
+
+# --- the approval prompt, through the submit command ------------------------------------------
+
+
+def test_before_a_pull_the_submit_command_prints_what_it_will_do_and_submits_when_the_table_is_typed(
+    monkeypatch, submitted, capsys
+):
+    session = StandInSession(database="AT_DS_TOOLKIT")
+    monkeypatch.setattr(submit.snowflake, "Session", stand_in_session_class(session))
+    monkeypatch.setattr("sys.stdin", Terminal("CUSTOMER_CHURN\n"))
+
+    submit.main(["projects/customer_churn", "pull", "pull.yaml"])
+
+    assert len(submitted) == 1
+    out = capsys.readouterr().out
+    assert (
+        "The job runs as the role AT_DS_TOOLKIT_ROLE.\n"
+        "It reads AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN_RAW.\n"
+        "It writes AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN, a new table.\n"
+        "Type CUSTOMER_CHURN to submit the job, or anything else to stop: "
+    ) in out
+
+
+def test_the_prompt_says_a_table_that_exists_will_be_replaced_with_its_stamps_time_and_its_rows(
+    monkeypatch, submitted, capsys
+):
+    session = StandInSession(database="AT_DS_TOOLKIT")
+    session.tables[("AT_DS_TOOLKIT", "PIPELINE", "CUSTOMER_CHURN")] = pd.DataFrame({"customer_id": range(4985)})
+    session.comments[("AT_DS_TOOLKIT", "PIPELINE", "CUSTOMER_CHURN")] = (
+        '{"project": "CUSTOMER_CHURN", "stage": "pull", "settings_file": "pull.yaml", "git_commit": null, '
+        '"written": "2026-12-01T09:30:00+00:00"}'
+    )
+    monkeypatch.setattr(submit.snowflake, "Session", stand_in_session_class(session))
+    monkeypatch.setattr("sys.stdin", Terminal("CUSTOMER_CHURN\n"))
+
+    submit.main(["projects/customer_churn", "pull", "pull.yaml"])
+
+    assert (
+        "It replaces AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN, a table that exists: "
+        "written 2026-12-01T09:30:00+00:00, 4,985 rows.\n"
+    ) in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("typed", ["customer_churn", "CUSTOMER_CHURN ", "AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN", ""])
+def test_any_other_answer_stops_the_submit_command_before_the_upload(monkeypatch, submitted, typed):
+    session = StandInSession(database="AT_DS_TOOLKIT")
+    monkeypatch.setattr(submit.snowflake, "Session", stand_in_session_class(session))
+    monkeypatch.setattr("sys.stdin", Terminal(typed + "\n"))
+
+    with pytest.raises(ValueError, match=r"^The answer was .*, not CUSTOMER_CHURN: the job is not submitted\.$"):
+        submit.main(["projects/customer_churn", "pull", "pull.yaml"])
+
+    assert submitted == []
+
+
+def test_with_no_terminal_on_standard_input_a_job_that_needs_the_typed_name_is_refused(monkeypatch, submitted):
+    session = StandInSession(database="AT_DS_TOOLKIT")
+    monkeypatch.setattr(submit.snowflake, "Session", stand_in_session_class(session))
+    # A pipe, not a terminal, holding the right name: it is never read.
+    monkeypatch.setattr("sys.stdin", io.StringIO("CUSTOMER_CHURN\n"))
+
+    with pytest.raises(ValueError, match=r"^The job waits for CUSTOMER_CHURN to be typed, and standard input"):
+        submit.main(["projects/customer_churn", "pull", "pull.yaml"])
+
+    assert submitted == []
+
+
+def test_the_register_stage_is_submitted_when_the_models_name_is_typed(monkeypatch, submitted, capsys):
+    session = StandInSession(database="AT_DS_TOOLKIT")
+    monkeypatch.setattr(submit.snowflake, "Session", stand_in_session_class(session))
+    monkeypatch.setattr("sys.stdin", Terminal("CUSTOMER_CHURN\n"))
+
+    submit.main(["projects/customer_churn", "register", "register.yaml"])
+
+    assert len(submitted) == 1
+    assert "It registers the model CUSTOMER_CHURN, version V1, from the run TUNED_20261216_185125." in (
+        capsys.readouterr().out
+    )
+
+
+@pytest.mark.parametrize("settings", ["experiments/base.yaml", "experiments"])
+def test_an_experiment_prints_the_same_lines_and_asks_nothing(monkeypatch, submitted, capsys, settings):
+    session = StandInSession(database="AT_DS_TOOLKIT")
+    monkeypatch.setattr(submit.snowflake, "Session", stand_in_session_class(session))
+    # Standard input is pytest's, not a terminal: a job that asked would be refused.
+
+    submit.main(["projects/customer_churn", "experiment", settings])
+
+    assert len(submitted) == 1
+    out = capsys.readouterr().out
+    assert (
+        "The job runs as the role AT_DS_TOOLKIT_ROLE.\n"
+        "It reads AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN_FEATURES_V1.\n"
+        "It writes no table.\n"
+    ) in out
+    assert "Type " not in out
+
+
+def test_the_submit_command_has_no_option_but_the_connection_and_skip_finished(capsys):
+    with pytest.raises(SystemExit):
+        submit.parse_arguments(["--help"])
+
+    assert set(re.findall(r"--[a-z][a-z-]*", capsys.readouterr().out)) == {"--help", "--connection", "--skip-finished"}

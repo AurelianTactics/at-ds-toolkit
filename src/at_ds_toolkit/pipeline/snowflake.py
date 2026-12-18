@@ -245,6 +245,19 @@ def table_exists(session: Session, database: str, schema: str, name: str) -> boo
     return session.sql(query, params=[schema, name]).collect()[0][0] > 0
 
 
+def table_row_count(session: Session, database: str, schema: str, name: str) -> int:
+    """Return the rows of the table ``name``, in the database ``database`` and schema ``schema``, which must exist.
+
+    The count is the ``row_count`` of ``database``'s own
+    ``information_schema.tables``, which Snowflake keeps, so no row of the
+    table is read; the schema and the name are bound as parameters, as
+    ``table_exists`` binds them. The submit command's approval prompt
+    gives it for a table a job would replace. Not yet proven in the account.
+    """
+    query = f"select row_count from {database}.information_schema.tables where table_schema = ? and table_name = ?"
+    return session.sql(query, params=[schema, name]).collect()[0][0]
+
+
 def experiment_tracking(session: Session, snowflake_experiment: str) -> ExperimentTracking:
     """Return Snowflake's experiment tracking, working in the Snowflake experiment ``snowflake_experiment``.
 

@@ -35,11 +35,20 @@ steps are in docs/pipeline/jobs.md.
 import argparse
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
 from at_ds_toolkit.pipeline import snowflake
-from at_ds_toolkit.pipeline.job_rules import PROJECT_DIR, STAGES, check_project, settings_count_fault
+from at_ds_toolkit.pipeline.job_rules import (
+    PROJECT_DIR,
+    STAGES,
+    approval_lines,
+    approval_name,
+    check_project,
+    settings_count_fault,
+    tables_written,
+)
 from at_ds_toolkit.pipeline.settings import read_project_settings
 
 # The job entry, copied into the job's directory under this name, beside the project folder copied into PROJECT_DIR.
@@ -127,6 +136,43 @@ def job_arguments(
     return arguments
 
 
+def existing_tables(session, tables: list[str]) -> dict:
+    """Return each of ``tables``, named in full, that exists, mapped to its table stamp's time written and its rows.
+
+    The time is the ``written`` of its table stamp
+    (``snowflake.read_table_stamp``), or None when it has none; the rows
+    are Snowflake's count (``snowflake.table_row_count``). A table that
+    does not exist is left out. The approval prompt's lines say each one is
+    replaced (``approval_lines``).
+    """
+    found = {}
+    for table in tables:
+        database, schema, name = table.split(".")
+        if snowflake.table_exists(session, database, schema, name):
+            stamp = snowflake.read_table_stamp(session, database, schema, name)
+            rows = snowflake.table_row_count(session, database, schema, name)
+            found[table] = {"written": stamp["written"] if stamp else None, "rows": rows}
+    return found
+
+
+def ask_for_name(name: str) -> None:
+    """Wait for the user to type ``name``, and raise a ValueError, so nothing is uploaded, at any other answer.
+
+    The answer is compared exactly: no case, space or other name is let
+    through. With no terminal on standard input, as when it is a pipe or a
+    file, a ValueError is raised before anything is read, so a job that
+    needs the typed name cannot be started unattended. Nothing skips it.
+    """
+    if not sys.stdin.isatty():
+        raise ValueError(
+            f"The job waits for {name} to be typed, and standard input is not a terminal: "
+            "run the submit command in a terminal and type the name there. The job is not submitted."
+        )
+    answer = input(f"Type {name} to submit the job, or anything else to stop: ")
+    if answer != name:
+        raise ValueError(f"The answer was {answer!r}, not {name}: the job is not submitted.")
+
+
 def job_directory(project_folder: str | Path, directory: str | Path) -> None:
     """Build the job's directory in ``directory``: the job entry, beside a copy of the project folder as ``project``.
 
@@ -148,6 +194,14 @@ def main(argv: list[str] | None = None) -> None:
     git_commit = read_git_commit(arguments.project)
     session = snowflake.connect(arguments.connection, project["database"], project["schema"])
     role = snowflake.current_role(session)
+    settings_paths = [arguments.settings, *arguments.more_settings]
+    written = tables_written(arguments.project, project, arguments.stage, settings_paths)
+    existing = existing_tables(session, written)
+    for line in approval_lines(arguments.project, project, arguments.stage, settings_paths, role, existing):
+        print(line)
+    name = approval_name(arguments.project, project, arguments.stage, settings_paths)
+    if name is not None:
+        ask_for_name(name)
     args = job_arguments(
         arguments.stage, arguments.settings, role, git_commit, arguments.more_settings, arguments.skip_finished
     )

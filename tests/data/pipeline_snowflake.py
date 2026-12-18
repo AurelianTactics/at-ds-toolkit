@@ -27,7 +27,10 @@ what these tests check:
   written with two quotes for a quote and two backslashes for a backslash,
   and the query of ``information_schema.tables`` for a table's comment
   reads it back, with no row for a table that does not exist (not yet
-  proven in the account, docs/pipeline/jobs.md).
+  proven in the account, docs/pipeline/jobs.md);
+- the query of ``information_schema.tables`` for a table's ``row_count``
+  gives its rows, with no row for a table that does not exist (not yet
+  proven in the account).
 
 Every statement sent with ``sql``, and each ``use schema``, is kept in
 ``statements``, in order.
@@ -51,6 +54,8 @@ TABLES_COUNT = re.compile(r"from (\w+)\.information_schema\.tables", re.IGNORECA
 SET_COMMENT = re.compile(r"ALTER TABLE (\w+)\.(\w+)\.(\w+) SET COMMENT = '(.*)'", re.DOTALL)
 # The start of the query that reads a table's comment from its database's information_schema.tables.
 COMMENT_QUERY = "select comment from "
+# The start of the query that reads a table's rows from its database's information_schema.tables.
+ROW_COUNT_QUERY = "select row_count from "
 
 
 class StandInSession:
@@ -93,7 +98,7 @@ class StandInSession:
 
     def sql(self, query: str, params: list | None = None):
         """Keep the statement, and run it: switch secondary roles off, read the session, set or read a table's comment,
-        count a table, or show runs."""
+        read a table's rows, count a table, or show runs."""
         self.statements.append(query)
         if query == NO_SECONDARY_ROLES:
             if not self.keeps_secondary_roles:
@@ -111,6 +116,9 @@ class StandInSession:
         elif query.startswith(COMMENT_QUERY):
             key = (TABLES_COUNT.search(query).group(1), *params)
             rows = [(self.comments.get(key),)] if key in self.tables else []
+        elif query.startswith(ROW_COUNT_QUERY):
+            key = (TABLES_COUNT.search(query).group(1), *params)
+            rows = [(len(self.tables[key]),)] if key in self.tables else []
         elif TABLES_COUNT.search(query):
             schema, name = params
             rows = [(int((TABLES_COUNT.search(query).group(1), schema, name) in self.tables),)]

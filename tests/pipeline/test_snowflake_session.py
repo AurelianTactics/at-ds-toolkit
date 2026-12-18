@@ -130,6 +130,16 @@ def test_table_exists_names_the_database_in_its_query(monkeypatch):
     assert session.statements[-1].startswith("select count(*) from OTHER_DATABASE.information_schema.tables ")
 
 
+def test_a_tables_rows_are_counted_from_its_databases_information_schema():
+    session = StandInSession(database="AT_DS_TOOLKIT", schema="PUBLIC")
+    df = pd.DataFrame({"customer_id": [1, 2, 3]})
+    snowflake.write_table(session, df, "AT_DS_TOOLKIT", "PIPELINE", "CUSTOMER_CHURN", STAMP, overwrite=False)
+
+    assert snowflake.table_row_count(session, "AT_DS_TOOLKIT", "PIPELINE", "CUSTOMER_CHURN") == 3
+
+    assert session.statements[-1].startswith("select row_count from AT_DS_TOOLKIT.information_schema.tables ")
+
+
 # --- the table stamp -------------------------------------------------------------------
 
 # The table stamp a pull of the demo project gives the table it writes.
