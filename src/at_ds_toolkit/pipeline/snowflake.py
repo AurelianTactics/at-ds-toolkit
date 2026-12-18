@@ -18,6 +18,11 @@ prove reading a run's settings, metrics and status back
 (docs/pipeline/comparison.md). For the register stage, the job entry reads
 a run's file back and registers a model; registering was not proved either
 (docs/pipeline/register.md).
+
+Every session is checked as it starts (``check_session``, called by
+``connect`` and ``job_session``), and every read, write and check that a
+table exists names its database and schema, so none relies on the
+session's current ones (docs/pipeline/jobs.md, "The session check").
 """
 
 import json

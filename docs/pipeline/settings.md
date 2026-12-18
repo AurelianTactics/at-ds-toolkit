@@ -380,7 +380,7 @@ No setting gives an account, a user, a password or a key: the connection comes f
 
 ### `database`
 
-Required. The database every stage of the project works in: where its tables are read and written, its jobs run, and its Snowflake experiment is kept.
+Required. The database every stage of the project works in: where its tables are read and written, its jobs run, and its Snowflake experiment is kept. It must be the database the connection in the user's connection file names: the submit command stops, before anything is uploaded, when the two differ, and a job stops when its own database is not this one (see [The session check](jobs.md#the-session-check)).
 
 ### `schema`
 
