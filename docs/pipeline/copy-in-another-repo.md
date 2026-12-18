@@ -47,13 +47,13 @@ Part of the job rules lives in [`src/at_ds_toolkit/pipeline/settings.py`](../../
 
 ### Switch the pre-commit hook on, where the repo allows it
 
-The pre-commit hook runs the linter, the formatter in check mode, `clear --check` and `check_project` on the demo project before each commit (see [the guardrails page](../guardrails.md#the-pre-commit-hook)). Switch it on once, from the toolkit's folder:
+The pre-commit hook runs the linter, the formatter in check mode, `clear --check` and `check_project` on the demo project before each commit (see [the guardrails page](../guardrails.md#the-pre-commit-hook)). Git runs a hook from the repo's root folder, so the hook works as written only when the toolkit's files sit at the other repo's root; and git keeps one hooks folder per repo, so switching it on replaces the other repo's own hooks. Where the toolkit's files sit at the root, and the other repo has no hooks of its own or allows these in their place, switch it on once, from the root:
 
 ```bash
 git config core.hooksPath .githooks
 ```
 
-Git keeps one hooks folder per repo, so this replaces the other repo's own: do it only where the other repo has no hooks of its own and its owners allow it. Git runs a hook from the repo's root folder, so the hook works as written only when the toolkit's files sit at the other repo's root. Where the hook cannot be switched on, the job-rule tests above and `check_project` are run by hand.
+Where the hook cannot be switched on, run the job-rule tests above and `check_project` by hand before each commit that touches the toolkit.
 
 ## Claude Code in the copy
 
