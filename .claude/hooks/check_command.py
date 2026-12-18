@@ -9,6 +9,8 @@ run, or a decision for Claude Code with the reason the agent is shown:
 - ask: git checkout, git switch or git reset --hard in the main checkout, the
   folder whose .git is a folder. The owner's own work lives there, so the
   owner says yes or no. In a worktree, whose .git is a file, they go ahead.
+- ask: a command that names a way to Snowflake, submit_job, submit_proving_job,
+  snow, snowsql or connections.toml, quoted or not. The user says yes or no.
 
 The rules are described in docs/guardrails.md.
 """
@@ -37,6 +39,10 @@ GIT_SWITCH = re.compile(GIT_AND_OPTIONS + r"(?:checkout|switch)\b|" + GIT_AND_OP
 GIT_C_FOLDER = re.compile(r"\bgit(?:\.exe)?\s+(?:\S+\s+)*?-C\s+(?:\"([^\"]*)\"|'([^']*)'|(\S+))")
 # A Git Bash path on Windows, such as /c/Users/james, which Windows writes C:/Users/james.
 GIT_BASH_DRIVE = re.compile(r"^/([a-zA-Z])(?=/|$)")
+# The names of a way to Snowflake: the two submit commands, Snowflake's two command-line tools and their connection
+# file. Each is looked for as a whole word, so snowflake.py, snowball or test_submit_job.py go ahead.
+SNOWFLAKE_NAMES = ["submit_job", "submit_proving_job", "snow", "snowsql", "connections.toml"]
+SNOWFLAKE = re.compile("|".join(rf"(?<![\w-]){re.escape(name)}(?![\w-])" for name in SNOWFLAKE_NAMES))
 
 
 def unquoted(command: str) -> str:
@@ -81,6 +87,11 @@ def switches_branch_in_the_main_checkout(command: str, cwd: str) -> bool:
     return bool(GIT_SWITCH.search(unquoted(command))) and in_the_main_checkout(git_folder(command, cwd))
 
 
+def names_a_way_to_snowflake(command: str) -> bool:
+    """Whether the command names a submit command, snow, snowsql or connections.toml, in quoted text too."""
+    return bool(SNOWFLAKE.search(command))
+
+
 def decision(verdict: str, reason: str) -> dict:
     """The output that gives Claude Code the verdict, deny or ask, and the reason shown."""
     return {
@@ -109,6 +120,12 @@ def main():
             "This changes the branch or files of the main checkout, where the owner works. "
             "An agent works in its own worktree; reading another branch needs no checkout: "
             "git show <branch>:<path> or git diff.",
+        )
+    elif names_a_way_to_snowflake(command):
+        output = decision(
+            "ask",
+            "This command names a way to Snowflake (a submit command, snow, snowsql or connections.toml). "
+            "The user says whether an agent runs it.",
         )
     else:
         return
