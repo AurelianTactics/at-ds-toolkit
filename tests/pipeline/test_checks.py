@@ -82,6 +82,26 @@ def test_run_experiment_leaves_missing_values_of_the_key_out_of_the_duplicate_ke
     assert metrics.drop_duplicates("row_set")["n"].sum() == len(df)
 
 
+def test_run_experiment_stops_when_the_key_is_a_feature(tmp_path):
+    settings = copy.deepcopy(EXPERIMENT)
+    settings["features"] = ["tenure_months", "customer_id", "contract_type"]
+
+    with pytest.raises(ValueError, match=r"^Key 'customer_id' is among the features: the key is never a feature\.$"):
+        run(tmp_path, settings)
+
+    assert not any(tmp_path.iterdir())
+
+
+def test_run_experiment_stops_when_the_key_is_a_segment(tmp_path):
+    settings = copy.deepcopy(EXPERIMENT)
+    settings["segments"] = ["contract_type", "customer_id"]
+
+    with pytest.raises(ValueError, match=r"^Key 'customer_id' is among the segments: the key is never a segment\.$"):
+        run(tmp_path, settings)
+
+    assert not any(tmp_path.iterdir())
+
+
 # --- the features ------------------------------------------------------------
 
 
