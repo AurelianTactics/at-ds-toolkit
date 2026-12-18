@@ -43,7 +43,7 @@ hyperparameters:
   C: 1.0
   max_iter: 1000
 scorecard:
-  base_points: 600
+  base_points: 500
   base_odds: 50              # 50 customers who stay for each one who churns
   points_to_double_odds: 20
 thresholds: [0.3, 0.5]
