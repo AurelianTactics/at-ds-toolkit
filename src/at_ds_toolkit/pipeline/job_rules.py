@@ -39,6 +39,8 @@ REFUSED_SQL_WORDS = [
     "insert", "update", "delete", "merge", "drop", "create", "alter", "truncate", "grant", "revoke", "call",
     "execute", "copy", "put", "get", "remove", "use", "set", "begin", "commit", "undrop", "into",
 ]  # fmt: skip
+# The SQL rule: a system function, a sequence's next value and $$ text, refused outside comments and quoted text.
+REFUSED_SQL_TEXTS = ["system$", ".nextval", "$$"]
 
 
 def settings_count_fault(stage: str, more_settings: list[str]) -> str | None:
@@ -173,9 +175,15 @@ def check_sql(sql: str) -> None:
     first_word = code[0].value.lower()
     if first_word not in SQL_FIRST_WORDS:
         raise ValueError(f"The pull's SQL must start with select or with, not {first_word!r}.")
-    for token in code:
-        if token.ttype in tokens.String:
-            continue
+    unquoted = [token for token in code if token.ttype not in tokens.String]
+    unquoted_text = "".join(token.value.lower() for token in unquoted)
+    for text in REFUSED_SQL_TEXTS:
+        if text in unquoted_text:
+            raise ValueError(
+                f"The pull's SQL must not use {text!r}, outside comments and quoted text: "
+                "no system function, no sequence and no $$ text."
+            )
+    for token in unquoted:
         for word in token.value.lower().split():
             if word in REFUSED_SQL_WORDS:
                 raise ValueError(

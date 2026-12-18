@@ -12,6 +12,7 @@ import pytest
 import yaml
 
 from at_ds_toolkit.pipeline.job_rules import (
+    REFUSED_SQL_TEXTS,
     REFUSED_SQL_WORDS,
     check_end_to_end_settings,
     check_overwrite,
@@ -258,3 +259,38 @@ def test_the_sql_rule_refuses_each_refused_word_in_any_case(word, case):
 )
 def test_a_refused_word_in_a_comment_or_in_quoted_text_passes(word, sql):
     check_sql(sql.format(word=word))
+
+
+def test_the_refused_texts_are_held_as_written():
+    assert REFUSED_SQL_TEXTS == ["system$", ".nextval", "$$"]
+
+
+@pytest.mark.parametrize(
+    ("sql", "text"),
+    [
+        ("select system$whitelist() from A.B.C", "system$"),
+        ("select SYSTEM$CLUSTERING_INFORMATION('A.B.C')", "system$"),
+        ("select SEQ.NEXTVAL from A.B.C", ".nextval"),
+        ("select seq . nextval from A.B.C", ".nextval"),
+        ("select $$ hidden code $$ from A.B.C", "$$"),
+    ],
+)
+def test_the_sql_rule_refuses_a_system_function_a_sequences_next_value_and_dollar_quoted_text(sql, text):
+    with pytest.raises(ValueError) as raised:
+        check_sql(sql)
+
+    assert str(raised.value) == (
+        f"The pull's SQL must not use {text!r}, outside comments and quoted text: "
+        "no system function, no sequence and no $$ text."
+    )
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "select 'system$whitelist()', 'seq.nextval', '$$' from A.B.C",
+        "select x from A.B.C -- system$whitelist() seq.nextval $$\n",
+    ],
+)
+def test_a_refused_text_in_a_comment_or_in_quoted_text_passes(sql):
+    check_sql(sql)
