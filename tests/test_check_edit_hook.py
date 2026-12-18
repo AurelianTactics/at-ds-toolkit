@@ -14,15 +14,20 @@ import pytest
 
 SCRIPT = Path(__file__).parent.parent / ".claude" / "hooks" / "check_edit.py"
 
-# A file of each kind of rule file: the Snowflake module, the job rules module, the job entry, the submit command,
-# a hook of Claude Code, the settings that register those hooks, and the pre-commit hook.
+# A file of each kind of rule file: the Snowflake module, the job rules module or a file of a job rules folder, the
+# settings checks, the job entry, the submit command, the check_project command, a hook of Claude Code, the settings
+# that register those hooks and the local ones beside them, and the pre-commit hook.
 RULE_FILES = [
     "src/at_ds_toolkit/pipeline/snowflake.py",
     "src/at_ds_toolkit/pipeline/job_rules.py",
+    "src/at_ds_toolkit/pipeline/job_rules/sql_rule.py",
+    "src/at_ds_toolkit/pipeline/settings.py",
     "scripts/job_entry.py",
     "scripts/submit_job.py",
+    "scripts/check_project.py",
     ".claude/hooks/check_command.py",
     ".claude/settings.json",
+    ".claude/settings.local.json",
     ".githooks/pre-commit",
 ]
 
@@ -79,7 +84,8 @@ def test_an_edit_to_any_other_file_goes_ahead(tmp_path):
     files = [
         "src/at_ds_toolkit/pipeline/pull.py",
         "src/at_ds_toolkit/snowflake_notes.py",
-        "scripts/check_project.py",
+        "src/at_ds_toolkit/pipeline/settings_notes.py",
+        "scripts/nb.py",
         "projects/customer_churn/pull.sql",
         "tests/test_check_command_hook.py",
         "docs/guardrails.md",
@@ -92,3 +98,29 @@ def test_an_edit_to_any_other_file_goes_ahead(tmp_path):
 
     assert verdicts == ["allow"] * len(files)
     assert notebook[0] == "allow"
+
+
+def hook_answer_to(stdin: str):
+    """The hook's decision and its reason when Claude Code sends it ``stdin``, as text: ("allow", "") when it prints
+    nothing."""
+    result = subprocess.run([sys.executable, str(SCRIPT)], input=stdin, capture_output=True, text=True, check=True)
+    if not result.stdout.strip():
+        return "allow", ""
+    output = json.loads(result.stdout)["hookSpecificOutput"]
+    return output["permissionDecision"], output["permissionDecisionReason"]
+
+
+@pytest.mark.parametrize(
+    "stdin",
+    [
+        "not json",
+        "[]",
+        json.dumps({"tool_name": "Edit", "tool_input": "src/at_ds_toolkit/pipeline/job_rules.py", "cwd": "."}),
+        json.dumps({"tool_name": "Edit", "tool_input": {"file_path": ["job_rules.py"]}, "cwd": "."}),
+    ],
+)
+def test_a_tool_call_the_hook_cannot_read_asks_the_user_and_does_not_crash(stdin):
+    verdict, reason = hook_answer_to(stdin)
+
+    assert verdict == "ask"
+    assert "could not read" in reason

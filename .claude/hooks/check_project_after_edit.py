@@ -11,8 +11,10 @@ is not one it checks; else it prints the faults, which Claude Code shows the
 agent. The edit is made either way.
 
 check_project needs the toolkit's packages, so it is run with ``uv run``;
-the hook itself uses only Python's standard library. The hook is described
-in docs/guardrails.md.
+the hook itself uses only Python's standard library. When ``uv`` cannot be
+run, the hook tells the agent that check_project did not run, rather than
+print nothing as if there were no fault. The hook is described in
+docs/guardrails.md.
 """
 
 import json
@@ -40,13 +42,22 @@ def project_folder(path: Path) -> Path | None:
     return None
 
 
-def project_faults(folder: Path) -> str:
-    """The lines check_project prints when the project folder has a fault, or an empty text when it has none."""
+def check_project_says(folder: Path) -> str:
+    """What the agent is told after check_project runs on the project folder: the lines it prints when the folder has
+    a fault, a line saying it did not run when ``uv`` cannot be run, or an empty text when it found no fault."""
     command = ["uv", "run", "python", CHECK_PROJECT, str(folder)]
-    result = subprocess.run(command, cwd=REPO_DIR, capture_output=True, text=True, check=False)
+    try:
+        result = subprocess.run(command, cwd=REPO_DIR, capture_output=True, text=True, check=False)
+    except OSError as error:
+        return (
+            f"check_project did not run, as uv could not be run ({error}), so the project folder {folder} is not "
+            f"checked: run uv run python {CHECK_PROJECT} {folder} from {REPO_DIR}."
+        )
     if result.returncode == 0:
         return ""
-    return result.stdout.strip() or result.stderr.strip()
+    return "the project folder now breaks a job rule (check_project):\n" + (
+        result.stdout.strip() or result.stderr.strip()
+    )
 
 
 def main():
@@ -59,13 +70,10 @@ def main():
     folder = project_folder(path) if is_a_project_file_kind(path) else None
     if folder is None:
         return
-    faults = project_faults(folder)
-    if not faults:
+    said = check_project_says(folder)
+    if not said:
         return
-    output = {
-        "decision": "block",
-        "reason": f"The edit was made, but the project folder now breaks a job rule (check_project):\n{faults}",
-    }
+    output = {"decision": "block", "reason": f"The edit was made, but {said}"}
     print(json.dumps(output))
 
 

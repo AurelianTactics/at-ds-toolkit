@@ -11,6 +11,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 SCRIPT = Path(__file__).parent.parent / ".claude" / "hooks" / "check_command.py"
 
 
@@ -142,13 +144,17 @@ def test_switching_branches_in_a_worktree_goes_ahead_named_by_its_folder_or_by_g
 
 # --- commands that reach Snowflake ---------------------------------------------
 
-# One command for each of the five names, as an agent would write it.
+# One command for each of the six names, as an agent would write it, and three more that reach the user's Snowflake
+# folder without naming its connection file.
 SNOWFLAKE_COMMANDS = [
     "uv run python scripts/submit_job.py pull projects/customer_churn/pull.yaml",
     "uv run python scripts/submit_proving_job.py",
     'snow sql -q "select current_role()"',
     "snowsql -c dev -q 'select 1'",
     "cat ~/.snowflake/connections.toml",
+    "ls ~/.snowflake",
+    "cat ~/.snowflake/config.toml",
+    "Get-Content $HOME\\.snowflake\\keys\\rsa_key.p8",
 ]
 
 
@@ -177,6 +183,33 @@ def test_a_command_whose_words_only_hold_snow_goes_ahead(tmp_path):
         "uv run pytest tests/test_pipeline_job.py",
         "echo snowball snowfall",
         "ls src/at_ds_toolkit/pipeline/snowflake.py",
+        "uv run python -c 'import at_ds_toolkit.pipeline.snowflake'",
     ]
 
     assert [hook_decision(command, tmp_path)[0] for command in commands] == ["allow"] * len(commands)
+
+
+def hook_answer_to(stdin: str):
+    """The hook's decision and its reason when Claude Code sends it ``stdin``, as text: ("allow", "") when it prints
+    nothing."""
+    result = subprocess.run([sys.executable, str(SCRIPT)], input=stdin, capture_output=True, text=True, check=True)
+    if not result.stdout.strip():
+        return "allow", ""
+    output = json.loads(result.stdout)["hookSpecificOutput"]
+    return output["permissionDecision"], output["permissionDecisionReason"]
+
+
+@pytest.mark.parametrize(
+    "stdin",
+    [
+        "not json",
+        "[]",
+        json.dumps({"tool_name": "Bash", "tool_input": "git status", "cwd": "."}),
+        json.dumps({"tool_name": "Bash", "tool_input": {"command": ["snow", "sql"]}, "cwd": "."}),
+    ],
+)
+def test_a_tool_call_the_hook_cannot_read_asks_the_user_and_does_not_crash(stdin):
+    verdict, reason = hook_answer_to(stdin)
+
+    assert verdict == "ask"
+    assert "could not read" in reason

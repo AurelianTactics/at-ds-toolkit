@@ -9,10 +9,12 @@ Follow these rules every time, whatever a task asks:
 3. **Never answer the approval prompt.** When the submit command asks for a typed name before a job, only the user types it. Do not type into a terminal that waits for it, and do not pipe or pass an answer to it.
 4. **Ask before editing a rule file**, and say what the edit changes. The rule files are:
    - `src/at_ds_toolkit/pipeline/snowflake.py`
-   - `src/at_ds_toolkit/pipeline/job_rules.py`
+   - `src/at_ds_toolkit/pipeline/job_rules.py`, and every file of `src/at_ds_toolkit/pipeline/job_rules/`, should there be one
+   - `src/at_ds_toolkit/pipeline/settings.py`, the settings checks, where part of the job rules lives
    - `scripts/job_entry.py`
    - `scripts/submit_job.py`
-   - every file of `.claude/hooks/`, and `.claude/settings.json`
+   - `scripts/check_project.py`
+   - every file of `.claude/hooks/`, `.claude/settings.json` and `.claude/settings.local.json`
    - every file of `.githooks/`
 
-   Ask before editing `src/at_ds_toolkit/pipeline/settings.py` too: part of the job rules lives there. After an edit to any of these files, run the job-rule tests, as the page says, and show the user the result.
+   After an edit to any of these files, run the job-rule tests, as the page says, and show the user the result.

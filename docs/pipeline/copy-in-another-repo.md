@@ -38,12 +38,11 @@ They take about a minute, and each test that fails names the rule that no longer
 The rule files are those that hold or run the job rules, or check what an agent does:
 
 - the Snowflake module, [`src/at_ds_toolkit/pipeline/snowflake.py`](../../src/at_ds_toolkit/pipeline/snowflake.py);
-- the job rules module, [`src/at_ds_toolkit/pipeline/job_rules.py`](../../src/at_ds_toolkit/pipeline/job_rules.py);
-- the job entry, [`scripts/job_entry.py`](../../scripts/job_entry.py), and the submit command, [`scripts/submit_job.py`](../../scripts/submit_job.py);
-- Claude Code's hooks, every file of [`.claude/hooks/`](../../.claude/hooks/), and the settings that register them, [`.claude/settings.json`](../../.claude/settings.json);
+- the job rules module, [`src/at_ds_toolkit/pipeline/job_rules.py`](../../src/at_ds_toolkit/pipeline/job_rules.py), and every file of `src/at_ds_toolkit/pipeline/job_rules/`, should the job rules become a folder of their own;
+- the settings checks, [`src/at_ds_toolkit/pipeline/settings.py`](../../src/at_ds_toolkit/pipeline/settings.py), where part of the job rules lives;
+- the job entry, [`scripts/job_entry.py`](../../scripts/job_entry.py), the submit command, [`scripts/submit_job.py`](../../scripts/submit_job.py), and the check_project command, [`scripts/check_project.py`](../../scripts/check_project.py);
+- Claude Code's hooks, every file of [`.claude/hooks/`](../../.claude/hooks/), the settings that register them, [`.claude/settings.json`](../../.claude/settings.json), and the user's local settings beside them, `.claude/settings.local.json`, which can switch a hook off;
 - the pre-commit hook's folder, every file of [`.githooks/`](../../.githooks/).
-
-Part of the job rules lives in [`src/at_ds_toolkit/pipeline/settings.py`](../../src/at_ds_toolkit/pipeline/settings.py), the settings checks, which is not on that list: an edit to it is not asked about, by Claude Code or by Copilot. Run the job-rule tests after an edit to it too.
 
 ### Switch the pre-commit hook on, where the repo allows it
 
@@ -64,9 +63,8 @@ Claude Code's hooks and its permission rule (see [the agent's hooks](../guardrai
 
 The project hook takes about 5 seconds per edit of a `.sql` file, a settings file or a `functions.py`. The hooks leave these gaps:
 
-- a shell command that reads `~/.snowflake/` without naming `connections.toml` is not caught: the permission rule covers Claude Code's own file tools only;
-- an edit made by a shell command, such as `sed -i`, skips the rule-file hook;
-- part of the job rules lives in `pipeline/settings.py`, which is not a rule file, so an edit to it is not asked about.
+- a shell command that reaches `~/.snowflake/` without naming `.snowflake` or `connections.toml`, as through a wildcard such as `~/.snow*` or a variable that holds the path, is not caught: the command hook looks for the names, and the permission rule covers Claude Code's own file tools only;
+- an edit made by a shell command, such as `sed -i`, skips the rule-file hook.
 
 ## GitHub Copilot
 
@@ -93,9 +91,13 @@ The two rules, as entries of the user's VS Code settings, added beside any entri
   "chat.tools.edits.autoApprove": {
     "**/src/at_ds_toolkit/pipeline/snowflake.py": false,
     "**/src/at_ds_toolkit/pipeline/job_rules.py": false,
+    "**/src/at_ds_toolkit/pipeline/settings.py": false,
     "**/scripts/job_entry.py": false,
     "**/scripts/submit_job.py": false,
+    "**/scripts/check_project.py": false,
     "**/.claude/settings.json": false,
+    "**/.claude/settings.local.json": false,
+    "**/src/at_ds_toolkit/pipeline/job_rules/**": false,
     "**/.claude/hooks/**": false,
     "**/.githooks/**": false
   }

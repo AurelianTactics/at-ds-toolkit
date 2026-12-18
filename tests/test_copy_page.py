@@ -3,7 +3,8 @@
 The pipeline index lists the page, and every link of the page leads to a
 file. The VS Code settings the page gives for Copilot ask before saving each
 rule file Claude Code's rule-file hook asks about, and before each submit
-command, snow and snowsql; the instructions file names each rule file too.
+command, snow and snowsql; the page's own list of rule files and the
+instructions file name each rule file too.
 The page's one command for the job-rule tests names test files that exist.
 The page and the files are read as text; no link is opened over the
 network, and Copilot is never run.
@@ -74,6 +75,13 @@ def test_copilots_terminal_rule_asks_before_each_submit_command_snow_and_snowsql
     assert terminal_rule == {f"/\\b{command}\\b/": False for command in SNOWFLAKE_COMMANDS}, (
         "Copilot's terminal rule does not ask before exactly the submit commands, snow and snowsql"
     )
+
+
+def test_the_pages_list_of_rule_files_names_each_rule_file_of_the_rule_file_hook():
+    page = COPY_PAGE.read_text(encoding="utf-8")
+
+    unnamed = [path for path in rule_files_of_the_edit_hook() if f"`{path}" not in page]
+    assert unnamed == [], "the page's list of rule files does not name these rule files"
 
 
 def test_the_copilot_instructions_file_names_each_rule_file():

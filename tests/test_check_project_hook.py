@@ -7,6 +7,7 @@ nothing when there is none or the file is not one the hook checks.
 """
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -86,3 +87,24 @@ def test_an_edit_to_another_file_of_a_faulty_project_or_to_a_file_outside_a_proj
     ]
 
     assert outputs == [None, None, None]
+
+
+def test_when_uv_cannot_be_run_the_hook_tells_the_agent_that_check_project_did_not_run(tmp_path):
+    project = demo_copy(tmp_path / "customer_churn")
+    tool_call = {
+        "hook_event_name": "PostToolUse",
+        "tool_name": "Edit",
+        "tool_input": {"file_path": str(project / "pull.sql"), "old_string": "a", "new_string": "b"},
+        "cwd": str(tmp_path),
+    }
+    # A PATH with no uv on it: the hook itself runs with this test's own Python, named in full.
+    env = dict(os.environ, PATH=str(tmp_path))
+
+    result = subprocess.run(
+        [sys.executable, str(SCRIPT)], input=json.dumps(tool_call), capture_output=True, text=True, check=True, env=env
+    )
+
+    output = json.loads(result.stdout)
+    assert output["decision"] == "block"
+    assert "check_project did not run" in output["reason"]
+    assert "uv" in output["reason"]
