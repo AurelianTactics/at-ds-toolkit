@@ -22,7 +22,7 @@ from pathlib import Path, PurePosixPath
 
 import sqlparse
 from sqlparse import tokens
-from sqlparse.sql import Comment, Function, Identifier, IdentifierList, Parenthesis, Token, TokenList
+from sqlparse.sql import Comment, Function, Identifier, IdentifierList, Parenthesis, Token, TokenList, Where
 
 from .settings import (
     PROJECT_SETTINGS_FILE,
@@ -59,6 +59,12 @@ REFUSED_SQL_TEXTS = ["system$", ".nextval", "$$"]
 # must have one.
 REFUSED_JOINS = ["cross join", "natural join"]
 JOIN_CONDITIONS = ["on", "using"]
+# The SQL rule: the words that end a from clause. Between a from and the first of them, or a where, a comma outside
+# parentheses is refused: it would put a table beside another with no on or using.
+FROM_CLAUSE_ENDS = [
+    "where", "group by", "having", "qualify", "order by", "limit", "offset", "fetch",
+    "union", "union all", "except", "intersect", "minus",
+]  # fmt: skip
 # The SQL rule: each part of a table's name in a pull's SQL, between its dots, is a plain name: a letter or an
 # underscore, then letters, digits, underscores and dollar signs. A quoted part is refused.
 PLAIN_SQL_NAME = r"[A-Za-z_][A-Za-z0-9_$]*"
@@ -342,6 +348,7 @@ def check_sql(sql: str, source_database: str, database: str) -> None:
                     f"The pull's SQL must not use the word {word!r}, outside comments and quoted text: "
                     "it could change something."
                 )
+    check_no_comma_between_tables(sql)
     for keyword, *after in from_and_join_clauses(sql):
         check_from_or_join(keyword, after)
     for table in sql_tables(sql):
@@ -363,19 +370,66 @@ def check_from_or_join(keyword: Token, after: list[Token]) -> None:
 
     ``keyword`` is the from or join keyword, and ``after`` the one or two
     tokens after it (``from_and_join_clauses``). Refused: a cross join or a
-    natural join (``REFUSED_JOINS``), a comma between tables, and a join
-    with no ``on`` or ``using`` (``JOIN_CONDITIONS``) after what it joins.
+    natural join (``REFUSED_JOINS``), and a join with no ``on`` or
+    ``using`` (``JOIN_CONDITIONS``) after what it joins.
     """
     words = " ".join(keyword.value.lower().split())
     if words in REFUSED_JOINS:
         raise ValueError(f"The pull's SQL must not use a cross join or a natural join, and it has {words!r}.")
-    if after and isinstance(after[0], IdentifierList):
-        raise ValueError(
-            f"The pull's SQL must not put a comma between tables, as in {str(after[0])!r}: join them with on or using."
-        )
     if words != "from" and not (len(after) == 2 and after[1].match(tokens.Keyword, JOIN_CONDITIONS)):
         join = " ".join([words, *(str(token) for token in after[:1])])
         raise ValueError(f"The pull's SQL must give every join an on or a using, and its {join!r} has none.")
+
+
+def check_no_comma_between_tables(sql: str) -> None:
+    """Raise a ValueError, one line, when a from clause of the pull's SQL holds a comma outside parentheses.
+
+    A from clause runs from its from to its where, or to the first word of
+    ``FROM_CLAUSE_ENDS``, with its joins and their ``on`` or ``using``
+    (``from_clause_tokens``). A comma there, after the from, after an
+    ``on``'s condition or after a ``using``, puts a table beside another
+    with no ``on`` or ``using``. A comma inside parentheses, as in
+    ``f(a, b)`` or ``using (a, b)``, does not. The line quotes the clause
+    from the part that holds the comma.
+    """
+    for clause in from_clause_tokens(sql):
+        for index, token in enumerate(clause):
+            if holds_a_bare_comma(token):
+                shown = "".join(str(part) for part in clause[index:]).strip()
+                raise ValueError(
+                    f"The pull's SQL must not put a comma between tables, as in {shown!r}: join them with on or using."
+                )
+
+
+def from_clause_tokens(sql: str) -> list[list[Token]]:
+    """Return each from clause of the SQL, in a subquery too, as the tokens after its from, up to its end.
+
+    It ends at a where, at a word of ``FROM_CLAUSE_ENDS`` or at the end of
+    its group, the statement or a subquery's parentheses.
+    """
+    clauses = []
+    for statement in sqlparse.parse(sql):
+        for group in token_groups(statement):
+            clause = None
+            for token in group.tokens:
+                words = " ".join(token.value.lower().split())
+                if token.is_keyword and words == "from":
+                    clause = []
+                    clauses.append(clause)
+                elif isinstance(token, Where) or (token.is_keyword and words in FROM_CLAUSE_ENDS):
+                    clause = None
+                elif clause is not None:
+                    clause.append(token)
+    return clauses
+
+
+def holds_a_bare_comma(token: Token) -> bool:
+    """Return whether the token is a comma, or holds one outside parentheses, at any depth."""
+    if isinstance(token, Parenthesis):
+        return False
+    if token.match(tokens.Punctuation, ","):
+        return True
+    return token.is_group and any(holds_a_bare_comma(part) for part in token.tokens)
 
 
 def sql_tables(sql: str) -> list[str]:

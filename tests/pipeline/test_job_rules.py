@@ -495,6 +495,10 @@ def test_the_join_lists_are_held_as_written():
         "select * from A.B.C where id in (select id from D.E.F a join D.H.I g on a.id = g.id)",
         "with t as (select * from A.B.C a join D.E.F d on a.id = d.id) select * from t",
         "select a, b from A.B.C",
+        # A comma in a later clause, or inside parentheses, puts no table beside another.
+        "select * from A.B.C a join D.E.F d on f(a.id, 1) = d.id where a.x in (1, 2) group by a.x, d.y order by a.x, d.y",
+        "select a from A.B.C qualify row_number() over (partition by a, b order by c) = 1",
+        "select a, count(*) from A.B.C group by a having count(*) > 1 order by a, 2 limit 10",
     ],
 )
 def test_the_sql_rule_passes_every_join_with_on_or_using(sql):
@@ -515,6 +519,22 @@ def test_the_sql_rule_passes_every_join_with_on_or_using(sql):
         (
             "select * from A.B.C a, D.E.F d where a.id = d.id",
             "The pull's SQL must not put a comma between tables, as in 'A.B.C a, D.E.F d': join them with on or using.",
+        ),
+        (
+            "select * from A.B.C a join D.E.F d on a.id = d.id, X.Y.Z x",
+            "The pull's SQL must not put a comma between tables, as in 'a.id = d.id, X.Y.Z x': join them with on or using.",
+        ),
+        (
+            "select * from A.B.C a join D.E.F d on a.id = d.id and a.y = 1, X.Y.Z x where a.id = x.id",
+            "The pull's SQL must not put a comma between tables, as in 'a.y = 1, X.Y.Z x': join them with on or using.",
+        ),
+        (
+            "select * from A.B.C a join D.E.F d using (id), X.Y.Z x",
+            "The pull's SQL must not put a comma between tables, as in ', X.Y.Z x': join them with on or using.",
+        ),
+        (
+            "select * from A.B.C a union all select * from D.E.F d, X.Y.Z x",
+            "The pull's SQL must not put a comma between tables, as in 'D.E.F d, X.Y.Z x': join them with on or using.",
         ),
         (
             "select * from A.B.C a join D.E.F d",
