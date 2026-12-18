@@ -30,8 +30,9 @@ DEMO_PROJECT = REPO_DIR / "projects" / "customer_churn"
 job = load_script(REPO_DIR / "scripts" / "job_entry.py")
 submit = load_script(REPO_DIR / "scripts" / "submit_job.py")
 
-# The project settings the job entry is handed: only the Snowflake experiment is read by the experiment.
-PROJECT = {"snowflake_experiment": "CHURN"}
+# The project settings the job entry is handed: the experiment reads its table in the database and schema, and logs to
+# the Snowflake experiment.
+PROJECT = {"database": "AT_DS_TOOLKIT", "schema": "PIPELINE", "snowflake_experiment": "CHURN"}
 
 
 # --- the job entry's arguments ------------------------------------------------
@@ -71,13 +72,15 @@ def test_job_entry_refuses_a_stage_it_does_not_run(capsys):
 def snowflake_calls(monkeypatch):
     """Replace the Snowflake module's read_table and log_record in the job entry, and return what each was called with.
 
-    read_table hands back the shared experiment rows. log_record keeps its
+    read_table hands back the shared experiment rows, and fails a test that
+    names a database or schema other than the project's. log_record keeps its
     arguments, with the names of the record folder's files as they were
     when it was called.
     """
     calls = {"read_table": [], "log_record": []}
 
-    def read_table(session, name):
+    def read_table(session, database, schema, name):
+        assert (database, schema) == (PROJECT["database"], PROJECT["schema"])
         calls["read_table"].append(name)
         return experiment_rows()
 
@@ -323,7 +326,7 @@ def test_a_log_call_that_raises_ends_its_run_failed_so_the_next_experiment_of_th
 ):
     # The Snowflake module's own log_record runs, against stand-ins: the tracking holds one active run for the whole
     # job, and its first log_metrics raises, while base.yaml is logged.
-    monkeypatch.setattr(job.snowflake, "read_table", lambda session, name: experiment_rows())
+    monkeypatch.setattr(job.snowflake, "read_table", lambda session, database, schema, name: experiment_rows())
     monkeypatch.setattr(job.snowflake, "ExperimentTracking", StandInTracking)
     session = StandInSession(raise_in="log_metrics")
     folder = batch_project(tmp_path)

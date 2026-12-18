@@ -151,7 +151,7 @@ def run_experiment_job(
     settings = None
     try:
         settings = resolve_experiment_settings(Path(project_folder) / settings_path)
-        df = snowflake.read_table(session, settings["table"])
+        df = snowflake.read_table(session, project["database"], project["schema"], settings["table"])
         metrics = run_experiment(settings, df, record_folder, git_commit, snowflake.tuner)
     # Any error fails the experiment: its record is logged, then the error raised again.
     except Exception as error:
@@ -218,7 +218,8 @@ def run_register_job(
     check_run_finished(run, run_status(statuses, run), snowflake_experiment)
     run_settings, model, files = read_back_run(session, snowflake_experiment, run, Path(folder) / "run")
     learned_steps = read_treatment(files[TREATMENT_FILE])
-    rows = sample_rows(snowflake.read_table(session, run_settings["table"]), run_settings, learned_steps)
+    run_rows = snowflake.read_table(session, project["database"], project["schema"], run_settings["table"])
+    rows = sample_rows(run_rows, run_settings, learned_steps)
     snowflake.register_model(
         session,
         model,
@@ -382,11 +383,12 @@ def fail_when_any_failed(table: pd.DataFrame) -> None:
         raise RuntimeError(f"{failed} of the {len(table)} experiments of the batch failed: see the closing table.")
 
 
-def run_pull_job(session, project_folder: str | Path, settings_path: str) -> str:
+def run_pull_job(session, project: dict, project_folder: str | Path, settings_path: str) -> str:
     """Run the pull of one settings file and return the name of the table it wrote.
 
-    ``settings_path`` is the pull settings file's path in
-    ``project_folder``. The settings are read and checked, and the
+    ``project`` is the project settings, whose ``database`` and ``schema``
+    every table call names. ``settings_path`` is the pull settings file's
+    path in ``project_folder``. The settings are read and checked, and the
     overwrite rule is checked (``check_overwrite``) before the SQL runs.
     Then the SQL file they name is run (``snowflake.run_sql``), the
     treatment functions are applied to its rows (``run_pull``), and the
@@ -395,21 +397,22 @@ def run_pull_job(session, project_folder: str | Path, settings_path: str) -> str
     """
     settings = read_settings(Path(project_folder) / settings_path)
     check_pull_settings(settings)
-    table = settings["write_table"]
-    check_overwrite(table, snowflake.table_exists(session, table), settings["overwrite"])
+    database, schema, table = project["database"], project["schema"], settings["write_table"]
+    check_overwrite(table, snowflake.table_exists(session, database, schema, table), settings["overwrite"])
     sql = (Path(project_folder) / settings["sql"]).read_text(encoding="utf-8")
     df = snowflake.run_sql(session, sql)
     pulled = run_pull(settings, df, project_folder)
-    snowflake.write_table(session, pulled, table)
+    snowflake.write_table(session, pulled, database, schema, table)
     print(f"The pull wrote the table {table}: {len(pulled):,} rows and {pulled.shape[1]} columns.")
     return table
 
 
-def run_features_job(session, project_folder: str | Path, settings_path: str) -> str:
+def run_features_job(session, project: dict, project_folder: str | Path, settings_path: str) -> str:
     """Run the features stage of one settings file and return the name of the table it wrote.
 
-    ``settings_path`` is the features settings file's path in
-    ``project_folder``. The settings are read and checked, and the
+    ``project`` is the project settings, whose ``database`` and ``schema``
+    every table call names. ``settings_path`` is the features settings
+    file's path in ``project_folder``. The settings are read and checked, and the
     overwrite rule is checked (``check_overwrite``) before the table is
     read. Then the table ``read_table`` names is read
     (``snowflake.read_table``), the feature functions are applied to it
@@ -418,11 +421,11 @@ def run_features_job(session, project_folder: str | Path, settings_path: str) ->
     """
     settings = read_settings(Path(project_folder) / settings_path)
     check_features_settings(settings)
-    table = settings["write_table"]
-    check_overwrite(table, snowflake.table_exists(session, table), settings["overwrite"])
-    df = snowflake.read_table(session, settings["read_table"])
+    database, schema, table = project["database"], project["schema"], settings["write_table"]
+    check_overwrite(table, snowflake.table_exists(session, database, schema, table), settings["overwrite"])
+    df = snowflake.read_table(session, database, schema, settings["read_table"])
     featured = run_features(settings, df, project_folder)
-    snowflake.write_table(session, featured, table)
+    snowflake.write_table(session, featured, database, schema, table)
     print(f"The features stage wrote the table {table}: {len(featured):,} rows and {featured.shape[1]} columns.")
     return table
 
@@ -450,8 +453,8 @@ def run_end_to_end_job(
     """
     check_end_to_end_settings(project_folder, settings_paths)
     pull_path, features_path, experiment_path = settings_paths
-    run_pull_job(session, project_folder, pull_path)
-    run_features_job(session, project_folder, features_path)
+    run_pull_job(session, project, project_folder, pull_path)
+    run_features_job(session, project, project_folder, features_path)
     return run_experiment_job(session, project, project_folder, experiment_path, git_commit, record_folder)
 
 
@@ -483,9 +486,9 @@ def main(argv: list[str] | None = None) -> None:
         record_folder = tempfile.mkdtemp(prefix="record_")
         run_experiment_job(session, project, project_folder, arguments.settings, arguments.git_commit, record_folder)
     elif arguments.stage == "pull":
-        run_pull_job(session, project_folder, arguments.settings)
+        run_pull_job(session, project, project_folder, arguments.settings)
     elif arguments.stage == "features":
-        run_features_job(session, project_folder, arguments.settings)
+        run_features_job(session, project, project_folder, arguments.settings)
     elif arguments.stage == "end_to_end":
         settings_paths = [arguments.settings, *arguments.more_settings]
         record_folder = tempfile.mkdtemp(prefix="record_")
