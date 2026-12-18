@@ -12,6 +12,8 @@ import pytest
 import yaml
 
 from at_ds_toolkit.pipeline.job_rules import (
+    ALLOWED_IMPORTS,
+    REFUSED_CALLS,
     check_end_to_end_settings,
     check_overwrite,
     functions_faults,
@@ -234,3 +236,44 @@ def test_an_import_inside_a_function_is_refused():
     source = "import pandas as pd\n\n\ndef f(df):\n    from snowflake.snowpark import Session\n    return df\n"
 
     assert functions_faults(source) == [f"line 5: import of 'snowflake.snowpark' {REFUSED_IMPORT}"]
+
+
+@pytest.mark.parametrize("name", ["open", "eval", "exec", "__import__", "print"])
+def test_each_refused_call_is_one_line_naming_its_line_and_the_name(name):
+    source = f"import pandas as pd\n\n\ndef f(df):\n    {name}('x')\n    return df\n"
+
+    refused = "a project's functions may not call open, eval, exec, __import__ or print."
+    assert functions_faults(source) == [f"line 5: a call to {name!r} is refused: {refused}"]
+
+
+def test_a_method_of_the_same_name_as_a_refused_call_is_allowed():
+    assert functions_faults("def f(df):\n    return df.eval('a + b')\n") == []
+
+
+def test_the_allowed_imports_and_the_refused_calls_are_held_as_written():
+    assert ALLOWED_IMPORTS == ["pandas", "numpy", "re", "math", "datetime"]
+    assert REFUSED_CALLS == ["open", "eval", "exec", "__import__", "print"]
+
+
+def test_several_faults_are_given_one_line_each_in_line_order():
+    source = "def f(df):\n    import os\n    print(df)\n    return df\n\n\nimport sys\n"
+
+    assert [fault.split(":")[0] for fault in functions_faults(source)] == ["line 2", "line 3", "line 7"]
+
+
+def test_the_demo_projects_functions_py_passes():
+    assert functions_faults((DEMO_PROJECT / "functions.py").read_text(encoding="utf-8")) == []
+
+
+def test_a_functions_py_that_is_not_python_is_one_fault_naming_its_line(tmp_path):
+    folder = project_copy(tmp_path)
+    (folder / "functions.py").write_text("import pandas as pd\n\ndef f(df)\n    return df\n", encoding="utf-8")
+
+    assert project_faults(folder) == ["functions.py: line 3: expected ':'"]
+
+
+def test_a_project_folder_with_no_functions_py_breaks_no_job_rule(tmp_path):
+    folder = project_copy(tmp_path)
+    (folder / "functions.py").unlink()
+
+    assert project_faults(folder) == []
