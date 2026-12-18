@@ -10,6 +10,7 @@ as the job and the owner run it.
 
 import io
 import re
+import shutil
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -681,24 +682,78 @@ def test_before_a_pull_the_submit_command_prints_what_it_will_do_and_submits_whe
     ) in out
 
 
-def test_the_prompt_says_a_table_that_exists_will_be_replaced_with_its_stamps_time_and_its_rows(
-    monkeypatch, submitted, capsys
-):
+# The table stamp the demo project's pull left on CUSTOMER_CHURN, as the table's comment holds it.
+PULL_STAMP = (
+    '{"project": "CUSTOMER_CHURN", "stage": "pull", "settings_file": "pull.yaml", "git_commit": null, '
+    '"written": "2026-12-01T09:30:00+00:00"}'
+)
+
+
+def session_with_the_pulls_table(comment: str | None) -> StandInSession:
+    """A stand-in session whose schema holds CUSTOMER_CHURN, the demo pull's table, of 4,985 rows, with ``comment``."""
     session = StandInSession(database="AT_DS_TOOLKIT")
     session.tables[("AT_DS_TOOLKIT", "PIPELINE", "CUSTOMER_CHURN")] = pd.DataFrame({"customer_id": range(4985)})
-    session.comments[("AT_DS_TOOLKIT", "PIPELINE", "CUSTOMER_CHURN")] = (
-        '{"project": "CUSTOMER_CHURN", "stage": "pull", "settings_file": "pull.yaml", "git_commit": null, '
-        '"written": "2026-12-01T09:30:00+00:00"}'
-    )
-    monkeypatch.setattr(submit.snowflake, "Session", stand_in_session_class(session))
+    session.comments[("AT_DS_TOOLKIT", "PIPELINE", "CUSTOMER_CHURN")] = comment
+    return session
+
+
+def test_the_prompt_says_a_table_that_exists_will_be_replaced_with_its_stamps_time_and_its_rows(
+    monkeypatch, submitted, capsys, tmp_path
+):
+    project = tmp_path / "customer_churn"
+    shutil.copytree(DEMO_PROJECT, project)
+    pull = (project / "pull.yaml").read_text(encoding="utf-8")
+    (project / "pull.yaml").write_text(pull.replace("overwrite: false", "overwrite: true"), encoding="utf-8")
+    monkeypatch.setattr(submit.snowflake, "Session", stand_in_session_class(session_with_the_pulls_table(PULL_STAMP)))
     monkeypatch.setattr("sys.stdin", Terminal("CUSTOMER_CHURN\n"))
 
-    submit.main(["projects/customer_churn", "pull", "pull.yaml"])
+    submit.main([str(project), "pull", "pull.yaml"])
 
+    assert len(submitted) == 1
     assert (
         "It replaces AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN, a table that exists: "
         "written 2026-12-01T09:30:00+00:00, 4,985 rows.\n"
     ) in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("comment", "reason"),
+    [
+        (
+            PULL_STAMP,
+            "The table CUSTOMER_CHURN already exists: give the table a new name, or set overwrite: true to replace it.",
+        ),
+        (
+            PULL_STAMP.replace('"pull.yaml"', '"pull_2027.yaml"'),
+            (
+                "The table CUSTOMER_CHURN was written by the pull settings file pull_2027.yaml of the project "
+                "CUSTOMER_CHURN: only the settings file its table stamp names may replace it, so give the table a new name."
+            ),
+        ),
+        (
+            None,
+            (
+                "The table CUSTOMER_CHURN has no table stamp, so the pipeline did not write it, and it is never replaced: "
+                "give the table a new name."
+            ),
+        ),
+    ],
+)
+def test_a_table_the_job_may_not_write_stops_the_submit_command_with_the_reason_before_it_prompts(
+    monkeypatch, submitted, capsys, comment, reason
+):
+    # The demo pull says overwrite: false.
+    monkeypatch.setattr(submit.snowflake, "Session", stand_in_session_class(session_with_the_pulls_table(comment)))
+    monkeypatch.setattr("sys.stdin", Terminal("CUSTOMER_CHURN\n"))
+
+    with pytest.raises(ValueError) as refused:
+        submit.main(["projects/customer_churn", "pull", "pull.yaml"])
+
+    assert str(refused.value) == reason
+    assert submitted == []
+    out = capsys.readouterr().out
+    assert "It replaces" not in out
+    assert "Type " not in out
 
 
 @pytest.mark.parametrize("typed", ["customer_churn", "CUSTOMER_CHURN ", "AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN", ""])
@@ -728,6 +783,7 @@ def test_with_no_terminal_on_standard_input_a_job_that_needs_the_typed_name_is_r
 def test_the_register_stage_is_submitted_when_the_models_name_is_typed(monkeypatch, submitted, capsys):
     session = StandInSession(database="AT_DS_TOOLKIT")
     monkeypatch.setattr(submit.snowflake, "Session", stand_in_session_class(session))
+    monkeypatch.setattr(submit.snowflake, "ExperimentTracking", StandInTracking)
     monkeypatch.setattr("sys.stdin", Terminal("CUSTOMER_CHURN\n"))
 
     submit.main(["projects/customer_churn", "register", "register.yaml"])
@@ -736,6 +792,27 @@ def test_the_register_stage_is_submitted_when_the_models_name_is_typed(monkeypat
     assert "It registers the model CUSTOMER_CHURN, version V1, from the run TUNED_20261216_185125." in (
         capsys.readouterr().out
     )
+
+
+def test_the_register_prompt_names_in_full_the_table_the_run_read_from_the_runs_settings(
+    monkeypatch, submitted, capsys
+):
+    session = StandInSession(database="AT_DS_TOOLKIT")
+    session.runs["CUSTOMER_CHURN"] = {"BASE_20261216_120000": "FINISHED", "TUNED_20261216_185125": "FINISHED"}
+    session.params["CUSTOMER_CHURN"] = {
+        "BASE_20261216_120000": {"table": "CUSTOMER_CHURN_FEATURES_V0"},
+        "TUNED_20261216_185125": {"table": "CUSTOMER_CHURN_FEATURES_V1", "split.seed": "7"},
+    }
+    monkeypatch.setattr(submit.snowflake, "Session", stand_in_session_class(session))
+    monkeypatch.setattr(submit.snowflake, "ExperimentTracking", StandInTracking)
+    monkeypatch.setattr("sys.stdin", Terminal("CUSTOMER_CHURN\n"))
+
+    submit.main(["projects/customer_churn", "register", "register.yaml"])
+
+    assert (
+        "It reads AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN_FEATURES_V1, the table the run TUNED_20261216_185125 "
+        "of the Snowflake experiment CUSTOMER_CHURN read.\n"
+    ) in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("settings", ["experiments/base.yaml", "experiments"])

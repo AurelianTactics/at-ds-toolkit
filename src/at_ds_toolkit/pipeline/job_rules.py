@@ -137,30 +137,32 @@ def read_stamp(comment: str | None) -> dict | None:
     return stamp
 
 
-def write_decision(table: str, exists: bool, existing: dict | None, stamp: dict, overwrite: bool) -> str:
+def write_decision(table: str, exists: bool, existing_stamp: dict | None, stamp: dict, overwrite: bool) -> str:
     """Decide whether a stage may write the table ``table``: return ``write`` or ``replace``, or raise a ValueError.
 
-    ``exists`` says whether the table exists, ``existing`` is its table
-    stamp, None when it has none (``read_stamp``), ``stamp`` the stamp the
-    stage would give it (``table_stamp``), and ``overwrite`` the stage's
-    setting. A table that does not exist is written. One that exists is
-    replaced only when its stamp names the same project, stage and settings
-    file (``STAMP_OWNER``) and ``overwrite`` is true, whatever its git
-    commit and time. Otherwise the ValueError is one line naming the table
-    and the reason: it has no stamp, so the pipeline did not write it; its
-    stamp names another settings file; or ``overwrite`` is not true.
+    ``exists`` says whether the table exists, ``existing_stamp`` is the
+    table stamp it carries, None when it has none (``read_stamp``),
+    ``stamp`` the stamp the stage would give it (``table_stamp``), and
+    ``overwrite`` the stage's setting. A table that does not exist is
+    written. One that exists is replaced only when its stamp names the same
+    project, stage and settings file (``STAMP_OWNER``) and ``overwrite`` is
+    true, whatever its git commit and time. Otherwise the ValueError is one
+    line naming the table and the reason: it has no stamp, so the pipeline
+    did not write it; its stamp names another settings file; or
+    ``overwrite`` is not true.
     """
     if not exists:
         return "write"
-    if existing is None:
+    if existing_stamp is None:
         raise ValueError(
             f"The table {table} has no table stamp, so the pipeline did not write it, and it is never replaced: "
             "give the table a new name."
         )
-    if any(existing[key] != stamp[key] for key in STAMP_OWNER):
+    if any(existing_stamp[key] != stamp[key] for key in STAMP_OWNER):
+        stage, settings_file = existing_stamp["stage"], existing_stamp["settings_file"]
         raise ValueError(
-            f"The table {table} was written by the {existing['stage']} settings file {existing['settings_file']} "
-            f"of the project {existing['project']}: only the settings file its table stamp names may replace it, "
+            f"The table {table} was written by the {stage} settings file {settings_file} "
+            f"of the project {existing_stamp['project']}: only the settings file its table stamp names may replace it, "
             "so give the table a new name."
         )
     if not overwrite:
@@ -723,7 +725,13 @@ def check_end_to_end_settings(project_folder: str | Path, settings_paths: list[s
 
 
 def approval_lines(
-    project_folder: str | Path, project: dict, stage: str, settings_paths: list[str], role: str, existing: dict
+    project_folder: str | Path,
+    project: dict,
+    stage: str,
+    settings_paths: list[str],
+    role: str,
+    replaced: dict,
+    run_table: str | None = None,
 ) -> list[str]:
     """Return the lines the submit command prints before every job: the role, each table read and each table written.
 
@@ -731,45 +739,48 @@ def approval_lines(
     ``settings_paths`` its settings files, each a path in
     ``project_folder``. ``role`` is the role the submit command found.
     The tables are named in full (``tables_read``, ``tables_written``).
-    ``existing`` maps each table written that exists, named in full, to
-    its ``written``, the time its table stamp gives, or None when it has
-    none, and its ``rows``; a table written that is not in it is new. A
-    table that exists is said to be replaced, as the job replaces it when
-    its table stamp and ``overwrite`` allow (``write_decision``), and
-    otherwise stops before it reads.
+    ``replaced`` maps each table written that the job replaces, as
+    ``write_decision`` decided it, named in full, to its ``written``, the
+    time its table stamp gives, and its ``rows``; a table written that is
+    not in it is new. A table the job may not write never reaches these
+    lines: the submit command stops first. ``run_table``, for the register
+    stage only, is the table its run read, by its name in the run's
+    settings, or None when they name none (``register_lines``).
     """
     lines = [f"The job runs as the role {role}."]
     if stage == "register":
-        return lines + register_lines(Path(project_folder), project, settings_paths[0])
+        return lines + register_lines(Path(project_folder), project, settings_paths[0], run_table)
     read = tables_read(project_folder, project, stage, settings_paths)
     written = tables_written(project_folder, project, stage, settings_paths)
     lines += [f"It reads {table}." for table in read] or ["It reads no table."]
-    lines += [written_line(table, existing.get(table)) for table in written] or ["It writes no table."]
+    lines += [written_line(table, replaced.get(table)) for table in written] or ["It writes no table."]
     return lines
 
 
-def register_lines(project_folder: Path, project: dict, settings_path: str) -> list[str]:
-    """Return the register stage's lines but the role's: the run whose table it reads, and the model it registers.
+def register_lines(project_folder: Path, project: dict, settings_path: str, run_table: str | None) -> list[str]:
+    """Return the register stage's lines but the role's: the table its run read, and the model it registers.
 
-    The table the run read is named in the run's settings, which only
-    Snowflake holds, so it is named by its run.
+    ``run_table`` is the table the run read, by its name in the run's
+    settings, which only Snowflake holds; it is named in full, in the
+    project's database and schema. When it is None, as when the run's
+    settings were not found, the line names the run instead.
     """
     settings = read_settings(project_folder / settings_path)
     run, model, version = settings["run"], settings["model_name"], settings["version_name"]
-    return [
-        f"It reads the table the run {run} of the Snowflake experiment {project['snowflake_experiment']} read.",
-        "It writes no table.",
-        f"It registers the model {model}, version {version}, from the run {run}.",
-    ]
+    of_run = f"the run {run} of the Snowflake experiment {project['snowflake_experiment']}"
+    if run_table is None:
+        read = f"It reads the table {of_run} read: no settings of that run name one."
+    else:
+        read = f"It reads {project['database']}.{project['schema']}.{run_table}, the table {of_run} read."
+    return [read, "It writes no table.", f"It registers the model {model}, version {version}, from the run {run}."]
 
 
-def written_line(table: str, existing: dict | None) -> str:
-    """Return the line of a table the job writes: a new table, or, for ``existing``, one it replaces, with when it was
-    written and its rows."""
-    if existing is None:
+def written_line(table: str, replaced: dict | None) -> str:
+    """Return the line of a table the job writes: a new table, or, when ``replaced`` is given, one it replaces, with
+    the time its table stamp says it was written and its rows."""
+    if replaced is None:
         return f"It writes {table}, a new table."
-    written = f"written {existing['written']}" if existing["written"] else "with no table stamp"
-    return f"It replaces {table}, a table that exists: {written}, {existing['rows']:,} rows."
+    return f"It replaces {table}, a table that exists: written {replaced['written']}, {replaced['rows']:,} rows."
 
 
 def job_stages(stage: str, settings_paths: list[str]) -> list[tuple[str, str]]:
@@ -820,6 +831,31 @@ def tables_written(project_folder: str | Path, project: dict, stage: str, settin
             settings = read_settings(Path(project_folder) / settings_path)
             written.append(f"{project['database']}.{project['schema']}.{settings['write_table']}")
     return written
+
+
+def table_writes(
+    project_folder: str | Path, project: dict, stage: str, settings_paths: list[str], git_commit: str | None
+) -> list[dict]:
+    """Return each table the job writes, in the order it writes them, with what decides whether it may write it.
+
+    Each is a dict of the ``table``, named in full, as ``tables_written``
+    names it; the ``stamp`` its stage gives it (``table_stamp``), with the
+    project's Snowflake experiment and ``git_commit``; and the stage's
+    ``overwrite``. The submit command decides each, as ``write_table``
+    will (``write_decision``), before it prompts.
+    """
+    writes = []
+    for one_stage, settings_path in job_stages(stage, settings_paths):
+        if one_stage in ["pull", "features"]:
+            settings = read_settings(Path(project_folder) / settings_path)
+            writes.append(
+                {
+                    "table": f"{project['database']}.{project['schema']}.{settings['write_table']}",
+                    "stamp": table_stamp(project["snowflake_experiment"], one_stage, settings_path, git_commit),
+                    "overwrite": settings["overwrite"],
+                }
+            )
+    return writes
 
 
 def approval_name(project_folder: str | Path, project: dict, stage: str, settings_paths: list[str]) -> str | None:

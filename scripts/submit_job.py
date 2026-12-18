@@ -24,7 +24,9 @@ each settings file is in the project folder, and reads the project folder's
 git commit. It then connects, which checks the session
 (``snowflake.connect``): it prints the role, database, schema and secondary
 roles, and stops when a secondary role is still active or the connection's
-database is not the project's. It prints the approval prompt's lines, the
+database is not the project's. It decides each table the job writes, as
+``write_table`` will (``replaced_tables``), and stops at one the job may
+not write, with the one-line reason. It prints the approval prompt's lines, the
 role and each table the job reads and writes (``approval_lines``), and,
 before a job that writes a kept table or registers a model, waits for the
 user to type a name (``approval_name``, ``ask_for_name``): any other
@@ -52,9 +54,9 @@ from at_ds_toolkit.pipeline.job_rules import (
     approval_name,
     check_project,
     settings_count_fault,
-    tables_written,
+    table_writes,
 )
-from at_ds_toolkit.pipeline.settings import read_project_settings
+from at_ds_toolkit.pipeline.settings import read_project_settings, read_settings
 
 # The job entry, copied into the job's directory under this name, beside the project folder copied into PROJECT_DIR.
 JOB_ENTRY = Path(__file__).parent / "job_entry.py"
@@ -141,23 +143,47 @@ def job_arguments(
     return arguments
 
 
-def existing_tables(session, tables: list[str]) -> dict:
-    """Return each of ``tables``, named in full, that exists, mapped to its table stamp's time written and its rows.
+def replaced_tables(session, writes: list[dict]) -> dict:
+    """Decide each table the job writes, as ``write_table`` will, and return each one it replaces, with its stamp's time
+    written and its rows; raise, before any prompt, at a table it may not write.
 
-    The time is the ``written`` of its table stamp
-    (``snowflake.read_table_stamp``), or None when it has none; the rows
-    are Snowflake's count (``snowflake.table_row_count``). A table that
-    does not exist is left out. The approval prompt's lines say each one is
+    ``writes`` is each table, named in full, with the table stamp its stage
+    gives it and its ``overwrite`` (``table_writes``). Each is decided by
+    the same decision ``write_table`` makes (``snowflake.table_write_decision``):
+    a table it may not write raises that decision's ValueError, one line
+    naming the table and the reason, so the submit command stops before it
+    prompts. A table to be replaced is mapped to the ``written`` of its
+    table stamp (``snowflake.read_table_stamp``) and its ``rows``, as
+    Snowflake counts them (``snowflake.table_row_count``); a new table is
+    left out. The approval prompt's lines say each one returned is
     replaced (``approval_lines``).
     """
-    found = {}
-    for table in tables:
-        database, schema, name = table.split(".")
-        if snowflake.table_exists(session, database, schema, name):
+    replaced = {}
+    for write in writes:
+        database, schema, name = write["table"].split(".")
+        decision = snowflake.table_write_decision(session, database, schema, name, write["stamp"], write["overwrite"])
+        if decision == "replace":
             stamp = snowflake.read_table_stamp(session, database, schema, name)
             rows = snowflake.table_row_count(session, database, schema, name)
-            found[table] = {"written": stamp["written"] if stamp else None, "rows": rows}
-    return found
+            replaced[write["table"]] = {"written": stamp["written"], "rows": rows}
+    return replaced
+
+
+def run_table(session, project: dict, project_folder: str | Path, settings_path: str) -> str | None:
+    """Return the table the register settings' run read, by its name in the run's settings, or None when none is found.
+
+    The run's settings are those logged to it in the project's Snowflake
+    experiment (``snowflake.read_run_settings``), which creates the
+    Snowflake experiment when it is missing, with no run; its ``table`` is
+    the table it read. A run that is not there, or that logged no
+    ``table``, as a run whose settings failed their check, gives None.
+    """
+    run = read_settings(Path(project_folder) / settings_path)["run"]
+    settings = snowflake.read_run_settings(session, project["snowflake_experiment"])
+    if "table" not in settings.columns:
+        return None
+    tables = settings.loc[settings["run_name"] == run, "table"].dropna()
+    return str(tables.iloc[0]) if len(tables) else None
 
 
 def ask_for_name(name: str) -> None:
@@ -200,9 +226,13 @@ def main(argv: list[str] | None = None) -> None:
     session = snowflake.connect(arguments.connection, project["database"], project["schema"])
     role = snowflake.current_role(session)
     settings_paths = [arguments.settings, *arguments.more_settings]
-    written = tables_written(arguments.project, project, arguments.stage, settings_paths)
-    existing = existing_tables(session, written)
-    for line in approval_lines(arguments.project, project, arguments.stage, settings_paths, role, existing):
+    writes = table_writes(arguments.project, project, arguments.stage, settings_paths, git_commit)
+    replaced = replaced_tables(session, writes)
+    read_by_run = None
+    if arguments.stage == "register":
+        read_by_run = run_table(session, project, arguments.project, arguments.settings)
+    lines = approval_lines(arguments.project, project, arguments.stage, settings_paths, role, replaced, read_by_run)
+    for line in lines:
         print(line)
     name = approval_name(arguments.project, project, arguments.stage, settings_paths)
     if name is not None:

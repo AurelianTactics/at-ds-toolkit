@@ -69,7 +69,9 @@ class StandInSession:
     schema and name to its rows, and ``comments`` maps it to its comment,
     or None when it has none. ``runs`` maps each Snowflake experiment
     that exists to its runs, each run's name to its status, such as
-    ``FINISHED``. ``active`` is the Snowflake experiment and the name of
+    ``FINISHED``. ``params`` maps a Snowflake experiment to the settings
+    of its runs, each run's name to its settings by dotted name, as a test
+    gives them; ``log_params`` keeps none. ``active`` is the Snowflake experiment and the name of
     the active run, or None. ``raise_in`` names a log call of the tracking,
     such as ``"log_metrics"``, that raises the first time it is called, or
     None.
@@ -93,6 +95,7 @@ class StandInSession:
         self.tables = {}
         self.comments = {}
         self.runs = {}
+        self.params = {}
         self.active = None
         self.raise_in = raise_in
 
@@ -208,8 +211,11 @@ class StandInTracking:
         self._raise_if_asked("log_artifact")
 
     def list_params(self):
-        """Each run's ``run_name``, with no setting logged."""
-        return self._runs_table()
+        """Each run's ``run_name``, then its settings the session's ``params`` gives, by dotted name, as text."""
+        params = self.session.params.get(self.experiment, {})
+        rows = [{"run_name": run} | params.get(run, {}) for run in self.session.runs[self.experiment]]
+        table = pd.DataFrame(rows, columns=["run_name"]) if not rows else pd.DataFrame(rows).astype(object)
+        return SimpleNamespace(to_pandas=lambda: table)
 
     def list_metrics(self):
         """Each run's ``run_name``, with no metric logged."""

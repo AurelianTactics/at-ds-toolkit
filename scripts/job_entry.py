@@ -394,7 +394,7 @@ def run_pull_job(session, project: dict, project_folder: str | Path, settings_pa
     whether the table ``write_table`` names may be written, with the table
     stamp the pull gives it (``table_stamp``: the project's Snowflake
     experiment, ``pull``, the settings file and ``git_commit``), is checked
-    (``snowflake.check_table_write``) before the SQL runs. The SQL file they
+    (``snowflake.table_write_decision``) before the SQL runs. The SQL file they
     name is read and held to the SQL rule again (``check_sql``), every table
     it reads named in full in the project's ``source_database`` or
     ``database``, just before it is run (``snowflake.run_sql``). Then the
@@ -406,7 +406,7 @@ def run_pull_job(session, project: dict, project_folder: str | Path, settings_pa
     check_pull_settings(settings)
     database, schema, table = project["database"], project["schema"], settings["write_table"]
     stamp = table_stamp(project["snowflake_experiment"], "pull", settings_path, git_commit)
-    snowflake.check_table_write(session, database, schema, table, stamp, settings["overwrite"])
+    snowflake.table_write_decision(session, database, schema, table, stamp, settings["overwrite"])
     sql = (Path(project_folder) / settings["sql"]).read_text(encoding="utf-8")
     check_sql(sql, project["source_database"], database)
     df = snowflake.run_sql(session, sql)
@@ -427,7 +427,7 @@ def run_features_job(
     and whether the table ``write_table`` names may be written, with the
     table stamp the stage gives it (``table_stamp``: the project's
     Snowflake experiment, ``features``, the settings file and
-    ``git_commit``), is checked (``snowflake.check_table_write``) before the
+    ``git_commit``), is checked (``snowflake.table_write_decision``) before the
     table is read. Then the table ``read_table`` names is read
     (``snowflake.read_table``), the feature functions are applied to it
     (``run_features``), and the result is written as that table, with that
@@ -437,7 +437,7 @@ def run_features_job(
     check_features_settings(settings)
     database, schema, table = project["database"], project["schema"], settings["write_table"]
     stamp = table_stamp(project["snowflake_experiment"], "features", settings_path, git_commit)
-    snowflake.check_table_write(session, database, schema, table, stamp, settings["overwrite"])
+    snowflake.table_write_decision(session, database, schema, table, stamp, settings["overwrite"])
     df = snowflake.read_table(session, database, schema, settings["read_table"])
     featured = run_features(settings, df, project_folder)
     snowflake.write_table(session, featured, database, schema, table, stamp, settings["overwrite"])

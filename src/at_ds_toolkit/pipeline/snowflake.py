@@ -8,8 +8,9 @@ module. Each call here is one the proving job proved in the owner's account
 nothing here is run by the tests; the owner proves it by running a job
 (docs/pipeline/jobs.md).
 
-Two callers use it: the submit command, on the owner's machine, connects
-and submits a job; the job entry, inside the job, runs the pull's SQL,
+Two callers use it: the submit command, on the user's machine, connects,
+decides each table a job writes and reads a register run's settings for
+its approval prompt, and submits a job; the job entry, inside the job, runs the pull's SQL,
 checks that a table exists, reads and writes tables, tunes with Snowflake's
 tuner, logs a record to a run, and reads the runs' statuses and settings
 back for ``--skip-finished``. The owner also calls it from a notebook to
@@ -25,7 +26,7 @@ table exists names its database and schema, so none relies on the
 session's current ones (docs/pipeline/jobs.md, "The session check").
 
 ``write_table`` decides itself whether a table may be written, from the
-table stamp the table carries (``check_table_write``), and sets the new
+table stamp the table carries (``table_write_decision``), and sets the new
 stamp as the table's comment after it writes; reading and setting a
 table's comment are not yet proven in the account (docs/pipeline/jobs.md,
 "The table stamp").
@@ -164,7 +165,7 @@ def write_table(
     """Write ``df`` as the table ``name``, in the database ``database`` and schema ``schema``, and set its table stamp.
 
     Whether the table may be written is decided first, here, so no caller
-    can forget it (``check_table_write``): a table that exists is replaced
+    can forget it (``table_write_decision``): a table that exists is replaced
     only when its table stamp names the same project, stage and settings
     file as ``stamp`` (``table_stamp``) and ``overwrite`` is true; any
     other raises a ValueError, one line naming the table and the reason,
@@ -175,7 +176,7 @@ def write_table(
     with the time written, is set as the table's comment in a second
     statement (``set_table_stamp``), as ``write_pandas`` takes no comment.
     """
-    decision = check_table_write(session, database, schema, name, stamp, overwrite)
+    decision = table_write_decision(session, database, schema, name, stamp, overwrite)
     session.write_pandas(
         df,
         name,
@@ -188,18 +189,20 @@ def write_table(
     set_table_stamp(session, database, schema, name, stamp_text(stamp, datetime.now(UTC)))
 
 
-def check_table_write(session: Session, database: str, schema: str, name: str, stamp: dict, overwrite: bool) -> str:
-    """Return ``write`` or ``replace`` when the table ``name`` may be written with the table stamp ``stamp``, or raise.
+def table_write_decision(session: Session, database: str, schema: str, name: str, stamp: dict, overwrite: bool) -> str:
+    """Return the decision for writing the table ``name`` with the table stamp ``stamp``: ``write`` or ``replace``,
+    or raise.
 
     Whether the table exists (``table_exists``) and its table stamp
     (``read_table_stamp``) are read, and the job rules decide
     (``write_decision``): a ValueError, one line naming the table and the
-    reason, when it may not. ``write_table`` calls it, and the pull and the
-    features stage call it before they read, so they stop early.
+    reason, when it may not. ``write_table`` calls it; the pull and the
+    features stage call it before they read, so they stop early; and the
+    submit command calls it before its approval prompt.
     """
     exists = table_exists(session, database, schema, name)
-    existing = read_table_stamp(session, database, schema, name) if exists else None
-    return write_decision(name, exists, existing, stamp, overwrite)
+    existing_stamp = read_table_stamp(session, database, schema, name) if exists else None
+    return write_decision(name, exists, existing_stamp, stamp, overwrite)
 
 
 def read_table_stamp(session: Session, database: str, schema: str, name: str) -> dict | None:
