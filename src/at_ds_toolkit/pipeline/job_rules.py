@@ -12,6 +12,10 @@ runs. Nothing here imports Snowflake, so CI tests it with no connection
 
 from pathlib import Path
 
+import sqlparse
+from sqlparse import tokens
+from sqlparse.sql import Token
+
 from .settings import (
     PROJECT_SETTINGS_FILE,
     check_features_settings,
@@ -27,6 +31,9 @@ from .settings import (
 STAGES = ["pull", "features", "experiment", "end_to_end", "register"]
 # The folder of the job's directory that holds the project folder, beside the job entry.
 PROJECT_DIR = "project"
+
+# The SQL rule: a pull's SQL is one statement, with no semicolon, whose first word is one of these.
+SQL_FIRST_WORDS = ["select", "with"]
 
 
 def settings_count_fault(stage: str, more_settings: list[str]) -> str | None:
@@ -141,6 +148,37 @@ def check_sql_in_project(project_folder: Path, sql: str) -> None:
     """
     if not (project_folder / sql).resolve().is_relative_to(project_folder.resolve()):
         raise ValueError(f"Setting 'sql' must name a file in the project folder {project_folder}, not {sql!r}.")
+
+
+def check_sql(sql: str) -> None:
+    """Raise a ValueError when the pull's SQL breaks the SQL rule, one line naming the rule and the word at fault.
+
+    The SQL rule is a list of what is allowed, read with sqlparse: one
+    statement, with no semicolon, whose first word is ``select`` or
+    ``with`` (``SQL_FIRST_WORDS``). Comments are left out before any word
+    is looked at. It is a job rule, not the barrier: it refuses some
+    harmless SQL, and it cannot see a side effect inside a function a
+    select calls (ADR 0008).
+    """
+    code = sql_code_tokens(sql)
+    if not code:
+        raise ValueError("The pull's SQL is empty: it must be one select.")
+    if any(token.match(tokens.Punctuation, ";") for token in code):
+        raise ValueError("The pull's SQL must be one statement with no semicolon, and it has ';'.")
+    first_word = code[0].value.lower()
+    if first_word not in SQL_FIRST_WORDS:
+        raise ValueError(f"The pull's SQL must start with select or with, not {first_word!r}.")
+
+
+def sql_code_tokens(sql: str) -> list[Token]:
+    """Return the SQL's tokens as sqlparse reads them, each word, name, quoted text or sign, leaving out comments and
+    white space, in order, across every statement."""
+    return [
+        token
+        for statement in sqlparse.parse(sql)
+        for token in statement.flatten()
+        if not token.is_whitespace and token.ttype not in tokens.Comment
+    ]
 
 
 def check_end_to_end_settings(project_folder: str | Path, settings_paths: list[str]) -> None:

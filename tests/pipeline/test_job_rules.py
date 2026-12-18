@@ -14,6 +14,7 @@ import yaml
 from at_ds_toolkit.pipeline.job_rules import (
     check_end_to_end_settings,
     check_overwrite,
+    check_sql,
     project_faults,
     settings_count_fault,
 )
@@ -176,3 +177,45 @@ def test_a_pulls_sql_file_in_a_subfolder_of_the_project_folder_is_allowed(tmp_pa
     write_settings(folder / "pull.yaml", read_settings(folder / "pull.yaml") | {"sql": "sql/./pull.sql"})
 
     assert project_faults(folder) == []
+
+
+# --- the SQL rule: a pull is one select -------------------------------------------
+
+# Each SQL text the SQL rule passes.
+PASSING_SQL = [
+    "select * from A.B.C",
+    "SELECT * FROM A.B.C",
+    "with t as (select 1 from A.B.C) select * from t",
+    "-- a comment first\nselect 1 from A.B.C",
+    "/* a block comment */ select 1 from A.B.C",
+    "select 1 from A.B.C where x = 'a;b'",
+    "select 1 from A.B.C -- a comment;",
+]
+
+
+@pytest.mark.parametrize("sql", PASSING_SQL)
+def test_the_sql_rule_passes_one_select(sql):
+    check_sql(sql)
+
+
+def test_the_demo_projects_sql_passes_the_sql_rule():
+    check_sql((DEMO_PROJECT / "pull.sql").read_text(encoding="utf-8"))
+
+
+# Each SQL text the SQL rule refuses, with the one line it refuses it with.
+REFUSED_SQL = [
+    ("", "The pull's SQL is empty: it must be one select."),
+    ("-- only a comment\n", "The pull's SQL is empty: it must be one select."),
+    ("select 1 from A.B.C;", "The pull's SQL must be one statement with no semicolon, and it has ';'."),
+    ("select 1; select 2", "The pull's SQL must be one statement with no semicolon, and it has ';'."),
+    ("show tables", "The pull's SQL must start with select or with, not 'show'."),
+    ("(select 1)", "The pull's SQL must start with select or with, not '('."),
+]
+
+
+@pytest.mark.parametrize(("sql", "fault"), REFUSED_SQL)
+def test_the_sql_rule_refuses_sql_that_is_not_one_select_with_one_line_naming_the_rule_and_the_word(sql, fault):
+    with pytest.raises(ValueError) as raised:
+        check_sql(sql)
+
+    assert str(raised.value) == fault
