@@ -50,7 +50,7 @@ Give your own database, schema and role if you named them otherwise.
    uv run python scripts/submit_job.py projects/customer_churn register register.yaml --connection at_ds_toolkit
    ```
 
-   The command prints the job's id, waits, prints the job's log, with a line for each file read back from the run and `Registered the model as version V1 of CUSTOMER_CHURN in the Snowflake Model Registry.`, and ends with `Job ... ended with status DONE.` The job is named `PIPELINE_REGISTER`, to which Snowflake adds a unique suffix.
+   The command prints the table the run read, named in full from the run's settings, and the model it registers, and waits: type the model's name, `CUSTOMER_CHURN`, and press Enter (see [The approval prompt](jobs.md#the-approval-prompt)). It then prints the job's id, waits, prints the job's log, with a line for each file read back from the run and `Registered the model as version V1 of CUSTOMER_CHURN in the Snowflake Model Registry.`, and ends with `Job ... ended with status DONE.` The job is named `PIPELINE_REGISTER`, to which Snowflake adds a unique suffix.
 
 4. **Look in Snowsight.** Under AI & ML, Models, in the project's database and schema: the model `CUSTOMER_CHURN`, its version `V1`, and the comment naming the run.
 

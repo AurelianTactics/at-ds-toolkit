@@ -8,8 +8,11 @@ a table and keep what would be logged. Each script is loaded from its file,
 as the job and the owner run it.
 """
 
+import io
 import re
+import shutil
 from pathlib import Path
+from types import SimpleNamespace
 
 import pandas as pd
 import pytest
@@ -21,7 +24,7 @@ from at_ds_toolkit.pipeline.record import settings_hash
 from data.pipeline_experiment import experiment_rows
 from data.pipeline_runs import load_script
 from data.pipeline_settings import EXPERIMENT, EXPERIMENT_RESOLVED, EXPERIMENT_YAML
-from data.pipeline_snowflake import StandInSession, StandInTracking
+from data.pipeline_snowflake import StandInSession, StandInTracking, stand_in_session_class
 
 REPO_DIR = Path(__file__).parent.parent
 DEMO_PROJECT = REPO_DIR / "projects" / "customer_churn"
@@ -29,30 +32,38 @@ DEMO_PROJECT = REPO_DIR / "projects" / "customer_churn"
 job = load_script(REPO_DIR / "scripts" / "job_entry.py")
 submit = load_script(REPO_DIR / "scripts" / "submit_job.py")
 
-# The project settings the job entry is handed: only the Snowflake experiment is read by the experiment.
-PROJECT = {"snowflake_experiment": "CHURN"}
+# The project settings the job entry is handed: the experiment reads its table in the database and schema, and logs to
+# the Snowflake experiment.
+PROJECT = {"database": "AT_DS_TOOLKIT", "schema": "PIPELINE", "snowflake_experiment": "CHURN"}
 
 
 # --- the job entry's arguments ------------------------------------------------
 
 
-def test_job_entry_takes_a_stage_a_settings_path_and_the_git_commit():
-    arguments = job.parse_arguments(["experiment", "experiments/base.yaml", "--git-commit", "abc123"])
+def test_job_entry_takes_a_stage_a_settings_path_the_role_and_the_git_commit():
+    arguments = job.parse_arguments(["experiment", "experiments/base.yaml", "--role", "DS_ROLE", "--git-commit", "abc"])
 
-    assert (arguments.stage, arguments.settings, arguments.git_commit) == (
+    assert (arguments.stage, arguments.settings, arguments.role, arguments.git_commit) == (
         "experiment",
         "experiments/base.yaml",
-        "abc123",
+        "DS_ROLE",
+        "abc",
     )
 
 
 def test_job_entry_runs_with_no_git_commit_when_none_is_passed():
-    assert job.parse_arguments(["experiment", "experiments/base.yaml"]).git_commit is None
+    assert job.parse_arguments(["experiment", "experiments/base.yaml", "--role", "DS_ROLE"]).git_commit is None
+
+
+def test_job_entry_refuses_to_run_with_no_role_to_check_its_own_against(capsys):
+    with pytest.raises(SystemExit):
+        job.parse_arguments(["experiment", "experiments/base.yaml"])
+    assert "--role" in capsys.readouterr().err
 
 
 def test_job_entry_refuses_a_stage_it_does_not_run(capsys):
     with pytest.raises(SystemExit):
-        job.parse_arguments(["deploy", "deploy.yaml"])
+        job.parse_arguments(["deploy", "deploy.yaml", "--role", "DS_ROLE"])
     assert "invalid choice: 'deploy'" in capsys.readouterr().err
 
 
@@ -63,13 +74,15 @@ def test_job_entry_refuses_a_stage_it_does_not_run(capsys):
 def snowflake_calls(monkeypatch):
     """Replace the Snowflake module's read_table and log_record in the job entry, and return what each was called with.
 
-    read_table hands back the shared experiment rows. log_record keeps its
+    read_table hands back the shared experiment rows, and fails a test that
+    names a database or schema other than the project's. log_record keeps its
     arguments, with the names of the record folder's files as they were
     when it was called.
     """
     calls = {"read_table": [], "log_record": []}
 
-    def read_table(session, name):
+    def read_table(session, database, schema, name):
+        assert (database, schema) == (PROJECT["database"], PROJECT["schema"])
         calls["read_table"].append(name)
         return experiment_rows()
 
@@ -236,8 +249,8 @@ def test_the_job_entry_tunes_an_experiment_with_snowflakes_tuner(tmp_path, snowf
 
 
 def test_job_entry_takes_skip_finished_and_runs_without_it_by_default():
-    assert job.parse_arguments(["experiment", "experiments"]).skip_finished is False
-    assert job.parse_arguments(["experiment", "experiments", "--skip-finished"]).skip_finished is True
+    assert job.parse_arguments(["experiment", "experiments", "--role", "R"]).skip_finished is False
+    assert job.parse_arguments(["experiment", "experiments", "--role", "R", "--skip-finished"]).skip_finished is True
 
 
 # An ablation of base.yaml that runs, and one that fails the check of settings; its name sorts it first.
@@ -315,7 +328,7 @@ def test_a_log_call_that_raises_ends_its_run_failed_so_the_next_experiment_of_th
 ):
     # The Snowflake module's own log_record runs, against stand-ins: the tracking holds one active run for the whole
     # job, and its first log_metrics raises, while base.yaml is logged.
-    monkeypatch.setattr(job.snowflake, "read_table", lambda session, name: experiment_rows())
+    monkeypatch.setattr(job.snowflake, "read_table", lambda session, database, schema, name: experiment_rows())
     monkeypatch.setattr(job.snowflake, "ExperimentTracking", StandInTracking)
     session = StandInSession(raise_in="log_metrics")
     folder = batch_project(tmp_path)
@@ -454,13 +467,14 @@ def test_submit_offers_the_stages_the_job_entry_runs(capsys):
 
 
 def test_the_job_entry_reads_back_the_arguments_the_submit_command_passes():
-    passed = submit.job_arguments("experiment", "experiments/base.yaml", "abc123")
+    passed = submit.job_arguments("experiment", "experiments/base.yaml", "DS_ROLE", "abc123")
     arguments = job.parse_arguments(passed)
 
-    assert passed == ["experiment", "experiments/base.yaml", "--git-commit", "abc123"]
-    assert (arguments.stage, arguments.settings, arguments.git_commit) == (
+    assert passed == ["experiment", "experiments/base.yaml", "--role", "DS_ROLE", "--git-commit", "abc123"]
+    assert (arguments.stage, arguments.settings, arguments.role, arguments.git_commit) == (
         "experiment",
         "experiments/base.yaml",
+        "DS_ROLE",
         "abc123",
     )
 
@@ -470,11 +484,11 @@ def test_the_submit_command_takes_skip_finished_and_passes_it_to_the_job_entry()
     assert submit.parse_arguments(given).skip_finished is True
     assert submit.parse_arguments(given[:-1]).skip_finished is False
 
-    passed = submit.job_arguments("experiment", "experiments", "abc123", skip_finished=True)
+    passed = submit.job_arguments("experiment", "experiments", "DS_ROLE", "abc123", skip_finished=True)
 
-    assert passed == ["experiment", "experiments", "--git-commit", "abc123", "--skip-finished"]
+    assert passed == ["experiment", "experiments", "--role", "DS_ROLE", "--git-commit", "abc123", "--skip-finished"]
     assert job.parse_arguments(passed).skip_finished is True
-    assert "--skip-finished" not in submit.job_arguments("experiment", "experiments", "abc123")
+    assert "--skip-finished" not in submit.job_arguments("experiment", "experiments", "DS_ROLE", "abc123")
 
 
 def test_submit_refuses_skip_finished_for_any_stage_but_the_experiment(capsys):
@@ -484,11 +498,15 @@ def test_submit_refuses_skip_finished_for_any_stage_but_the_experiment(capsys):
 
 
 def test_with_no_git_commit_the_submit_command_passes_none():
-    assert submit.job_arguments("experiment", "experiments/base.yaml", None) == ["experiment", "experiments/base.yaml"]
+    passed = submit.job_arguments("experiment", "experiments/base.yaml", "DS_ROLE", None)
+
+    assert passed == ["experiment", "experiments/base.yaml", "--role", "DS_ROLE"]
 
 
 def test_the_settings_path_is_passed_with_forward_slashes_whatever_the_owners_machine():
-    assert submit.job_arguments("experiment", Path("experiments") / "base.yaml", None)[1] == "experiments/base.yaml"
+    passed = submit.job_arguments("experiment", Path("experiments") / "base.yaml", "DS_ROLE", None)
+
+    assert passed[1] == "experiments/base.yaml"
 
 
 # --- what the submit command checks and reads on the owner's machine ---------
@@ -551,3 +569,272 @@ def test_the_jobs_directory_holds_the_job_entry_and_the_project_folder_without_i
     ]
     assert (directory / "job_entry.py").read_bytes() == (REPO_DIR / "scripts" / "job_entry.py").read_bytes()
     assert (submit.ENTRYPOINT, job.PROJECT_DIR) == ("job_entry.py", "project")
+
+
+# --- the session check, through the submit command and the job entry --------------
+
+
+@pytest.fixture
+def submitted(monkeypatch):
+    """Replace the Snowflake module's submit_job with a stand-in, and return the arguments each job was submitted with.
+
+    The stand-in job ends at once, with the status DONE and an empty log.
+    """
+    jobs = []
+
+    def submit_job(session, directory, entrypoint, args, project, name):
+        jobs.append(args)
+        return SimpleNamespace(id="JOB_1", wait=lambda: "DONE", get_logs=lambda: "")
+
+    monkeypatch.setattr(submit.snowflake, "submit_job", submit_job)
+    return jobs
+
+
+class Terminal(io.StringIO):
+    """A stand-in for standard input when it is a terminal, holding what the user types."""
+
+    def isatty(self) -> bool:
+        return True
+
+
+def test_the_submit_command_passes_the_role_it_found_to_the_job(monkeypatch, submitted, capsys):
+    session = StandInSession(role="DS_ROLE", database="AT_DS_TOOLKIT", schema="PUBLIC")
+    monkeypatch.setattr(submit.snowflake, "Session", stand_in_session_class(session))
+    monkeypatch.setattr("sys.stdin", Terminal("CUSTOMER_CHURN\n"))
+
+    submit.main(["projects/customer_churn", "pull", "pull.yaml"])
+
+    [args] = submitted
+    assert args[:4] == ["pull", "pull.yaml", "--role", "DS_ROLE"]
+    assert capsys.readouterr().out.splitlines()[:4] == [
+        "Role: DS_ROLE",
+        "Database: AT_DS_TOOLKIT",
+        "Schema: PUBLIC",
+        "Secondary roles: none",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("found", "message"),
+    [
+        ({"database": "OTHER_DATABASE"}, r"^The connection's database is OTHER_DATABASE, not AT_DS_TOOLKIT, "),
+        ({"keeps_secondary_roles": True}, r"^A secondary role is still active, ANALYST: "),
+    ],
+)
+def test_the_submit_command_stops_before_anything_is_uploaded_when_the_session_is_not_the_expected_one(
+    monkeypatch, submitted, found, message
+):
+    session = StandInSession(**({"database": "AT_DS_TOOLKIT"} | found))
+    monkeypatch.setattr(submit.snowflake, "Session", stand_in_session_class(session))
+
+    with pytest.raises(ValueError, match=message):
+        submit.main(["projects/customer_churn", "pull", "pull.yaml"])
+
+    assert submitted == []
+
+
+@pytest.mark.parametrize(
+    ("found", "message"),
+    [
+        ({"role": "OTHER_ROLE"}, "The job's role is OTHER_ROLE, not DS_ROLE, the role the submit command found."),
+        ({"database": "OTHER_DATABASE"}, "The job's database is OTHER_DATABASE, not AT_DS_TOOLKIT, the project's."),
+        ({"schema": "OTHER_SCHEMA"}, "The job's schema is OTHER_SCHEMA, not PIPELINE, the project's."),
+        ({"keeps_secondary_roles": True}, "A secondary role is still active, ANALYST: "),
+    ],
+)
+def test_the_job_entry_stops_before_reading_or_writing_when_its_session_is_not_the_expected_one(
+    monkeypatch, tmp_path, found, message
+):
+    submit.job_directory(DEMO_PROJECT, tmp_path)
+    job_in_directory = load_script(tmp_path / "job_entry.py")
+    expected = {"role": "DS_ROLE", "database": "AT_DS_TOOLKIT", "schema": "PIPELINE"}
+    session = StandInSession(**(expected | found))
+    monkeypatch.setattr(job_in_directory.snowflake, "Session", stand_in_session_class(session))
+
+    with pytest.raises(ValueError) as refused:
+        job_in_directory.main(["pull", "pull.yaml", "--role", "DS_ROLE"])
+
+    assert str(refused.value).startswith(message)
+    # Only the session check was sent: no SQL was run and no table was read or written.
+    assert session.statements == ["USE SECONDARY ROLES NONE", job_in_directory.snowflake.SESSION_QUERY]
+    assert session.tables == {}
+
+
+# --- the approval prompt, through the submit command ------------------------------------------
+
+
+def test_before_a_pull_the_submit_command_prints_what_it_will_do_and_submits_when_the_table_is_typed(
+    monkeypatch, submitted, capsys
+):
+    session = StandInSession(database="AT_DS_TOOLKIT")
+    monkeypatch.setattr(submit.snowflake, "Session", stand_in_session_class(session))
+    monkeypatch.setattr("sys.stdin", Terminal("CUSTOMER_CHURN\n"))
+
+    submit.main(["projects/customer_churn", "pull", "pull.yaml"])
+
+    assert len(submitted) == 1
+    out = capsys.readouterr().out
+    assert (
+        "The job runs as the role AT_DS_TOOLKIT_ROLE.\n"
+        "It reads AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN_RAW.\n"
+        "It writes AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN, a new table.\n"
+        "Type CUSTOMER_CHURN to submit the job, or anything else to stop: "
+    ) in out
+
+
+# The table stamp the demo project's pull left on CUSTOMER_CHURN, as the table's comment holds it.
+PULL_STAMP = (
+    '{"project": "CUSTOMER_CHURN", "stage": "pull", "settings_file": "pull.yaml", "git_commit": null, '
+    '"written": "2026-12-01T09:30:00+00:00"}'
+)
+
+
+def session_with_the_pulls_table(comment: str | None) -> StandInSession:
+    """A stand-in session whose schema holds CUSTOMER_CHURN, the demo pull's table, of 4,985 rows, with ``comment``."""
+    session = StandInSession(database="AT_DS_TOOLKIT")
+    session.tables[("AT_DS_TOOLKIT", "PIPELINE", "CUSTOMER_CHURN")] = pd.DataFrame({"customer_id": range(4985)})
+    session.comments[("AT_DS_TOOLKIT", "PIPELINE", "CUSTOMER_CHURN")] = comment
+    return session
+
+
+def test_the_prompt_says_a_table_that_exists_will_be_replaced_with_its_stamps_time_and_its_rows(
+    monkeypatch, submitted, capsys, tmp_path
+):
+    project = tmp_path / "customer_churn"
+    shutil.copytree(DEMO_PROJECT, project)
+    pull = (project / "pull.yaml").read_text(encoding="utf-8")
+    (project / "pull.yaml").write_text(pull.replace("overwrite: false", "overwrite: true"), encoding="utf-8")
+    monkeypatch.setattr(submit.snowflake, "Session", stand_in_session_class(session_with_the_pulls_table(PULL_STAMP)))
+    monkeypatch.setattr("sys.stdin", Terminal("CUSTOMER_CHURN\n"))
+
+    submit.main([str(project), "pull", "pull.yaml"])
+
+    assert len(submitted) == 1
+    assert (
+        "It replaces AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN, a table that exists: "
+        "written 2026-12-01T09:30:00+00:00, 4,985 rows.\n"
+    ) in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("comment", "reason"),
+    [
+        (
+            PULL_STAMP,
+            "The table CUSTOMER_CHURN already exists: give the table a new name, or set overwrite: true to replace it.",
+        ),
+        (
+            PULL_STAMP.replace('"pull.yaml"', '"pull_2027.yaml"'),
+            (
+                "The table CUSTOMER_CHURN was written by the pull settings file pull_2027.yaml of the project "
+                "CUSTOMER_CHURN: only the settings file its table stamp names may replace it, so give the table a new name."
+            ),
+        ),
+        (
+            None,
+            (
+                "The table CUSTOMER_CHURN has no table stamp, so the pipeline did not write it, and it is never replaced: "
+                "give the table a new name."
+            ),
+        ),
+    ],
+)
+def test_a_table_the_job_may_not_write_stops_the_submit_command_with_the_reason_before_it_prompts(
+    monkeypatch, submitted, capsys, comment, reason
+):
+    # The demo pull says overwrite: false.
+    monkeypatch.setattr(submit.snowflake, "Session", stand_in_session_class(session_with_the_pulls_table(comment)))
+    monkeypatch.setattr("sys.stdin", Terminal("CUSTOMER_CHURN\n"))
+
+    with pytest.raises(ValueError) as refused:
+        submit.main(["projects/customer_churn", "pull", "pull.yaml"])
+
+    assert str(refused.value) == reason
+    assert submitted == []
+    out = capsys.readouterr().out
+    assert "It replaces" not in out
+    assert "Type " not in out
+
+
+@pytest.mark.parametrize("typed", ["customer_churn", "CUSTOMER_CHURN ", "AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN", ""])
+def test_any_other_answer_stops_the_submit_command_before_the_upload(monkeypatch, submitted, typed):
+    session = StandInSession(database="AT_DS_TOOLKIT")
+    monkeypatch.setattr(submit.snowflake, "Session", stand_in_session_class(session))
+    monkeypatch.setattr("sys.stdin", Terminal(typed + "\n"))
+
+    with pytest.raises(ValueError, match=r"^The answer was .*, not CUSTOMER_CHURN: the job is not submitted\.$"):
+        submit.main(["projects/customer_churn", "pull", "pull.yaml"])
+
+    assert submitted == []
+
+
+def test_with_no_terminal_on_standard_input_a_job_that_needs_the_typed_name_is_refused(monkeypatch, submitted):
+    session = StandInSession(database="AT_DS_TOOLKIT")
+    monkeypatch.setattr(submit.snowflake, "Session", stand_in_session_class(session))
+    # A pipe, not a terminal, holding the right name: it is never read.
+    monkeypatch.setattr("sys.stdin", io.StringIO("CUSTOMER_CHURN\n"))
+
+    with pytest.raises(ValueError, match=r"^The job waits for CUSTOMER_CHURN to be typed, and standard input"):
+        submit.main(["projects/customer_churn", "pull", "pull.yaml"])
+
+    assert submitted == []
+
+
+def test_the_register_stage_is_submitted_when_the_models_name_is_typed(monkeypatch, submitted, capsys):
+    session = StandInSession(database="AT_DS_TOOLKIT")
+    monkeypatch.setattr(submit.snowflake, "Session", stand_in_session_class(session))
+    monkeypatch.setattr(submit.snowflake, "ExperimentTracking", StandInTracking)
+    monkeypatch.setattr("sys.stdin", Terminal("CUSTOMER_CHURN\n"))
+
+    submit.main(["projects/customer_churn", "register", "register.yaml"])
+
+    assert len(submitted) == 1
+    assert "It registers the model CUSTOMER_CHURN, version V1, from the run TUNED_20261216_185125." in (
+        capsys.readouterr().out
+    )
+
+
+def test_the_register_prompt_names_in_full_the_table_the_run_read_from_the_runs_settings(
+    monkeypatch, submitted, capsys
+):
+    session = StandInSession(database="AT_DS_TOOLKIT")
+    session.runs["CUSTOMER_CHURN"] = {"BASE_20261216_120000": "FINISHED", "TUNED_20261216_185125": "FINISHED"}
+    session.params["CUSTOMER_CHURN"] = {
+        "BASE_20261216_120000": {"table": "CUSTOMER_CHURN_FEATURES_V0"},
+        "TUNED_20261216_185125": {"table": "CUSTOMER_CHURN_FEATURES_V1", "split.seed": "7"},
+    }
+    monkeypatch.setattr(submit.snowflake, "Session", stand_in_session_class(session))
+    monkeypatch.setattr(submit.snowflake, "ExperimentTracking", StandInTracking)
+    monkeypatch.setattr("sys.stdin", Terminal("CUSTOMER_CHURN\n"))
+
+    submit.main(["projects/customer_churn", "register", "register.yaml"])
+
+    assert (
+        "It reads AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN_FEATURES_V1, the table the run TUNED_20261216_185125 "
+        "of the Snowflake experiment CUSTOMER_CHURN read.\n"
+    ) in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("settings", ["experiments/base.yaml", "experiments"])
+def test_an_experiment_prints_the_same_lines_and_asks_nothing(monkeypatch, submitted, capsys, settings):
+    session = StandInSession(database="AT_DS_TOOLKIT")
+    monkeypatch.setattr(submit.snowflake, "Session", stand_in_session_class(session))
+    # Standard input is pytest's, not a terminal: a job that asked would be refused.
+
+    submit.main(["projects/customer_churn", "experiment", settings])
+
+    assert len(submitted) == 1
+    out = capsys.readouterr().out
+    assert (
+        "The job runs as the role AT_DS_TOOLKIT_ROLE.\n"
+        "It reads AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN_FEATURES_V1.\n"
+        "It writes no table.\n"
+    ) in out
+    assert "Type " not in out
+
+
+def test_the_submit_command_has_no_option_but_the_connection_and_skip_finished(capsys):
+    with pytest.raises(SystemExit):
+        submit.parse_arguments(["--help"])
+
+    assert set(re.findall(r"--[a-z][a-z-]*", capsys.readouterr().out)) == {"--help", "--connection", "--skip-finished"}

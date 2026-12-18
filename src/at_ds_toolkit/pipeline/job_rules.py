@@ -1,17 +1,35 @@
 """The plain rules of running a stage as a Snowflake job, shared by the job entry and the submit command.
 
 The job entry, scripts/job_entry.py, and the submit command,
-scripts/submit_job.py, both take a stage and its settings files; the job
-entry also keeps a table from being replaced by mistake and checks an
-end-to-end run's three settings files before its pull runs. Nothing here
-imports Snowflake, so CI tests it with no connection (docs/pipeline/jobs.md).
+scripts/submit_job.py, both take a stage and its settings files, and both
+run every job rule on the project folder before anything else
+(``check_project``), as the check_project command, scripts/check_project.py,
+does by itself. The table stamp is made and read here too, and whether a
+table may be written is decided from it (``write_decision``), which the
+Snowflake module's ``write_table`` applies before every write. The job
+entry also checks an end-to-end run's three settings files before its pull
+runs. The submit command's approval prompt is built here too: the lines
+that say what a job reads and writes (``approval_lines``) and the name the
+user types to approve it (``approval_name``). Nothing here imports Snowflake, so CI tests it with no connection
+(docs/pipeline/jobs.md).
 """
 
-from pathlib import Path
+import ast
+import json
+import re
+from datetime import datetime
+from pathlib import Path, PurePosixPath
+
+import sqlparse
+from sqlparse import tokens
+from sqlparse.sql import Comment, Function, Identifier, IdentifierList, Parenthesis, Token, TokenList, Where
 
 from .settings import (
+    PROJECT_SETTINGS_FILE,
     check_features_settings,
     check_pull_settings,
+    check_register_settings,
+    read_project_settings,
     read_settings,
     resolve_experiment_settings,
 )
@@ -21,6 +39,46 @@ from .settings import (
 STAGES = ["pull", "features", "experiment", "end_to_end", "register"]
 # The folder of the job's directory that holds the project folder, beside the job entry.
 PROJECT_DIR = "project"
+# The project's one Python file, in the project folder, which the pull and the features stage look their functions up in.
+FUNCTIONS_FILE = "functions.py"
+# The endings of a settings file's name, in any case: every file of the project folder that has one is checked.
+SETTINGS_SUFFIXES = [".yaml", ".yml"]
+# The only packages a project's functions.py may import, by import or by from, anywhere in the file.
+ALLOWED_IMPORTS = ["pandas", "numpy", "re", "math", "datetime"]
+# The names a project's functions.py may not use, called or not: they write a file, run hidden code, print a value into
+# the log, or reach another name by its text. Any name or attribute that starts and ends with __ is refused too.
+REFUSED_NAMES = [
+    "open", "eval", "exec", "__import__", "print",
+    "getattr", "setattr", "globals", "locals", "vars", "compile", "__builtins__",
+]  # fmt: skip
+
+# The SQL rule: a pull's SQL is one statement, with no semicolon, whose first word is one of these.
+SQL_FIRST_WORDS = ["select", "with"]
+# The SQL rule: words that could change something, refused outside comments and single-quoted text, in any case.
+REFUSED_SQL_WORDS = [
+    "insert", "update", "delete", "merge", "drop", "create", "alter", "truncate", "grant", "revoke", "call",
+    "execute", "copy", "put", "get", "remove", "use", "set", "begin", "commit", "undrop", "into",
+]  # fmt: skip
+# The SQL rule: a system function, a sequence's next value and $$ text, refused outside comments and single-quoted text.
+REFUSED_SQL_TEXTS = ["system$", ".nextval", "$$"]
+# The SQL rule: the joins refused, as they pair every row with every row, and the words of which every other join
+# must have one.
+REFUSED_JOINS = ["cross join", "natural join"]
+JOIN_CONDITIONS = ["on", "using"]
+# The SQL rule: the words that end a from clause. Between a from and the first of them, or a where, a comma outside
+# parentheses is refused: it would put a table beside another with no on or using.
+FROM_CLAUSE_ENDS = [
+    "where", "group by", "having", "qualify", "order by", "limit", "offset", "fetch",
+    "union", "union all", "except", "intersect", "minus",
+]  # fmt: skip
+# The SQL rule: each part of a table's name in a pull's SQL, between its dots, is a plain name: a letter or an
+# underscore, then letters, digits, underscores and dollar signs. A quoted part is refused.
+PLAIN_SQL_NAME = r"[A-Za-z_][A-Za-z0-9_$]*"
+
+# The table stamp: the keys of the one line of JSON the pipeline leaves as the comment of each table it writes, and
+# the three of them that must match for a table to be replaced.
+STAMP_KEYS = ["project", "stage", "settings_file", "git_commit", "written"]
+STAMP_OWNER = ["project", "stage", "settings_file"]
 
 
 def settings_count_fault(stage: str, more_settings: list[str]) -> str | None:
@@ -37,16 +95,604 @@ def settings_count_fault(stage: str, more_settings: list[str]) -> str | None:
     return None
 
 
-def check_overwrite(table: str, exists: bool, overwrite: bool) -> None:
-    """Raise a ValueError, one line naming the table, when it already exists and ``overwrite`` is not true.
+def table_stamp(project: str, stage: str, settings_file: str, git_commit: str | None) -> dict:
+    """Return the table stamp a stage gives the table it writes: its ``project``, ``stage``, ``settings_file`` and
+    ``git_commit``.
 
-    The overwrite rule of the pull and the features stage: a table other
-    experiments ran on is never silently replaced (ADR 0005).
+    ``project`` is the project's Snowflake experiment's name, and
+    ``settings_file`` the settings file's path in the project folder,
+    written with ``/``, so ``./pull.yaml`` is ``pull.yaml``. The time
+    written is added when the table is written (``stamp_text``).
     """
-    if exists and not overwrite:
+    return {
+        "project": project,
+        "stage": stage,
+        "settings_file": PurePosixPath(settings_file.replace("\\", "/")).as_posix(),
+        "git_commit": git_commit,
+    }
+
+
+def stamp_text(stamp: dict, written: datetime) -> str:
+    """Return the table stamp as the table's comment holds it: one line of JSON, with ``written``, the time written.
+
+    The time is in ISO 8601, to the second, such as
+    ``2026-12-18T14:05:09+00:00``.
+    """
+    return json.dumps(stamp | {"written": written.isoformat(timespec="seconds")})
+
+
+def read_stamp(comment: str | None) -> dict | None:
+    """Return the table stamp a table's comment holds, as a dict, or None when the comment is not a table stamp.
+
+    A comment is a table stamp when it is JSON with every key of
+    ``STAMP_KEYS``. A table with no comment, or another comment, such as
+    one written by hand, has no stamp.
+    """
+    try:
+        stamp = json.loads(comment or "")
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(stamp, dict) or any(key not in stamp for key in STAMP_KEYS):
+        return None
+    return stamp
+
+
+def write_decision(table: str, exists: bool, existing_stamp: dict | None, stamp: dict, overwrite: bool) -> str:
+    """Decide whether a stage may write the table ``table``: return ``write`` or ``replace``, or raise a ValueError.
+
+    ``exists`` says whether the table exists, ``existing_stamp`` is the
+    table stamp it carries, None when it has none (``read_stamp``),
+    ``stamp`` the stamp the stage would give it (``table_stamp``), and
+    ``overwrite`` the stage's setting. A table that does not exist is
+    written. One that exists is replaced only when its stamp names the same
+    project, stage and settings file (``STAMP_OWNER``) and ``overwrite`` is
+    true, whatever its git commit and time. Otherwise the ValueError is one
+    line naming the table and the reason: it has no stamp, so the pipeline
+    did not write it; its stamp names another settings file; or
+    ``overwrite`` is not true.
+    """
+    if not exists:
+        return "write"
+    if existing_stamp is None:
+        raise ValueError(
+            f"The table {table} has no table stamp, so the pipeline did not write it, and it is never replaced: "
+            "give the table a new name."
+        )
+    if any(existing_stamp[key] != stamp[key] for key in STAMP_OWNER):
+        stage, settings_file = existing_stamp["stage"], existing_stamp["settings_file"]
+        raise ValueError(
+            f"The table {table} was written by the {stage} settings file {settings_file} "
+            f"of the project {existing_stamp['project']}: only the settings file its table stamp names may replace it, "
+            "so give the table a new name."
+        )
+    if not overwrite:
         raise ValueError(
             f"The table {table} already exists: give the table a new name, or set overwrite: true to replace it."
         )
+    return "replace"
+
+
+def project_faults(project_folder: str | Path) -> list[str]:
+    """Run every job rule on the project folder and return the faults found, one line each; an empty list when none.
+
+    The project settings, ``project.yaml``, are checked
+    (``read_project_settings``), and so is every other settings file the
+    folder holds, in its subfolders too (``check_settings_file``). Hidden
+    files and folders and Python's caches are left out, as the submit
+    command leaves them out of a job. Each line starts with the file at
+    fault, by its path in the project folder, then the first line of the
+    fault, such as ``project.yaml: Missing project setting 'schema'.``. A
+    settings file with several faults gives only its first. The project's
+    ``functions.py``, when it has one, is checked last, and gives every
+    fault it has, one line each (``functions_faults``).
+    """
+    folder = Path(project_folder)
+    faults = []
+    project = None
+    try:
+        project = read_project_settings(folder)
+    # Any error of a check is a fault of the project, given as its first line.
+    except Exception as error:  # noqa: BLE001
+        faults.append(fault_line(folder, folder / PROJECT_SETTINGS_FILE, error))
+    for path in settings_files(folder):
+        try:
+            check_settings_file(folder, path, project)
+        except Exception as error:  # noqa: BLE001
+            faults.append(fault_line(folder, path, error))
+    functions = folder / FUNCTIONS_FILE
+    if functions.exists():
+        faults += [f"{FUNCTIONS_FILE}: {fault}" for fault in functions_faults(functions.read_text(encoding="utf-8"))]
+    return faults
+
+
+def fault_line(project_folder: Path, path: Path, error: Exception) -> str:
+    """Return the one line of a fault of a file of the project folder: its path in the folder, then the error's first
+    line, or the error's type when it has no text."""
+    message = str(error).splitlines()[0] if str(error) else type(error).__name__
+    return f"{path.relative_to(project_folder).as_posix()}: {message}"
+
+
+def check_project(project_folder: str | Path) -> None:
+    """Raise a ValueError listing every fault of the project folder (``project_faults``), one per line, when there is one.
+
+    The submit command calls it before it connects, and the job entry
+    before it reads or writes, always: no setting or flag skips it.
+    """
+    faults = project_faults(project_folder)
+    if faults:
+        raise ValueError(f"The project folder {project_folder} breaks a job rule:\n" + "\n".join(faults))
+
+
+def settings_files(project_folder: Path) -> list[Path]:
+    """Return every settings file of the project folder and its subfolders but ``project.yaml``, in name order.
+
+    A settings file is one whose name ends with a suffix of
+    ``SETTINGS_SUFFIXES``, ``.yaml`` or ``.yml``, in any case. Hidden files
+    and folders, such as ``.git``, and Python's caches are left out.
+    """
+    found = []
+    for path in sorted(project_folder.rglob("*")):
+        parts = path.relative_to(project_folder).parts
+        if any(part.startswith(".") or part == "__pycache__" for part in parts):
+            continue
+        if path.is_file() and path.suffix.lower() in SETTINGS_SUFFIXES and parts != (PROJECT_SETTINGS_FILE,):
+            found.append(path)
+    return found
+
+
+def check_settings_file(project_folder: Path, path: Path, project: dict | None) -> None:
+    """Check one settings file of the project folder, but ``project.yaml``, as its stage checks it; raise an error at
+    its first fault.
+
+    A settings file is told by the one setting only its stage has: a
+    pull's has ``sql``, the features stage's ``feature_functions`` and the
+    register stage's ``model_name``. Any other is an experiment's, and is
+    resolved over its base file (``resolve_experiment_settings``). A pull's
+    ``sql`` must also name a file in the project folder
+    (``check_sql_in_project``), whose SQL passes the SQL rule
+    (``check_sql``) with the project's ``source_database`` and
+    ``database``. ``project`` is the project settings, or None when
+    ``project.yaml`` has a fault of its own: then the pull's SQL is not
+    checked, as the SQL rule needs the project's two databases.
+    """
+    settings = read_settings(path)
+    if "sql" in settings:
+        check_pull_settings(settings)
+        check_sql_in_project(project_folder, settings["sql"])
+        if project is not None:
+            sql = (project_folder / settings["sql"]).read_text(encoding="utf-8")
+            check_sql(sql, project["source_database"], project["database"])
+    elif "feature_functions" in settings:
+        check_features_settings(settings)
+    elif "model_name" in settings:
+        check_register_settings(settings)
+    else:
+        resolve_experiment_settings(path)
+
+
+def functions_faults(source: str) -> list[str]:
+    """Return the faults of a project's ``functions.py``, given as its text, one line each, in line order; [] when none.
+
+    The file is read with Python's ``ast`` and never imported, and checked
+    twice: its imports (``import_faults``) and the names it uses
+    (``name_faults``). Each line starts with the line number of the fault,
+    such as ``line 3: import of 'os' is refused: ...``. A file that is not
+    Python gives one line, where it stops being Python.
+    """
+    try:
+        tree = ast.parse(source)
+    except SyntaxError as error:
+        return [f"line {error.lineno}: {error.msg}"]
+    faults = import_faults(tree) + name_faults(tree)
+    return [f"line {line}: {message}" for line, message in sorted(faults)]
+
+
+def import_faults(tree: ast.Module) -> list[tuple[int, str]]:
+    """Return each import of a project's ``functions.py`` that names no package of ``ALLOWED_IMPORTS``, as its line
+    number and the fault, in any order.
+
+    Every ``import`` and ``from`` is checked, wherever it is written,
+    inside a function too.
+    """
+    allowed = ", ".join(ALLOWED_IMPORTS[:-1]) + " and " + ALLOWED_IMPORTS[-1]
+    faults = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names = [alias.name for alias in node.names]
+        # A relative import, from . or from .name, names no package of the list, so it is refused.
+        elif isinstance(node, ast.ImportFrom):
+            names = ["." * node.level + (node.module or "")]
+        else:
+            names = []
+        for name in names:
+            if name.split(".")[0] not in ALLOWED_IMPORTS:
+                message = f"import of {name!r} is refused: a project's functions may import only {allowed}."
+                faults.append((node.lineno, message))
+    return faults
+
+
+def name_faults(tree: ast.Module) -> list[tuple[int, str]]:
+    """Return each use of a refused name in a project's ``functions.py``, as its line number and the fault, in any
+    order.
+
+    A name of ``REFUSED_NAMES`` is refused wherever it is used, not only
+    called, so ``write = open`` is refused too; so is any name or attribute
+    that starts and ends with ``__``, such as ``__builtins__`` or
+    ``df.__class__``. A method of the same name as a refused name, such as
+    ``df.eval`` or ``df.compile``, is not refused.
+    """
+    refused = ", ".join(REFUSED_NAMES[:-1]) + " or " + REFUSED_NAMES[-1]
+    rule = f"a project's functions may not use {refused}, nor any name or attribute that starts and ends with __."
+    faults = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and (node.id in REFUSED_NAMES or is_dunder(node.id)):
+            faults.append((node.lineno, f"the name {node.id!r} is refused: {rule}"))
+        if isinstance(node, ast.Attribute) and is_dunder(node.attr):
+            faults.append((node.lineno, f"the attribute {node.attr!r} is refused: {rule}"))
+    return faults
+
+
+def is_dunder(name: str) -> bool:
+    """Return whether the name starts and ends with ``__``, as ``__class__`` does."""
+    return len(name) > 4 and name.startswith("__") and name.endswith("__")
+
+
+def check_sql_in_project(project_folder: Path, sql: str) -> None:
+    """Raise a ValueError naming the ``sql`` setting when the file it names is outside the project folder.
+
+    ``sql`` is resolved against the project folder, so a name that leaves
+    it by ``..``, or an absolute path elsewhere, is refused: a pull runs
+    only SQL that belongs to its project.
+    """
+    if not (project_folder / sql).resolve().is_relative_to(project_folder.resolve()):
+        raise ValueError(f"Setting 'sql' must name a file in the project folder {project_folder}, not {sql!r}.")
+
+
+def check_sql(sql: str, source_database: str, database: str) -> None:
+    """Raise a ValueError when the pull's SQL breaks the SQL rule, one line naming the rule and the word at fault.
+
+    The SQL rule is a list of what is allowed, read with sqlparse, and
+    each part is a function of its own, run in this order:
+
+    - no ``#``, which sqlparse may read as a comment and Snowflake does not
+      (``check_no_hash``);
+    - one statement, with no semicolon, whose first word is ``select`` or
+      ``with`` (``check_one_select``);
+    - none of the refused texts, ``system$``, ``.nextval`` and ``$$``
+      (``check_refused_texts``), and none of the refused words
+      (``check_refused_words``), in any case, each looked for outside
+      comments and single-quoted text: a double-quoted name is code;
+    - no comma between tables (``check_no_comma_between_tables``), and
+      every join with an ``on`` or a ``using`` (``check_from_or_join``);
+    - every table it reads named in full, in the project's
+      ``source_database`` or its ``database``, the data science database
+      (``check_tables``).
+
+    It is a job rule, not the barrier: it refuses some harmless SQL, such
+    as a column named ``set``, and it cannot see a side effect inside a
+    function a select calls (ADR 0008).
+    """
+    check_no_hash(sql)
+    code = sql_code_tokens(sql)
+    check_one_select(code)
+    check_refused_texts(code)
+    check_refused_words(code)
+    check_no_comma_between_tables(sql)
+    for keyword, *after in from_and_join_clauses(sql):
+        check_from_or_join(keyword, after)
+    check_tables(sql, source_database, database)
+
+
+def check_one_select(code: list[Token]) -> None:
+    """Raise a ValueError, one line, unless the SQL's code tokens (``sql_code_tokens``) are one statement, with no
+    semicolon, whose first word is ``select`` or ``with`` (``SQL_FIRST_WORDS``)."""
+    if not code:
+        raise ValueError("The pull's SQL is empty: it must be one select.")
+    if any(token.match(tokens.Punctuation, ";") for token in code):
+        raise ValueError("The pull's SQL must be one statement with no semicolon, and it has ';'.")
+    first_word = code[0].value.lower()
+    if first_word not in SQL_FIRST_WORDS:
+        raise ValueError(f"The pull's SQL must start with select or with, not {first_word!r}.")
+
+
+def check_no_hash(sql: str) -> None:
+    """Raise a ValueError, one line, when the SQL holds a ``#`` outside single-quoted text and ``--`` and ``/* */``
+    comments.
+
+    sqlparse reads ``#`` to the end of the line as a comment, so it would
+    look for no word there; Snowflake reads it as code. Snowflake's own
+    ``//`` comment is read by sqlparse as code, so the words after it are
+    checked, which refuses more, never less.
+    """
+    for statement in sqlparse.parse(sql):
+        for token in statement.flatten():
+            other_comment = token.ttype in tokens.Comment and not token.value.startswith("#")
+            if "#" in token.value and not (token.ttype in tokens.String.Single or other_comment):
+                raise ValueError("The pull's SQL must not use #: Snowflake does not read it as a comment.")
+
+
+def code_outside_single_quotes(code: list[Token]) -> list[Token]:
+    """Return the SQL's code tokens but single-quoted text, the only text that may hold a refused word or text.
+
+    A double-quoted name, as ``"SYSTEM$X"`` or ``seq."NEXTVAL"``, is kept,
+    as Snowflake reads it as a name, so as code.
+    """
+    return [token for token in code if token.ttype not in tokens.String.Single]
+
+
+def check_refused_texts(code: list[Token]) -> None:
+    """Raise a ValueError, one line, when the SQL's code holds a text of ``REFUSED_SQL_TEXTS``, in any case.
+
+    The code outside single-quoted text (``code_outside_single_quotes``)
+    is joined with no space and no double quote, so ``seq . nextval`` and
+    ``seq."NEXTVAL"`` are both ``seq.nextval``.
+    """
+    text = "".join(token.value.lower() for token in code_outside_single_quotes(code)).replace('"', "")
+    for refused in REFUSED_SQL_TEXTS:
+        if refused in text:
+            raise ValueError(
+                f"The pull's SQL must not use {refused!r}, outside comments and single-quoted text: "
+                "no system function, no sequence and no $$ text."
+            )
+
+
+def check_refused_words(code: list[Token]) -> None:
+    """Raise a ValueError, one line, naming the first word of ``REFUSED_SQL_WORDS`` the SQL's code holds, in any
+    case, outside single-quoted text (``code_outside_single_quotes``); a double-quoted name's words are code too."""
+    for token in code_outside_single_quotes(code):
+        for word in token.value.lower().replace('"', " ").split():
+            if word in REFUSED_SQL_WORDS:
+                raise ValueError(
+                    f"The pull's SQL must not use the word {word!r}, outside comments and single-quoted text: "
+                    "it could change something."
+                )
+
+
+def check_tables(sql: str, source_database: str, database: str) -> None:
+    """Raise a ValueError, one line naming the table, unless every table the SQL reads (``sql_tables``) is named in
+    full, as ``DATABASE.SCHEMA.TABLE``, in ``source_database`` or ``database``."""
+    for table in sql_tables(sql):
+        parts = table.split(".")
+        if len(parts) != 3:
+            raise ValueError(
+                f"The pull's SQL must name every table in full, as DATABASE.SCHEMA.TABLE, and it reads {table!r}."
+            )
+        # An unquoted name is read by Snowflake in upper case, as the project settings write a database.
+        if parts[0].upper() not in [source_database, database]:
+            raise ValueError(
+                f"The pull's SQL must read only tables in the source database, {source_database}, or the data science "
+                f"database, {database}, and it reads {table!r}."
+            )
+
+
+def sql_words(token: Token) -> str:
+    """Return the token's text in lower case, with one space between its words: ``LEFT  OUTER JOIN`` is
+    ``left outer join``."""
+    return " ".join(token.value.lower().split())
+
+
+def check_from_or_join(keyword: Token, after: list[Token]) -> None:
+    """Raise a ValueError, one line, when a from or a join of the pull's SQL could multiply its rows.
+
+    ``keyword`` is the from or join keyword, and ``after`` the one or two
+    tokens after it (``from_and_join_clauses``). Refused: a cross join or a
+    natural join (``REFUSED_JOINS``), and a join with no ``on`` or
+    ``using`` (``JOIN_CONDITIONS``) after what it joins.
+    """
+    words = sql_words(keyword)
+    if words in REFUSED_JOINS:
+        raise ValueError(f"The pull's SQL must not use a cross join or a natural join, and it has {words!r}.")
+    if words != "from" and not (len(after) == 2 and after[1].match(tokens.Keyword, JOIN_CONDITIONS)):
+        join = " ".join([words, *(str(token) for token in after[:1])])
+        raise ValueError(f"The pull's SQL must give every join an on or a using, and its {join!r} has none.")
+
+
+def check_no_comma_between_tables(sql: str) -> None:
+    """Raise a ValueError, one line, when a from clause of the pull's SQL holds a comma outside parentheses.
+
+    A from clause runs from its from to its where, or to the first word of
+    ``FROM_CLAUSE_ENDS``, with its joins and their ``on`` or ``using``
+    (``from_clause_tokens``). A comma there, after the from, after an
+    ``on``'s condition or after a ``using``, puts a table beside another
+    with no ``on`` or ``using``. A comma inside parentheses, as in
+    ``f(a, b)`` or ``using (a, b)``, does not. The line quotes the clause
+    from the part that holds the comma.
+    """
+    for clause in from_clause_tokens(sql):
+        for index, token in enumerate(clause):
+            if holds_a_bare_comma(token):
+                shown = "".join(str(part) for part in clause[index:]).strip()
+                raise ValueError(
+                    f"The pull's SQL must not put a comma between tables, as in {shown!r}: join them with on or using."
+                )
+
+
+def from_clause_tokens(sql: str) -> list[list[Token]]:
+    """Return each from clause of the SQL, in a subquery too, as the tokens after its from, up to its end.
+
+    It ends at a where, at a word of ``FROM_CLAUSE_ENDS`` or at the end of
+    its group, the statement or a subquery's parentheses.
+    """
+    clauses = []
+    for statement in sqlparse.parse(sql):
+        for group in token_groups(statement):
+            clause = None
+            for token in group.tokens:
+                words = sql_words(token)
+                if token.is_keyword and words == "from":
+                    clause = []
+                    clauses.append(clause)
+                elif isinstance(token, Where) or (token.is_keyword and words in FROM_CLAUSE_ENDS):
+                    clause = None
+                elif clause is not None:
+                    clause.append(token)
+    return clauses
+
+
+def holds_a_bare_comma(token: Token) -> bool:
+    """Return whether the token is a comma, or holds one outside parentheses, at any depth."""
+    if isinstance(token, Parenthesis):
+        return False
+    if token.match(tokens.Punctuation, ","):
+        return True
+    return token.is_group and any(holds_a_bare_comma(part) for part in token.tokens)
+
+
+def sql_tables(sql: str) -> list[str]:
+    """Return each table the SQL reads, as its name is written after a from or a join, once each, in the order of the SQL.
+
+    The approval prompt lists them, and the SQL rule checks that each is
+    named in full in an allowed database (``check_sql``). A subquery after
+    a from or a join is not a table: the tables it reads are found inside
+    it. A name the SQL's own ``with`` defines is left out where that
+    ``with`` defines it (``with_names_defined_at``), in any case, as
+    Snowflake reads it: in the ``with``'s later names and its select, not
+    in its own definition and not outside the subquery that holds the
+    ``with``. A bare name or a two-part name is returned as written. A from
+    inside a function, as in ``extract(year from d)``, reads no table
+    (``from_and_join_clauses``).
+
+    Raise a ValueError, one line naming the from or the join, when what
+    follows it is not a subquery or a name of plain parts, letters, digits,
+    underscores and dollar signs between dots (``PLAIN_SQL_NAME``): a table
+    function, a stage, a quoted name or nothing. A pull the rule cannot read
+    is a fault, not a pass.
+    """
+    tables = []
+    for keyword, *after in from_and_join_clauses(sql):
+        if after and is_subquery(after[0]):
+            continue
+        name = table_name(after[0]) if after else None
+        if name is None:
+            read = " ".join([sql_words(keyword), *(str(token) for token in after[:1])])
+            raise ValueError(
+                "The pull's SQL must name a table or a subquery after every from and join, and the rule cannot tell "
+                f"that {read!r} is one."
+            )
+        if name.upper() not in with_names_defined_at(keyword) and name not in tables:
+            tables.append(name)
+    return tables
+
+
+def table_name(token: Token) -> str | None:
+    """Return the table name a from or a join reads, as written, such as ``A.B.C`` of ``A.B.C as a``; None when the
+    token is not a name of plain parts between dots (``PLAIN_SQL_NAME``), with or without an alias."""
+    if not isinstance(token, Identifier):
+        return None
+    name, rest = "", list(token.tokens)
+    while rest and (rest[0].ttype in tokens.Name or rest[0].match(tokens.Punctuation, ".")):
+        name += rest.pop(0).value
+    for part in rest:
+        if not (part.is_whitespace or part.match(tokens.Keyword, "as") or isinstance(part, Identifier)):
+            return None
+    if not all(re.fullmatch(PLAIN_SQL_NAME, part) for part in name.split(".")):
+        return None
+    return name
+
+
+def is_subquery(token: Token) -> bool:
+    """Return whether the token a from or a join reads is a subquery: a parenthesis whose first word is select or
+    with, alone or with an alias."""
+    if isinstance(token, Identifier):
+        token = token.token_first()
+    if not isinstance(token, Parenthesis):
+        return False
+    first = token.token_next(0)[1]
+    return first is not None and first.ttype in (tokens.DML, tokens.CTE) and first.value.lower() in SQL_FIRST_WORDS
+
+
+def with_names_defined_at(token: Token) -> list[str]:
+    """Return each name a ``with`` of the SQL defines where ``token`` stands, in upper case, as Snowflake reads it.
+
+    A ``with`` defines its names in the group that holds it, the statement
+    or a subquery's parentheses, and in the groups inside that one
+    (``with_names_before``). So a name is not defined outside the subquery
+    whose ``with`` defines it, nor inside its own definition. A shape
+    sqlparse does not group as a name and its definition defines no name:
+    a bare name read there is then refused, not passed.
+    """
+    names = []
+    group = token.parent
+    while group is not None:
+        names += with_names_before(group, token)
+        group = group.parent
+    return names
+
+
+def with_names_before(group: TokenList, token: Token) -> list[str]:
+    """Return the names, in upper case, that the ``with`` of ``group``, if it has one, defines for ``token``, which
+    stands inside ``group``: every name, when ``token`` is in the select after them, and only the names before its
+    own definition, when ``token`` is inside one; [] when ``group`` has no ``with``."""
+    for index, part in enumerate(group.tokens):
+        if part.ttype is not tokens.CTE:
+            continue
+        defined = group.token_next(index)[1]
+        identifiers = defined.get_identifiers() if isinstance(defined, IdentifierList) else [defined]
+        names = []
+        for identifier in identifiers:
+            if token.has_ancestor(identifier):
+                break
+            if isinstance(identifier, Identifier):
+                first = identifier.token_first()
+                # A name with its columns, as in t (a, b), is grouped as a function.
+                if isinstance(first, Function):
+                    first = first.token_first()
+                names.append(first.value.upper())
+        return names
+    return []
+
+
+def from_and_join_clauses(sql: str) -> list[list[Token]]:
+    """Return each from and each join of the SQL, as its keyword and the tokens after it, up to two, in a list.
+
+    The first token after the keyword is what is read: a table, a subquery,
+    or a list of tables with a comma between them, as sqlparse groups it.
+    The second, in a join that has one, is its ``on`` or ``using``. A
+    token missing at the end of the SQL, or at the end of a subquery, is
+    left out. Every from and join is found, in a subquery or a ``with``
+    too, in the order of the SQL; comments and white space are left out.
+    A from inside a function's parentheses with no select before it there,
+    as in ``extract(year from d)`` or ``trim(both 'x' from s)``, reads no
+    table, so is left out; the from of a subquery a function holds, as in
+    ``exists (select 1 from A.B.C)``, is kept.
+    """
+    clauses = []
+    for statement in sqlparse.parse(sql):
+        for group in token_groups(statement):
+            parts = [
+                token
+                for token in group.tokens
+                if not (token.is_whitespace or isinstance(token, Comment) or token.ttype in tokens.Comment)
+            ]
+            in_function = isinstance(group, Parenthesis) and isinstance(group.parent, Function)
+            for index, token in enumerate(parts):
+                words = sql_words(token)
+                selected = any(part.match(tokens.DML, "select") for part in parts[:index])
+                if words == "from" and in_function and not selected:
+                    continue
+                if token.is_keyword and (words == "from" or words.endswith("join")):
+                    clauses.append(parts[index : index + 3])
+    return clauses
+
+
+def token_groups(group: TokenList) -> list[TokenList]:
+    """Return the group sqlparse made of a statement, and every group inside it, at any depth: a subquery, a
+    ``with``'s query and a where are groups of their own."""
+    found = [group]
+    for inner in group.get_sublists():
+        found.extend(token_groups(inner))
+    return found
+
+
+def sql_code_tokens(sql: str) -> list[Token]:
+    """Return the SQL's tokens as sqlparse reads them, each word, name, quoted text or sign, leaving out comments and
+    white space, in order, across every statement."""
+    return [
+        token
+        for statement in sqlparse.parse(sql)
+        for token in statement.flatten()
+        if not token.is_whitespace and token.ttype not in tokens.Comment
+    ]
 
 
 def check_end_to_end_settings(project_folder: str | Path, settings_paths: list[str]) -> None:
@@ -76,3 +722,152 @@ def check_end_to_end_settings(project_folder: str | Path, settings_paths: list[s
             f"The experiment reads {experiment['table']}, not {features['write_table']}, "
             "the table the features stage writes."
         )
+
+
+def approval_lines(
+    project_folder: str | Path,
+    project: dict,
+    stage: str,
+    settings_paths: list[str],
+    role: str,
+    replaced: dict,
+    run_table: str | None = None,
+) -> list[str]:
+    """Return the lines the submit command prints before every job: the role, each table read and each table written.
+
+    ``project`` is the project settings, ``stage`` the stage, and
+    ``settings_paths`` its settings files, each a path in
+    ``project_folder``. ``role`` is the role the submit command found.
+    The tables are named in full (``tables_read``, ``tables_written``).
+    ``replaced`` maps each table written that the job replaces, as
+    ``write_decision`` decided it, named in full, to its ``written``, the
+    time its table stamp gives, and its ``rows``; a table written that is
+    not in it is new. A table the job may not write never reaches these
+    lines: the submit command stops first. ``run_table``, for the register
+    stage only, is the table its run read, by its name in the run's
+    settings, or None when they name none (``register_lines``).
+    """
+    lines = [f"The job runs as the role {role}."]
+    if stage == "register":
+        return lines + register_lines(Path(project_folder), project, settings_paths[0], run_table)
+    read = tables_read(project_folder, project, stage, settings_paths)
+    written = tables_written(project_folder, project, stage, settings_paths)
+    lines += [f"It reads {table}." for table in read] or ["It reads no table."]
+    lines += [written_line(table, replaced.get(table)) for table in written] or ["It writes no table."]
+    return lines
+
+
+def register_lines(project_folder: Path, project: dict, settings_path: str, run_table: str | None) -> list[str]:
+    """Return the register stage's lines but the role's: the table its run read, and the model it registers.
+
+    ``run_table`` is the table the run read, by its name in the run's
+    settings, which only Snowflake holds; it is named in full, in the
+    project's database and schema. When it is None, as when the run's
+    settings were not found, the line names the run instead.
+    """
+    settings = read_settings(project_folder / settings_path)
+    run, model, version = settings["run"], settings["model_name"], settings["version_name"]
+    of_run = f"the run {run} of the Snowflake experiment {project['snowflake_experiment']}"
+    if run_table is None:
+        read = f"It reads the table {of_run} read: no settings of that run name one."
+    else:
+        read = f"It reads {project['database']}.{project['schema']}.{run_table}, the table {of_run} read."
+    return [read, "It writes no table.", f"It registers the model {model}, version {version}, from the run {run}."]
+
+
+def written_line(table: str, replaced: dict | None) -> str:
+    """Return the line of a table the job writes: a new table, or, when ``replaced`` is given, one it replaces, with
+    the time its table stamp says it was written and its rows."""
+    if replaced is None:
+        return f"It writes {table}, a new table."
+    return f"It replaces {table}, a table that exists: written {replaced['written']}, {replaced['rows']:,} rows."
+
+
+def job_stages(stage: str, settings_paths: list[str]) -> list[tuple[str, str]]:
+    """Return each stage the job runs with its settings path: an end-to-end run's three, in order, or the one stage."""
+    if stage == "end_to_end":
+        return list(zip(["pull", "features", "experiment"], settings_paths, strict=True))
+    return [(stage, settings_paths[0])]
+
+
+def tables_read(project_folder: str | Path, project: dict, stage: str, settings_paths: list[str]) -> list[str]:
+    """Return each table the job reads, named in full, in upper case, once each, in the order the job reads them.
+
+    A pull reads the tables of its SQL (``sql_tables``), the features
+    stage its ``read_table``, and an experiment its ``table``, or each
+    experiment of a batch its own. The register stage reads the table its
+    run read, which only the run knows, so none is returned for it.
+    """
+    found = []
+    for one_stage, settings_path in job_stages(stage, settings_paths):
+        for table in tables_a_stage_reads(Path(project_folder), project, one_stage, settings_path):
+            if table not in found:
+                found.append(table)
+    return found
+
+
+def tables_a_stage_reads(project_folder: Path, project: dict, stage: str, settings_path: str) -> list[str]:
+    """Return the tables one stage of a job reads, named in full, in upper case, as ``tables_read`` says."""
+    in_schema = f"{project['database']}.{project['schema']}."
+    if stage == "pull":
+        settings = read_settings(project_folder / settings_path)
+        sql = (project_folder / settings["sql"]).read_text(encoding="utf-8")
+        return [table.upper() for table in sql_tables(sql)]
+    if stage == "features":
+        return [in_schema + read_settings(project_folder / settings_path)["read_table"]]
+    if stage == "experiment":
+        path = project_folder / settings_path
+        paths = sorted(path.glob("*.yaml")) if path.is_dir() else [path]
+        return [in_schema + resolve_experiment_settings(one)["table"] for one in paths]
+    return []
+
+
+def tables_written(project_folder: str | Path, project: dict, stage: str, settings_paths: list[str]) -> list[str]:
+    """Return each table the job writes, named in full, in the order the job writes them: a pull's and the features
+    stage's ``write_table``. An experiment and the register stage write no table."""
+    written = []
+    for one_stage, settings_path in job_stages(stage, settings_paths):
+        if one_stage in ["pull", "features"]:
+            settings = read_settings(Path(project_folder) / settings_path)
+            written.append(f"{project['database']}.{project['schema']}.{settings['write_table']}")
+    return written
+
+
+def table_writes(
+    project_folder: str | Path, project: dict, stage: str, settings_paths: list[str], git_commit: str | None
+) -> list[dict]:
+    """Return each table the job writes, in the order it writes them, with what decides whether it may write it.
+
+    Each is a dict of the ``table``, named in full, as ``tables_written``
+    names it; the ``stamp`` its stage gives it (``table_stamp``), with the
+    project's Snowflake experiment and ``git_commit``; and the stage's
+    ``overwrite``. The submit command decides each, as ``write_table``
+    will (``write_decision``), before it prompts.
+    """
+    writes = []
+    for one_stage, settings_path in job_stages(stage, settings_paths):
+        if one_stage in ["pull", "features"]:
+            settings = read_settings(Path(project_folder) / settings_path)
+            writes.append(
+                {
+                    "table": f"{project['database']}.{project['schema']}.{settings['write_table']}",
+                    "stamp": table_stamp(project["snowflake_experiment"], one_stage, settings_path, git_commit),
+                    "overwrite": settings["overwrite"],
+                }
+            )
+    return writes
+
+
+def approval_name(project_folder: str | Path, project: dict, stage: str, settings_paths: list[str]) -> str | None:
+    """Return the name the user types to approve the job, or None when the job needs no approval.
+
+    It is the model's name, ``model_name``, for the register stage, and
+    otherwise the first kept table the job writes, by its name in its
+    settings file, as ``CUSTOMER_CHURN``. Until ``keep_rows`` exists
+    (#207), every table a job writes is kept. A job that writes no table
+    and registers nothing, an experiment alone among them, needs none.
+    """
+    if stage == "register":
+        return read_settings(Path(project_folder) / settings_paths[0])["model_name"]
+    written = tables_written(project_folder, project, stage, settings_paths)
+    return written[0].split(".")[-1] if written else None

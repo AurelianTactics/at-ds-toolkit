@@ -750,21 +750,32 @@ def check_features_settings(settings: dict) -> None:
 
     The error is one line that names the setting: a ValueError for an
     unknown or a missing setting, a TypeError for a value of the wrong
-    type, and a ValueError for a table name that is not upper case
-    (``_check_table_name``). Whether the feature functions are in the
-    project's Python file is checked when the features stage runs.
+    type, a ValueError for a table name that is not upper case
+    (``_check_table_name``), and a ValueError when ``write_table`` is the
+    table ``read_table`` names, as the stage would destroy its own input.
+    Whether the feature functions are in the project's Python file is
+    checked when the features stage runs.
     """
     _check_names(settings, FEATURES_SETTINGS, "", "features")
     _check_table_name(settings["read_table"], "read_table")
     _check_list_of_names(settings["feature_functions"], "feature_functions", "function")
     _check_table_name(settings["write_table"], "write_table")
     _check_true_or_false(settings["overwrite"], "overwrite")
+    if settings["write_table"] == settings["read_table"]:
+        raise ValueError(
+            f"Setting 'write_table' must not be {settings['write_table']}, the table 'read_table' names: "
+            "the features stage would replace the table it reads."
+        )
 
 
 def _check_name(value, name: str, kind: str) -> None:
     """Raise a TypeError naming the setting unless its value is a name: text that is not empty; kind says what it names."""
     if not isinstance(value, str) or not value:
         raise TypeError(f"Setting {name!r} must be {kind}, not {value!r}.")
+
+
+# An upper-case Snowflake name: capital letters, digits and underscores, starting with a letter or an underscore.
+UPPER_CASE_NAME = r"[A-Z_][A-Z0-9_]*"
 
 
 def _check_table_name(value, name: str) -> None:
@@ -778,7 +789,7 @@ def _check_table_name(value, name: str) -> None:
     table both ways.
     """
     _check_name(value, name, "a table name")
-    if not re.fullmatch(r"[A-Z_][A-Z0-9_]*", value):
+    if not re.fullmatch(UPPER_CASE_NAME, value):
         raise ValueError(
             f"Setting {name!r} must be an upper-case Snowflake table name: capital letters, digits and underscores, "
             f"starting with a letter or an underscore, not {value!r}."
@@ -799,25 +810,50 @@ PROJECT_SETTINGS_FILE = "project.yaml"
 PROJECT_SETTINGS = {
     "database": "a database name",
     "schema": "a schema name",
+    "source_database": "a database name",
     "compute_pool": "a compute pool name",
     "snowflake_stage": "a Snowflake stage name",
     "runtime": 'a runtime version as text, such as "3.1"',
     "snowflake_experiment": "a Snowflake experiment name",
 }
 
+# The project settings that name a Snowflake object, each held to a plain upper-case name, so that none can carry SQL
+# into a statement. The runtime is a version, with its own check.
+PROJECT_SNOWFLAKE_NAMES = [
+    "database", "schema", "source_database", "compute_pool", "snowflake_stage", "snowflake_experiment",
+]  # fmt: skip
+
 
 def check_project_settings(settings: dict) -> None:
     """Check a project's settings and return nothing; raise an error at the first fault.
 
     The error is one line that names the setting: a ValueError for an
-    unknown or a missing setting, and a TypeError for a value that is not
-    text, or is empty. A runtime written ``3.1`` without quotes is read by
-    PyYAML as a number, and so is refused. No setting may give an account,
-    a user or a credential, so any such setting is unknown.
+    unknown or a missing setting, a TypeError for a value that is not
+    text, or is empty, and a ValueError for a setting of
+    ``PROJECT_SNOWFLAKE_NAMES`` that is not a plain upper-case Snowflake
+    name (``_check_upper_case_name``). A runtime written ``3.1`` without
+    quotes is read by PyYAML as a number, and so is refused. No setting may
+    give an account, a user or a credential, so any such setting is unknown.
     """
     _check_names(settings, dict.fromkeys(PROJECT_SETTINGS, True), "", "project")
     for name, what in PROJECT_SETTINGS.items():
         _check_name(settings[name], name, what)
+    for name in PROJECT_SNOWFLAKE_NAMES:
+        _check_upper_case_name(settings[name], name)
+
+
+def _check_upper_case_name(value: str, name: str) -> None:
+    """Raise a ValueError naming the setting unless its text is a plain upper-case Snowflake name, such as ``PIPELINE``.
+
+    Capital letters, digits and underscores, starting with a letter or an
+    underscore: no dot, quote, space or semicolon, so the name cannot carry
+    SQL into a statement.
+    """
+    if not re.fullmatch(UPPER_CASE_NAME, value):
+        raise ValueError(
+            f"Setting {name!r} must be a plain upper-case Snowflake name: capital letters, digits and underscores, "
+            f"starting with a letter or an underscore, not {value!r}."
+        )
 
 
 def read_project_settings(project_folder: str | Path) -> dict:

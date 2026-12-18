@@ -24,8 +24,9 @@ REPO_DIR = Path(__file__).parent.parent
 
 job = load_script(REPO_DIR / "scripts" / "job_entry.py")
 
-# The project settings the job entry is handed: only the Snowflake experiment is read by the register stage.
-PROJECT = {"snowflake_experiment": "CHURN"}
+# The project settings the job entry is handed: the register stage reads a table in the database and schema, and the
+# runs of the Snowflake experiment.
+PROJECT = {"database": "AT_DS_TOOLKIT", "schema": "PIPELINE", "snowflake_experiment": "CHURN"}
 
 REGISTER_YAML = """\
 run: BASE_20261215_150427
@@ -75,7 +76,8 @@ def snowflake_calls(monkeypatch):
         shutil.copyfile(calls["record_folder"] / file_name, target)
         return target
 
-    def read_table(session, name):
+    def read_table(session, database, schema, name):
+        assert (database, schema) == (PROJECT["database"], PROJECT["schema"])
         calls["read_table"].append(name)
         return experiment_rows()
 
@@ -198,6 +200,6 @@ def test_the_register_stage_given_a_folder_stops_with_one_line_as_it_never_runs_
 
 
 def test_the_job_entry_runs_the_register_stage_from_one_settings_file():
-    arguments = job.parse_arguments(["register", "register.yaml"])
+    arguments = job.parse_arguments(["register", "register.yaml", "--role", "DS_ROLE"])
 
     assert (arguments.stage, arguments.settings) == ("register", "register.yaml")

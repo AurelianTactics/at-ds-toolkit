@@ -48,15 +48,16 @@ uv run python scripts/nb.py clear --check                          # change noth
 
 ## The pre-commit hook
 
-The pre-commit hook, [`.githooks/pre-commit`](../.githooks/pre-commit), runs these before each commit: the linter and the formatter in check mode, on the whole repo, and `clear --check`, on the four EDA notebooks.
+The pre-commit hook, [`.githooks/pre-commit`](../.githooks/pre-commit), runs these before each commit: the linter and the formatter in check mode, on the whole repo, `clear --check`, on the four EDA notebooks, and `check_project`, which runs every job rule on the demo project with no connection (see the [jobs page](pipeline/jobs.md)).
 
 ```bash
 uv run ruff check
 uv run ruff format --check
 uv run python scripts/nb.py clear --check
+uv run python scripts/check_project.py projects/customer_churn
 ```
 
-It refuses the commit when any of them fails, and names the command that clears the notebooks. It changes no file and does not run the tests.
+It refuses the commit when any of them fails, and names the command that clears the notebooks. It changes no file and does not run the tests. `check_project` checks only the demo project: the submit command and the job entry run the same rules on any project, always, so the hook is an extra that catches a fault at the commit.
 
 Switch it on once after cloning, from the repo root:
 
@@ -66,14 +67,41 @@ git config core.hooksPath .githooks
 
 Worktrees share the setting, so a worktree made from a clone that has it switched on is covered too.
 
-## The agent's command hook
+## The agent's hooks
 
-Claude Code checks every Bash and PowerShell command an agent runs with [`.claude/hooks/check_command.py`](../.claude/hooks/check_command.py), a hook registered in [`.claude/settings.json`](../.claude/settings.json). It is not a guardrail: it checks an agent's commands as they run, not the code before it is merged.
+Claude Code checks what an agent does with three hooks in [`.claude/hooks/`](../.claude/hooks/), registered in [`.claude/settings.json`](../.claude/settings.json), and one permission rule there. They are not guardrails: they check an agent's commands and edits as they happen, not the code before it is merged. When a hook asks, Claude Code shows the user the reason and waits for a yes or a no; when it refuses a command or finds a fault, the agent is shown the reason, so it can go another way.
+
+### The command hook
+
+[`.claude/hooks/check_command.py`](../.claude/hooks/check_command.py) checks every Bash and PowerShell command an agent runs, before it runs:
 
 - **A git command joined to another command** with `;`, `&&`, `||` or a new line is refused: each git command runs as its own call, and `git -C <folder>` runs one in another folder. Piping git's output into another command, such as `git log | head`, goes ahead, and so do a quoted commit message of several lines and a command continued on the next line with `\` or a backtick.
 - **`git checkout`, `git switch` or `git reset --hard` in the main checkout**, the folder whose `.git` is a folder, asks the owner first, since the owner's own work lives there. In a worktree, whose `.git` is a file, such as an agent's under `.claude/worktrees/`, they go ahead. The hook finds the folder from `git -C` when it is given, written as Windows or Git Bash (`/c/...`) or `~` writes it, else from the folder the command runs in. A reviewer reads another branch with `git show <branch>:<path>` or `git diff`, with no checkout.
+- **A command that names a way to Snowflake** asks the user first: one that names `submit_job`, `submit_proving_job`, `snow`, `snowsql`, `connections.toml` or `.snowflake`, as a whole word, in quoted text too. So the two submit commands, Snowflake's two command-line tools and any command that names the user's Snowflake folder, `~/.snowflake/`, which holds the connection file and the key, each wait for the user's yes. A word that only holds one of them, such as `snowflake.py`, `at_ds_toolkit.pipeline.snowflake` or `test_submit_job.py`, goes ahead. A command that reaches Snowflake by another name, such as a Python script of its own, is not seen: the role's grants are the barrier (ADR [0008](adr/0008-grants-are-the-barrier-job-rules-the-second-line.md)).
 
-The agent is shown the reason, so it can run the command another way. The hook runs with plain `python`, not `uv run`: it uses only Python's standard library, and starts on every command an agent runs, where `uv run` would add its own start-up time. The hook's tests, in [`tests/test_check_command_hook.py`](../tests/test_check_command_hook.py), send it tool calls as Claude Code does.
+### The rule-file hook
+
+[`.claude/hooks/check_edit.py`](../.claude/hooks/check_edit.py) asks the user before an agent edits a rule file with Edit, Write, MultiEdit or NotebookEdit. The rule files hold or run the job rules, or check what an agent does:
+
+- the Snowflake module, [`src/at_ds_toolkit/pipeline/snowflake.py`](../src/at_ds_toolkit/pipeline/snowflake.py);
+- the job rules module, [`src/at_ds_toolkit/pipeline/job_rules.py`](../src/at_ds_toolkit/pipeline/job_rules.py), and every file of `src/at_ds_toolkit/pipeline/job_rules/`, should the job rules become a folder of their own;
+- the settings checks, [`src/at_ds_toolkit/pipeline/settings.py`](../src/at_ds_toolkit/pipeline/settings.py), where part of the job rules lives;
+- the job entry, [`scripts/job_entry.py`](../scripts/job_entry.py), the submit command, [`scripts/submit_job.py`](../scripts/submit_job.py), and the check_project command, [`scripts/check_project.py`](../scripts/check_project.py);
+- every file of `.claude/hooks/`, the settings that register the hooks, `.claude/settings.json`, the user's local settings beside them, `.claude/settings.local.json`, which can switch a hook off, and every file of `.githooks/`, the pre-commit hook's folder.
+
+A file is known by the end of its path, in any case and with `/` or `\`, so the rule holds in a worktree too. An edit made by a command, such as `sed -i`, is not seen by this hook.
+
+### The project hook
+
+[`.claude/hooks/check_project_after_edit.py`](../.claude/hooks/check_project_after_edit.py) runs after an agent edits, with Edit, Write or MultiEdit, a `.sql` file, a settings file (`.yaml` or `.yml`) or a `functions.py` of a project folder: the folder nearest above the file that holds `project.yaml`. It runs `check_project` on that folder, with `uv run`, and when it finds a fault it shows the agent each fault line, as `check_project` prints it. The edit is made either way; the agent is told at once rather than at submit. When `uv` cannot be run, it tells the agent that `check_project` did not run, and the command to run it by hand, rather than print nothing as if there were no fault. An edit to any other file, or to a file in no project folder, runs nothing. `check_project` loads the pipeline, so the hook takes a few seconds.
+
+### The permission rule
+
+`Read(~/.snowflake/**)`, a deny rule in `.claude/settings.json`, refuses an agent's read of the user's Snowflake folder, which holds the connection file and the key, with Claude Code's own file tools. A command that reads the folder is asked about by the command hook when it names `.snowflake` or `connections.toml`; one that reaches it without naming either, as through a wildcard or a variable, is not.
+
+### How they run
+
+A tool call the command hook or the rule-file hook cannot read, such as one that is not JSON, is asked about: neither hook crashes, as a hook that crashed would let the call through. The hooks run with plain `python`, not `uv run`: they use only Python's standard library, and start on every command or edit an agent makes, where `uv run` would add its own start-up time. Only the project hook calls `uv run`, for `check_project` itself. Their tests send them tool calls as Claude Code does: [`tests/test_check_command_hook.py`](../tests/test_check_command_hook.py), [`tests/test_check_edit_hook.py`](../tests/test_check_edit_hook.py) and [`tests/test_check_project_hook.py`](../tests/test_check_project_hook.py). [`tests/test_claude_settings.py`](../tests/test_claude_settings.py) checks that each hook is registered and imports only the standard library, and that the permission rule is there.
 
 ## CI
 

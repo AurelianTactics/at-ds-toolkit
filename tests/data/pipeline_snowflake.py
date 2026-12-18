@@ -13,41 +13,164 @@ what these tests check:
 - ``set_experiment`` creates the Snowflake experiment when it is missing;
 - ``SHOW RUNS IN EXPERIMENT`` on a Snowflake experiment that does not exist
   raises, as Snowflake does;
-- ``end_run`` with no status ends the run ``FINISHED``.
+- ``end_run`` with no status ends the run ``FINISHED``;
+- ``USE SECONDARY ROLES NONE`` switches the secondary roles off, unless
+  the session is made to keep them, and the session query reads the role,
+  database, schema and secondary roles, the last as Snowflake's
+  ``CURRENT_SECONDARY_ROLES()`` gives them, as JSON (not yet proven in the
+  account, docs/pipeline/jobs.md);
+- a table is kept by its database, schema and name: ``write_pandas`` and
+  ``table`` with no database or schema work in the session's own;
+- ``write_pandas`` with ``overwrite`` makes the table anew, with no
+  comment, and without it adds its rows to a table that exists;
+- ``ALTER TABLE ... SET COMMENT = '...'`` sets a table's comment, its text
+  written with two quotes for a quote and two backslashes for a backslash,
+  and the query of ``information_schema.tables`` for a table's comment
+  reads it back, with no row for a table that does not exist (not yet
+  proven in the account, docs/pipeline/jobs.md);
+- the query of ``information_schema.tables`` for a table's ``row_count``
+  gives its rows, with no row for a table that does not exist (not yet
+  proven in the account).
+
+Every statement sent with ``sql``, and each ``use schema``, is kept in
+``statements``, in order.
 """
 
 import json
+import re
 from types import SimpleNamespace
 
 import pandas as pd
 
 # The start of the query that reads a Snowflake experiment's runs and their statuses.
 SHOW_RUNS = "SHOW RUNS IN EXPERIMENT "
+# The statement that switches the session's secondary roles off.
+NO_SECONDARY_ROLES = "USE SECONDARY ROLES NONE"
+# What marks the query that reads the session's role, database, schema and secondary roles.
+SESSION_QUERY_MARK = "current_secondary_roles()"
+# The database a count of information_schema.tables is in, as in AT_DS_TOOLKIT.information_schema.tables.
+TABLES_COUNT = re.compile(r"from (\w+)\.information_schema\.tables", re.IGNORECASE)
+# The statement that sets a table's comment: its database, schema and name, and the comment's text as written in SQL.
+SET_COMMENT = re.compile(r"ALTER TABLE (\w+)\.(\w+)\.(\w+) SET COMMENT = '(.*)'", re.DOTALL)
+# The start of the query that reads a table's comment from its database's information_schema.tables.
+COMMENT_QUERY = "select comment from "
+# The start of the query that reads a table's rows from its database's information_schema.tables.
+ROW_COUNT_QUERY = "select row_count from "
 
 
 class StandInSession:
-    """A stand-in session that keeps the Snowflake experiments and their runs.
+    """A stand-in session that keeps its role, database and schema, its tables, and the Snowflake experiments.
 
-    ``runs`` maps each Snowflake experiment that exists to its runs, each
-    run's name to its status, such as ``FINISHED``. ``active`` is the
-    Snowflake experiment and the name of the active run, or None.
-    ``raise_in`` names a log call of the tracking, such as
-    ``"log_metrics"``, that raises the first time it is called, or None.
+    ``role``, ``database`` and ``schema`` are the session's own.
+    ``secondary_roles`` is the secondary roles active, comma-separated, or
+    empty text for none: a user's are active until switched off, so the
+    default has one. With ``keeps_secondary_roles``, ``USE SECONDARY ROLES
+    NONE`` leaves them active. ``tables`` maps each table's database,
+    schema and name to its rows, and ``comments`` maps it to its comment,
+    or None when it has none. ``runs`` maps each Snowflake experiment
+    that exists to its runs, each run's name to its status, such as
+    ``FINISHED``. ``params`` maps a Snowflake experiment to the settings
+    of its runs, each run's name to its settings by dotted name, as a test
+    gives them; ``log_params`` keeps none. ``active`` is the Snowflake experiment and the name of
+    the active run, or None. ``raise_in`` names a log call of the tracking,
+    such as ``"log_metrics"``, that raises the first time it is called, or
+    None.
     """
 
-    def __init__(self, raise_in: str | None = None):
+    def __init__(
+        self,
+        raise_in: str | None = None,
+        role: str = "AT_DS_TOOLKIT_ROLE",
+        database: str = "AT_DS_TOOLKIT",
+        schema: str = "PIPELINE",
+        secondary_roles: str = "ANALYST",
+        keeps_secondary_roles: bool = False,
+    ):
+        self.role = role
+        self.database = database
+        self.schema = schema
+        self.secondary_roles = secondary_roles
+        self.keeps_secondary_roles = keeps_secondary_roles
+        self.statements = []
+        self.tables = {}
+        self.comments = {}
         self.runs = {}
+        self.params = {}
         self.active = None
         self.raise_in = raise_in
 
-    def sql(self, query: str):
+    def sql(self, query: str, params: list | None = None):
+        """Keep the statement, and run it: switch secondary roles off, read the session, set or read a table's comment,
+        read a table's rows, count a table, or show runs."""
+        self.statements.append(query)
+        if query == NO_SECONDARY_ROLES:
+            if not self.keeps_secondary_roles:
+                self.secondary_roles = ""
+            rows = []
+        elif SESSION_QUERY_MARK in query:
+            secondary = json.dumps({"roles": self.secondary_roles, "value": ""})
+            rows = [(self.role, self.database, self.schema, secondary)]
+        elif SET_COMMENT.fullmatch(query):
+            database, schema, name, text = SET_COMMENT.fullmatch(query).groups()
+            if (database, schema, name) not in self.tables:
+                raise RuntimeError(f"SQL compilation error: Table '{database}.{schema}.{name}' does not exist.")
+            self.comments[(database, schema, name)] = text.replace("''", "'").replace("\\\\", "\\")
+            rows = []
+        elif query.startswith(COMMENT_QUERY):
+            key = (TABLES_COUNT.search(query).group(1), *params)
+            rows = [(self.comments.get(key),)] if key in self.tables else []
+        elif query.startswith(ROW_COUNT_QUERY):
+            key = (TABLES_COUNT.search(query).group(1), *params)
+            rows = [(len(self.tables[key]),)] if key in self.tables else []
+        elif TABLES_COUNT.search(query):
+            schema, name = params
+            rows = [(int((TABLES_COUNT.search(query).group(1), schema, name) in self.tables),)]
+        else:
+            rows = self._show_runs(query)
+        return SimpleNamespace(collect=lambda: rows)
+
+    def _show_runs(self, query: str) -> list[dict]:
         """Run ``SHOW RUNS IN EXPERIMENT``: each run's ``name`` and its ``metadata``, the status as JSON."""
         experiment = query.removeprefix(SHOW_RUNS)
         if experiment not in self.runs:
             raise RuntimeError(f"SQL compilation error: Experiment '{experiment}' does not exist or not authorized.")
         runs = self.runs[experiment]
-        rows = [{"name": name, "metadata": json.dumps({"status": status})} for name, status in runs.items()]
-        return SimpleNamespace(collect=lambda: rows)
+        return [{"name": name, "metadata": json.dumps({"status": status})} for name, status in runs.items()]
+
+    def use_schema(self, schema: str) -> None:
+        """Keep ``use schema``, and work in the schema ``schema`` of the session's database."""
+        self.statements.append(f"use schema {schema}")
+        self.schema = schema
+
+    def write_pandas(
+        self,
+        df,
+        table_name: str,
+        *,
+        database: str | None = None,
+        schema: str | None = None,
+        overwrite: bool = False,
+        **options,
+    ):
+        """Keep ``df`` as the table ``table_name``, in ``database`` and ``schema``, or the session's own when None.
+
+        With ``overwrite``, or when the table does not exist, the table is
+        made anew, with no comment; otherwise the rows are added to it.
+        """
+        key = (database or self.database, schema or self.schema, table_name)
+        if overwrite or key not in self.tables:
+            self.tables[key] = df.copy()
+            self.comments[key] = None
+        else:
+            self.tables[key] = pd.concat([self.tables[key], df], ignore_index=True)
+
+    def table(self, name):
+        """The table ``name``, given as its database, schema and name, or as its name in the session's schema."""
+        key = tuple(name) if isinstance(name, list | tuple) else (self.database, self.schema, name)
+        if key not in self.tables:
+            raise RuntimeError(f"SQL compilation error: Object '{'.'.join(key)}' does not exist or not authorized.")
+        df = self.tables[key]
+        return SimpleNamespace(to_pandas=lambda: df.copy())
 
 
 class StandInTracking:
@@ -88,8 +211,11 @@ class StandInTracking:
         self._raise_if_asked("log_artifact")
 
     def list_params(self):
-        """Each run's ``run_name``, with no setting logged."""
-        return self._runs_table()
+        """Each run's ``run_name``, then its settings the session's ``params`` gives, by dotted name, as text."""
+        params = self.session.params.get(self.experiment, {})
+        rows = [{"run_name": run} | params.get(run, {}) for run in self.session.runs[self.experiment]]
+        table = pd.DataFrame(rows, columns=["run_name"]) if not rows else pd.DataFrame(rows).astype(object)
+        return SimpleNamespace(to_pandas=lambda: table)
 
     def list_metrics(self):
         """Each run's ``run_name``, with no metric logged."""
@@ -105,3 +231,27 @@ class StandInTracking:
         if self.session.raise_in == call:
             self.session.raise_in = None
             raise RuntimeError(f"{call} failed.")
+
+
+def stand_in_session_class(session: StandInSession):
+    """A stand-in for Snowpark's ``Session`` class, whose builder hands out ``session``.
+
+    A test puts it in place of ``Session`` in the Snowflake module
+    (``monkeypatch.setattr(snowflake, "Session", stand_in_session_class(session))``),
+    so ``connect`` and ``job_session`` run as written. The builder's
+    ``config`` is kept in ``session.config``.
+    """
+    session.config = {}
+
+    class Builder:
+        def config(self, key: str, value: str):
+            session.config[key] = value
+            return self
+
+        def create(self):
+            return session
+
+        def getOrCreate(self):
+            return session
+
+    return SimpleNamespace(builder=Builder())

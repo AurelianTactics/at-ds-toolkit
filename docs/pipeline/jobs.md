@@ -6,27 +6,51 @@ Three pieces make it, and every stage run as a job uses them ([ADR 0005](../adr/
 
 | Piece | Where | What it does |
 | --- | --- | --- |
-| The Snowflake module | `src/at_ds_toolkit/pipeline/snowflake.py` | Every Snowflake call of the pipeline, as plain functions: connect from the owner's connection file, start a job's session, read a table into a pandas DataFrame, run the pull's SQL, write a DataFrame as a table, check that a table exists, tune with Snowflake's tuner, log a record to a run, read the runs back into [the comparison table](comparison.md) and for `--skip-finished`, submit a job; for the register stage, read a run's file back and register a model. No other module of the pipeline imports Snowflake, and a test fails if one does. |
+| The Snowflake module | `src/at_ds_toolkit/pipeline/snowflake.py` | Every Snowflake call of the pipeline, as plain functions: connect from the user's connection file, start a job's session, check each session (see [The session check](#the-session-check)), read a table into a pandas DataFrame, run the pull's SQL, write a DataFrame as a table with its table stamp, refusing a table it may not replace (see [The table stamp](#the-table-stamp)), check that a table exists, read a table's stamp and its rows, tune with Snowflake's tuner, log a record to a run, read the runs back into [the comparison table](comparison.md) and for `--skip-finished`, submit a job; for the register stage, read a run's file back and register a model. No other module of the pipeline imports Snowflake, and a test fails if one does. |
 | The job entry | `scripts/job_entry.py` | The one script a job runs. It takes a stage and the path of a settings file (three for an end-to-end run, or a folder of experiment settings files run as an experiment batch), calls the Snowflake module to run SQL, read, write and log, and calls the stage function between. |
-| The submit command | `scripts/submit_job.py` | Run on the owner's machine. It takes a project folder, a stage and a settings path, reads the git commit and passes it to the job, and submits the job. |
+| The submit command | `scripts/submit_job.py` | Run on the user's machine. It takes a project folder, a stage and a settings path, reads the git commit and passes it to the job, prints what the job will do and, before a job that writes a kept table or registers a model, waits for the user to type a name (see [The approval prompt](#the-approval-prompt)), and submits the job. |
 
-The plain rules the two scripts share sit in the package, in `src/at_ds_toolkit/pipeline/job_rules.py`, with no Snowflake: the stages a job runs, the number of settings files each takes, the overwrite rule and the end-to-end check, tested in `tests/pipeline/test_job_rules.py`.
+The plain rules the two scripts share sit in the package, in `src/at_ds_toolkit/pipeline/job_rules.py`, with no Snowflake: the stages a job runs, the number of settings files each takes, the table stamp and whether a table may be written, the end-to-end check, the approval prompt's lines and the name to type, and the job rules run on a whole project folder (see [Job rules](#job-rules)), tested in `tests/pipeline/test_job_rules.py`.
 
-Each call in the Snowflake module is made as [the proving job](proving-job.md) made it in the owner's account, where all five facts passed, but for running SQL, checking that a table exists, reading runs back and registering a model, which the proving job did not do (see [what the owner proves by running them](#what-the-owner-proves-by-running-it), [the comparison table's list](comparison.md#what-the-owner-proves-by-running-it) and [the register stage's](register.md#what-the-owner-proves-by-running-it)). CI has no connection: its tests (`tests/test_pipeline_job.py`, `tests/test_pipeline_table_jobs.py`, `tests/test_pipeline_register_job.py`, `tests/pipeline/test_record.py`, `tests/pipeline/test_comparison.py`, `tests/pipeline/test_snowflake_tuner.py`) run what needs none, with stand-ins for the Snowflake module's calls, or, to run the Snowflake module's own logging and reading of runs, for the session and Snowflake's tracking (`tests/data/pipeline_snowflake.py`), and the owner proves the rest by running the steps below.
+## Job rules
+
+A job rule is a fixed rule a job must pass before it reads or writes on Snowflake. The role's grants are the barrier; the job rules are a second line, which stops a mistake early with one line that names it ([ADR 0008](../adr/0008-grants-are-the-barrier-job-rules-the-second-line.md)). One function, `project_faults(project_folder)` in `job_rules.py`, runs every job rule on a project folder, with no connection, and returns the faults it finds, one line each, starting with the file at fault:
+
+- the project settings, `project.yaml`, are checked (see [Project settings](settings.md#project-settings)): each setting that names a Snowflake object must be a plain upper-case name;
+- every other settings file of the project folder, every `.yaml` or `.yml` file in its folders too, is checked as its stage checks it. Hidden files and folders and Python's caches are left out, as the submit command leaves them out of a job. A settings file is told by the setting only its stage has: a pull's has `sql`, the features stage's `feature_functions` and the register stage's `model_name`. Any other is an experiment's, wherever it is, and is resolved over its base file, so a fault of a base file is a fault of each ablation of it;
+- a pull's `sql` must name a file in the project folder, not one outside it by `..` or by an absolute path;
+- a pull's SQL must be one select that passes the SQL rule (see [The SQL rule](pull.md#the-sql-rule)): no semicolon, none of the refused words, no `system$`, `.nextval` or `$$`, every join with `on` or `using`, and every table named in full, as `DATABASE.SCHEMA.TABLE`, in the project's `source_database` or its `database`. It is checked once `project.yaml` passes, as it needs those two databases;
+- the project's `functions.py` may import only `pandas`, `numpy`, `re`, `math` and `datetime`, and may not use `open`, `eval`, `exec`, `__import__`, `print`, `getattr`, `setattr`, `globals`, `locals`, `vars`, `compile` or `__builtins__`, called or not, nor any name or attribute that starts and ends with `__`; it is read, never imported, and gives every fault it has, one line each with its line number (see [what a project's functions may import and call](pull.md#what-a-projects-functions-may-import-and-call)).
+
+A settings file with several faults gives only its first. The submit command runs these rules first, before it connects, and the job entry runs them first, inside the job, before it reads or writes; a fault stops either, with every fault listed. No setting or flag skips them. A faulty file stops every job of the project, not only a job that uses that file: a fault in an experiment settings file stops a pull too.
+
+The user can run the same rules by themselves, with no connection, from the repo root:
+
+```bash
+uv run python scripts/check_project.py projects/customer_churn
+```
+
+It prints each fault, then how many were found, and fails. On the demo project it prints `No fault found in the project folder projects/customer_churn.` Its tests are `tests/pipeline/test_job_rules.py`, on the demo project and on a small faulty copy of it for each kind of fault, and `tests/test_check_project.py`, where a faulty project stops the submit command and the job entry before the stand-ins for the Snowflake module are called.
+
+Two extras run it too: the pre-commit hook, on the demo project, and, in Claude Code, a hook that runs it after an agent edits a `.sql` file, a settings file or a `functions.py` of a project folder and shows the agent any fault. Claude Code also asks the user before an agent runs a submit command or edits a rule file. Both are on the [guardrails page](../guardrails.md#the-agents-hooks); neither is why the rules hold, since the submit command and the job entry run them always.
+
+Each call in the Snowflake module is made as [the proving job](proving-job.md) made it in the user's account, where all five facts passed, but for running SQL, checking that a table exists, reading runs back and registering a model, which the proving job did not do (see [what the user proves by running them](#what-the-owner-proves-by-running-it), [the comparison table's list](comparison.md#what-the-owner-proves-by-running-it) and [the register stage's](register.md#what-the-owner-proves-by-running-it)). CI has no connection: its tests (`tests/test_pipeline_job.py`, `tests/test_pipeline_table_jobs.py`, `tests/test_pipeline_register_job.py`, `tests/pipeline/test_record.py`, `tests/pipeline/test_comparison.py`, `tests/pipeline/test_snowflake_tuner.py`, `tests/pipeline/test_snowflake_session.py`) run what needs none, with stand-ins for the Snowflake module's calls, or, to run the Snowflake module's own session check, table calls, logging and reading of runs, for the session and Snowflake's tracking (`tests/data/pipeline_snowflake.py`, whose stand-in session records each statement sent), and the user proves the rest by running the steps below.
 
 ## What a job does
 
 The submit command:
 
-1. reads the project settings, `project.yaml` in the project folder (see [Project settings](settings.md#project-settings)), and checks them;
-2. checks that the settings file is in the project folder, or each of the three for an end-to-end run;
-3. reads the git commit the project folder is at (`git rev-parse HEAD`), because a job has no git repository; a folder outside git gives none, and a line says so;
-4. connects with the owner's own Snowflake connection file, in the project's database and schema;
-5. builds the job's directory: the job entry, beside a copy of the project folder as `project/`, without Python's caches or hidden files such as `.git`;
-6. submits it on the project's compute pool, with its runtime named and the toolkit uploaded as an import, uploading it to the project's Snowflake stage; the job is named by its stage, such as `PIPELINE_EXPERIMENT` or `PIPELINE_END_TO_END`, to which Snowflake adds a unique suffix;
-7. waits for the job to end, prints its log, and ends with its status.
+1. runs every job rule on the project folder (see [Job rules](#job-rules)), and stops at a fault;
+2. reads the project settings, `project.yaml` in the project folder (see [Project settings](settings.md#project-settings)), and checks them;
+3. checks that the settings file is in the project folder, or each of the three for an end-to-end run;
+4. reads the git commit the project folder is at (`git rev-parse HEAD`), because a job has no git repository; a folder outside git gives none, and a line says so;
+5. connects with the user's own Snowflake connection file and checks the session (see [The session check](#the-session-check)): it prints the role, database, schema and secondary roles, and stops when a secondary role is still active or when the connection's own database is not the project's `database`; then it works in the project's schema;
+6. prints the role and each table the job reads and writes, and, before a job that writes a kept table or registers a model, waits for the user to type a name, and stops at any other answer (see [The approval prompt](#the-approval-prompt));
+7. builds the job's directory: the job entry, beside a copy of the project folder as `project/`, without Python's caches or hidden files such as `.git`;
+8. submits it on the project's compute pool, with its runtime named and the toolkit uploaded as an import, uploading it to the project's Snowflake stage, and passes the job entry the stage, the settings files, the role it found (`--role`) and the git commit; the job is named by its stage, such as `PIPELINE_EXPERIMENT` or `PIPELINE_END_TO_END`, to which Snowflake adds a unique suffix;
+9. waits for the job to end, prints its log, and ends with its status.
 
-The job entry, inside the job, for the experiment stage:
+The job entry, inside the job, first runs every job rule on the project folder copied into the job (see [Job rules](#job-rules)), and stops at a fault, before it starts its session. Then it checks its own session, before it reads or writes anything (see [The session check](#the-session-check)). Then, for the experiment stage, it:
 
 1. names the run by the settings file and the start time, in UTC, as `DROP_INCOME_20261215_150427` for `experiments/drop_income.yaml`, so running a settings file again never collides with an earlier run;
 2. resolves the settings (`resolve_experiment_settings`: laid over the base file, checked, and given every default, see [Resolving, checking and filling](settings.md#resolving-checking-and-filling)), reads the table they name into a DataFrame, and runs the experiment ([`run_experiment`](experiment.md)) into a record folder on the job's disk;
@@ -40,36 +64,114 @@ A metric, table or plot of the evaluation that fails does not fail the experimen
 The job entry, for the pull:
 
 1. reads the pull settings and checks them;
-2. checks the overwrite rule: when the table `write_table` names already exists, and the settings do not say `overwrite: true`, the pull stops with one line, `The table CUSTOMER_CHURN already exists: give the table a new name, or set overwrite: true to replace it.`, before its SQL runs;
-3. runs the SQL file `sql` names, one select statement with no closing semicolon, in the project's database and schema, and reads its rows into a DataFrame;
-4. applies the treatment functions ([`run_pull`](pull.md)) and writes the result as the table `write_table` names, replacing it when `overwrite: true` allowed it, and prints a line with its rows and columns.
+2. checks whether the table `write_table` names may be written, from its table stamp and `overwrite` (see [The table stamp](#the-table-stamp)), before its SQL runs: a table that exists and may not be replaced stops the pull with one line, such as `The table CUSTOMER_CHURN already exists: give the table a new name, or set overwrite: true to replace it.`;
+3. reads the SQL file `sql` names and holds it to the SQL rule again (see [The SQL rule](pull.md#the-sql-rule)), then runs it and reads its rows into a DataFrame;
+4. applies the treatment functions ([`run_pull`](pull.md)) and writes the result as the table `write_table` names, with the pull's table stamp, and prints a line with its rows and columns. `write_table` checks again before it writes.
 
-For the features stage it does the same, but reads the table `read_table` names in place of running SQL, and applies the feature functions ([`run_features`](features.md)). The overwrite rule is checked before the table is read.
+For the features stage it does the same, but reads the table `read_table` names in place of running SQL, and applies the feature functions ([`run_features`](features.md)). Whether its table may be written is checked before the table is read. Its settings check refuses a `write_table` that is its own `read_table`, as the stage would replace the table it reads.
 
-Every table name in a settings file must be a plain upper-case Snowflake name, as `CUSTOMER_CHURN`, or the settings check stops the job (see [Table names](settings.md#table-names)).
+Every table name in a settings file must be a plain upper-case Snowflake name, as `CUSTOMER_CHURN`, or the settings check stops the job (see [Table names](settings.md#table-names)). Every read, write and check that a table exists names the project's `database` and `schema` with the table, so none relies on the session's current database or schema.
 
 **An end-to-end run** is one job given three settings files: the pull's, the features stage's and an experiment's. Before anything runs it reads and checks all three, and checks that the features stage reads the table the pull writes and the experiment reads the table the features stage writes; a mismatch stops it with one line naming both tables, so a refresh never trains on an old table. Then it runs the pull, the features stage and the experiment, in that order, each as it runs alone. The first stage that fails stops the run, and no stage after it runs: a pull whose table already exists leaves the features stage and the experiment unrun. A failed experiment is logged failed as above. The register stage is never part of an end-to-end run: registering is always a job of its own.
+
+## The table stamp
+
+Every table the pipeline writes carries a **table stamp**: the note that says which project, stage and settings file wrote it. It is one line of JSON, which `write_table` sets as the table's comment in a second statement, after the write, as `write_pandas` takes no comment:
+
+```json
+{"project": "CUSTOMER_CHURN", "stage": "pull", "settings_file": "pull.yaml", "git_commit": "3eabaf9...", "written": "2026-12-18T14:05:09+00:00"}
+```
+
+The project is the project's Snowflake experiment, `snowflake_experiment` in `project.yaml`; the stage is `pull` or `features`; the settings file is its path in the project folder, with `/`; the git commit is the one the submit command passed, or `null` when it found none; and the time written is in UTC, to the second. Snowsight shows the stamp as the table's comment, and `SHOW TABLES LIKE 'CUSTOMER_CHURN'` gives it in its `comment` column.
+
+`write_table` itself decides whether a table may be written, before every write, so no caller can forget. A table is replaced only by the settings file its table stamp names, and only when that settings file says `overwrite: true`:
+
+| The table | `overwrite` | What `write_table` does |
+| --- | --- | --- |
+| does not exist | `true` or `false` | writes it |
+| exists, and its stamp names the same project, stage and settings file | `true` | replaces it, whatever its git commit and time |
+| exists, and its stamp names the same project, stage and settings file | `false` | refuses: `The table CUSTOMER_CHURN already exists: give the table a new name, or set overwrite: true to replace it.` |
+| exists, and its stamp names another project, stage or settings file | `true` or `false` | refuses: `The table CUSTOMER_CHURN was written by the pull settings file pull_2027.yaml of the project CUSTOMER_CHURN: only the settings file its table stamp names may replace it, so give the table a new name.` |
+| exists with no stamp, such as a source table or a table made by hand | `true` or `false` | refuses: `The table CUSTOMER_CHURN has no table stamp, so the pipeline did not write it, and it is never replaced: give the table a new name.` |
+
+A refused table is left as it was. The decision is a plain function of the job rules, `write_decision`, tested in `tests/pipeline/test_job_rules.py` with no connection; `write_table` reads whether the table exists and its stamp (`read_table_stamp`), and applies the decision (`table_write_decision`). The pull and the features stage make the same check before they run their SQL or read their table, so a stage whose table may not be written stops before it reads. A comment that is not a whole table stamp counts as none. The settings file is named by its path, so a settings file that is renamed or moved is another settings file, and does not replace the tables it wrote under its old name.
+
+The table stamp is a job rule, not the barrier: anyone whose role may change the table may change its comment ([ADR 0008](../adr/0008-grants-are-the-barrier-job-rules-the-second-line.md)). Not yet proven in the account: that the role may set a comment on a table it wrote, and that `information_schema.tables` gives the comment back as it was set (see [What the user proves by running it](#what-the-owner-proves-by-running-it)).
+
+## The session check
+
+Every session of the pipeline is checked as it starts: the submit command's, by `snowflake.connect`, and the job's, by `snowflake.job_session`. Both call one function of the Snowflake module, `check_session`, which runs `USE SECONDARY ROLES NONE`, so that only the grants of the session's own role count, then reads the role, the database, the schema and the secondary roles in one query, and prints them. In a job these are the first lines of the log:
+
+```text
+Role: AT_DS_TOOLKIT_ROLE
+Database: AT_DS_TOOLKIT
+Schema: PIPELINE
+Secondary roles: none
+```
+
+The submit command prints the same four lines for its own session, before it uploads anything. The check refuses to go on, with one line, in each of these cases; the lines are printed first, so the log shows what was found:
+
+| Where | When | The line |
+| --- | --- | --- |
+| Both | a secondary role is still active after `USE SECONDARY ROLES NONE` | `A secondary role is still active, ANALYST: the session must run as the role AT_DS_TOOLKIT_ROLE alone, and USE SECONDARY ROLES NONE did not switch it off.` |
+| The submit command | the connection's own database, the one the connection file names, is not the project's `database` | `The connection's database is OTHER_DATABASE, not AT_DS_TOOLKIT, the project's database: the connection file and project.yaml must name the same data science database.` |
+| The job | its role is not the one the submit command found and passed | `The job's role is OTHER_ROLE, not AT_DS_TOOLKIT_ROLE, the role the submit command found.` |
+| The job | its database is not the project's `database` | `The job's database is OTHER_DATABASE, not AT_DS_TOOLKIT, the project's.` |
+| The job | its schema is not the project's `schema` | `The job's schema is OTHER_SCHEMA, not PIPELINE, the project's.` |
+
+So the connection file must name the data science database (`database = "AT_DS_TOOLKIT"` in the connection's section of `~/.snowflake/connections.toml`): a connection with no database, or another one, stops the submit command. A job's session is used as Snowflake starts it, in the database and schema the job was submitted to, and is never moved; the check is what makes sure that is the project's. No setting or flag skips the check. It is a job rule, not the barrier: the role's grants are ([ADR 0008](../adr/0008-grants-are-the-barrier-job-rules-the-second-line.md)).
+
+## The approval prompt
+
+Before every job, once its session is checked and before anything is uploaded, the submit command prints what the job will do: the role it runs as, each table it reads and each table it writes, all named in full. First it decides each table the job writes, with the same decision `write_table` makes (`write_decision`, through `snowflake.table_write_decision`): a table the job may not write stops the command there, before any line of the prompt, with the one line that says why, such as `The table CUSTOMER_CHURN already exists: give the table a new name, or set overwrite: true to replace it.` A table the decision replaces is said to be replaced, with the time its table stamp says it was written and its rows, as Snowflake counts them; any other table it writes is said to be new. For the demo project's pull, when the pull has run once before and `pull.yaml` says `overwrite: true`:
+
+```text
+The job runs as the role AT_DS_TOOLKIT_ROLE.
+It reads AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN_RAW.
+It replaces AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN, a table that exists: written 2026-12-01T09:30:00+00:00, 4,978 rows.
+Type CUSTOMER_CHURN to submit the job, or anything else to stop:
+```
+
+The tables read come from the settings: a pull's from its SQL (the tables after each `from` and `join`), the features stage's `read_table` and an experiment's `table`, or each experiment's of a batch. An end-to-end run lists the three stages' tables, in order. The register stage reads the table its run read, which only the run's settings in Snowflake name: the submit command reads them back (`snowflake.read_run_settings`, which creates the Snowflake experiment when it is missing, with no run) and names that table in full, in the project's database and schema, or names the run when no settings of that run name a table; it writes no table, and a last line names the model, the version and the run. Reading a run's settings back is not yet proven in the account (see [the comparison table's list](comparison.md#what-the-owner-proves-by-running-it)). A table that exists is replaced only when its table stamp and `overwrite` allow (see [The table stamp](#the-table-stamp)), and the job decides it again before it reads and before it writes.
+
+Then, before a job that writes or replaces a kept table, or registers a model, it waits for the user to type a name:
+
+| The job | The name to type |
+| --- | --- |
+| a pull, a features stage or an end-to-end run | the first table it writes, as its settings file names it, such as `CUSTOMER_CHURN` |
+| the register stage | the model's name, `model_name` |
+| an experiment, alone or a batch | none: it prints the same lines and asks nothing |
+
+Until `keep_rows` exists, every table a pull, a features stage or an end-to-end run writes is kept. A job that keeps no table asks nothing, so that the prompt is read when it matters.
+
+The answer is compared exactly: any other answer, `customer_churn` or the name with a space after it among them, stops the command before anything is uploaded, with `The answer was 'customer_churn', not CUSTOMER_CHURN: the job is not submitted.` With no terminal on standard input, as when an answer is piped in, a job that needs the name is refused before anything is read: `The job waits for CUSTOMER_CHURN to be typed, and standard input is not a terminal: ...`. The submit command has no argument, and the settings no setting, that skips the prompt.
+
+**The typed approval does not stop an agent that can type into a terminal.** An agent that runs the submit command in a terminal can type the name itself; GitHub Copilot can. It makes sure the user sees a job before it starts, when the user runs the command; it is not a barrier against an agent. Claude Code asks the user before an agent runs a submit command (see [the guardrails page](../guardrails.md#the-agents-hooks)), and the steps for Copilot are on [the toolkit as a copy in another repo](copy-in-another-repo.md): each is set up beside the prompt, not in place of it.
+
+The lines and the name are plain functions of the job rules, `approval_lines` and `approval_name`, tested in `tests/pipeline/test_job_rules.py` with no connection; the prompt itself is tested through the submit command in `tests/test_pipeline_job.py`, with a stand-in for the terminal. A table's rows are its `row_count` in the project database's own `information_schema.tables` (`snowflake.table_row_count`), so no row is read. Not yet proven in the account: that `row_count` gives a table's rows as `write_table` left them.
 
 ## Run the demo project as jobs
 
 Set up once, as for the proving job (see [What to set up](proving-job.md#what-to-set-up)): the setup wizard, `bash scripts/setup_snowflake.sh`, makes the connection, the database and schema, the compute pool and the grants. The role needs CREATE SERVICE, CREATE STAGE, CREATE TABLE and CREATE EXPERIMENT on the schema, which the wizard grants.
 
-1. **Name your Snowflake objects in the project settings.** `projects/customer_churn/project.yaml` holds the names the wizard offers: database `AT_DS_TOOLKIT`, schema `PIPELINE`, compute pool `AT_DS_TOOLKIT_POOL`. Change any you named otherwise. The Snowflake stage `CUSTOMER_CHURN_JOBS` and the Snowflake experiment `CUSTOMER_CHURN` are created when they are missing.
+1. **Name your Snowflake objects in the project settings.** `projects/customer_churn/project.yaml` holds the names the wizard offers: database `AT_DS_TOOLKIT`, schema `PIPELINE`, compute pool `AT_DS_TOOLKIT_POOL`. Change any you named otherwise; the demo's source database, `source_database`, is the same `AT_DS_TOOLKIT`, as the demo csv is loaded into it in step 2. If you change `database` or `schema`, change them in `pull.sql` too, which names its table in full. The Snowflake stage `CUSTOMER_CHURN_JOBS` and the Snowflake experiment `CUSTOMER_CHURN` are created when they are missing.
 
-2. **Load the demo csv into a table, once.** The demo pull's SQL, `pull.sql`, reads every column of `CUSTOMER_CHURN_RAW`, the demo csv as a table. A real project's pull reads tables that are already there; the demo's must be written once, from your machine, from the repo root, with the csv read as the tests read it:
+2. **Load the demo csv into a table, once.** The demo pull's SQL, `pull.sql`, reads every column of `AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN_RAW`, the demo csv as a table, named in full as the SQL rule requires (see [The SQL rule](pull.md#the-sql-rule)). A real project's pull reads tables that are already there; the demo's must be written once, from your machine, from the repo root, with the csv read as the tests read it:
 
    ```python
    import pandas as pd
    from at_ds_toolkit import pipeline
    from at_ds_toolkit.pipeline import snowflake
+   from at_ds_toolkit.pipeline.job_rules import table_stamp
 
    names = pipeline.read_settings("projects/customer_churn/project.yaml")
    session = snowflake.connect("at_ds_toolkit", names["database"], names["schema"])
    data_df = pd.read_csv("data/customer_churn.csv", converters={"plan": str}, parse_dates=["dob", "signup_date", "last_updated"])
-   snowflake.write_table(session, data_df, "CUSTOMER_CHURN_RAW")
+   stamp = table_stamp(names["snowflake_experiment"], "load", "data/customer_churn.csv", None)
+   snowflake.write_table(session, data_df, names["database"], names["schema"], "CUSTOMER_CHURN_RAW", stamp, overwrite=False)
    ```
 
-   Give your connection's name in place of `at_ds_toolkit`, or `None` for the default connection. `write_table` writes as the proving job's fact 2 wrote, so the column names keep their lower case and the three dates stay dates. Loading the csv with Snowsight's own loader would make the column names capitals, which the demo project's functions do not know.
+   Give your connection's name in place of `at_ds_toolkit`, or `None` for the default connection. `connect` checks the session as the submit command does (see [The session check](#the-session-check)), so it prints four lines and stops when the connection's database is not the project's. `write_table` writes as the proving job's fact 2 wrote, so the column names keep their lower case and the three dates stay dates. Loading the csv with Snowsight's own loader would make the column names capitals, which the demo project's functions do not know. The table carries a table stamp that names the load, as every table `write_table` writes does; running these lines again is refused, as the table exists.
 
 3. **Run the pull.** From the repo root:
 
@@ -77,7 +179,7 @@ Set up once, as for the proving job (see [What to set up](proving-job.md#what-to
    uv run python scripts/submit_job.py projects/customer_churn pull pull.yaml --connection at_ds_toolkit
    ```
 
-   The job's log shows a line for each treatment function, ending `The pull wrote the table CUSTOMER_CHURN: 4,978 rows and 26 columns.`, and the command ends with `Job ... ended with status DONE.` Submit it again and it ends failed, with `The table CUSTOMER_CHURN already exists: ...` in its log, and the table is left as it was.
+   The command prints what the job reads and writes, and waits: type `CUSTOMER_CHURN` and press Enter (see [The approval prompt](#the-approval-prompt)). The job's log shows a line for each treatment function, ending `The pull wrote the table CUSTOMER_CHURN: 4,978 rows and 26 columns.`, and the command ends with `Job ... ended with status DONE.` Submit it again and it ends failed, with `The table CUSTOMER_CHURN already exists: ...` in its log, and the table is left as it was.
 
 4. **Run the features stage.**
 
@@ -85,7 +187,7 @@ Set up once, as for the proving job (see [What to set up](proving-job.md#what-to
    uv run python scripts/submit_job.py projects/customer_churn features features.yaml --connection at_ds_toolkit
    ```
 
-   Its log ends `The features stage wrote the table CUSTOMER_CHURN_FEATURES_V1: ...`. That is the table the demo experiments read.
+   Type `CUSTOMER_CHURN_FEATURES_V1` when asked. Its log ends `The features stage wrote the table CUSTOMER_CHURN_FEATURES_V1: ...`. That is the table the demo experiments read.
 
 5. **Submit the experiment.** From the repo root:
 
@@ -96,7 +198,7 @@ Set up once, as for the proving job (see [What to set up](proving-job.md#what-to
    - The first argument is the project folder, the second the stage, `experiment`, and the third the settings file's path in the project folder. Any experiment settings file of the folder may be given, such as `experiments/drop_income.yaml`.
    - `--connection`: the connection of the connection file to use, when it is not the default one.
 
-   The command prints the job's id, waits, prints the job's log and ends with `Job ... ended with status DONE.` The experiment's log lines end with the lift table of the test rows and the main metric on the test rows and on the validation rows, as it ends in a notebook (see [Reading the results on the test rows](experiment.md#reading-the-results-on-the-test-rows)), and one line more says where the record went:
+   The command prints the table the experiment reads, and asks nothing, as an experiment writes no table. It prints the job's id, waits, prints the job's log and ends with `Job ... ended with status DONE.` The experiment's log lines end with the lift table of the test rows and the main metric on the test rows and on the validation rows, as it ends in a notebook (see [Reading the results on the test rows](experiment.md#reading-the-results-on-the-test-rows)), and one line more says where the record went:
 
    ```text
    The lift table of the test rows:
@@ -121,14 +223,14 @@ Set up once, as for the proving job (see [What to set up](proving-job.md#what-to
    uv run python scripts/submit_job.py projects/customer_churn end_to_end pull.yaml features.yaml experiments/base.yaml --connection at_ds_toolkit
    ```
 
-   The stage is `end_to_end`, and the three settings files follow it in order: the pull's, the features stage's and the experiment's. The job, `PIPELINE_END_TO_END_...`, logs the pull's lines, then the features stage's, then the experiment's, ending as step 5 ends. Submit the same command again without dropping the tables and it ends failed at once, with `The table CUSTOMER_CHURN already exists: ...`: the features stage and the experiment never run, and no run is logged.
+   The stage is `end_to_end`, and the three settings files follow it in order: the pull's, the features stage's and the experiment's. Type `CUSTOMER_CHURN`, the first table it writes, when asked. The job, `PIPELINE_END_TO_END_...`, logs the pull's lines, then the features stage's, then the experiment's, ending as step 5 ends. Submit the same command again without dropping the tables and it ends failed at once, with `The table CUSTOMER_CHURN already exists: ...`: the features stage and the experiment never run, and no run is logged.
 
 ## A refresh
 
 A refresh, running the pull, features and experiment stages again on newer data, needs nothing new: it is an end-to-end run. Choose one of two ways:
 
 - **New table names (the safer way).** Copy `pull.yaml` and `features.yaml` with new names in `write_table`, such as `CUSTOMER_CHURN_2027_01` and `CUSTOMER_CHURN_FEATURES_V1_2027_01`, point the features copy's `read_table` at the new pull table, and write an experiment settings file whose `table` is the new features table: an ablation of the base that sets only `table` will do. Submit the end-to-end run with the three copies. The old tables stay, so the experiments run on them can still be repeated.
-- **`overwrite: true`.** Set `overwrite: true` in `pull.yaml` and `features.yaml` and submit the same end-to-end run. The tables are replaced, so an experiment run on the old rows can no longer be repeated on them.
+- **`overwrite: true`.** Set `overwrite: true` in `pull.yaml` and `features.yaml` and submit the same end-to-end run. The tables are replaced, so an experiment run on the old rows can no longer be repeated on them. Only the settings file a table's stamp names replaces it (see [The table stamp](#the-table-stamp)): a copy of `pull.yaml` under another name, with the same `write_table`, is refused.
 
 Either way, the end-to-end run checks before the pull runs that each stage reads the table the one before it writes, so a forgotten table name stops the run with one line instead of training on the old table.
 
@@ -230,7 +332,18 @@ The proving job proved each kind of call. These were not proved by it, and the s
 - That a job's directory built in a temporary folder, the job entry beside the project folder as `project/`, imports and reads as the proving job's folder did; the job entry finds the project folder beside itself.
 - That the demo table, read back with the dtypes Snowflake gives (fact 2 read a small integer back as `int8`), passes the experiment's checks and gives the metrics it gives in the tests.
 - That `session.sql(...).to_pandas()` runs the pull's SQL file, its comment lines included, and gives the columns their lower-case names: step 3. The proving job read a table with `session.table`, never ran SQL.
-- That `table_exists`, a count of `information_schema.tables` in the current schema with the name bound as a parameter, finds a table `write_table` wrote and no other: steps 3 and 6, where a second pull stops and the first does not.
+- That `table_exists`, a count of the project database's own `information_schema.tables`, as `AT_DS_TOOLKIT.information_schema.tables`, with the schema and the name bound as parameters, finds a table `write_table` wrote and no other: steps 3 and 6, where a second pull stops and the first does not.
+- That `read_table`, which names the table as its database, schema and name (`session.table([database, schema, name])`), and `write_table`, which passes the database and schema to `write_pandas`, read and write the table in the project's database and schema: steps 2 to 4.
+- The table stamp (see [The table stamp](#the-table-stamp)), from step 2 on. Not yet proven in the account:
+  - that the role may set a comment on a table it wrote, with `ALTER TABLE AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN SET COMMENT = '...'`, its quotes doubled and its backslashes doubled: check the comment in Snowsight after step 3;
+  - that `select comment from AT_DS_TOOLKIT.information_schema.tables`, with the schema and the name bound as parameters, gives the comment back as it was set, so a second pull with `overwrite: true` replaces its own table, and a pull that names another settings file's table is refused;
+  - that `write_pandas` with `overwrite=True` replaces a table that exists; the stamp is set again after every write, whether or not the old comment survives it.
+- The approval prompt (see [The approval prompt](#the-approval-prompt)), from step 3 on. Not yet proven in the account: that `select row_count from AT_DS_TOOLKIT.information_schema.tables`, with the schema and the name bound as parameters, gives a table's rows as `write_table` left them: submit the pull of step 3 again and check that the prompt gives the rows its first job's log gave.
+- The session check, in the submit command and in a job: step 3 and every job after it. Not yet proven in the account:
+  - which role a job's session has: the check expects the role the submit command's session has, as the job is submitted with that session;
+  - which secondary roles a job's session has, and that `USE SECONDARY ROLES NONE` switches them off, inside a job and on the user's machine;
+  - that `CURRENT_SECONDARY_ROLES()` gives JSON whose `roles` is empty text when no secondary role is active, as the check reads it;
+  - that a job's session starts in the database and schema the job was submitted to, as the job no longer moves to them: a job whose log shows another, or none, stops at its first lines.
 - That the demo csv's rows, written as `CUSTOMER_CHURN_RAW` and read back by the pull's SQL, leave 4,978 rows after the treatment functions, as in the tests; `plan`'s empty text, which `mark_sentinels_missing` makes missing, must come back as empty text and not as missing.
 - That Snowflake's tuner runs a trial that closes over the experiment's rows and its fit, functions of the toolkit, as the proving job's trials closed over made-up rows and a function of its own script. The first tuned job showed it does not, as it was: each trial runs in a Ray worker process, Ray pickles the trial's function to send it there, a function of the toolkit is pickled by the name of its module, and the worker cannot import the toolkit, which the job imports from a zip file in its own process only. Every trial failed with `No module named 'at_ds_toolkit'`. The proving job's trial function was in its own script, which is pickled whole, so it never showed this. `snowflake.tuner` now has Ray pickle the toolkit whole into each trial (`pickle_toolkit_by_value`), as `tests/pipeline/test_snowflake_tuner.py` shows with a worker process that cannot import the toolkit; a tuned job, with `random` and with `bayes`, proves it.
 - That a trial may report its hyperparameters, a plain dict, as its model: the tuner requires a model from each trial (see [the proving job](proving-job.md#what-was-checked-and-what-was-not)), and the pipeline makes the final fit itself, so it reports no fitted model.

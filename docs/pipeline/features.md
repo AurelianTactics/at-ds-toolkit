@@ -21,11 +21,13 @@ featured_df = pipeline.run_features(settings, pulled_df, "projects/customer_chur
 2. **Looks up each feature function by name** in the project's one Python file, `functions.py` in the project folder. Every name is looked up before the first function is applied, so a name that is not a function of the file stops the stage with one line that names it, and nothing is applied.
 3. **Applies the functions in the order the settings list them**, each to what the one before it returned, and prints a line for each with the rows and columns it was given and returned. A function that returns something other than a DataFrame stops the stage with one line that names it.
 
-As a job, the overwrite rule is the pull's: the stage stops with one line if a table of the name `write_table` gives already exists, unless the settings say `overwrite: true`, and it checks this before it reads its table. A new set of features is best given a new table name, such as `CUSTOMER_CHURN_FEATURES_V2`, so that the experiments run on the old one can still be repeated.
+As a job, the rule for its table is the pull's: the stage writes its table with a **table stamp**, and a table that exists is replaced only when its table stamp names this features settings file and the settings say `overwrite: true` (see [The table stamp](jobs.md#the-table-stamp)). Otherwise the stage stops with one line naming the table and the reason, and it checks this before it reads its table. Its settings check refuses a `write_table` that is its own `read_table`, as the stage would replace the table it reads. A new set of features is best given a new table name, such as `CUSTOMER_CHURN_FEATURES_V2`, so that the experiments run on the old one can still be repeated.
 
 ## Feature functions
 
 A feature function is a plain function of the project's `functions.py` that takes a DataFrame and returns a DataFrame with one or more columns added. Like a treatment function of [the pull](pull.md#treatment-functions), it can be read, tested and called in a notebook on a sample, and it should return a new DataFrame rather than change the one given.
+
+The file may import only `pandas`, `numpy`, `re`, `math` and `datetime`, and may not use `open`, `eval`, `exec`, `__import__`, `print` and a few names more, called or not: see [what a project's functions may import and call](pull.md#what-a-projects-functions-may-import-and-call).
 
 ## The demo project
 
