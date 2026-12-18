@@ -191,6 +191,16 @@ def test_an_experiment_settings_file_beside_project_yaml_is_resolved_too(tmp_pat
     assert project_faults(folder) == ["tuned_random.yaml: Setting 'seed' must be a whole number, not '7'."]
 
 
+@pytest.mark.parametrize("name", ["other_pull.yml", "pulls/other_pull.YML"])
+def test_a_yml_settings_file_is_checked_as_a_yaml_one_is(tmp_path, name):
+    folder = project_copy(tmp_path)
+    (folder / "other.sql").write_text("drop table AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN", encoding="utf-8")
+    (folder / name).parent.mkdir(exist_ok=True)
+    write_settings(folder / name, read_settings(folder / "pull.yaml") | {"sql": "other.sql"})
+
+    assert project_faults(folder) == [f"{name}: The pull's SQL must start with select or with, not 'drop'."]
+
+
 def test_a_settings_file_that_is_not_a_mapping_is_a_fault(tmp_path):
     folder = project_copy(tmp_path)
     (folder / "features.yaml").write_text("- CUSTOMER_CHURN\n", encoding="utf-8")

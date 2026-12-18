@@ -41,6 +41,8 @@ STAGES = ["pull", "features", "experiment", "end_to_end", "register"]
 PROJECT_DIR = "project"
 # The project's one Python file, in the project folder, which the pull and the features stage look their functions up in.
 FUNCTIONS_FILE = "functions.py"
+# The endings of a settings file's name, in any case: every file of the project folder that has one is checked.
+SETTINGS_SUFFIXES = [".yaml", ".yml"]
 # The only packages a project's functions.py may import, by import or by from, anywhere in the file.
 ALLOWED_IMPORTS = ["pandas", "numpy", "re", "math", "datetime"]
 # The names a project's functions.py may not call: they write a file, run hidden code, or print a value into the log.
@@ -216,17 +218,18 @@ def check_project(project_folder: str | Path) -> None:
 
 
 def settings_files(project_folder: Path) -> list[Path]:
-    """Return every ``.yaml`` file of the project folder and its subfolders but ``project.yaml``, in name order.
+    """Return every settings file of the project folder and its subfolders but ``project.yaml``, in name order.
 
-    Hidden files and folders, such as ``.git``, and Python's caches are
-    left out.
+    A settings file is one whose name ends with a suffix of
+    ``SETTINGS_SUFFIXES``, ``.yaml`` or ``.yml``, in any case. Hidden files
+    and folders, such as ``.git``, and Python's caches are left out.
     """
     found = []
-    for path in sorted(project_folder.rglob("*.yaml")):
+    for path in sorted(project_folder.rglob("*")):
         parts = path.relative_to(project_folder).parts
         if any(part.startswith(".") or part == "__pycache__" for part in parts):
             continue
-        if parts != (PROJECT_SETTINGS_FILE,):
+        if path.is_file() and path.suffix.lower() in SETTINGS_SUFFIXES and parts != (PROJECT_SETTINGS_FILE,):
             found.append(path)
     return found
 

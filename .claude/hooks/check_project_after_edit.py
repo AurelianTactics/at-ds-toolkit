@@ -3,7 +3,7 @@
 Claude Code runs this as a PostToolUse hook on Edit, Write and MultiEdit
 (.claude/settings.json) and sends the tool call as JSON on stdin, once the
 edit is made. When the file edited is a ``.sql`` file, a settings file
-(``.yaml``) or a ``functions.py`` of a project folder, the folder nearest
+(``.yaml`` or ``.yml``) or a ``functions.py`` of a project folder, the folder nearest
 above it that holds ``project.yaml``, the hook runs every job rule on that
 folder with the check_project command, scripts/check_project.py, of the repo
 the hook sits in. It prints nothing when there is no fault, or when the file
@@ -27,8 +27,9 @@ PROJECT_SETTINGS_FILE = "project.yaml"
 
 
 def is_a_project_file_kind(path: Path) -> bool:
-    """Whether the file is a kind the hook checks: a ``.sql`` file, a settings file or a ``functions.py``."""
-    return path.suffix.lower() in [".sql", ".yaml"] or path.name == "functions.py"
+    """Whether the file is a kind the hook checks: a ``.sql`` file, a settings file (``.yaml`` or ``.yml``) or a
+    ``functions.py``."""
+    return path.suffix.lower() in [".sql", ".yaml", ".yml"] or path.name == "functions.py"
 
 
 def project_folder(path: Path) -> Path | None:

@@ -60,13 +60,16 @@ def test_an_edit_to_a_project_file_with_no_fault_shows_nothing(tmp_path):
 def test_an_edit_to_a_sql_file_a_settings_file_or_functions_py_of_a_faulty_project_shows_the_fault(tmp_path):
     project = without_schema(demo_copy(tmp_path / "customer_churn"))
 
+    (project / "other_pull.yml").write_text("a: 1\n", encoding="utf-8")
+
     outputs = [
         hook_output("Write", project / "pull.sql", tmp_path),
         hook_output("Edit", project / "experiments" / "base.yaml", tmp_path),
         hook_output("Edit", project / "functions.py", tmp_path),
+        hook_output("Edit", project / "other_pull.yml", tmp_path),
     ]
 
-    assert [output["decision"] for output in outputs] == ["block"] * 3
+    assert [output["decision"] for output in outputs] == ["block"] * 4
     assert all("project.yaml: Missing project setting 'schema'." in output["reason"] for output in outputs)
 
 

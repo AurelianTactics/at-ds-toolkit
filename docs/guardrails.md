@@ -92,7 +92,7 @@ A file is known by the end of its path, in any case and with `/` or `\`, so the 
 
 ### The project hook
 
-[`.claude/hooks/check_project_after_edit.py`](../.claude/hooks/check_project_after_edit.py) runs after an agent edits, with Edit, Write or MultiEdit, a `.sql` file, a settings file (`.yaml`) or a `functions.py` of a project folder: the folder nearest above the file that holds `project.yaml`. It runs `check_project` on that folder, with `uv run`, and when it finds a fault it shows the agent each fault line, as `check_project` prints it. The edit is made either way; the agent is told at once rather than at submit. An edit to any other file, or to a file in no project folder, runs nothing. `check_project` loads the pipeline, so the hook takes a few seconds.
+[`.claude/hooks/check_project_after_edit.py`](../.claude/hooks/check_project_after_edit.py) runs after an agent edits, with Edit, Write or MultiEdit, a `.sql` file, a settings file (`.yaml` or `.yml`) or a `functions.py` of a project folder: the folder nearest above the file that holds `project.yaml`. It runs `check_project` on that folder, with `uv run`, and when it finds a fault it shows the agent each fault line, as `check_project` prints it. The edit is made either way; the agent is told at once rather than at submit. An edit to any other file, or to a file in no project folder, runs nothing. `check_project` loads the pipeline, so the hook takes a few seconds.
 
 ### The permission rule
 
