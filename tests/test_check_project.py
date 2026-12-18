@@ -91,7 +91,7 @@ def test_the_job_entry_stops_at_a_fault_before_it_reads_or_writes(tmp_path, monk
         monkeypatch.setattr(job.snowflake, call, connected)
 
     with pytest.raises(ValueError, match=r"pull.yaml: Setting 'sql' must name a file in the project folder"):
-        job.main(["pull", "pull.yaml"])
+        job.main(["pull", "pull.yaml", "--role", "DS_ROLE"])
 
 
 def test_the_job_entry_starts_its_session_for_a_project_with_no_fault(tmp_path, monkeypatch):
@@ -101,4 +101,4 @@ def test_the_job_entry_starts_its_session_for_a_project_with_no_fault(tmp_path, 
     monkeypatch.setattr(job.snowflake, "job_session", connected)
 
     with pytest.raises(Connected):
-        job.main(["pull", "pull.yaml"])
+        job.main(["pull", "pull.yaml", "--role", "DS_ROLE"])
