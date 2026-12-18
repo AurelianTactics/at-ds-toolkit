@@ -15,7 +15,7 @@ Everything else is an extra the other repo may not have: Claude Code's hooks, th
 
 The zip holds only what this repo tracks. After the copy, write these by hand:
 
-- **The connection file**, `~/.snowflake/connections.toml`, on the user's own machine, never in either repo: the account, the user, the way of signing in, the role and the warehouse, and the data science database as `database`, which must be the project's (see [The session check](jobs.md#the-session-check)). The setup wizard, `bash scripts/setup_snowflake.sh`, writes it (see [What to set up](proving-job.md#what-to-set-up)).
+- **The connection file**, `~/.snowflake/connections.toml`, on the user's own machine, never in either repo: the account, the user, the way of signing in, the role and the warehouse, and the data science database as `database`, which must be the project's (see [The session check](jobs.md#the-session-check)). The setup wizard, `bash scripts/setup_snowflake.sh`, can write it in place of the user (see [What to set up](proving-job.md#what-to-set-up)).
 - **Each project's folder**: its `project.yaml`, its pull's SQL, its `functions.py` and its settings files (see [Projects and the demo project](index.md#projects-and-the-demo-project) and [every setting](settings.md)). Run `check_project` on it before its first job:
 
   ```bash
