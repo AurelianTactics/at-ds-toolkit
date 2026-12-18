@@ -504,10 +504,13 @@ def sql_tables(sql: str) -> list[str]:
     The approval prompt lists them, and the SQL rule checks that each is
     named in full in an allowed database (``check_sql``). A subquery after
     a from or a join is not a table: the tables it reads are found inside
-    it. A name the SQL's own ``with`` defines is left out
-    (``sql_with_names``), in any case, as Snowflake reads it. A bare name or
-    a two-part name is returned as written. A from inside a function, as in
-    ``extract(year from d)``, reads no table (``from_and_join_clauses``).
+    it. A name the SQL's own ``with`` defines is left out where that
+    ``with`` defines it (``with_names_defined_at``), in any case, as
+    Snowflake reads it: in the ``with``'s later names and its select, not
+    in its own definition and not outside the subquery that holds the
+    ``with``. A bare name or a two-part name is returned as written. A from
+    inside a function, as in ``extract(year from d)``, reads no table
+    (``from_and_join_clauses``).
 
     Raise a ValueError, one line naming the from or the join, when what
     follows it is not a subquery or a name of plain parts, letters, digits,
@@ -515,7 +518,6 @@ def sql_tables(sql: str) -> list[str]:
     function, a stage, a quoted name or nothing. A pull the rule cannot read
     is a fault, not a pass.
     """
-    with_names = sql_with_names(sql)
     tables = []
     for keyword, *after in from_and_join_clauses(sql):
         if after and is_subquery(after[0]):
@@ -527,7 +529,7 @@ def sql_tables(sql: str) -> list[str]:
                 "The pull's SQL must name a table or a subquery after every from and join, and the rule cannot tell "
                 f"that {read!r} is one."
             )
-        if name.upper() not in with_names and name not in tables:
+        if name.upper() not in with_names_defined_at(keyword) and name not in tables:
             tables.append(name)
     return tables
 
@@ -559,24 +561,45 @@ def is_subquery(token: Token) -> bool:
     return first is not None and first.ttype in (tokens.DML, tokens.CTE) and first.value.lower() in SQL_FIRST_WORDS
 
 
-def sql_with_names(sql: str) -> list[str]:
-    """Return each name the SQL's own ``with`` defines, in upper case, in any ``with`` of the SQL, a subquery's too."""
+def with_names_defined_at(token: Token) -> list[str]:
+    """Return each name a ``with`` of the SQL defines where ``token`` stands, in upper case, as Snowflake reads it.
+
+    A ``with`` defines its names in the group that holds it, the statement
+    or a subquery's parentheses, and in the groups inside that one
+    (``with_names_before``). So a name is not defined outside the subquery
+    whose ``with`` defines it, nor inside its own definition. A shape
+    sqlparse does not group as a name and its definition defines no name:
+    a bare name read there is then refused, not passed.
+    """
     names = []
-    for statement in sqlparse.parse(sql):
-        for group in token_groups(statement):
-            for index, token in enumerate(group.tokens):
-                if token.ttype is not tokens.CTE:
-                    continue
-                defined = group.token_next(index)[1]
-                identifiers = defined.get_identifiers() if isinstance(defined, IdentifierList) else [defined]
-                for identifier in identifiers:
-                    if isinstance(identifier, Identifier):
-                        first = identifier.token_first()
-                        # A name with its columns, as in t (a, b), is grouped as a function.
-                        if isinstance(first, Function):
-                            first = first.token_first()
-                        names.append(first.value.upper())
+    group = token.parent
+    while group is not None:
+        names += with_names_before(group, token)
+        group = group.parent
     return names
+
+
+def with_names_before(group: TokenList, token: Token) -> list[str]:
+    """Return the names, in upper case, that the ``with`` of ``group``, if it has one, defines for ``token``, which
+    stands inside ``group``: every name, when ``token`` is in the select after them, and only the names before its
+    own definition, when ``token`` is inside one; [] when ``group`` has no ``with``."""
+    for index, part in enumerate(group.tokens):
+        if part.ttype is not tokens.CTE:
+            continue
+        defined = group.token_next(index)[1]
+        identifiers = defined.get_identifiers() if isinstance(defined, IdentifierList) else [defined]
+        names = []
+        for identifier in identifiers:
+            if token.has_ancestor(identifier):
+                break
+            if isinstance(identifier, Identifier):
+                first = identifier.token_first()
+                # A name with its columns, as in t (a, b), is grouped as a function.
+                if isinstance(first, Function):
+                    first = first.token_first()
+                names.append(first.value.upper())
+        return names
+    return []
 
 
 def from_and_join_clauses(sql: str) -> list[list[Token]]:

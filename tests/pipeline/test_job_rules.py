@@ -634,10 +634,34 @@ def test_the_sql_rule_refuses_a_join_that_could_multiply_rows(sql, fault):
         ("select * from A.B.C a join A.B.C b on a.id = b.parent", ["A.B.C"]),
         ("select * from A.B.C where exists (select 1 from D.E.F d where d.id = id)", ["A.B.C", "D.E.F"]),
         ("select extract(year from d), trim(both 'x' from s) from A.B.C", ["A.B.C"]),
+        ("with t as (select id from A.B.C) select * from (select * from t) d", ["A.B.C"]),
     ],
 )
 def test_sql_tables_returns_each_table_read_after_from_and_join_once_leaving_out_the_sqls_own_with_names(sql, tables):
     assert sql_tables(sql) == tables
+
+
+@pytest.mark.parametrize(
+    ("sql", "tables"),
+    [
+        # Inside its own definition, a with name is not yet defined: T is a table.
+        ("with T as (select * from T) select * from T", ["T"]),
+        # A with name is defined for the with's later names and its select, not for its earlier names.
+        ("with t as (select * from u), u as (select id from A.B.C) select * from t", ["u", "A.B.C"]),
+        # A with inside a subquery defines its name for that subquery only.
+        ("select * from (with t as (select id from A.B.C) select * from t) d join t on d.id = t.id", ["A.B.C", "t"]),
+        (
+            "select * from A.B.C where id in (with t as (select id from D.E.F) select id from t) union select * from t",
+            [
+                "A.B.C",
+                "D.E.F",
+                "t",
+            ],
+        ),
+    ],
+)
+def test_sql_tables_keeps_a_with_name_read_where_its_with_does_not_define_it(sql, tables):
+    assert sorted(sql_tables(sql)) == sorted(tables)
 
 
 @pytest.mark.parametrize(
@@ -687,6 +711,8 @@ def test_the_sql_rule_passes_tables_named_in_full_in_the_source_database_or_the_
         ("select * from A.B.C.D", "A.B.C.D"),
         ("select * from (select id from T) d", "T"),
         ("with t as (select id from u) select * from t", "u"),
+        ("with T as (select * from T) select * from T", "T"),
+        ("select * from (with t as (select id from A.B.C) select * from t) d join t on d.id = t.id", "t"),
         ("select * from A.B.C a join E.F d on a.id = d.id", "E.F"),
     ],
 )
