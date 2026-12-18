@@ -5,11 +5,19 @@ the scripts (tests/test_pipeline_job.py, tests/test_pipeline_table_jobs.py);
 these call them directly, with no connection.
 """
 
+import shutil
 from pathlib import Path
 
 import pytest
+import yaml
 
-from at_ds_toolkit.pipeline.job_rules import check_end_to_end_settings, check_overwrite, settings_count_fault
+from at_ds_toolkit.pipeline.job_rules import (
+    check_end_to_end_settings,
+    check_overwrite,
+    project_faults,
+    settings_count_fault,
+)
+from at_ds_toolkit.pipeline.settings import read_settings
 
 DEMO_PROJECT = Path(__file__).parent.parent.parent / "projects" / "customer_churn"
 
@@ -37,3 +45,82 @@ def test_an_end_to_end_run_takes_three_settings_files_and_any_other_stage_one():
 
 def test_the_demo_projects_three_settings_files_pass_the_end_to_end_check():
     check_end_to_end_settings(DEMO_PROJECT, ["pull.yaml", "features.yaml", "experiments/base.yaml"])
+
+
+# --- every job rule on a project folder -----------------------------------------
+
+
+def test_the_demo_project_breaks_no_job_rule():
+    assert project_faults(DEMO_PROJECT) == []
+
+
+def project_copy(tmp_path: Path) -> Path:
+    """A copy of the demo project in tmp_path, to give one fault each."""
+    folder = tmp_path / "customer_churn"
+    shutil.copytree(DEMO_PROJECT, folder, ignore=shutil.ignore_patterns("__pycache__"))
+    return folder
+
+
+def write_settings(path: Path, settings: dict) -> None:
+    """Write settings as the yaml settings file at path."""
+    path.write_text(yaml.safe_dump(settings), encoding="utf-8")
+
+
+def test_a_fault_of_the_project_settings_is_one_line_naming_the_file(tmp_path):
+    folder = project_copy(tmp_path)
+    project = read_settings(folder / "project.yaml")
+    write_settings(folder / "project.yaml", {key: value for key, value in project.items() if key != "schema"})
+
+    assert project_faults(folder) == ["project.yaml: Missing project setting 'schema'."]
+
+
+@pytest.mark.parametrize(
+    ("settings_file", "changed", "fault"),
+    [
+        ("pull.yaml", {"overwrite": "no"}, "pull.yaml: Setting 'overwrite' must be true or false, not 'no'."),
+        ("features.yaml", {"read_table": "churn"}, "features.yaml: Setting 'read_table' must be an upper-case"),
+        (
+            "register.yaml",
+            {"version_name": "1"},
+            "register.yaml: Setting 'version_name' must be a plain Snowflake name",
+        ),
+        ("experiments/fewer_leaves.yaml", {"seed": "7"}, "experiments/fewer_leaves.yaml: Setting 'seed' must be"),
+    ],
+)
+def test_a_fault_of_a_pull_features_register_or_experiment_settings_file_is_one_line_naming_the_file(
+    tmp_path, settings_file, changed, fault
+):
+    folder = project_copy(tmp_path)
+    write_settings(folder / settings_file, read_settings(folder / settings_file) | changed)
+
+    faults = project_faults(folder)
+
+    assert len(faults) == 1
+    assert faults[0].startswith(fault)
+
+
+def test_an_ablation_is_resolved_over_its_base_so_a_fault_of_the_base_is_a_fault_of_each_ablation(tmp_path):
+    folder = project_copy(tmp_path)
+    write_settings(
+        folder / "experiments" / "base.yaml", read_settings(folder / "experiments" / "base.yaml") | {"seed": "7"}
+    )
+
+    faults = project_faults(folder)
+
+    assert "experiments/drop_income.yaml: Setting 'seed' must be a whole number, not '7'." in faults
+
+
+def test_an_experiment_settings_file_beside_project_yaml_is_resolved_too(tmp_path):
+    folder = project_copy(tmp_path)
+    write_settings(folder / "tuned_random.yaml", {"base": "experiments/base.yaml", "seed": "7"})
+
+    assert project_faults(folder) == ["tuned_random.yaml: Setting 'seed' must be a whole number, not '7'."]
+
+
+def test_a_settings_file_that_is_not_a_mapping_is_a_fault(tmp_path):
+    folder = project_copy(tmp_path)
+    (folder / "features.yaml").write_text("- CUSTOMER_CHURN\n", encoding="utf-8")
+
+    assert project_faults(folder) == [
+        f"features.yaml: Settings file {folder / 'features.yaml'} must hold a mapping of settings."
+    ]

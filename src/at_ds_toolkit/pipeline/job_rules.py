@@ -10,8 +10,11 @@ imports Snowflake, so CI tests it with no connection (docs/pipeline/jobs.md).
 from pathlib import Path
 
 from .settings import (
+    PROJECT_SETTINGS_FILE,
     check_features_settings,
+    check_project_settings,
     check_pull_settings,
+    check_register_settings,
     read_settings,
     resolve_experiment_settings,
 )
@@ -47,6 +50,68 @@ def check_overwrite(table: str, exists: bool, overwrite: bool) -> None:
         raise ValueError(
             f"The table {table} already exists: give the table a new name, or set overwrite: true to replace it."
         )
+
+
+def project_faults(project_folder: str | Path) -> list[str]:
+    """Run every job rule on the project folder and return the faults found, one line each; an empty list when none.
+
+    The project settings, ``project.yaml``, are checked, and so is every
+    other settings file the folder holds, in its subfolders too
+    (``check_settings_file``). Hidden files and folders and Python's caches
+    are left out, as the submit command leaves them out of a job. Each line
+    starts with the file at fault, by its path in the project folder, then
+    the first line of the fault, such as
+    ``project.yaml: Missing project setting 'schema'.``. A settings file
+    with several faults gives only its first.
+    """
+    folder = Path(project_folder)
+    faults = []
+    for path in [folder / PROJECT_SETTINGS_FILE, *settings_files(folder)]:
+        try:
+            check_settings_file(folder, path)
+        # Any error of a check is a fault of the project, given as its first line.
+        except Exception as error:  # noqa: BLE001
+            faults.append(f"{path.relative_to(folder).as_posix()}: {str(error).splitlines()[0]}")
+    return faults
+
+
+def settings_files(project_folder: Path) -> list[Path]:
+    """Return every ``.yaml`` file of the project folder and its subfolders but ``project.yaml``, in name order.
+
+    Hidden files and folders, such as ``.git``, and Python's caches are
+    left out.
+    """
+    found = []
+    for path in sorted(project_folder.rglob("*.yaml")):
+        parts = path.relative_to(project_folder).parts
+        if any(part.startswith(".") or part == "__pycache__" for part in parts):
+            continue
+        if parts != (PROJECT_SETTINGS_FILE,):
+            found.append(path)
+    return found
+
+
+def check_settings_file(project_folder: Path, path: Path) -> None:
+    """Check one settings file of the project folder as its stage checks it; raise an error at its first fault.
+
+    ``project.yaml`` in the project folder is the project settings. Any
+    other settings file is told by the one setting only its stage has: a
+    pull's has ``sql``, the features stage's ``feature_functions`` and the
+    register stage's ``model_name``. Any other is an experiment's, and is
+    resolved over its base file (``resolve_experiment_settings``).
+    """
+    if path == project_folder / PROJECT_SETTINGS_FILE:
+        check_project_settings(read_settings(path))
+        return
+    settings = read_settings(path)
+    if "sql" in settings:
+        check_pull_settings(settings)
+    elif "feature_functions" in settings:
+        check_features_settings(settings)
+    elif "model_name" in settings:
+        check_register_settings(settings)
+    else:
+        resolve_experiment_settings(path)
 
 
 def check_end_to_end_settings(project_folder: str | Path, settings_paths: list[str]) -> None:
