@@ -12,6 +12,7 @@ import pytest
 import yaml
 
 from at_ds_toolkit.pipeline.job_rules import (
+    REFUSED_SQL_WORDS,
     check_end_to_end_settings,
     check_overwrite,
     check_sql,
@@ -219,3 +220,41 @@ def test_the_sql_rule_refuses_sql_that_is_not_one_select_with_one_line_naming_th
         check_sql(sql)
 
     assert str(raised.value) == fault
+
+
+# The words the SQL rule refuses outside comments and quoted text, as the spec gives them (#206).
+REFUSED_WORDS = [
+    "insert", "update", "delete", "merge", "drop", "create", "alter", "truncate", "grant", "revoke", "call",
+    "execute", "copy", "put", "get", "remove", "use", "set", "begin", "commit", "undrop", "into",
+]  # fmt: skip
+
+
+def test_the_refused_words_are_held_as_written():
+    assert REFUSED_SQL_WORDS == REFUSED_WORDS
+
+
+@pytest.mark.parametrize("word", REFUSED_WORDS)
+@pytest.mark.parametrize("case", [str.lower, str.upper, str.title])
+def test_the_sql_rule_refuses_each_refused_word_in_any_case(word, case):
+    sql = f"select x from A.B.C where {case(word)} = 1"
+
+    with pytest.raises(ValueError) as raised:
+        check_sql(sql)
+
+    assert str(raised.value) == (
+        f"The pull's SQL must not use the word {word!r}, outside comments and quoted text: it could change something."
+    )
+
+
+@pytest.mark.parametrize("word", REFUSED_WORDS)
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "select x from A.B.C -- {word} the table\n",
+        "/* {word} */ select x from A.B.C",
+        "select x from A.B.C where y = '{word}'",
+        'select "{word}" from A.B.C',
+    ],
+)
+def test_a_refused_word_in_a_comment_or_in_quoted_text_passes(word, sql):
+    check_sql(sql.format(word=word))

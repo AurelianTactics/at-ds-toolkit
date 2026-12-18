@@ -34,6 +34,11 @@ PROJECT_DIR = "project"
 
 # The SQL rule: a pull's SQL is one statement, with no semicolon, whose first word is one of these.
 SQL_FIRST_WORDS = ["select", "with"]
+# The SQL rule: words that could change something, refused anywhere outside comments and quoted text, in any case.
+REFUSED_SQL_WORDS = [
+    "insert", "update", "delete", "merge", "drop", "create", "alter", "truncate", "grant", "revoke", "call",
+    "execute", "copy", "put", "get", "remove", "use", "set", "begin", "commit", "undrop", "into",
+]  # fmt: skip
 
 
 def settings_count_fault(stage: str, more_settings: list[str]) -> str | None:
@@ -168,6 +173,15 @@ def check_sql(sql: str) -> None:
     first_word = code[0].value.lower()
     if first_word not in SQL_FIRST_WORDS:
         raise ValueError(f"The pull's SQL must start with select or with, not {first_word!r}.")
+    for token in code:
+        if token.ttype in tokens.String:
+            continue
+        for word in token.value.lower().split():
+            if word in REFUSED_SQL_WORDS:
+                raise ValueError(
+                    f"The pull's SQL must not use the word {word!r}, outside comments and quoted text: "
+                    "it could change something."
+                )
 
 
 def sql_code_tokens(sql: str) -> list[Token]:
