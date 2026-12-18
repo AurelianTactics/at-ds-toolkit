@@ -198,6 +198,6 @@ def test_the_register_stage_given_a_folder_stops_with_one_line_as_it_never_runs_
 
 
 def test_the_job_entry_runs_the_register_stage_from_one_settings_file():
-    arguments = job.parse_arguments(["register", "register.yaml"])
+    arguments = job.parse_arguments(["register", "register.yaml", "--role", "DS_ROLE"])
 
     assert (arguments.stage, arguments.settings) == ("register", "register.yaml")

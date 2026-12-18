@@ -19,10 +19,14 @@ file (the connection named by ``--connection``, or the default one), so no
 account and no credential is in a settings file.
 
 The command checks the project settings and that each settings file is in
-the project folder, reads the project folder's git commit, and builds the
-job's directory: the job entry, scripts/job_entry.py, beside a copy of the
-project folder. It submits that directory, with the toolkit as an import,
-passing the job entry the stage, the settings path and the git commit; then
+the project folder, and reads the project folder's git commit. It then
+connects, which checks the session (``snowflake.connect``): it prints the
+role, database, schema and secondary roles, and stops when a secondary role
+is still active or the connection's database is not the project's. It
+builds the job's directory: the job entry, scripts/job_entry.py, beside a
+copy of the project folder. It submits that directory, with the toolkit as
+an import, passing the job entry the stage, the settings path, the role it
+found and the git commit; then
 it waits for the job, prints its log, and ends with its status. The steps
 are in docs/pipeline/jobs.md.
 """
@@ -100,17 +104,21 @@ def read_git_commit(project_folder: str | Path) -> str | None:
 def job_arguments(
     stage: str,
     settings: str | Path,
+    role: str,
     git_commit: str | None,
     more_settings: list[str | Path] = (),
     skip_finished: bool = False,
 ) -> list[str]:
-    """Return the arguments the job entry is passed: the stage, the settings paths with forward slashes, the git commit.
+    """Return the arguments the job entry is passed: the stage, the settings paths, the role, the git commit.
 
-    ``more_settings`` is an end-to-end run's features and experiment
-    settings files, passed after ``settings``, the pull's.
-    ``--skip-finished`` is passed last when ``skip_finished`` is true.
+    The settings paths are passed with forward slashes. ``more_settings``
+    is an end-to-end run's features and experiment settings files, passed
+    after ``settings``, the pull's. ``role`` is the role the submit command
+    found, which the job checks its own against. ``--skip-finished`` is
+    passed last when ``skip_finished`` is true.
     """
     arguments = [stage, Path(settings).as_posix()] + [Path(path).as_posix() for path in more_settings]
+    arguments += ["--role", role]
     if git_commit is not None:
         arguments += ["--git-commit", git_commit]
     if skip_finished:
@@ -137,8 +145,9 @@ def main(argv: list[str] | None = None) -> None:
     check_skip_finished(arguments.project, arguments.settings, arguments.skip_finished)
     git_commit = read_git_commit(arguments.project)
     session = snowflake.connect(arguments.connection, project["database"], project["schema"])
+    role = snowflake.current_role(session)
     args = job_arguments(
-        arguments.stage, arguments.settings, git_commit, arguments.more_settings, arguments.skip_finished
+        arguments.stage, arguments.settings, role, git_commit, arguments.more_settings, arguments.skip_finished
     )
     with tempfile.TemporaryDirectory() as directory:
         job_directory(arguments.project, directory)

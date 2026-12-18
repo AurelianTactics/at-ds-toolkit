@@ -131,34 +131,46 @@ def job_session(database: str, schema: str, role: str) -> Session:
     return session
 
 
-def read_table(session: Session, name: str) -> pd.DataFrame:
-    """Read the table ``name``, in the session's database and schema, into a pandas DataFrame and return it."""
-    return session.table(name).to_pandas()
+def read_table(session: Session, database: str, schema: str, name: str) -> pd.DataFrame:
+    """Read the table ``name``, in the database ``database`` and schema ``schema``, into a pandas DataFrame; return it.
+
+    The table is named in full, so the read never relies on the session's
+    current database or schema.
+    """
+    return session.table([database, schema, name]).to_pandas()
 
 
 def run_sql(session: Session, sql: str) -> pd.DataFrame:
-    """Run the query ``sql``, one select statement, in the session's database and schema, and return its rows."""
+    """Run the query ``sql``, one select statement that names each table in full, and return its rows."""
     return session.sql(sql).to_pandas()
 
 
-def write_table(session: Session, df: pd.DataFrame, name: str) -> None:
-    """Write ``df`` as the table ``name``, in the session's database and schema, replacing a table of that name.
+def write_table(session: Session, df: pd.DataFrame, database: str, schema: str, name: str) -> None:
+    """Write ``df`` as the table ``name``, in the database ``database`` and schema ``schema``, replacing one of that name.
 
-    Written as the proving job's fact 2 wrote its table, so the column names
-    keep their case and a date column stays a date. Whether a table of that
-    name may be replaced is the caller's to check first (``table_exists``).
+    The database and schema are passed with the write, so it never relies
+    on the session's current ones. Written as the proving job's fact 2
+    wrote its table, so the column names keep their case and a date column
+    stays a date. Whether a table of that name may be replaced is the
+    caller's to check first (``table_exists``).
     """
-    session.write_pandas(df, name, auto_create_table=True, overwrite=True, use_logical_type=True)
+    session.write_pandas(
+        df, name, database=database, schema=schema, auto_create_table=True, overwrite=True, use_logical_type=True
+    )
 
 
-def table_exists(session: Session, name: str) -> bool:
-    """Return whether the table ``name`` exists in the session's database and schema.
+def table_exists(session: Session, database: str, schema: str, name: str) -> bool:
+    """Return whether the table ``name`` exists in the database ``database`` and schema ``schema``.
 
-    The name is matched exactly, as ``write_table`` writes it: a name in
-    capitals, such as ``CUSTOMER_CHURN``, is the table Snowflake shows.
+    The count is of ``database``'s own ``information_schema.tables``, with
+    the schema and the name bound as parameters; a database cannot be
+    bound, so it is written into the query, and must be a plain name, as
+    the project settings' ``database`` is. The names are matched exactly,
+    as ``write_table`` writes them: a name in capitals, such as
+    ``CUSTOMER_CHURN``, is the table Snowflake shows.
     """
-    query = "select count(*) from information_schema.tables where table_schema = current_schema() and table_name = ?"
-    return session.sql(query, params=[name]).collect()[0][0] > 0
+    query = f"select count(*) from {database}.information_schema.tables where table_schema = ? and table_name = ?"
+    return session.sql(query, params=[schema, name]).collect()[0][0] > 0
 
 
 def experiment_tracking(session: Session, snowflake_experiment: str) -> ExperimentTracking:

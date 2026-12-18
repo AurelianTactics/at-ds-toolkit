@@ -5,9 +5,9 @@ copies it into the job's directory beside the project folder, as
 ``project/``, and submits that directory with the toolkit as an import. The
 steps are in docs/pipeline/jobs.md.
 
-    python job_entry.py experiment experiments/base.yaml [--git-commit SHA]
-    python job_entry.py experiment experiments [--git-commit SHA] [--skip-finished]
-    python job_entry.py end_to_end pull.yaml features.yaml experiments/base.yaml [--git-commit SHA]
+    python job_entry.py experiment experiments/base.yaml --role ROLE [--git-commit SHA]
+    python job_entry.py experiment experiments --role ROLE [--git-commit SHA] [--skip-finished]
+    python job_entry.py end_to_end pull.yaml features.yaml experiments/base.yaml --role ROLE [--git-commit SHA]
 
 It takes the stage to run and the path of a settings file, relative to the
 project folder; an end-to-end run takes three, the pull's, the features
@@ -15,7 +15,13 @@ stage's and the experiment's. It reads the project settings
 (``project.yaml``) for the database, schema and Snowflake experiment, calls
 the Snowflake module to run SQL, read, write and log, and calls the stage
 function between. A job has no git repository, so the git commit is passed
-in by the submit command.
+in by the submit command, with the role it found.
+
+Before anything is read or written, the job's session is checked
+(``snowflake.job_session``): its first log lines are its role, database,
+schema and secondary roles, and it stops when a secondary role is still
+active, when its role is not the one passed, or when its database or schema
+is not the project's.
 
 It runs the pull, the features stage, the experiment, and an end-to-end
 run of the three in order. Given a folder of experiment settings files in
@@ -79,7 +85,7 @@ from at_ds_toolkit.pipeline.settings import read_project_settings
 
 
 def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
-    """Read the stage, the settings file's path in the project folder, and the git commit, from the command line.
+    """Read the stage, the settings file's path in the project folder, the role and the git commit, from the command line.
 
     An end-to-end run takes three settings files, the pull's, the features
     stage's and the experiment's: the first is ``settings`` and the other
@@ -90,6 +96,7 @@ def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("stage", choices=STAGES, help="the stage to run")
     parser.add_argument("settings", help="the path of the settings file, relative to the project folder")
     parser.add_argument("more_settings", nargs="*", help="end_to_end only: the features and experiment settings files")
+    parser.add_argument("--role", required=True, help="the role the submit command found, which the job's must be")
     parser.add_argument("--git-commit", default=None, help="the git commit the submit command read")
     parser.add_argument(
         "--skip-finished", action="store_true", help="in a batch, skip a settings file whose settings already finished"
@@ -458,7 +465,7 @@ def main(argv: list[str] | None = None) -> None:
     arguments = parse_arguments(argv)
     project_folder = Path(__file__).parent / PROJECT_DIR
     project = read_project_settings(project_folder)
-    session = snowflake.job_session(project["database"], project["schema"])
+    session = snowflake.job_session(project["database"], project["schema"], arguments.role)
     is_batch = (project_folder / arguments.settings).is_dir()
     if arguments.stage == "experiment" and is_batch:
         records_folder = tempfile.mkdtemp(prefix="records_")

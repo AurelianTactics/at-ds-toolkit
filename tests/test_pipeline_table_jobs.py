@@ -223,15 +223,26 @@ def test_an_end_to_end_run_stops_before_the_pull_when_a_stage_does_not_read_the_
 
 @pytest.mark.parametrize("stage", ["pull", "features"])
 def test_the_job_entry_and_the_submit_command_run_the_pull_and_the_features_stage(stage):
-    assert job.parse_arguments([stage, f"{stage}.yaml"]).settings == f"{stage}.yaml"
+    assert job.parse_arguments([stage, f"{stage}.yaml", "--role", "DS_ROLE"]).settings == f"{stage}.yaml"
     assert submit.parse_arguments(["projects/customer_churn", stage, f"{stage}.yaml"]).settings == f"{stage}.yaml"
 
 
 def test_an_end_to_end_run_is_given_three_settings_files_through_both_scripts():
-    passed = submit.job_arguments("end_to_end", "pull.yaml", "abc123", ["features.yaml", "experiments/base.yaml"])
+    passed = submit.job_arguments(
+        "end_to_end", "pull.yaml", "DS_ROLE", "abc123", ["features.yaml", "experiments/base.yaml"]
+    )
     arguments = job.parse_arguments(passed)
 
-    assert passed == ["end_to_end", "pull.yaml", "features.yaml", "experiments/base.yaml", "--git-commit", "abc123"]
+    assert passed == [
+        "end_to_end",
+        "pull.yaml",
+        "features.yaml",
+        "experiments/base.yaml",
+        "--role",
+        "DS_ROLE",
+        "--git-commit",
+        "abc123",
+    ]
     assert (arguments.stage, arguments.settings, arguments.more_settings, arguments.git_commit) == (
         "end_to_end",
         "pull.yaml",
@@ -252,7 +263,7 @@ def test_an_end_to_end_run_is_given_three_settings_files_through_both_scripts():
 )
 def test_a_stage_given_the_wrong_number_of_settings_files_stops_with_one_line(argv, capsys):
     with pytest.raises(SystemExit):
-        job.parse_arguments(argv)
+        job.parse_arguments([*argv, "--role", "DS_ROLE"])
     assert f"the {argv[0]} stage takes" in capsys.readouterr().err
 
     with pytest.raises(SystemExit):

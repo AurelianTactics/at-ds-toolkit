@@ -7,6 +7,7 @@ these tests check. Which role and secondary roles a real job's session has
 is proved in the account (docs/pipeline/jobs.md).
 """
 
+import pandas as pd
 import pytest
 
 from at_ds_toolkit.pipeline import snowflake
@@ -104,3 +105,26 @@ def test_a_job_refuses_to_start_when_its_role_database_or_schema_differs(monkeyp
         snowflake.job_session("AT_DS_TOOLKIT", "PIPELINE", "DS_ROLE")
 
     assert str(refused.value) == message
+
+
+# --- the table calls name their database and schema -----------------------------------
+
+
+def test_a_table_is_written_read_and_found_in_the_database_and_schema_named_not_the_sessions(monkeypatch):
+    session = StandInSession(database="AT_DS_TOOLKIT", schema="PUBLIC")
+    df = pd.DataFrame({"customer_id": [1, 2]})
+
+    snowflake.write_table(session, df, "AT_DS_TOOLKIT", "PIPELINE", "CUSTOMER_CHURN")
+
+    assert list(session.tables) == [("AT_DS_TOOLKIT", "PIPELINE", "CUSTOMER_CHURN")]
+    assert snowflake.table_exists(session, "AT_DS_TOOLKIT", "PIPELINE", "CUSTOMER_CHURN")
+    assert not snowflake.table_exists(session, "AT_DS_TOOLKIT", "PUBLIC", "CUSTOMER_CHURN")
+    assert snowflake.read_table(session, "AT_DS_TOOLKIT", "PIPELINE", "CUSTOMER_CHURN").equals(df)
+
+
+def test_table_exists_names_the_database_in_its_query(monkeypatch):
+    session = StandInSession(database="AT_DS_TOOLKIT")
+
+    assert not snowflake.table_exists(session, "OTHER_DATABASE", "PIPELINE", "CUSTOMER_CHURN")
+
+    assert session.statements[-1].startswith("select count(*) from OTHER_DATABASE.information_schema.tables ")
