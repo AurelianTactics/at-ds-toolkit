@@ -107,6 +107,18 @@ def test_with_overwrite_true_the_pull_replaces_a_table_that_exists(schema, tmp_p
     assert len(schema["tables"]["CUSTOMER_CHURN"]) == 4_978
 
 
+def test_the_pull_runs_the_sql_rule_again_and_stops_before_running_sql_that_breaks_it(schema, tmp_path):
+    folder = demo_project_with(tmp_path, "pull.yaml", {})
+    (folder / "pull.sql").write_text(
+        "select * from CUSTOMER_CHURN_RAW; drop table CUSTOMER_CHURN_RAW", encoding="utf-8"
+    )
+
+    with pytest.raises(ValueError, match=r"^The pull's SQL must be one statement with no semicolon, and it has ';'\.$"):
+        job.run_pull_job(None, folder, "pull.yaml")
+
+    assert schema["calls"] == []
+
+
 # --- the features stage -----------------------------------------------------
 
 
