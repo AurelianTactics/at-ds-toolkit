@@ -97,7 +97,8 @@ def check_settings_file(project_folder: Path, path: Path) -> None:
     ``project.yaml`` in the project folder is the project settings. Any
     other settings file is told by the one setting only its stage has: a
     pull's has ``sql``, the features stage's ``feature_functions`` and the
-    register stage's ``model_name``. Any other is an experiment's, and is
+    register stage's ``model_name``. A pull's ``sql`` must name a file in
+    the project folder (``check_sql_in_project``). Any other is an experiment's, and is
     resolved over its base file (``resolve_experiment_settings``).
     """
     if path == project_folder / PROJECT_SETTINGS_FILE:
@@ -106,12 +107,24 @@ def check_settings_file(project_folder: Path, path: Path) -> None:
     settings = read_settings(path)
     if "sql" in settings:
         check_pull_settings(settings)
+        check_sql_in_project(project_folder, settings["sql"])
     elif "feature_functions" in settings:
         check_features_settings(settings)
     elif "model_name" in settings:
         check_register_settings(settings)
     else:
         resolve_experiment_settings(path)
+
+
+def check_sql_in_project(project_folder: Path, sql: str) -> None:
+    """Raise a ValueError naming the ``sql`` setting when the file it names is outside the project folder.
+
+    ``sql`` is resolved against the project folder, so a name that leaves
+    it by ``..``, or an absolute path elsewhere, is refused: a pull runs
+    only SQL that belongs to its project.
+    """
+    if not (project_folder / sql).resolve().is_relative_to(project_folder.resolve()):
+        raise ValueError(f"Setting 'sql' must name a file in the project folder {project_folder}, not {sql!r}.")
 
 
 def check_end_to_end_settings(project_folder: str | Path, settings_paths: list[str]) -> None:

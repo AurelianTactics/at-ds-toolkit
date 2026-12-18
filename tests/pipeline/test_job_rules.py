@@ -147,3 +147,32 @@ def test_the_runtime_keeps_its_own_check_as_text_and_is_not_held_to_a_snowflake_
     write_settings(folder / "project.yaml", read_settings(folder / "project.yaml") | {"runtime": "3.1"})
 
     assert project_faults(folder) == []
+
+
+@pytest.mark.parametrize("sql", ["../pull.sql", "sql/../../pull.sql"])
+def test_a_pulls_sql_file_outside_the_project_folder_by_dot_dot_is_refused(tmp_path, sql):
+    folder = project_copy(tmp_path)
+    write_settings(folder / "pull.yaml", read_settings(folder / "pull.yaml") | {"sql": sql})
+
+    assert project_faults(folder) == [
+        f"pull.yaml: Setting 'sql' must name a file in the project folder {folder}, not {sql!r}."
+    ]
+
+
+def test_a_pulls_sql_file_named_by_an_absolute_path_outside_the_project_folder_is_refused(tmp_path):
+    folder = project_copy(tmp_path)
+    sql = (tmp_path / "pull.sql").as_posix()
+    write_settings(folder / "pull.yaml", read_settings(folder / "pull.yaml") | {"sql": sql})
+
+    assert project_faults(folder) == [
+        f"pull.yaml: Setting 'sql' must name a file in the project folder {folder}, not {sql!r}."
+    ]
+
+
+def test_a_pulls_sql_file_in_a_subfolder_of_the_project_folder_is_allowed(tmp_path):
+    folder = project_copy(tmp_path)
+    (folder / "sql").mkdir()
+    (folder / "pull.sql").rename(folder / "sql" / "pull.sql")
+    write_settings(folder / "pull.yaml", read_settings(folder / "pull.yaml") | {"sql": "sql/./pull.sql"})
+
+    assert project_faults(folder) == []
