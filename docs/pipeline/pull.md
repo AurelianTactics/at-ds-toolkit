@@ -25,6 +25,8 @@ A pull is one select. Its SQL file must pass the SQL rule, a job rule (see [Job 
 - **None of these words**, in any case: `insert`, `update`, `delete`, `merge`, `drop`, `create`, `alter`, `truncate`, `grant`, `revoke`, `call`, `execute`, `copy`, `put`, `get`, `remove`, `use`, `set`, `begin`, `commit`, `undrop` and `into`.
 - **No `system$` function, no `.nextval` and no `$$`**, so a select cannot call a system function, advance a sequence or hide code in `$$` text.
 - **Every join has `on` or `using`**: no `cross join`, no `natural join` and no comma between tables, so a pull cannot multiply its rows by mistake.
+- **Every table is named in full**, as `DATABASE.SCHEMA.TABLE`, so what a pull reads never depends on the session's current database, **and is in the source database or the data science database**: its database must be the project's `source_database` or its `database` (see [Project settings](settings.md#source_database)), so a pull of DEVELOP cannot read PRODUCTION by a slip. A bare name, such as `CUSTOMERS`, and a two-part name, such as `SALES.CUSTOMERS`, are refused; a name the SQL's own `with` defines is not a table, so it passes bare. An unquoted name is read in upper case, as Snowflake reads it, so `develop.sales.customers` is in `DEVELOP`.
+- **After each `from` and `join`, a table or a subquery the rule can read.** A table's name must be plain parts between dots: letters, digits, underscores and dollar signs. A table function, such as `table(flatten(...))`, `identifier(...)`, a stage, such as `@MY_STAGE`, or a part in double quotes is refused, as the rule cannot tell which table it reads: a pull the rule cannot read is a fault, not a pass. A `from` inside a function, as in `extract(year from signup_date)`, reads no table and is left alone.
 
 The words and the texts are looked for outside comments and quoted text only: `where status = 'update'` and `-- drop the old rows` pass, and so does a name in double quotes, such as `"SET"`. Each list is a constant of the module, and a test holds each as written, so an edit that shortens one fails.
 
@@ -33,7 +35,11 @@ The submit command runs the rule on the pull's SQL file before the job is submit
 ```text
 pull.yaml: The pull's SQL must not use the word 'drop', outside comments and quoted text: it could change something.
 pull.yaml: The pull's SQL must give every join an on or a using, and its 'left join SALES.PUBLIC.ORDERS o' has none.
+pull.yaml: The pull's SQL must name every table in full, as DATABASE.SCHEMA.TABLE, and it reads 'ORDERS'.
+pull.yaml: The pull's SQL must read only tables in the source database, DEVELOP, or the data science database, AT_DS_TOOLKIT, and it reads 'PRODUCTION.SALES.ORDERS'.
 ```
+
+`sql_tables(sql)`, in `job_rules.py`, returns the tables a pull's SQL reads, each as written, once, in the order of the SQL, leaving out the names its own `with` defines; it is the list the rule checks.
 
 The SQL rule is a second line, not the barrier: the role's grants are ([ADR 0008](../adr/0008-grants-are-the-barrier-job-rules-the-second-line.md)). Being a list of what is allowed, it refuses some harmless SQL, such as a column named `set` or `get`, or a join that is meant to pair every row; name such a column in double quotes, or write the join with `on`. And it cannot see a side effect inside a function a select calls: a select that calls a function that changes something passes.
 
@@ -62,7 +68,7 @@ This is a [job rule](jobs.md#job-rules): `check_project` reads the file with Pyt
 
 ## The demo project
 
-The demo project's pull, `projects/customer_churn/pull.yaml`, names `pull.sql` and four treatment functions:
+The demo project's pull, `projects/customer_churn/pull.yaml`, names `pull.sql`, which reads every column of `AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN_RAW`, the demo csv loaded once as a table (see [Run the demo project as jobs](jobs.md#run-the-demo-project-as-jobs)), and four treatment functions:
 
 - `drop_duplicate_rows`: drops the demo data's 10 repeated rows.
 - `drop_reused_customer_ids`: drops the 12 rows of the 6 ids reused on different customers, so the key names one customer.

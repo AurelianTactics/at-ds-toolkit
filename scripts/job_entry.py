@@ -393,7 +393,9 @@ def run_pull_job(session, project: dict, project_folder: str | Path, settings_pa
     path in ``project_folder``. The settings are read and checked, and the
     overwrite rule is checked (``check_overwrite``) before the SQL runs.
     The SQL file they name is read and held to the SQL rule again
-    (``check_sql``), just before it is run (``snowflake.run_sql``). Then
+    (``check_sql``), every table it reads named in full in the project's
+    ``source_database`` or ``database``, just before it is run
+    (``snowflake.run_sql``). Then
     the treatment functions are applied to its rows (``run_pull``), and the
     result is written as the table ``write_table`` names
     (``snowflake.write_table``).
@@ -403,7 +405,7 @@ def run_pull_job(session, project: dict, project_folder: str | Path, settings_pa
     database, schema, table = project["database"], project["schema"], settings["write_table"]
     check_overwrite(table, snowflake.table_exists(session, database, schema, table), settings["overwrite"])
     sql = (Path(project_folder) / settings["sql"]).read_text(encoding="utf-8")
-    check_sql(sql)
+    check_sql(sql, project["source_database"], database)
     df = snowflake.run_sql(session, sql)
     pulled = run_pull(settings, df, project_folder)
     snowflake.write_table(session, pulled, database, schema, table)

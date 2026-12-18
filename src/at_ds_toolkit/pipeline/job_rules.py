@@ -21,9 +21,9 @@ from sqlparse.sql import Comment, Function, Identifier, IdentifierList, Parenthe
 from .settings import (
     PROJECT_SETTINGS_FILE,
     check_features_settings,
-    check_project_settings,
     check_pull_settings,
     check_register_settings,
+    read_project_settings,
     read_settings,
     resolve_experiment_settings,
 )
@@ -87,30 +87,41 @@ def check_overwrite(table: str, exists: bool, overwrite: bool) -> None:
 def project_faults(project_folder: str | Path) -> list[str]:
     """Run every job rule on the project folder and return the faults found, one line each; an empty list when none.
 
-    The project settings, ``project.yaml``, are checked, and so is every
-    other settings file the folder holds, in its subfolders too
-    (``check_settings_file``). Hidden files and folders and Python's caches
-    are left out, as the submit command leaves them out of a job. Each line
-    starts with the file at fault, by its path in the project folder, then
-    the first line of the fault, such as
-    ``project.yaml: Missing project setting 'schema'.``. A settings file
-    with several faults gives only its first. The project's ``functions.py``,
-    when it has one, is checked last, and gives every fault it has, one line
-    each (``functions_faults``).
+    The project settings, ``project.yaml``, are checked
+    (``read_project_settings``), and so is every other settings file the
+    folder holds, in its subfolders too (``check_settings_file``). Hidden
+    files and folders and Python's caches are left out, as the submit
+    command leaves them out of a job. Each line starts with the file at
+    fault, by its path in the project folder, then the first line of the
+    fault, such as ``project.yaml: Missing project setting 'schema'.``. A
+    settings file with several faults gives only its first. The project's
+    ``functions.py``, when it has one, is checked last, and gives every
+    fault it has, one line each (``functions_faults``).
     """
     folder = Path(project_folder)
     faults = []
-    for path in [folder / PROJECT_SETTINGS_FILE, *settings_files(folder)]:
+    project = None
+    try:
+        project = read_project_settings(folder)
+    # Any error of a check is a fault of the project, given as its first line.
+    except Exception as error:  # noqa: BLE001
+        faults.append(fault_line(folder, folder / PROJECT_SETTINGS_FILE, error))
+    for path in settings_files(folder):
         try:
-            check_settings_file(folder, path)
-        # Any error of a check is a fault of the project, given as its first line.
+            check_settings_file(folder, path, project)
         except Exception as error:  # noqa: BLE001
-            message = str(error).splitlines()[0] if str(error) else type(error).__name__
-            faults.append(f"{path.relative_to(folder).as_posix()}: {message}")
+            faults.append(fault_line(folder, path, error))
     functions = folder / FUNCTIONS_FILE
     if functions.exists():
         faults += [f"{FUNCTIONS_FILE}: {fault}" for fault in functions_faults(functions.read_text(encoding="utf-8"))]
     return faults
+
+
+def fault_line(project_folder: Path, path: Path, error: Exception) -> str:
+    """Return the one line of a fault of a file of the project folder: its path in the folder, then the error's first
+    line, or the error's type when it has no text."""
+    message = str(error).splitlines()[0] if str(error) else type(error).__name__
+    return f"{path.relative_to(project_folder).as_posix()}: {message}"
 
 
 def check_project(project_folder: str | Path) -> None:
@@ -140,26 +151,28 @@ def settings_files(project_folder: Path) -> list[Path]:
     return found
 
 
-def check_settings_file(project_folder: Path, path: Path) -> None:
-    """Check one settings file of the project folder as its stage checks it; raise an error at its first fault.
+def check_settings_file(project_folder: Path, path: Path, project: dict | None) -> None:
+    """Check one settings file of the project folder, but ``project.yaml``, as its stage checks it; raise an error at
+    its first fault.
 
-    ``project.yaml`` in the project folder is the project settings. Any
-    other settings file is told by the one setting only its stage has: a
+    A settings file is told by the one setting only its stage has: a
     pull's has ``sql``, the features stage's ``feature_functions`` and the
     register stage's ``model_name``. Any other is an experiment's, and is
     resolved over its base file (``resolve_experiment_settings``). A pull's
     ``sql`` must also name a file in the project folder
     (``check_sql_in_project``), whose SQL passes the SQL rule
-    (``check_sql``).
+    (``check_sql``) with the project's ``source_database`` and
+    ``database``. ``project`` is the project settings, or None when
+    ``project.yaml`` has a fault of its own: then the pull's SQL is not
+    checked, as the SQL rule needs the project's two databases.
     """
-    if path == project_folder / PROJECT_SETTINGS_FILE:
-        check_project_settings(read_settings(path))
-        return
     settings = read_settings(path)
     if "sql" in settings:
         check_pull_settings(settings)
         check_sql_in_project(project_folder, settings["sql"])
-        check_sql((project_folder / settings["sql"]).read_text(encoding="utf-8"))
+        if project is not None:
+            sql = (project_folder / settings["sql"]).read_text(encoding="utf-8")
+            check_sql(sql, project["source_database"], project["database"])
     elif "feature_functions" in settings:
         check_features_settings(settings)
     elif "model_name" in settings:
@@ -215,7 +228,7 @@ def check_sql_in_project(project_folder: Path, sql: str) -> None:
         raise ValueError(f"Setting 'sql' must name a file in the project folder {project_folder}, not {sql!r}.")
 
 
-def check_sql(sql: str) -> None:
+def check_sql(sql: str, source_database: str, database: str) -> None:
     """Raise a ValueError when the pull's SQL breaks the SQL rule, one line naming the rule and the word at fault.
 
     The SQL rule is a list of what is allowed, read with sqlparse: one
@@ -224,10 +237,13 @@ def check_sql(sql: str) -> None:
     (``REFUSED_SQL_WORDS``), in any case, and none of the refused texts,
     ``system$``, ``.nextval`` and ``$$`` (``REFUSED_SQL_TEXTS``), each
     looked for outside comments and quoted text; and every join with an
-    ``on`` or a ``using`` (``check_from_or_join``). It is a job rule, not
-    the barrier: it refuses some harmless SQL, such as a column named
-    ``set``, and it cannot see a side effect inside a function a select
-    calls (ADR 0008).
+    ``on`` or a ``using`` (``check_from_or_join``). Every table it reads
+    (``sql_tables``) must be named in full, as ``DATABASE.SCHEMA.TABLE``,
+    and its database must be the project's ``source_database`` or its
+    ``database``, the data science database; a name the SQL's own ``with``
+    defines is not a table. It is a job rule, not the barrier: it refuses
+    some harmless SQL, such as a column named ``set``, and it cannot see a
+    side effect inside a function a select calls (ADR 0008).
     """
     code = sql_code_tokens(sql)
     if not code:
@@ -254,6 +270,18 @@ def check_sql(sql: str) -> None:
                 )
     for keyword, *after in from_and_join_clauses(sql):
         check_from_or_join(keyword, after)
+    for table in sql_tables(sql):
+        parts = table.split(".")
+        if len(parts) != 3:
+            raise ValueError(
+                f"The pull's SQL must name every table in full, as DATABASE.SCHEMA.TABLE, and it reads {table!r}."
+            )
+        # An unquoted name is read by Snowflake in upper case, as the project settings write a database.
+        if parts[0].upper() not in [source_database, database]:
+            raise ValueError(
+                f"The pull's SQL must read only tables in the source database, {source_database}, or the data science "
+                f"database, {database}, and it reads {table!r}."
+            )
 
 
 def check_from_or_join(keyword: Token, after: list[Token]) -> None:

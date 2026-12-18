@@ -365,11 +365,12 @@ Required, with no default, as for the pull: `true` or `false`. With `false`, the
 
 ## Project settings
 
-A project's settings file, `project.yaml` in the project folder, holds what every stage of the project shares on Snowflake, so it is written once. `check_project_settings(settings)` checks it; [the submit command and the job entry](jobs.md) read it with `read_project_settings(project_folder)`, which runs the check. Every setting below must be given, as text; an unknown or a missing setting raises a ValueError, and a value that is not text, or is empty, a TypeError. Each setting that names a Snowflake object, `database`, `schema`, `compute_pool`, `snowflake_stage` and `snowflake_experiment`, must be a plain upper-case Snowflake name, as a table name must (see [Table names](#table-names)), so that no setting can carry SQL into a statement; any other text, such as `at_ds_toolkit` or `DB.PIPELINE`, raises a ValueError that names the setting. `runtime` keeps its own check. The demo project's `projects/customer_churn/project.yaml` gives them all, with the names the Snowflake setup wizard (`scripts/setup_snowflake.sh`) offers.
+A project's settings file, `project.yaml` in the project folder, holds what every stage of the project shares on Snowflake, so it is written once. `check_project_settings(settings)` checks it; [the submit command and the job entry](jobs.md) read it with `read_project_settings(project_folder)`, which runs the check. Every setting below must be given, as text; an unknown or a missing setting raises a ValueError, and a value that is not text, or is empty, a TypeError. Each setting that names a Snowflake object, `database`, `schema`, `source_database`, `compute_pool`, `snowflake_stage` and `snowflake_experiment`, must be a plain upper-case Snowflake name, as a table name must (see [Table names](#table-names)), so that no setting can carry SQL into a statement; any other text, such as `at_ds_toolkit` or `DB.PIPELINE`, raises a ValueError that names the setting. `runtime` keeps its own check. The demo project's `projects/customer_churn/project.yaml` gives them all, with the names the Snowflake setup wizard (`scripts/setup_snowflake.sh`) offers.
 
 ```yaml
 database: AT_DS_TOOLKIT
 schema: PIPELINE
+source_database: AT_DS_TOOLKIT
 compute_pool: AT_DS_TOOLKIT_POOL
 snowflake_stage: CUSTOMER_CHURN_JOBS
 runtime: "3.1"
@@ -385,6 +386,10 @@ Required. The database every stage of the project works in: where its tables are
 ### `schema`
 
 Required. The schema, in `database`, that every stage of the project works in.
+
+### `source_database`
+
+Required. The one database, beside `database`, that a pull's SQL may read source tables from, such as `DEVELOP`. Every table a pull's SQL reads must be named in full, as `DATABASE.SCHEMA.TABLE`, and its database must be this one or `database`: any other is refused before the job is submitted and again inside the job (see [The SQL rule](pull.md#the-sql-rule)). The demo project's source table, the demo csv loaded once as `CUSTOMER_CHURN_RAW`, is in the data science database itself, so its `source_database` is `AT_DS_TOOLKIT`, the same as its `database`. Reading another database is a change to this setting and to the role's grants, not to the code ([ADR 0008](../adr/0008-grants-are-the-barrier-job-rules-the-second-line.md)).
 
 ### `compute_pool`
 
