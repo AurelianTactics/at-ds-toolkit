@@ -202,6 +202,13 @@ def test_the_sql_rule_passes_one_select(sql):
     check_sql(sql)
 
 
+def test_a_pulls_sql_that_breaks_the_sql_rule_is_a_fault_of_the_project_naming_the_pulls_settings_file(tmp_path):
+    folder = project_copy(tmp_path)
+    (folder / "pull.sql").write_text("-- the pull\ndrop table CUSTOMER_CHURN_RAW\n", encoding="utf-8")
+
+    assert project_faults(folder) == ["pull.yaml: The pull's SQL must start with select or with, not 'drop'."]
+
+
 def test_the_demo_projects_sql_passes_the_sql_rule():
     check_sql((DEMO_PROJECT / "pull.sql").read_text(encoding="utf-8"))
 

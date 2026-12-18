@@ -133,7 +133,8 @@ def check_settings_file(project_folder: Path, path: Path) -> None:
     register stage's ``model_name``. Any other is an experiment's, and is
     resolved over its base file (``resolve_experiment_settings``). A pull's
     ``sql`` must also name a file in the project folder
-    (``check_sql_in_project``).
+    (``check_sql_in_project``), whose SQL passes the SQL rule
+    (``check_sql``).
     """
     if path == project_folder / PROJECT_SETTINGS_FILE:
         check_project_settings(read_settings(path))
@@ -142,6 +143,7 @@ def check_settings_file(project_folder: Path, path: Path) -> None:
     if "sql" in settings:
         check_pull_settings(settings)
         check_sql_in_project(project_folder, settings["sql"])
+        check_sql((project_folder / settings["sql"]).read_text(encoding="utf-8"))
     elif "feature_functions" in settings:
         check_features_settings(settings)
     elif "model_name" in settings:
