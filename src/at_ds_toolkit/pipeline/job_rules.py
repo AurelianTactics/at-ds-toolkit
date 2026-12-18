@@ -11,11 +11,12 @@ runs. Nothing here imports Snowflake, so CI tests it with no connection
 """
 
 import ast
+import re
 from pathlib import Path
 
 import sqlparse
 from sqlparse import tokens
-from sqlparse.sql import Comment, IdentifierList, Token, TokenList
+from sqlparse.sql import Comment, Function, Identifier, IdentifierList, Parenthesis, Token, TokenList
 
 from .settings import (
     PROJECT_SETTINGS_FILE,
@@ -52,6 +53,9 @@ REFUSED_SQL_TEXTS = ["system$", ".nextval", "$$"]
 # must have one.
 REFUSED_JOINS = ["cross join", "natural join"]
 JOIN_CONDITIONS = ["on", "using"]
+# The SQL rule: each part of a table's name in a pull's SQL, between its dots, is a plain name: a letter or an
+# underscore, then letters, digits, underscores and dollar signs. A quoted part is refused.
+PLAIN_SQL_NAME = r"[A-Za-z_][A-Za-z0-9_$]*"
 
 
 def settings_count_fault(stage: str, more_settings: list[str]) -> str | None:
@@ -272,6 +276,87 @@ def check_from_or_join(keyword: Token, after: list[Token]) -> None:
         raise ValueError(f"The pull's SQL must give every join an on or a using, and its {join!r} has none.")
 
 
+def sql_tables(sql: str) -> list[str]:
+    """Return each table the SQL reads, as its name is written after a from or a join, once each, in the order of the SQL.
+
+    The approval prompt lists them, and the SQL rule checks that each is
+    named in full in an allowed database (``check_sql``). A subquery after
+    a from or a join is not a table: the tables it reads are found inside
+    it. A name the SQL's own ``with`` defines is left out
+    (``sql_with_names``), in any case, as Snowflake reads it. A bare name or
+    a two-part name is returned as written. A from inside a function, as in
+    ``extract(year from d)``, reads no table (``from_and_join_clauses``).
+
+    Raise a ValueError, one line naming the from or the join, when what
+    follows it is not a subquery or a name of plain parts, letters, digits,
+    underscores and dollar signs between dots (``PLAIN_SQL_NAME``): a table
+    function, a stage, a quoted name or nothing. A pull the rule cannot read
+    is a fault, not a pass.
+    """
+    with_names = sql_with_names(sql)
+    tables = []
+    for keyword, *after in from_and_join_clauses(sql):
+        if after and is_subquery(after[0]):
+            continue
+        name = table_name(after[0]) if after else None
+        if name is None:
+            read = " ".join([" ".join(keyword.value.lower().split()), *(str(token) for token in after[:1])])
+            raise ValueError(
+                "The pull's SQL must name a table or a subquery after every from and join, and the rule cannot tell "
+                f"that {read!r} is one."
+            )
+        if name.upper() not in with_names and name not in tables:
+            tables.append(name)
+    return tables
+
+
+def table_name(token: Token) -> str | None:
+    """Return the table name a from or a join reads, as written, such as ``A.B.C`` of ``A.B.C as a``; None when the
+    token is not a name of plain parts between dots (``PLAIN_SQL_NAME``), with or without an alias."""
+    if not isinstance(token, Identifier):
+        return None
+    name, rest = "", list(token.tokens)
+    while rest and (rest[0].ttype in tokens.Name or rest[0].match(tokens.Punctuation, ".")):
+        name += rest.pop(0).value
+    for part in rest:
+        if not (part.is_whitespace or part.match(tokens.Keyword, "as") or isinstance(part, Identifier)):
+            return None
+    if not all(re.fullmatch(PLAIN_SQL_NAME, part) for part in name.split(".")):
+        return None
+    return name
+
+
+def is_subquery(token: Token) -> bool:
+    """Return whether the token a from or a join reads is a subquery: a parenthesis whose first word is select or
+    with, alone or with an alias."""
+    if isinstance(token, Identifier):
+        token = token.token_first()
+    if not isinstance(token, Parenthesis):
+        return False
+    first = token.token_next(0)[1]
+    return first is not None and first.ttype in (tokens.DML, tokens.CTE) and first.value.lower() in SQL_FIRST_WORDS
+
+
+def sql_with_names(sql: str) -> list[str]:
+    """Return each name the SQL's own ``with`` defines, in upper case, in any ``with`` of the SQL, a subquery's too."""
+    names = []
+    for statement in sqlparse.parse(sql):
+        for group in token_groups(statement):
+            for index, token in enumerate(group.tokens):
+                if token.ttype is not tokens.CTE:
+                    continue
+                defined = group.token_next(index)[1]
+                identifiers = defined.get_identifiers() if isinstance(defined, IdentifierList) else [defined]
+                for identifier in identifiers:
+                    if isinstance(identifier, Identifier):
+                        first = identifier.token_first()
+                        # A name with its columns, as in t (a, b), is grouped as a function.
+                        if isinstance(first, Function):
+                            first = first.token_first()
+                        names.append(first.value.upper())
+    return names
+
+
 def from_and_join_clauses(sql: str) -> list[list[Token]]:
     """Return each from and each join of the SQL, as its keyword and the tokens after it, up to two, in a list.
 
@@ -281,6 +366,10 @@ def from_and_join_clauses(sql: str) -> list[list[Token]]:
     token missing at the end of the SQL, or at the end of a subquery, is
     left out. Every from and join is found, in a subquery or a ``with``
     too, in the order of the SQL; comments and white space are left out.
+    A from inside a function's parentheses with no select before it there,
+    as in ``extract(year from d)`` or ``trim(both 'x' from s)``, reads no
+    table, so is left out; the from of a subquery a function holds, as in
+    ``exists (select 1 from A.B.C)``, is kept.
     """
     clauses = []
     for statement in sqlparse.parse(sql):
@@ -290,8 +379,12 @@ def from_and_join_clauses(sql: str) -> list[list[Token]]:
                 for token in group.tokens
                 if not (token.is_whitespace or isinstance(token, Comment) or token.ttype in tokens.Comment)
             ]
+            in_function = isinstance(group, Parenthesis) and isinstance(group.parent, Function)
             for index, token in enumerate(parts):
                 words = " ".join(token.value.lower().split())
+                selected = any(part.match(tokens.DML, "select") for part in parts[:index])
+                if words == "from" and in_function and not selected:
+                    continue
                 if token.is_keyword and (words == "from" or words.endswith("join")):
                     clauses.append(parts[index : index + 3])
     return clauses

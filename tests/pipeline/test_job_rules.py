@@ -24,6 +24,7 @@ from at_ds_toolkit.pipeline.job_rules import (
     functions_faults,
     project_faults,
     settings_count_fault,
+    sql_tables,
 )
 from at_ds_toolkit.pipeline.settings import read_settings
 
@@ -476,3 +477,50 @@ def test_the_sql_rule_refuses_a_join_that_could_multiply_rows(sql, fault):
         check_sql(sql)
 
     assert str(raised.value) == fault
+
+
+# --- the tables a pull's SQL reads ------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("sql", "tables"),
+    [
+        ("select * from A.B.C", ["A.B.C"]),
+        ("select * from A.B.C as a where a.x = 1", ["A.B.C"]),
+        ("select * from T", ["T"]),
+        ("select * from B.C", ["B.C"]),
+        ("with t as (select id from A.B.C) select * from t", ["A.B.C"]),
+        ("WITH T AS (select id from A.B.C), u as (select * from t) select * from U", ["A.B.C"]),
+        ("with t (id) as (select id from A.B.C) select * from t", ["A.B.C"]),
+        ("select * from (with t as (select id from A.B.C) select * from t) d", ["A.B.C"]),
+        ("select * from (select id from A.B.C) d", ["A.B.C"]),
+        ("select * from A.B.C a join D.E.F d on a.id = d.id", ["A.B.C", "D.E.F"]),
+        ("select * from A.B.C a join A.B.C b on a.id = b.parent", ["A.B.C"]),
+        ("select * from A.B.C where exists (select 1 from D.E.F d where d.id = id)", ["A.B.C", "D.E.F"]),
+        ("select extract(year from d), trim(both 'x' from s) from A.B.C", ["A.B.C"]),
+    ],
+)
+def test_sql_tables_returns_each_table_read_after_from_and_join_once_leaving_out_the_sqls_own_with_names(sql, tables):
+    assert sql_tables(sql) == tables
+
+
+@pytest.mark.parametrize(
+    ("sql", "read"),
+    [
+        ("select * from table(flatten(input => parse_json('[1]')))", "from table(flatten(input => parse_json('[1]')))"),
+        ("select * from identifier('A.B.C')", "from identifier('A.B.C')"),
+        ("select * from @A.B.STAGE", "from @"),
+        ('select * from "A".B.C', 'from "A".B.C'),
+        ("select * from A..C", "from A..C"),
+        ("select * from (A.B.C)", "from (A.B.C)"),
+        ("select * from", "from"),
+    ],
+)
+def test_sql_tables_refuses_what_it_cannot_tell_is_a_table(sql, read):
+    with pytest.raises(ValueError) as raised:
+        sql_tables(sql)
+
+    assert str(raised.value) == (
+        f"The pull's SQL must name a table or a subquery after every from and join, and the rule cannot tell "
+        f"that {read!r} is one."
+    )
