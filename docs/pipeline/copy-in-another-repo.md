@@ -33,7 +33,7 @@ The job-rule tests check the job rules, the session check, the submit command, t
 uv run pytest tests/pipeline/test_job_rules.py tests/pipeline/test_snowflake_session.py tests/test_check_project.py tests/test_pipeline_job.py tests/test_pipeline_table_jobs.py tests/test_check_command_hook.py tests/test_check_edit_hook.py tests/test_check_project_hook.py tests/test_claude_settings.py
 ```
 
-They take seconds, and each test that fails names the rule that no longer holds. The whole suite, `uv run pytest -n auto`, checks the rest of the toolkit too, in a few minutes (see [the guardrails page](../guardrails.md)).
+They take about a minute, and each test that fails names the rule that no longer holds. The whole suite, `uv run pytest -n auto`, checks the rest of the toolkit too, in a few minutes (see [the guardrails page](../guardrails.md)).
 
 The rule files are those that hold or run the job rules, or check what an agent does:
 
