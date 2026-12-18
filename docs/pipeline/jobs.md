@@ -10,7 +10,25 @@ Three pieces make it, and every stage run as a job uses them ([ADR 0005](../adr/
 | The job entry | `scripts/job_entry.py` | The one script a job runs. It takes a stage and the path of a settings file (three for an end-to-end run, or a folder of experiment settings files run as an experiment batch), calls the Snowflake module to run SQL, read, write and log, and calls the stage function between. |
 | The submit command | `scripts/submit_job.py` | Run on the owner's machine. It takes a project folder, a stage and a settings path, reads the git commit and passes it to the job, and submits the job. |
 
-The plain rules the two scripts share sit in the package, in `src/at_ds_toolkit/pipeline/job_rules.py`, with no Snowflake: the stages a job runs, the number of settings files each takes, the overwrite rule and the end-to-end check, tested in `tests/pipeline/test_job_rules.py`.
+The plain rules the two scripts share sit in the package, in `src/at_ds_toolkit/pipeline/job_rules.py`, with no Snowflake: the stages a job runs, the number of settings files each takes, the overwrite rule, the end-to-end check and the job rules run on a whole project folder (see [Job rules](#job-rules)), tested in `tests/pipeline/test_job_rules.py`.
+
+## Job rules
+
+A job rule is a fixed rule a job must pass before it reads or writes on Snowflake. The role's grants are the barrier; the job rules are a second line, which stops a mistake early with one line that names it ([ADR 0008](../adr/0008-grants-are-the-barrier-job-rules-the-second-line.md)). One function, `project_faults(project_folder)` in `job_rules.py`, runs every job rule on a project folder, with no connection, and returns the faults it finds, one line each, starting with the file at fault:
+
+- the project settings, `project.yaml`, are checked (see [Project settings](settings.md#project-settings)): each setting that names a Snowflake object must be a plain upper-case name;
+- every other settings file of the project folder, in its folders too, is checked as its stage checks it. Hidden files and folders and Python's caches are left out, as the submit command leaves them out of a job. A settings file is told by the setting only its stage has: a pull's has `sql`, the features stage's `feature_functions` and the register stage's `model_name`. Any other is an experiment's, wherever it is, and is resolved over its base file, so a fault of a base file is a fault of each ablation of it;
+- a pull's `sql` must name a file in the project folder, not one outside it by `..` or by an absolute path.
+
+A settings file with several faults gives only its first. The submit command runs these rules first, before it connects, and the job entry runs them first, inside the job, before it reads or writes; a fault stops either, with every fault listed. No setting or flag skips them. A faulty file stops every job of the project, not only a job that uses that file: a fault in an experiment settings file stops a pull too.
+
+The user can run the same rules by themselves, with no connection, from the repo root:
+
+```bash
+uv run python scripts/check_project.py projects/customer_churn
+```
+
+It prints each fault, then how many were found, and fails. On the demo project it prints `No fault found in the project folder projects/customer_churn.` Its tests are `tests/pipeline/test_job_rules.py`, on the demo project and on a small faulty copy of it for each kind of fault, and `tests/test_check_project.py`, where a faulty project stops the submit command and the job entry before the stand-ins for the Snowflake module are called.
 
 Each call in the Snowflake module is made as [the proving job](proving-job.md) made it in the owner's account, where all five facts passed, but for running SQL, checking that a table exists, reading runs back and registering a model, which the proving job did not do (see [what the owner proves by running them](#what-the-owner-proves-by-running-it), [the comparison table's list](comparison.md#what-the-owner-proves-by-running-it) and [the register stage's](register.md#what-the-owner-proves-by-running-it)). CI has no connection: its tests (`tests/test_pipeline_job.py`, `tests/test_pipeline_table_jobs.py`, `tests/test_pipeline_register_job.py`, `tests/pipeline/test_record.py`, `tests/pipeline/test_comparison.py`, `tests/pipeline/test_snowflake_tuner.py`, `tests/pipeline/test_snowflake_session.py`) run what needs none, with stand-ins for the Snowflake module's calls, or, to run the Snowflake module's own session check, table calls, logging and reading of runs, for the session and Snowflake's tracking (`tests/data/pipeline_snowflake.py`, whose stand-in session records each statement sent), and the owner proves the rest by running the steps below.
 
@@ -18,15 +36,16 @@ Each call in the Snowflake module is made as [the proving job](proving-job.md) m
 
 The submit command:
 
-1. reads the project settings, `project.yaml` in the project folder (see [Project settings](settings.md#project-settings)), and checks them;
-2. checks that the settings file is in the project folder, or each of the three for an end-to-end run;
-3. reads the git commit the project folder is at (`git rev-parse HEAD`), because a job has no git repository; a folder outside git gives none, and a line says so;
-4. connects with the user's own Snowflake connection file and checks the session (see [The session check](#the-session-check)): it prints the role, database, schema and secondary roles, and stops when a secondary role is still active or when the connection's own database is not the project's `database`; then it works in the project's schema;
-5. builds the job's directory: the job entry, beside a copy of the project folder as `project/`, without Python's caches or hidden files such as `.git`;
-6. submits it on the project's compute pool, with its runtime named and the toolkit uploaded as an import, uploading it to the project's Snowflake stage, and passes the job entry the stage, the settings files, the role it found (`--role`) and the git commit; the job is named by its stage, such as `PIPELINE_EXPERIMENT` or `PIPELINE_END_TO_END`, to which Snowflake adds a unique suffix;
-7. waits for the job to end, prints its log, and ends with its status.
+1. runs every job rule on the project folder (see [Job rules](#job-rules)), and stops at a fault;
+2. reads the project settings, `project.yaml` in the project folder (see [Project settings](settings.md#project-settings)), and checks them;
+3. checks that the settings file is in the project folder, or each of the three for an end-to-end run;
+4. reads the git commit the project folder is at (`git rev-parse HEAD`), because a job has no git repository; a folder outside git gives none, and a line says so;
+5. connects with the user's own Snowflake connection file and checks the session (see [The session check](#the-session-check)): it prints the role, database, schema and secondary roles, and stops when a secondary role is still active or when the connection's own database is not the project's `database`; then it works in the project's schema;
+6. builds the job's directory: the job entry, beside a copy of the project folder as `project/`, without Python's caches or hidden files such as `.git`;
+7. submits it on the project's compute pool, with its runtime named and the toolkit uploaded as an import, uploading it to the project's Snowflake stage, and passes the job entry the stage, the settings files, the role it found (`--role`) and the git commit; the job is named by its stage, such as `PIPELINE_EXPERIMENT` or `PIPELINE_END_TO_END`, to which Snowflake adds a unique suffix;
+8. waits for the job to end, prints its log, and ends with its status.
 
-The job entry, inside the job, first checks its own session, before it reads or writes anything (see [The session check](#the-session-check)). Then, for the experiment stage, it:
+The job entry, inside the job, first runs every job rule on the project folder copied into the job (see [Job rules](#job-rules)), and stops at a fault, before it starts its session. Then it checks its own session, before it reads or writes anything (see [The session check](#the-session-check)). Then, for the experiment stage, it:
 
 1. names the run by the settings file and the start time, in UTC, as `DROP_INCOME_20261215_150427` for `experiments/drop_income.yaml`, so running a settings file again never collides with an earlier run;
 2. resolves the settings (`resolve_experiment_settings`: laid over the base file, checked, and given every default, see [Resolving, checking and filling](settings.md#resolving-checking-and-filling)), reads the table they name into a DataFrame, and runs the experiment ([`run_experiment`](experiment.md)) into a record folder on the job's disk;

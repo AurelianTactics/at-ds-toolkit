@@ -59,6 +59,7 @@ from at_ds_toolkit.pipeline.job_rules import (
     STAGES,
     check_end_to_end_settings,
     check_overwrite,
+    check_project,
     settings_count_fault,
 )
 from at_ds_toolkit.pipeline.record import (
@@ -461,12 +462,14 @@ def run_end_to_end_job(
 def main(argv: list[str] | None = None) -> None:
     """Run the stage the command line names on the settings file or folder it names, in the project beside this script.
 
-    A folder of experiment settings files runs as an experiment batch, and
-    the job then fails when any experiment of it failed, after the closing
-    table.
+    Every job rule is run on the project folder first (``check_project``),
+    before anything is read or written, and a fault stops the job. A folder
+    of experiment settings files runs as an experiment batch, and the job
+    then fails when any experiment of it failed, after the closing table.
     """
     arguments = parse_arguments(argv)
     project_folder = Path(__file__).parent / PROJECT_DIR
+    check_project(project_folder)
     project = read_project_settings(project_folder)
     session = snowflake.job_session(project["database"], project["schema"], arguments.role)
     is_batch = (project_folder / arguments.settings).is_dir()

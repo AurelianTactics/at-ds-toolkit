@@ -1,17 +1,23 @@
 """The plain rules of running a stage as a Snowflake job, shared by the job entry and the submit command.
 
 The job entry, scripts/job_entry.py, and the submit command,
-scripts/submit_job.py, both take a stage and its settings files; the job
-entry also keeps a table from being replaced by mistake and checks an
-end-to-end run's three settings files before its pull runs. Nothing here
-imports Snowflake, so CI tests it with no connection (docs/pipeline/jobs.md).
+scripts/submit_job.py, both take a stage and its settings files, and both
+run every job rule on the project folder before anything else
+(``check_project``), as the check_project command, scripts/check_project.py,
+does by itself. The job entry also keeps a table from being replaced by
+mistake and checks an end-to-end run's three settings files before its pull
+runs. Nothing here imports Snowflake, so CI tests it with no connection
+(docs/pipeline/jobs.md).
 """
 
 from pathlib import Path
 
 from .settings import (
+    PROJECT_SETTINGS_FILE,
     check_features_settings,
+    check_project_settings,
     check_pull_settings,
+    check_register_settings,
     read_settings,
     resolve_experiment_settings,
 )
@@ -47,6 +53,94 @@ def check_overwrite(table: str, exists: bool, overwrite: bool) -> None:
         raise ValueError(
             f"The table {table} already exists: give the table a new name, or set overwrite: true to replace it."
         )
+
+
+def project_faults(project_folder: str | Path) -> list[str]:
+    """Run every job rule on the project folder and return the faults found, one line each; an empty list when none.
+
+    The project settings, ``project.yaml``, are checked, and so is every
+    other settings file the folder holds, in its subfolders too
+    (``check_settings_file``). Hidden files and folders and Python's caches
+    are left out, as the submit command leaves them out of a job. Each line
+    starts with the file at fault, by its path in the project folder, then
+    the first line of the fault, such as
+    ``project.yaml: Missing project setting 'schema'.``. A settings file
+    with several faults gives only its first.
+    """
+    folder = Path(project_folder)
+    faults = []
+    for path in [folder / PROJECT_SETTINGS_FILE, *settings_files(folder)]:
+        try:
+            check_settings_file(folder, path)
+        # Any error of a check is a fault of the project, given as its first line.
+        except Exception as error:  # noqa: BLE001
+            message = str(error).splitlines()[0] if str(error) else type(error).__name__
+            faults.append(f"{path.relative_to(folder).as_posix()}: {message}")
+    return faults
+
+
+def check_project(project_folder: str | Path) -> None:
+    """Raise a ValueError listing every fault of the project folder (``project_faults``), one per line, when there is one.
+
+    The submit command calls it before it connects, and the job entry
+    before it reads or writes, always: no setting or flag skips it.
+    """
+    faults = project_faults(project_folder)
+    if faults:
+        raise ValueError(f"The project folder {project_folder} breaks a job rule:\n" + "\n".join(faults))
+
+
+def settings_files(project_folder: Path) -> list[Path]:
+    """Return every ``.yaml`` file of the project folder and its subfolders but ``project.yaml``, in name order.
+
+    Hidden files and folders, such as ``.git``, and Python's caches are
+    left out.
+    """
+    found = []
+    for path in sorted(project_folder.rglob("*.yaml")):
+        parts = path.relative_to(project_folder).parts
+        if any(part.startswith(".") or part == "__pycache__" for part in parts):
+            continue
+        if parts != (PROJECT_SETTINGS_FILE,):
+            found.append(path)
+    return found
+
+
+def check_settings_file(project_folder: Path, path: Path) -> None:
+    """Check one settings file of the project folder as its stage checks it; raise an error at its first fault.
+
+    ``project.yaml`` in the project folder is the project settings. Any
+    other settings file is told by the one setting only its stage has: a
+    pull's has ``sql``, the features stage's ``feature_functions`` and the
+    register stage's ``model_name``. Any other is an experiment's, and is
+    resolved over its base file (``resolve_experiment_settings``). A pull's
+    ``sql`` must also name a file in the project folder
+    (``check_sql_in_project``).
+    """
+    if path == project_folder / PROJECT_SETTINGS_FILE:
+        check_project_settings(read_settings(path))
+        return
+    settings = read_settings(path)
+    if "sql" in settings:
+        check_pull_settings(settings)
+        check_sql_in_project(project_folder, settings["sql"])
+    elif "feature_functions" in settings:
+        check_features_settings(settings)
+    elif "model_name" in settings:
+        check_register_settings(settings)
+    else:
+        resolve_experiment_settings(path)
+
+
+def check_sql_in_project(project_folder: Path, sql: str) -> None:
+    """Raise a ValueError naming the ``sql`` setting when the file it names is outside the project folder.
+
+    ``sql`` is resolved against the project folder, so a name that leaves
+    it by ``..``, or an absolute path elsewhere, is refused: a pull runs
+    only SQL that belongs to its project.
+    """
+    if not (project_folder / sql).resolve().is_relative_to(project_folder.resolve()):
+        raise ValueError(f"Setting 'sql' must name a file in the project folder {project_folder}, not {sql!r}.")
 
 
 def check_end_to_end_settings(project_folder: str | Path, settings_paths: list[str]) -> None:

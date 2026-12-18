@@ -5,11 +5,19 @@ the scripts (tests/test_pipeline_job.py, tests/test_pipeline_table_jobs.py);
 these call them directly, with no connection.
 """
 
+import shutil
 from pathlib import Path
 
 import pytest
+import yaml
 
-from at_ds_toolkit.pipeline.job_rules import check_end_to_end_settings, check_overwrite, settings_count_fault
+from at_ds_toolkit.pipeline.job_rules import (
+    check_end_to_end_settings,
+    check_overwrite,
+    project_faults,
+    settings_count_fault,
+)
+from at_ds_toolkit.pipeline.settings import read_settings
 
 DEMO_PROJECT = Path(__file__).parent.parent.parent / "projects" / "customer_churn"
 
@@ -37,3 +45,134 @@ def test_an_end_to_end_run_takes_three_settings_files_and_any_other_stage_one():
 
 def test_the_demo_projects_three_settings_files_pass_the_end_to_end_check():
     check_end_to_end_settings(DEMO_PROJECT, ["pull.yaml", "features.yaml", "experiments/base.yaml"])
+
+
+# --- every job rule on a project folder -----------------------------------------
+
+
+def test_the_demo_project_breaks_no_job_rule():
+    assert project_faults(DEMO_PROJECT) == []
+
+
+def project_copy(tmp_path: Path) -> Path:
+    """A copy of the demo project in tmp_path, to give one fault each."""
+    folder = tmp_path / "customer_churn"
+    shutil.copytree(DEMO_PROJECT, folder, ignore=shutil.ignore_patterns("__pycache__"))
+    return folder
+
+
+def write_settings(path: Path, settings: dict) -> None:
+    """Write settings as the yaml settings file at path."""
+    path.write_text(yaml.safe_dump(settings), encoding="utf-8")
+
+
+def test_a_fault_of_the_project_settings_is_one_line_naming_the_file(tmp_path):
+    folder = project_copy(tmp_path)
+    project = read_settings(folder / "project.yaml")
+    write_settings(folder / "project.yaml", {key: value for key, value in project.items() if key != "schema"})
+
+    assert project_faults(folder) == ["project.yaml: Missing project setting 'schema'."]
+
+
+@pytest.mark.parametrize(
+    ("settings_file", "changed", "fault"),
+    [
+        ("pull.yaml", {"overwrite": "no"}, "pull.yaml: Setting 'overwrite' must be true or false, not 'no'."),
+        ("features.yaml", {"read_table": "churn"}, "features.yaml: Setting 'read_table' must be an upper-case"),
+        (
+            "register.yaml",
+            {"version_name": "1"},
+            "register.yaml: Setting 'version_name' must be a plain Snowflake name",
+        ),
+        ("experiments/fewer_leaves.yaml", {"seed": "7"}, "experiments/fewer_leaves.yaml: Setting 'seed' must be"),
+    ],
+)
+def test_a_fault_of_a_pull_features_register_or_experiment_settings_file_is_one_line_naming_the_file(
+    tmp_path, settings_file, changed, fault
+):
+    folder = project_copy(tmp_path)
+    write_settings(folder / settings_file, read_settings(folder / settings_file) | changed)
+
+    faults = project_faults(folder)
+
+    assert len(faults) == 1
+    assert faults[0].startswith(fault)
+
+
+def test_an_ablation_is_resolved_over_its_base_so_a_fault_of_the_base_is_a_fault_of_each_ablation(tmp_path):
+    folder = project_copy(tmp_path)
+    write_settings(
+        folder / "experiments" / "base.yaml", read_settings(folder / "experiments" / "base.yaml") | {"seed": "7"}
+    )
+
+    faults = project_faults(folder)
+
+    assert "experiments/drop_income.yaml: Setting 'seed' must be a whole number, not '7'." in faults
+
+
+def test_an_experiment_settings_file_beside_project_yaml_is_resolved_too(tmp_path):
+    folder = project_copy(tmp_path)
+    write_settings(folder / "tuned_random.yaml", {"base": "experiments/base.yaml", "seed": "7"})
+
+    assert project_faults(folder) == ["tuned_random.yaml: Setting 'seed' must be a whole number, not '7'."]
+
+
+def test_a_settings_file_that_is_not_a_mapping_is_a_fault(tmp_path):
+    folder = project_copy(tmp_path)
+    (folder / "features.yaml").write_text("- CUSTOMER_CHURN\n", encoding="utf-8")
+
+    assert project_faults(folder) == [
+        f"features.yaml: Settings file {folder / 'features.yaml'} must hold a mapping of settings."
+    ]
+
+
+SNOWFLAKE_NAME_SETTINGS = ["database", "schema", "compute_pool", "snowflake_stage", "snowflake_experiment"]
+
+
+@pytest.mark.parametrize("name", SNOWFLAKE_NAME_SETTINGS)
+@pytest.mark.parametrize("value", ["at_ds_toolkit", "DB; DROP TABLE T", "DB.PIPELINE", '"DB"', "1DB"])
+def test_a_project_setting_that_names_a_snowflake_object_must_be_a_plain_upper_case_name(tmp_path, name, value):
+    folder = project_copy(tmp_path)
+    write_settings(folder / "project.yaml", read_settings(folder / "project.yaml") | {name: value})
+
+    fault = (
+        f"project.yaml: Setting {name!r} must be a plain upper-case Snowflake name: capital letters, digits and "
+        f"underscores, starting with a letter or an underscore, not {value!r}."
+    )
+    assert project_faults(folder) == [fault]
+
+
+def test_the_runtime_keeps_its_own_check_as_text_and_is_not_held_to_a_snowflake_name(tmp_path):
+    folder = project_copy(tmp_path)
+    write_settings(folder / "project.yaml", read_settings(folder / "project.yaml") | {"runtime": "3.1"})
+
+    assert project_faults(folder) == []
+
+
+@pytest.mark.parametrize("sql", ["../pull.sql", "sql/../../pull.sql"])
+def test_a_pulls_sql_file_outside_the_project_folder_by_dot_dot_is_refused(tmp_path, sql):
+    folder = project_copy(tmp_path)
+    write_settings(folder / "pull.yaml", read_settings(folder / "pull.yaml") | {"sql": sql})
+
+    assert project_faults(folder) == [
+        f"pull.yaml: Setting 'sql' must name a file in the project folder {folder}, not {sql!r}."
+    ]
+
+
+def test_a_pulls_sql_file_named_by_an_absolute_path_outside_the_project_folder_is_refused(tmp_path):
+    folder = project_copy(tmp_path)
+    sql = (tmp_path / "pull.sql").as_posix()
+    write_settings(folder / "pull.yaml", read_settings(folder / "pull.yaml") | {"sql": sql})
+
+    assert project_faults(folder) == [
+        f"pull.yaml: Setting 'sql' must name a file in the project folder {folder}, not {sql!r}."
+    ]
+
+
+def test_a_pulls_sql_file_in_a_subfolder_of_the_project_folder_is_allowed(tmp_path):
+    folder = project_copy(tmp_path)
+    (folder / "sql").mkdir()
+    (folder / "pull.sql").rename(folder / "sql" / "pull.sql")
+    write_settings(folder / "pull.yaml", read_settings(folder / "pull.yaml") | {"sql": "sql/./pull.sql"})
+
+    assert project_faults(folder) == []

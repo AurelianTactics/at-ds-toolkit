@@ -18,17 +18,18 @@ runtime. The connection comes from the owner's own Snowflake connection
 file (the connection named by ``--connection``, or the default one), so no
 account and no credential is in a settings file.
 
-The command checks the project settings and that each settings file is in
-the project folder, and reads the project folder's git commit. It then
-connects, which checks the session (``snowflake.connect``): it prints the
-role, database, schema and secondary roles, and stops when a secondary role
-is still active or the connection's database is not the project's. It
-builds the job's directory: the job entry, scripts/job_entry.py, beside a
-copy of the project folder. It submits that directory, with the toolkit as
-an import, passing the job entry the stage, the settings path, the role it
-found and the git commit; then
-it waits for the job, prints its log, and ends with its status. The steps
-are in docs/pipeline/jobs.md.
+The command first runs every job rule on the project folder, with no
+connection (``check_project``), and stops at a fault. It then checks that
+each settings file is in the project folder, and reads the project folder's
+git commit. It then connects, which checks the session
+(``snowflake.connect``): it prints the role, database, schema and secondary
+roles, and stops when a secondary role is still active or the connection's
+database is not the project's. It builds the job's directory: the job
+entry, scripts/job_entry.py, beside a copy of the project folder. It
+submits that directory, with the toolkit as an import, passing the job
+entry the stage, the settings path, the role it found and the git commit;
+then it waits for the job, prints its log, and ends with its status. The
+steps are in docs/pipeline/jobs.md.
 """
 
 import argparse
@@ -38,7 +39,7 @@ import tempfile
 from pathlib import Path
 
 from at_ds_toolkit.pipeline import snowflake
-from at_ds_toolkit.pipeline.job_rules import PROJECT_DIR, STAGES, settings_count_fault
+from at_ds_toolkit.pipeline.job_rules import PROJECT_DIR, STAGES, check_project, settings_count_fault
 from at_ds_toolkit.pipeline.settings import read_project_settings
 
 # The job entry, copied into the job's directory under this name, beside the project folder copied into PROJECT_DIR.
@@ -139,6 +140,7 @@ def job_directory(project_folder: str | Path, directory: str | Path) -> None:
 def main(argv: list[str] | None = None) -> None:
     """Submit the stage the command line names as a job, wait for it to end, and print its log and its status."""
     arguments = parse_arguments(argv)
+    check_project(arguments.project)
     project = read_project_settings(arguments.project)
     for settings in [arguments.settings, *arguments.more_settings]:
         check_settings_path(arguments.project, settings)
