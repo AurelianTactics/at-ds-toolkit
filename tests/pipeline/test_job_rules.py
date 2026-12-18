@@ -26,6 +26,7 @@ from at_ds_toolkit.pipeline.job_rules import (
     project_faults,
     read_stamp,
     settings_count_fault,
+    sql_tables,
     stamp_text,
     table_stamp,
     write_decision,
@@ -197,7 +198,9 @@ def test_a_settings_file_that_is_not_a_mapping_is_a_fault(tmp_path):
     ]
 
 
-SNOWFLAKE_NAME_SETTINGS = ["database", "schema", "compute_pool", "snowflake_stage", "snowflake_experiment"]
+SNOWFLAKE_NAME_SETTINGS = [
+    "database", "schema", "source_database", "compute_pool", "snowflake_stage", "snowflake_experiment",
+]  # fmt: skip
 
 
 @pytest.mark.parametrize("name", SNOWFLAKE_NAME_SETTINGS)
@@ -349,6 +352,9 @@ def test_a_project_folder_with_no_functions_py_breaks_no_job_rule(tmp_path):
 
 # --- the SQL rule: a pull is one select -------------------------------------------
 
+# The source database and the data science database the SQL rule's tests allow: every table of their SQL is in one.
+SOURCE, DATABASE = "A", "D"
+
 # Each SQL text the SQL rule passes.
 PASSING_SQL = [
     "select * from A.B.C",
@@ -363,7 +369,7 @@ PASSING_SQL = [
 
 @pytest.mark.parametrize("sql", PASSING_SQL)
 def test_the_sql_rule_passes_one_select(sql):
-    check_sql(sql)
+    check_sql(sql, SOURCE, DATABASE)
 
 
 def test_a_pulls_sql_that_breaks_the_sql_rule_is_a_fault_of_the_project_naming_the_pulls_settings_file(tmp_path):
@@ -374,7 +380,9 @@ def test_a_pulls_sql_that_breaks_the_sql_rule_is_a_fault_of_the_project_naming_t
 
 
 def test_the_demo_projects_sql_passes_the_sql_rule():
-    check_sql((DEMO_PROJECT / "pull.sql").read_text(encoding="utf-8"))
+    project = read_settings(DEMO_PROJECT / "project.yaml")
+
+    check_sql((DEMO_PROJECT / "pull.sql").read_text(encoding="utf-8"), project["source_database"], project["database"])
 
 
 # Each SQL text the SQL rule refuses, with the one line it refuses it with.
@@ -391,7 +399,7 @@ REFUSED_SQL = [
 @pytest.mark.parametrize(("sql", "fault"), REFUSED_SQL)
 def test_the_sql_rule_refuses_sql_that_is_not_one_select_with_one_line_naming_the_rule_and_the_word(sql, fault):
     with pytest.raises(ValueError) as raised:
-        check_sql(sql)
+        check_sql(sql, SOURCE, DATABASE)
 
     assert str(raised.value) == fault
 
@@ -413,7 +421,7 @@ def test_the_sql_rule_refuses_each_refused_word_in_any_case(word, case):
     sql = f"select x from A.B.C where {case(word)} = 1"
 
     with pytest.raises(ValueError) as raised:
-        check_sql(sql)
+        check_sql(sql, SOURCE, DATABASE)
 
     assert str(raised.value) == (
         f"The pull's SQL must not use the word {word!r}, outside comments and quoted text: it could change something."
@@ -431,7 +439,7 @@ def test_the_sql_rule_refuses_each_refused_word_in_any_case(word, case):
     ],
 )
 def test_a_refused_word_in_a_comment_or_in_quoted_text_passes(word, sql):
-    check_sql(sql.format(word=word))
+    check_sql(sql.format(word=word), SOURCE, DATABASE)
 
 
 def test_the_refused_texts_are_held_as_written():
@@ -450,7 +458,7 @@ def test_the_refused_texts_are_held_as_written():
 )
 def test_the_sql_rule_refuses_a_system_function_a_sequences_next_value_and_dollar_quoted_text(sql, text):
     with pytest.raises(ValueError) as raised:
-        check_sql(sql)
+        check_sql(sql, SOURCE, DATABASE)
 
     assert str(raised.value) == (
         f"The pull's SQL must not use {text!r}, outside comments and quoted text: "
@@ -466,7 +474,7 @@ def test_the_sql_rule_refuses_a_system_function_a_sequences_next_value_and_dolla
     ],
 )
 def test_a_refused_text_in_a_comment_or_in_quoted_text_passes(sql):
-    check_sql(sql)
+    check_sql(sql, SOURCE, DATABASE)
 
 
 def test_the_join_lists_are_held_as_written():
@@ -481,14 +489,14 @@ def test_the_join_lists_are_held_as_written():
         "select * from A.B.C a LEFT OUTER JOIN D.E.F d ON a.id = d.id",
         "select * from A.B.C a inner join D.E.F d using (id) where a.x = 1",
         "select * from A.B.C a join (select id from D.E.F) d on a.id = d.id",
-        "select * from A.B.C a join D.E.F d on a.id = d.id full join G.H.I g using (id)",
-        "select * from A.B.C where id in (select id from D.E.F a join G.H.I g on a.id = g.id)",
+        "select * from A.B.C a join D.E.F d on a.id = d.id full join D.H.I g using (id)",
+        "select * from A.B.C where id in (select id from D.E.F a join D.H.I g on a.id = g.id)",
         "with t as (select * from A.B.C a join D.E.F d on a.id = d.id) select * from t",
         "select a, b from A.B.C",
     ],
 )
 def test_the_sql_rule_passes_every_join_with_on_or_using(sql):
-    check_sql(sql)
+    check_sql(sql, SOURCE, DATABASE)
 
 
 @pytest.mark.parametrize(
@@ -515,12 +523,12 @@ def test_the_sql_rule_passes_every_join_with_on_or_using(sql):
             "The pull's SQL must give every join an on or a using, and its 'left join D.E.F d' has none.",
         ),
         (
-            "select * from A.B.C a join D.E.F d on a.id = d.id join G.H.I g",
-            "The pull's SQL must give every join an on or a using, and its 'join G.H.I g' has none.",
+            "select * from A.B.C a join D.E.F d on a.id = d.id join D.H.I g",
+            "The pull's SQL must give every join an on or a using, and its 'join D.H.I g' has none.",
         ),
         (
-            "select * from A.B.C where id in (select id from D.E.F d join G.H.I g)",
-            "The pull's SQL must give every join an on or a using, and its 'join G.H.I g' has none.",
+            "select * from A.B.C where id in (select id from D.E.F d join D.H.I g)",
+            "The pull's SQL must give every join an on or a using, and its 'join D.H.I g' has none.",
         ),
         (
             "with t as (select * from A.B.C a join D.E.F d) select * from t",
@@ -534,6 +542,150 @@ def test_the_sql_rule_passes_every_join_with_on_or_using(sql):
 )
 def test_the_sql_rule_refuses_a_join_that_could_multiply_rows(sql, fault):
     with pytest.raises(ValueError) as raised:
-        check_sql(sql)
+        check_sql(sql, SOURCE, DATABASE)
 
     assert str(raised.value) == fault
+
+
+# --- the tables a pull's SQL reads ------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("sql", "tables"),
+    [
+        ("select * from A.B.C", ["A.B.C"]),
+        ("select * from A.B.C as a where a.x = 1", ["A.B.C"]),
+        ("select * from T", ["T"]),
+        ("select * from B.C", ["B.C"]),
+        ("with t as (select id from A.B.C) select * from t", ["A.B.C"]),
+        ("WITH T AS (select id from A.B.C), u as (select * from t) select * from U", ["A.B.C"]),
+        ("with t (id) as (select id from A.B.C) select * from t", ["A.B.C"]),
+        ("select * from (with t as (select id from A.B.C) select * from t) d", ["A.B.C"]),
+        ("select * from (select id from A.B.C) d", ["A.B.C"]),
+        ("select * from A.B.C a join D.E.F d on a.id = d.id", ["A.B.C", "D.E.F"]),
+        ("select * from A.B.C a join A.B.C b on a.id = b.parent", ["A.B.C"]),
+        ("select * from A.B.C where exists (select 1 from D.E.F d where d.id = id)", ["A.B.C", "D.E.F"]),
+        ("select extract(year from d), trim(both 'x' from s) from A.B.C", ["A.B.C"]),
+    ],
+)
+def test_sql_tables_returns_each_table_read_after_from_and_join_once_leaving_out_the_sqls_own_with_names(sql, tables):
+    assert sql_tables(sql) == tables
+
+
+@pytest.mark.parametrize(
+    ("sql", "read"),
+    [
+        ("select * from table(flatten(input => parse_json('[1]')))", "from table(flatten(input => parse_json('[1]')))"),
+        ("select * from identifier('A.B.C')", "from identifier('A.B.C')"),
+        ("select * from @A.B.STAGE", "from @"),
+        ('select * from "A".B.C', 'from "A".B.C'),
+        ("select * from A..C", "from A..C"),
+        ("select * from (A.B.C)", "from (A.B.C)"),
+        ("select * from", "from"),
+    ],
+)
+def test_sql_tables_refuses_what_it_cannot_tell_is_a_table(sql, read):
+    with pytest.raises(ValueError) as raised:
+        sql_tables(sql)
+
+    assert str(raised.value) == (
+        f"The pull's SQL must name a table or a subquery after every from and join, and the rule cannot tell "
+        f"that {read!r} is one."
+    )
+
+
+# --- the SQL rule: every table named in full, in an allowed database ---------------
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "select * from A.B.C a join D.E.F d on a.id = d.id",
+        "select * from a.b.c",
+        "with t as (select id from A.B.C) select * from t",
+        "select * from (select id from D.E.F) d",
+        "select extract(year from signup_date) from A.B.C",
+    ],
+)
+def test_the_sql_rule_passes_tables_named_in_full_in_the_source_database_or_the_data_science_database(sql):
+    check_sql(sql, SOURCE, DATABASE)
+
+
+@pytest.mark.parametrize(
+    ("sql", "table"),
+    [
+        ("select * from CUSTOMER_CHURN_RAW", "CUSTOMER_CHURN_RAW"),
+        ("select * from B.C", "B.C"),
+        ("select * from A.B.C.D", "A.B.C.D"),
+        ("select * from (select id from T) d", "T"),
+        ("with t as (select id from u) select * from t", "u"),
+        ("select * from A.B.C a join E.F d on a.id = d.id", "E.F"),
+    ],
+)
+def test_the_sql_rule_refuses_a_bare_name_or_a_two_part_name_naming_the_table(sql, table):
+    with pytest.raises(ValueError) as raised:
+        check_sql(sql, SOURCE, DATABASE)
+
+    assert str(raised.value) == (
+        f"The pull's SQL must name every table in full, as DATABASE.SCHEMA.TABLE, and it reads {table!r}."
+    )
+
+
+@pytest.mark.parametrize(
+    ("sql", "table"),
+    [
+        ("select * from X.B.C", "X.B.C"),
+        ("select * from A.B.C a join PRODUCTION.E.F p on a.id = p.id", "PRODUCTION.E.F"),
+        ("select * from A.B.C where id in (select id from X.Y.Z)", "X.Y.Z"),
+    ],
+)
+def test_the_sql_rule_refuses_a_table_in_a_third_database_naming_the_table(sql, table):
+    with pytest.raises(ValueError) as raised:
+        check_sql(sql, SOURCE, DATABASE)
+
+    assert str(raised.value) == (
+        "The pull's SQL must read only tables in the source database, A, or the data science database, D, "
+        f"and it reads {table!r}."
+    )
+
+
+def test_the_sql_rule_refuses_what_it_cannot_tell_is_a_table():
+    with pytest.raises(ValueError, match="^The pull's SQL must name a table or a subquery after every from and join"):
+        check_sql("select * from table(flatten(input => parse_json('[1]')))", SOURCE, DATABASE)
+
+
+@pytest.mark.parametrize(
+    ("sql", "fault"),
+    [
+        (
+            "select * from CUSTOMER_CHURN_RAW",
+            (
+                "pull.yaml: The pull's SQL must name every table in full, as DATABASE.SCHEMA.TABLE, and it reads "
+                "'CUSTOMER_CHURN_RAW'."
+            ),
+        ),
+        (
+            "select * from PRODUCTION.PIPELINE.CUSTOMER_CHURN_RAW",
+            (
+                "pull.yaml: The pull's SQL must read only tables in the source database, SOURCE, or the data science "
+                "database, AT_DS_TOOLKIT, and it reads 'PRODUCTION.PIPELINE.CUSTOMER_CHURN_RAW'."
+            ),
+        ),
+    ],
+)
+def test_a_pull_that_reads_a_table_not_allowed_is_a_fault_of_the_project_naming_the_pulls_settings_file(
+    tmp_path, sql, fault
+):
+    folder = project_copy(tmp_path)
+    write_settings(folder / "project.yaml", read_settings(folder / "project.yaml") | {"source_database": "SOURCE"})
+    (folder / "pull.sql").write_text(sql, encoding="utf-8")
+
+    assert project_faults(folder) == [fault]
+
+
+def test_a_pull_reading_its_table_from_the_source_database_passes(tmp_path):
+    folder = project_copy(tmp_path)
+    write_settings(folder / "project.yaml", read_settings(folder / "project.yaml") | {"source_database": "SOURCE"})
+    (folder / "pull.sql").write_text("select * from SOURCE.SALES.CUSTOMERS", encoding="utf-8")
+
+    assert project_faults(folder) == []

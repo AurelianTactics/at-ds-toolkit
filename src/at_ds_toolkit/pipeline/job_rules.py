@@ -14,19 +14,20 @@ runs. Nothing here imports Snowflake, so CI tests it with no connection
 
 import ast
 import json
+import re
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 
 import sqlparse
 from sqlparse import tokens
-from sqlparse.sql import Comment, IdentifierList, Token, TokenList
+from sqlparse.sql import Comment, Function, Identifier, IdentifierList, Parenthesis, Token, TokenList
 
 from .settings import (
     PROJECT_SETTINGS_FILE,
     check_features_settings,
-    check_project_settings,
     check_pull_settings,
     check_register_settings,
+    read_project_settings,
     read_settings,
     resolve_experiment_settings,
 )
@@ -56,6 +57,9 @@ REFUSED_SQL_TEXTS = ["system$", ".nextval", "$$"]
 # must have one.
 REFUSED_JOINS = ["cross join", "natural join"]
 JOIN_CONDITIONS = ["on", "using"]
+# The SQL rule: each part of a table's name in a pull's SQL, between its dots, is a plain name: a letter or an
+# underscore, then letters, digits, underscores and dollar signs. A quoted part is refused.
+PLAIN_SQL_NAME = r"[A-Za-z_][A-Za-z0-9_$]*"
 
 # The table stamp: the keys of the one line of JSON the pipeline leaves as the comment of each table it writes, and
 # the three of them that must match for a table to be replaced.
@@ -155,30 +159,41 @@ def write_decision(table: str, exists: bool, existing: dict | None, stamp: dict,
 def project_faults(project_folder: str | Path) -> list[str]:
     """Run every job rule on the project folder and return the faults found, one line each; an empty list when none.
 
-    The project settings, ``project.yaml``, are checked, and so is every
-    other settings file the folder holds, in its subfolders too
-    (``check_settings_file``). Hidden files and folders and Python's caches
-    are left out, as the submit command leaves them out of a job. Each line
-    starts with the file at fault, by its path in the project folder, then
-    the first line of the fault, such as
-    ``project.yaml: Missing project setting 'schema'.``. A settings file
-    with several faults gives only its first. The project's ``functions.py``,
-    when it has one, is checked last, and gives every fault it has, one line
-    each (``functions_faults``).
+    The project settings, ``project.yaml``, are checked
+    (``read_project_settings``), and so is every other settings file the
+    folder holds, in its subfolders too (``check_settings_file``). Hidden
+    files and folders and Python's caches are left out, as the submit
+    command leaves them out of a job. Each line starts with the file at
+    fault, by its path in the project folder, then the first line of the
+    fault, such as ``project.yaml: Missing project setting 'schema'.``. A
+    settings file with several faults gives only its first. The project's
+    ``functions.py``, when it has one, is checked last, and gives every
+    fault it has, one line each (``functions_faults``).
     """
     folder = Path(project_folder)
     faults = []
-    for path in [folder / PROJECT_SETTINGS_FILE, *settings_files(folder)]:
+    project = None
+    try:
+        project = read_project_settings(folder)
+    # Any error of a check is a fault of the project, given as its first line.
+    except Exception as error:  # noqa: BLE001
+        faults.append(fault_line(folder, folder / PROJECT_SETTINGS_FILE, error))
+    for path in settings_files(folder):
         try:
-            check_settings_file(folder, path)
-        # Any error of a check is a fault of the project, given as its first line.
+            check_settings_file(folder, path, project)
         except Exception as error:  # noqa: BLE001
-            message = str(error).splitlines()[0] if str(error) else type(error).__name__
-            faults.append(f"{path.relative_to(folder).as_posix()}: {message}")
+            faults.append(fault_line(folder, path, error))
     functions = folder / FUNCTIONS_FILE
     if functions.exists():
         faults += [f"{FUNCTIONS_FILE}: {fault}" for fault in functions_faults(functions.read_text(encoding="utf-8"))]
     return faults
+
+
+def fault_line(project_folder: Path, path: Path, error: Exception) -> str:
+    """Return the one line of a fault of a file of the project folder: its path in the folder, then the error's first
+    line, or the error's type when it has no text."""
+    message = str(error).splitlines()[0] if str(error) else type(error).__name__
+    return f"{path.relative_to(project_folder).as_posix()}: {message}"
 
 
 def check_project(project_folder: str | Path) -> None:
@@ -208,26 +223,28 @@ def settings_files(project_folder: Path) -> list[Path]:
     return found
 
 
-def check_settings_file(project_folder: Path, path: Path) -> None:
-    """Check one settings file of the project folder as its stage checks it; raise an error at its first fault.
+def check_settings_file(project_folder: Path, path: Path, project: dict | None) -> None:
+    """Check one settings file of the project folder, but ``project.yaml``, as its stage checks it; raise an error at
+    its first fault.
 
-    ``project.yaml`` in the project folder is the project settings. Any
-    other settings file is told by the one setting only its stage has: a
+    A settings file is told by the one setting only its stage has: a
     pull's has ``sql``, the features stage's ``feature_functions`` and the
     register stage's ``model_name``. Any other is an experiment's, and is
     resolved over its base file (``resolve_experiment_settings``). A pull's
     ``sql`` must also name a file in the project folder
     (``check_sql_in_project``), whose SQL passes the SQL rule
-    (``check_sql``).
+    (``check_sql``) with the project's ``source_database`` and
+    ``database``. ``project`` is the project settings, or None when
+    ``project.yaml`` has a fault of its own: then the pull's SQL is not
+    checked, as the SQL rule needs the project's two databases.
     """
-    if path == project_folder / PROJECT_SETTINGS_FILE:
-        check_project_settings(read_settings(path))
-        return
     settings = read_settings(path)
     if "sql" in settings:
         check_pull_settings(settings)
         check_sql_in_project(project_folder, settings["sql"])
-        check_sql((project_folder / settings["sql"]).read_text(encoding="utf-8"))
+        if project is not None:
+            sql = (project_folder / settings["sql"]).read_text(encoding="utf-8")
+            check_sql(sql, project["source_database"], project["database"])
     elif "feature_functions" in settings:
         check_features_settings(settings)
     elif "model_name" in settings:
@@ -283,7 +300,7 @@ def check_sql_in_project(project_folder: Path, sql: str) -> None:
         raise ValueError(f"Setting 'sql' must name a file in the project folder {project_folder}, not {sql!r}.")
 
 
-def check_sql(sql: str) -> None:
+def check_sql(sql: str, source_database: str, database: str) -> None:
     """Raise a ValueError when the pull's SQL breaks the SQL rule, one line naming the rule and the word at fault.
 
     The SQL rule is a list of what is allowed, read with sqlparse: one
@@ -292,10 +309,13 @@ def check_sql(sql: str) -> None:
     (``REFUSED_SQL_WORDS``), in any case, and none of the refused texts,
     ``system$``, ``.nextval`` and ``$$`` (``REFUSED_SQL_TEXTS``), each
     looked for outside comments and quoted text; and every join with an
-    ``on`` or a ``using`` (``check_from_or_join``). It is a job rule, not
-    the barrier: it refuses some harmless SQL, such as a column named
-    ``set``, and it cannot see a side effect inside a function a select
-    calls (ADR 0008).
+    ``on`` or a ``using`` (``check_from_or_join``). Every table it reads
+    (``sql_tables``) must be named in full, as ``DATABASE.SCHEMA.TABLE``,
+    and its database must be the project's ``source_database`` or its
+    ``database``, the data science database; a name the SQL's own ``with``
+    defines is not a table. It is a job rule, not the barrier: it refuses
+    some harmless SQL, such as a column named ``set``, and it cannot see a
+    side effect inside a function a select calls (ADR 0008).
     """
     code = sql_code_tokens(sql)
     if not code:
@@ -322,6 +342,18 @@ def check_sql(sql: str) -> None:
                 )
     for keyword, *after in from_and_join_clauses(sql):
         check_from_or_join(keyword, after)
+    for table in sql_tables(sql):
+        parts = table.split(".")
+        if len(parts) != 3:
+            raise ValueError(
+                f"The pull's SQL must name every table in full, as DATABASE.SCHEMA.TABLE, and it reads {table!r}."
+            )
+        # An unquoted name is read by Snowflake in upper case, as the project settings write a database.
+        if parts[0].upper() not in [source_database, database]:
+            raise ValueError(
+                f"The pull's SQL must read only tables in the source database, {source_database}, or the data science "
+                f"database, {database}, and it reads {table!r}."
+            )
 
 
 def check_from_or_join(keyword: Token, after: list[Token]) -> None:
@@ -344,6 +376,87 @@ def check_from_or_join(keyword: Token, after: list[Token]) -> None:
         raise ValueError(f"The pull's SQL must give every join an on or a using, and its {join!r} has none.")
 
 
+def sql_tables(sql: str) -> list[str]:
+    """Return each table the SQL reads, as its name is written after a from or a join, once each, in the order of the SQL.
+
+    The approval prompt lists them, and the SQL rule checks that each is
+    named in full in an allowed database (``check_sql``). A subquery after
+    a from or a join is not a table: the tables it reads are found inside
+    it. A name the SQL's own ``with`` defines is left out
+    (``sql_with_names``), in any case, as Snowflake reads it. A bare name or
+    a two-part name is returned as written. A from inside a function, as in
+    ``extract(year from d)``, reads no table (``from_and_join_clauses``).
+
+    Raise a ValueError, one line naming the from or the join, when what
+    follows it is not a subquery or a name of plain parts, letters, digits,
+    underscores and dollar signs between dots (``PLAIN_SQL_NAME``): a table
+    function, a stage, a quoted name or nothing. A pull the rule cannot read
+    is a fault, not a pass.
+    """
+    with_names = sql_with_names(sql)
+    tables = []
+    for keyword, *after in from_and_join_clauses(sql):
+        if after and is_subquery(after[0]):
+            continue
+        name = table_name(after[0]) if after else None
+        if name is None:
+            read = " ".join([" ".join(keyword.value.lower().split()), *(str(token) for token in after[:1])])
+            raise ValueError(
+                "The pull's SQL must name a table or a subquery after every from and join, and the rule cannot tell "
+                f"that {read!r} is one."
+            )
+        if name.upper() not in with_names and name not in tables:
+            tables.append(name)
+    return tables
+
+
+def table_name(token: Token) -> str | None:
+    """Return the table name a from or a join reads, as written, such as ``A.B.C`` of ``A.B.C as a``; None when the
+    token is not a name of plain parts between dots (``PLAIN_SQL_NAME``), with or without an alias."""
+    if not isinstance(token, Identifier):
+        return None
+    name, rest = "", list(token.tokens)
+    while rest and (rest[0].ttype in tokens.Name or rest[0].match(tokens.Punctuation, ".")):
+        name += rest.pop(0).value
+    for part in rest:
+        if not (part.is_whitespace or part.match(tokens.Keyword, "as") or isinstance(part, Identifier)):
+            return None
+    if not all(re.fullmatch(PLAIN_SQL_NAME, part) for part in name.split(".")):
+        return None
+    return name
+
+
+def is_subquery(token: Token) -> bool:
+    """Return whether the token a from or a join reads is a subquery: a parenthesis whose first word is select or
+    with, alone or with an alias."""
+    if isinstance(token, Identifier):
+        token = token.token_first()
+    if not isinstance(token, Parenthesis):
+        return False
+    first = token.token_next(0)[1]
+    return first is not None and first.ttype in (tokens.DML, tokens.CTE) and first.value.lower() in SQL_FIRST_WORDS
+
+
+def sql_with_names(sql: str) -> list[str]:
+    """Return each name the SQL's own ``with`` defines, in upper case, in any ``with`` of the SQL, a subquery's too."""
+    names = []
+    for statement in sqlparse.parse(sql):
+        for group in token_groups(statement):
+            for index, token in enumerate(group.tokens):
+                if token.ttype is not tokens.CTE:
+                    continue
+                defined = group.token_next(index)[1]
+                identifiers = defined.get_identifiers() if isinstance(defined, IdentifierList) else [defined]
+                for identifier in identifiers:
+                    if isinstance(identifier, Identifier):
+                        first = identifier.token_first()
+                        # A name with its columns, as in t (a, b), is grouped as a function.
+                        if isinstance(first, Function):
+                            first = first.token_first()
+                        names.append(first.value.upper())
+    return names
+
+
 def from_and_join_clauses(sql: str) -> list[list[Token]]:
     """Return each from and each join of the SQL, as its keyword and the tokens after it, up to two, in a list.
 
@@ -353,6 +466,10 @@ def from_and_join_clauses(sql: str) -> list[list[Token]]:
     token missing at the end of the SQL, or at the end of a subquery, is
     left out. Every from and join is found, in a subquery or a ``with``
     too, in the order of the SQL; comments and white space are left out.
+    A from inside a function's parentheses with no select before it there,
+    as in ``extract(year from d)`` or ``trim(both 'x' from s)``, reads no
+    table, so is left out; the from of a subquery a function holds, as in
+    ``exists (select 1 from A.B.C)``, is kept.
     """
     clauses = []
     for statement in sqlparse.parse(sql):
@@ -362,8 +479,12 @@ def from_and_join_clauses(sql: str) -> list[list[Token]]:
                 for token in group.tokens
                 if not (token.is_whitespace or isinstance(token, Comment) or token.ttype in tokens.Comment)
             ]
+            in_function = isinstance(group, Parenthesis) and isinstance(group.parent, Function)
             for index, token in enumerate(parts):
                 words = " ".join(token.value.lower().split())
+                selected = any(part.match(tokens.DML, "select") for part in parts[:index])
+                if words == "from" and in_function and not selected:
+                    continue
                 if token.is_keyword and (words == "from" or words.endswith("join")):
                     clauses.append(parts[index : index + 3])
     return clauses

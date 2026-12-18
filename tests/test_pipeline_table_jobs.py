@@ -32,9 +32,15 @@ DEMO_CSV = REPO_DIR / "data" / "customer_churn.csv"
 job = load_script(REPO_DIR / "scripts" / "job_entry.py")
 submit = load_script(REPO_DIR / "scripts" / "submit_job.py")
 
-# The project settings the job entry is handed: the database and schema every table is in, and the Snowflake
-# experiment an end-to-end run logs to, whose name is the project a table stamp names.
-PROJECT = {"database": "AT_DS_TOOLKIT", "schema": "PIPELINE", "snowflake_experiment": "CUSTOMER_CHURN"}
+# The project settings the job entry is handed: the database and schema every table is in, the source database a
+# pull's SQL may read beside it, and the Snowflake experiment an end-to-end run logs to, whose name is the project a
+# table stamp names.
+PROJECT = {
+    "database": "AT_DS_TOOLKIT",
+    "schema": "PIPELINE",
+    "source_database": "SOURCE",
+    "snowflake_experiment": "CUSTOMER_CHURN",
+}
 # The git commit the submit command passes to the job.
 GIT_COMMIT = "abc123"
 
@@ -176,6 +182,25 @@ def test_the_pull_runs_the_sql_rule_again_and_stops_before_running_sql_that_brea
         job.run_pull_job(schema["session"], PROJECT, folder, "pull.yaml", GIT_COMMIT)
 
     assert schema["calls"] == []
+
+
+def test_the_pull_stops_before_running_sql_that_reads_a_table_outside_the_projects_two_databases(schema, tmp_path):
+    folder = demo_project_with(tmp_path, "pull.yaml", {})
+    (folder / "pull.sql").write_text("select * from PRODUCTION.SALES.CUSTOMERS", encoding="utf-8")
+
+    with pytest.raises(ValueError, match=r"^The pull's SQL must read only tables in the source database, SOURCE, or "):
+        job.run_pull_job(schema["session"], PROJECT, folder, "pull.yaml", GIT_COMMIT)
+
+    assert schema["calls"] == []
+
+
+def test_the_pull_reads_a_table_of_the_source_database(schema, tmp_path):
+    folder = demo_project_with(tmp_path, "pull.yaml", {})
+    (folder / "pull.sql").write_text("select * from SOURCE.SALES.CUSTOMERS", encoding="utf-8")
+
+    job.run_pull_job(schema["session"], PROJECT, folder, "pull.yaml", GIT_COMMIT)
+
+    assert schema["calls"][0] == ("run_sql", "select * from SOURCE.SALES.CUSTOMERS")
 
 
 # --- the features stage -----------------------------------------------------

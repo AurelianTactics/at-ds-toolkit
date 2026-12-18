@@ -4,6 +4,9 @@
 
 database: AT_DS_TOOLKIT
 schema: PIPELINE
+# The database the pull's SQL reads its source tables from. The demo's one source table, the demo csv loaded once as
+# CUSTOMER_CHURN_RAW, is in the data science database itself, so the two are the same here.
+source_database: AT_DS_TOOLKIT
 compute_pool: AT_DS_TOOLKIT_POOL
 snowflake_stage: CUSTOMER_CHURN_JOBS
 runtime: "3.1"   # in quotes, so it is read as text
