@@ -12,6 +12,8 @@ import pytest
 import yaml
 
 from at_ds_toolkit.pipeline.job_rules import (
+    JOIN_CONDITIONS,
+    REFUSED_JOINS,
     REFUSED_SQL_TEXTS,
     REFUSED_SQL_WORDS,
     check_end_to_end_settings,
@@ -294,3 +296,73 @@ def test_the_sql_rule_refuses_a_system_function_a_sequences_next_value_and_dolla
 )
 def test_a_refused_text_in_a_comment_or_in_quoted_text_passes(sql):
     check_sql(sql)
+
+
+def test_the_join_lists_are_held_as_written():
+    assert REFUSED_JOINS == ["cross join", "natural join"]
+    assert JOIN_CONDITIONS == ["on", "using"]
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "select * from A.B.C a join D.E.F d on a.id = d.id",
+        "select * from A.B.C a LEFT OUTER JOIN D.E.F d ON a.id = d.id",
+        "select * from A.B.C a inner join D.E.F d using (id) where a.x = 1",
+        "select * from A.B.C a join (select id from D.E.F) d on a.id = d.id",
+        "select * from A.B.C a join D.E.F d on a.id = d.id full join G.H.I g using (id)",
+        "select * from A.B.C where id in (select id from D.E.F a join G.H.I g on a.id = g.id)",
+        "with t as (select * from A.B.C a join D.E.F d on a.id = d.id) select * from t",
+        "select a, b from A.B.C",
+    ],
+)
+def test_the_sql_rule_passes_every_join_with_on_or_using(sql):
+    check_sql(sql)
+
+
+@pytest.mark.parametrize(
+    ("sql", "fault"),
+    [
+        (
+            "select * from A.B.C a cross join D.E.F d",
+            "The pull's SQL must not use a cross join or a natural join, and it has 'cross join'.",
+        ),
+        (
+            "select * from A.B.C a NATURAL JOIN D.E.F d",
+            "The pull's SQL must not use a cross join or a natural join, and it has 'natural join'.",
+        ),
+        (
+            "select * from A.B.C a, D.E.F d where a.id = d.id",
+            "The pull's SQL must not put a comma between tables, as in 'A.B.C a, D.E.F d': join them with on or using.",
+        ),
+        (
+            "select * from A.B.C a join D.E.F d",
+            "The pull's SQL must give every join an on or a using, and its 'join D.E.F d' has none.",
+        ),
+        (
+            "select * from A.B.C a left join D.E.F d where a.id = d.id",
+            "The pull's SQL must give every join an on or a using, and its 'left join D.E.F d' has none.",
+        ),
+        (
+            "select * from A.B.C a join D.E.F d on a.id = d.id join G.H.I g",
+            "The pull's SQL must give every join an on or a using, and its 'join G.H.I g' has none.",
+        ),
+        (
+            "select * from A.B.C where id in (select id from D.E.F d join G.H.I g)",
+            "The pull's SQL must give every join an on or a using, and its 'join G.H.I g' has none.",
+        ),
+        (
+            "with t as (select * from A.B.C a join D.E.F d) select * from t",
+            "The pull's SQL must give every join an on or a using, and its 'join D.E.F d' has none.",
+        ),
+        (
+            "select * from A.B.C a join",
+            "The pull's SQL must give every join an on or a using, and its 'join' has none.",
+        ),
+    ],
+)
+def test_the_sql_rule_refuses_a_join_that_could_multiply_rows(sql, fault):
+    with pytest.raises(ValueError) as raised:
+        check_sql(sql)
+
+    assert str(raised.value) == fault

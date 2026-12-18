@@ -14,7 +14,7 @@ from pathlib import Path
 
 import sqlparse
 from sqlparse import tokens
-from sqlparse.sql import Token
+from sqlparse.sql import Comment, IdentifierList, Token, TokenList
 
 from .settings import (
     PROJECT_SETTINGS_FILE,
@@ -41,6 +41,10 @@ REFUSED_SQL_WORDS = [
 ]  # fmt: skip
 # The SQL rule: a system function, a sequence's next value and $$ text, refused outside comments and quoted text.
 REFUSED_SQL_TEXTS = ["system$", ".nextval", "$$"]
+# The SQL rule: the joins refused, as they pair every row with every row, and the words of which every other join
+# must have one.
+REFUSED_JOINS = ["cross join", "natural join"]
+JOIN_CONDITIONS = ["on", "using"]
 
 
 def settings_count_fault(stage: str, more_settings: list[str]) -> str | None:
@@ -190,6 +194,62 @@ def check_sql(sql: str) -> None:
                     f"The pull's SQL must not use the word {word!r}, outside comments and quoted text: "
                     "it could change something."
                 )
+    for keyword, *after in from_and_join_clauses(sql):
+        check_from_or_join(keyword, after)
+
+
+def check_from_or_join(keyword: Token, after: list[Token]) -> None:
+    """Raise a ValueError, one line, when a from or a join of the pull's SQL could multiply its rows.
+
+    ``keyword`` is the from or join keyword, and ``after`` the one or two
+    tokens after it (``from_and_join_clauses``). Refused: a cross join or a
+    natural join (``REFUSED_JOINS``), a comma between tables, and a join
+    with no ``on`` or ``using`` (``JOIN_CONDITIONS``) after what it joins.
+    """
+    words = " ".join(keyword.value.lower().split())
+    if words in REFUSED_JOINS:
+        raise ValueError(f"The pull's SQL must not use a cross join or a natural join, and it has {words!r}.")
+    if after and isinstance(after[0], IdentifierList):
+        raise ValueError(
+            f"The pull's SQL must not put a comma between tables, as in {str(after[0])!r}: join them with on or using."
+        )
+    if words != "from" and not (len(after) == 2 and after[1].match(tokens.Keyword, JOIN_CONDITIONS)):
+        join = " ".join([words, *(str(token) for token in after[:1])])
+        raise ValueError(f"The pull's SQL must give every join an on or a using, and its {join!r} has none.")
+
+
+def from_and_join_clauses(sql: str) -> list[list[Token]]:
+    """Return each from and each join of the SQL, as its keyword and the tokens after it, up to two, in a list.
+
+    The first token after the keyword is what is read: a table, a subquery,
+    or a list of tables with a comma between them, as sqlparse groups it.
+    The second, in a join that has one, is its ``on`` or ``using``. A
+    token missing at the end of the SQL, or at the end of a subquery, is
+    left out. Every from and join is found, in a subquery or a ``with``
+    too, in the order of the SQL; comments and white space are left out.
+    """
+    clauses = []
+    for statement in sqlparse.parse(sql):
+        for group in token_groups(statement):
+            parts = [
+                token
+                for token in group.tokens
+                if not (token.is_whitespace or isinstance(token, Comment) or token.ttype in tokens.Comment)
+            ]
+            for index, token in enumerate(parts):
+                words = " ".join(token.value.lower().split())
+                if token.is_keyword and (words == "from" or words.endswith("join")):
+                    clauses.append(parts[index : index + 3])
+    return clauses
+
+
+def token_groups(group: TokenList) -> list[TokenList]:
+    """Return the group sqlparse made of a statement, and every group inside it, at any depth: a subquery, a
+    ``with``'s query and a where are groups of their own."""
+    found = [group]
+    for inner in group.get_sublists():
+        found.extend(token_groups(inner))
+    return found
 
 
 def sql_code_tokens(sql: str) -> list[Token]:
