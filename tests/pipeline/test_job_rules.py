@@ -5,7 +5,9 @@ the scripts (tests/test_pipeline_job.py, tests/test_pipeline_table_jobs.py);
 these call them directly, with no connection.
 """
 
+import json
 import shutil
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -19,27 +21,88 @@ from at_ds_toolkit.pipeline.job_rules import (
     REFUSED_SQL_TEXTS,
     REFUSED_SQL_WORDS,
     check_end_to_end_settings,
-    check_overwrite,
     check_sql,
     functions_faults,
     project_faults,
+    read_stamp,
     settings_count_fault,
+    stamp_text,
+    table_stamp,
+    write_decision,
 )
 from at_ds_toolkit.pipeline.settings import read_settings
 
 DEMO_PROJECT = Path(__file__).parent.parent.parent / "projects" / "customer_churn"
 
 
+# --- the table stamp and whether a table may be written ----------------------------
+
+# The table stamp a pull of the demo project gives the table it writes, and that same stamp as an earlier job left it.
+STAMP = {"project": "CUSTOMER_CHURN", "stage": "pull", "settings_file": "pull.yaml", "git_commit": "abc123"}
+EARLIER = STAMP | {"git_commit": "def456", "written": "2026-12-01T09:30:00+00:00"}
+
+
+def test_a_table_stamp_names_the_project_the_stage_the_settings_file_and_the_git_commit():
+    assert table_stamp("CUSTOMER_CHURN", "pull", "./pull.yaml", "abc123") == STAMP
+    assert table_stamp("CUSTOMER_CHURN", "features", "features\\v2.yaml", None)["settings_file"] == "features/v2.yaml"
+
+
+def test_a_table_stamp_is_written_as_one_line_of_json_with_the_time_written_and_read_back():
+    text = stamp_text(STAMP, datetime(2026, 12, 18, 14, 5, 9, 123, tzinfo=UTC))
+
+    assert "\n" not in text
+    assert json.loads(text) == STAMP | {"written": "2026-12-18T14:05:09+00:00"}
+    assert read_stamp(text) == STAMP | {"written": "2026-12-18T14:05:09+00:00"}
+
+
 @pytest.mark.parametrize(
-    ("exists", "overwrite", "stops"),
-    [(False, False, False), (False, True, False), (True, True, False), (True, False, True)],
+    "comment", [None, "", "Loaded by hand.", "[1, 2]", json.dumps({"project": "CUSTOMER_CHURN", "stage": "pull"})]
 )
-def test_a_stage_stops_only_when_its_table_exists_and_overwrite_is_not_true(exists, overwrite, stops):
-    if stops:
-        with pytest.raises(ValueError, match=r"^The table T already exists"):
-            check_overwrite("T", exists, overwrite)
-    else:
-        check_overwrite("T", exists, overwrite)
+def test_a_comment_that_is_not_a_whole_table_stamp_reads_as_no_stamp(comment):
+    assert read_stamp(comment) is None
+
+
+def test_a_table_that_does_not_exist_is_written():
+    assert write_decision("CUSTOMER_CHURN", False, None, STAMP, overwrite=False) == "write"
+    assert write_decision("CUSTOMER_CHURN", False, None, STAMP, overwrite=True) == "write"
+
+
+def test_a_table_its_own_settings_file_wrote_is_replaced_when_that_file_says_overwrite_true():
+    # The git commit and the time written may differ: the project, the stage and the settings file are what count.
+    assert write_decision("CUSTOMER_CHURN", True, EARLIER, STAMP, overwrite=True) == "replace"
+
+
+def test_a_table_its_own_settings_file_wrote_is_refused_without_overwrite_true():
+    with pytest.raises(ValueError) as refused:
+        write_decision("CUSTOMER_CHURN", True, EARLIER, STAMP, overwrite=False)
+
+    assert str(refused.value) == (
+        "The table CUSTOMER_CHURN already exists: give the table a new name, or set overwrite: true to replace it."
+    )
+
+
+@pytest.mark.parametrize(
+    "other",
+    [{"project": "OTHER_PROJECT"}, {"stage": "features"}, {"settings_file": "pull_2027.yaml"}],
+)
+def test_a_table_another_settings_file_wrote_is_refused_even_with_overwrite_true(other):
+    with pytest.raises(ValueError) as refused:
+        write_decision("CUSTOMER_CHURN", True, EARLIER | other, STAMP, overwrite=True)
+
+    message = str(refused.value)
+    assert "\n" not in message
+    assert message.startswith("The table CUSTOMER_CHURN was written by ")
+    assert "only the settings file its table stamp names may replace it" in message
+
+
+def test_a_table_with_no_table_stamp_is_refused_even_with_overwrite_true():
+    with pytest.raises(ValueError) as refused:
+        write_decision("CUSTOMER_CHURN", True, None, STAMP, overwrite=True)
+
+    assert str(refused.value) == (
+        "The table CUSTOMER_CHURN has no table stamp, so the pipeline did not write it, and it is never replaced: "
+        "give the table a new name."
+    )
 
 
 def test_an_end_to_end_run_takes_three_settings_files_and_any_other_stage_one():

@@ -23,10 +23,17 @@ Every session is checked as it starts (``check_session``, called by
 ``connect`` and ``job_session``), and every read, write and check that a
 table exists names its database and schema, so none relies on the
 session's current ones (docs/pipeline/jobs.md, "The session check").
+
+``write_table`` decides itself whether a table may be written, from the
+table stamp the table carries (``check_table_write``), and sets the new
+stamp as the table's comment after it writes; reading and setting a
+table's comment are not yet proven in the account (docs/pipeline/jobs.md,
+"The table stamp").
 """
 
 import json
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pandas as pd
@@ -38,6 +45,7 @@ from snowflake.snowpark import Session
 import at_ds_toolkit
 
 from .comparison import comparison_table
+from .job_rules import read_stamp, stamp_text, write_decision
 from .record import FAILED_STATUS, SETTINGS_HASH_NAME, all_rows_metrics, flatten_settings, settings_hash
 from .tuning import TUNER_SCORE, tuner_outputs, tuner_search_space, tuner_trial
 
@@ -150,18 +158,77 @@ def run_sql(session: Session, sql: str) -> pd.DataFrame:
     return session.sql(sql).to_pandas()
 
 
-def write_table(session: Session, df: pd.DataFrame, database: str, schema: str, name: str) -> None:
-    """Write ``df`` as the table ``name``, in the database ``database`` and schema ``schema``, replacing one of that name.
+def write_table(
+    session: Session, df: pd.DataFrame, database: str, schema: str, name: str, stamp: dict, overwrite: bool
+) -> None:
+    """Write ``df`` as the table ``name``, in the database ``database`` and schema ``schema``, and set its table stamp.
 
-    The database and schema are passed with the write, so it never relies
-    on the session's current ones. Written as the proving job's fact 2
-    wrote its table, so the column names keep their case and a date column
-    stays a date. Whether a table of that name may be replaced is the
-    caller's to check first (``table_exists``).
+    Whether the table may be written is decided first, here, so no caller
+    can forget it (``check_table_write``): a table that exists is replaced
+    only when its table stamp names the same project, stage and settings
+    file as ``stamp`` (``table_stamp``) and ``overwrite`` is true; any
+    other raises a ValueError, one line naming the table and the reason,
+    and the table is left as it was. The database and schema are passed
+    with the write, so it never relies on the session's current ones.
+    Written as the proving job's fact 2 wrote its table, so the column
+    names keep their case and a date column stays a date. Then ``stamp``,
+    with the time written, is set as the table's comment in a second
+    statement (``set_table_stamp``), as ``write_pandas`` takes no comment.
     """
+    decision = check_table_write(session, database, schema, name, stamp, overwrite)
     session.write_pandas(
-        df, name, database=database, schema=schema, auto_create_table=True, overwrite=True, use_logical_type=True
+        df,
+        name,
+        database=database,
+        schema=schema,
+        auto_create_table=True,
+        overwrite=decision == "replace",
+        use_logical_type=True,
     )
+    set_table_stamp(session, database, schema, name, stamp_text(stamp, datetime.now(UTC)))
+
+
+def check_table_write(session: Session, database: str, schema: str, name: str, stamp: dict, overwrite: bool) -> str:
+    """Return ``write`` or ``replace`` when the table ``name`` may be written with the table stamp ``stamp``, or raise.
+
+    Whether the table exists (``table_exists``) and its table stamp
+    (``read_table_stamp``) are read, and the job rules decide
+    (``write_decision``): a ValueError, one line naming the table and the
+    reason, when it may not. ``write_table`` calls it, and the pull and the
+    features stage call it before they read, so they stop early.
+    """
+    exists = table_exists(session, database, schema, name)
+    existing = read_table_stamp(session, database, schema, name) if exists else None
+    return write_decision(name, exists, existing, stamp, overwrite)
+
+
+def read_table_stamp(session: Session, database: str, schema: str, name: str) -> dict | None:
+    """Return the table stamp of the table ``name``, in ``database`` and ``schema``, or None when it has none.
+
+    The stamp is the table's comment, read from ``database``'s own
+    ``information_schema.tables`` with the schema and the name bound as
+    parameters, as ``table_exists`` counts it, and read as a stamp
+    (``read_stamp``): a dict of its project, stage, settings file, git
+    commit and the time written, as ``2026-12-18T14:05:09+00:00``. A table
+    with no comment, or a comment that is not a stamp, and a table that does
+    not exist, give None. Not yet proven in the account.
+    """
+    query = f"select comment from {database}.information_schema.tables where table_schema = ? and table_name = ?"
+    rows = session.sql(query, params=[schema, name]).collect()
+    return read_stamp(rows[0][0]) if rows else None
+
+
+def set_table_stamp(session: Session, database: str, schema: str, name: str, text: str) -> None:
+    """Set ``text``, a table stamp as ``stamp_text`` writes it, as the comment of the table ``name``.
+
+    A comment cannot be bound as a parameter, so the text is written into
+    the statement as quoted text, each quote doubled and each backslash
+    doubled, and the table is named in full: the database, schema and name
+    are plain names, as the settings checks hold them. Not yet proven in
+    the account: that the role may set a comment on a table it wrote.
+    """
+    quoted = text.replace("\\", "\\\\").replace("'", "''")
+    session.sql(f"ALTER TABLE {database}.{schema}.{name} SET COMMENT = '{quoted}'").collect()
 
 
 def table_exists(session: Session, database: str, schema: str, name: str) -> bool:

@@ -750,15 +750,22 @@ def check_features_settings(settings: dict) -> None:
 
     The error is one line that names the setting: a ValueError for an
     unknown or a missing setting, a TypeError for a value of the wrong
-    type, and a ValueError for a table name that is not upper case
-    (``_check_table_name``). Whether the feature functions are in the
-    project's Python file is checked when the features stage runs.
+    type, a ValueError for a table name that is not upper case
+    (``_check_table_name``), and a ValueError when ``write_table`` is the
+    table ``read_table`` names, as the stage would destroy its own input.
+    Whether the feature functions are in the project's Python file is
+    checked when the features stage runs.
     """
     _check_names(settings, FEATURES_SETTINGS, "", "features")
     _check_table_name(settings["read_table"], "read_table")
     _check_list_of_names(settings["feature_functions"], "feature_functions", "function")
     _check_table_name(settings["write_table"], "write_table")
     _check_true_or_false(settings["overwrite"], "overwrite")
+    if settings["write_table"] == settings["read_table"]:
+        raise ValueError(
+            f"Setting 'write_table' must not be {settings['write_table']}, the table 'read_table' names: "
+            "the features stage would replace the table it reads."
+        )
 
 
 def _check_name(value, name: str, kind: str) -> None:

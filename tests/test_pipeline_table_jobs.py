@@ -1,22 +1,29 @@
 """The pull, features and end-to-end runs of the job entry, scripts/job_entry.py, with no Snowflake connection.
 
-CI has no connection (ADR 0005), so the Snowflake module's table calls are
-replaced by stand-ins that keep the tables of the project's schema in a
-dict: running the pull's SQL hands back the demo csv, as the demo project's
-tests do, and writing a table puts it in the dict, where reading and
-checking that it exists find it. What these tests check is plain: the
-overwrite rule given whether the table exists, the order of the stages of
-an end-to-end run, and the stop at the first failure.
+CI has no connection (ADR 0005), so the job entry is handed the stand-in
+session of ``tests/data/pipeline_snowflake.py``, and the Snowflake module's
+own table calls run on it as written: writing a table keeps it, with its
+table stamp as its comment, where reading, checking that it exists and
+reading its stamp find it. Only running the pull's SQL, which hands back the
+demo csv as the demo project's tests do, and logging a record are stood in
+for. What these tests check is plain: whether a table may be written given
+its table stamp and ``overwrite``, and that a stage stops before it reads
+when it may not; the order of the stages of an end-to-end run; and the stop
+at the first failure.
 """
 
 import shutil
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pandas as pd
 import pytest
 import yaml
 
+from at_ds_toolkit.pipeline.job_rules import stamp_text, table_stamp
+
 from data.pipeline_runs import load_script
+from data.pipeline_snowflake import StandInSession
 
 REPO_DIR = Path(__file__).parent.parent
 DEMO_PROJECT = REPO_DIR / "projects" / "customer_churn"
@@ -26,8 +33,10 @@ job = load_script(REPO_DIR / "scripts" / "job_entry.py")
 submit = load_script(REPO_DIR / "scripts" / "submit_job.py")
 
 # The project settings the job entry is handed: the database and schema every table is in, and the Snowflake
-# experiment an end-to-end run logs to.
+# experiment an end-to-end run logs to, whose name is the project a table stamp names.
 PROJECT = {"database": "AT_DS_TOOLKIT", "schema": "PIPELINE", "snowflake_experiment": "CUSTOMER_CHURN"}
+# The git commit the submit command passes to the job.
+GIT_COMMIT = "abc123"
 
 
 def demo_rows() -> pd.DataFrame:
@@ -37,64 +46,61 @@ def demo_rows() -> pd.DataFrame:
 
 @pytest.fixture
 def schema(monkeypatch):
-    """Replace the Snowflake module's table calls in the job entry with stand-ins, and return what they keep.
+    """Hand the job entry's Snowflake calls a stand-in session, and return what they keep.
 
-    Returns a dict: ``tables``, the tables of the stand-in schema by name,
-    and ``calls``, each call in order as a tuple of its name and the table
-    or SQL it was given. The stand-in schema is the project's database and
-    schema: a table call that names another fails the test.
+    Returns a dict: ``session``, the stand-in session, whose tables are kept
+    by database, schema and name; and ``calls``, each table call that
+    succeeded and each SQL run or record logged, in order, as a tuple of its
+    name and the table or SQL it was given.
     """
-    kept = {"tables": {}, "calls": []}
+    kept = {"session": StandInSession(), "calls": []}
+    read_table, write_table = job.snowflake.read_table, job.snowflake.write_table
 
     def run_sql(session, sql):
         kept["calls"].append(("run_sql", sql))
         return demo_rows()
 
-    def table_exists(session, database, schema, name):
-        assert (database, schema) == (PROJECT["database"], PROJECT["schema"])
-        return name in kept["tables"]
-
-    def write_table(session, df, database, schema, name):
-        assert (database, schema) == (PROJECT["database"], PROJECT["schema"])
+    def recorded_write_table(session, df, database, schema, name, stamp, overwrite):
+        write_table(session, df, database, schema, name, stamp, overwrite)
         kept["calls"].append(("write_table", name))
-        kept["tables"][name] = df.copy()
 
-    def read_table(session, database, schema, name):
-        assert (database, schema) == (PROJECT["database"], PROJECT["schema"])
+    def recorded_read_table(session, database, schema, name):
+        df = read_table(session, database, schema, name)
         kept["calls"].append(("read_table", name))
-        return kept["tables"][name].copy()
+        return df
 
     def log_record(session, snowflake_experiment, run_name, record_folder, settings, metrics, failed):
         kept["calls"].append(("log_record", "failed" if failed else "finished"))
 
     monkeypatch.setattr(job.snowflake, "log_record", log_record)
     monkeypatch.setattr(job.snowflake, "run_sql", run_sql)
-    monkeypatch.setattr(job.snowflake, "table_exists", table_exists)
-    monkeypatch.setattr(job.snowflake, "write_table", write_table)
-    monkeypatch.setattr(job.snowflake, "read_table", read_table)
+    monkeypatch.setattr(job.snowflake, "write_table", recorded_write_table)
+    monkeypatch.setattr(job.snowflake, "read_table", recorded_read_table)
     return kept
 
 
-# --- the pull ---------------------------------------------------------------
+def table(schema: dict, name: str) -> pd.DataFrame:
+    """The rows of the table ``name`` in the project's database and schema of the stand-in session."""
+    return schema["session"].tables[(PROJECT["database"], PROJECT["schema"], name)]
 
 
-def test_the_pull_job_runs_its_sql_applies_its_treatment_functions_and_writes_its_table(schema):
-    written = job.run_pull_job(None, PROJECT, DEMO_PROJECT, "pull.yaml")
-
-    sql = (DEMO_PROJECT / "pull.sql").read_text(encoding="utf-8")
-    assert written == "CUSTOMER_CHURN"
-    assert schema["calls"] == [("run_sql", sql), ("write_table", "CUSTOMER_CHURN")]
-    assert len(schema["tables"]["CUSTOMER_CHURN"]) == 4_978
+def put_table(schema: dict, name: str, df: pd.DataFrame, stamp: dict | None = None) -> None:
+    """Put the table ``name`` in the project's database and schema, with ``stamp`` as its table stamp, or none."""
+    key = (PROJECT["database"], PROJECT["schema"], name)
+    schema["session"].tables[key] = df
+    schema["session"].comments[key] = None if stamp is None else stamp_text(stamp, datetime(2026, 12, 1, tzinfo=UTC))
 
 
-def test_the_pull_stops_before_running_its_sql_when_its_table_already_exists(schema):
-    schema["tables"]["CUSTOMER_CHURN"] = pd.DataFrame({"kept": [1]})
+def stamp_of(schema: dict, name: str) -> dict:
+    """The table stamp of the table ``name``, read back as the Snowflake module reads it."""
+    return job.snowflake.read_table_stamp(schema["session"], PROJECT["database"], PROJECT["schema"], name)
 
-    with pytest.raises(ValueError, match=r"^The table CUSTOMER_CHURN already exists: .*overwrite: true"):
-        job.run_pull_job(None, PROJECT, DEMO_PROJECT, "pull.yaml")
 
-    assert schema["calls"] == []
-    assert schema["tables"]["CUSTOMER_CHURN"].equals(pd.DataFrame({"kept": [1]}))
+# The table stamps the demo project's pull and features stage give the tables they write.
+PULL_STAMP = table_stamp("CUSTOMER_CHURN", "pull", "pull.yaml", GIT_COMMIT)
+FEATURES_STAMP = table_stamp("CUSTOMER_CHURN", "features", "features.yaml", GIT_COMMIT)
+# A table the pipeline did not write, and so has no table stamp.
+KEPT = pd.DataFrame({"kept": [1]})
 
 
 def demo_project_with(tmp_path: Path, settings_file: str, changed: dict) -> Path:
@@ -106,13 +112,58 @@ def demo_project_with(tmp_path: Path, settings_file: str, changed: dict) -> Path
     return folder
 
 
-def test_with_overwrite_true_the_pull_replaces_a_table_that_exists(schema, tmp_path):
+# --- the pull ---------------------------------------------------------------
+
+
+def test_the_pull_job_runs_its_sql_applies_its_treatment_functions_and_writes_its_table_with_its_stamp(schema):
+    written = job.run_pull_job(schema["session"], PROJECT, DEMO_PROJECT, "pull.yaml", GIT_COMMIT)
+
+    sql = (DEMO_PROJECT / "pull.sql").read_text(encoding="utf-8")
+    assert written == "CUSTOMER_CHURN"
+    assert schema["calls"] == [("run_sql", sql), ("write_table", "CUSTOMER_CHURN")]
+    assert len(table(schema, "CUSTOMER_CHURN")) == 4_978
+    stamp = stamp_of(schema, "CUSTOMER_CHURN")
+    assert {key: stamp[key] for key in PULL_STAMP} == {
+        "project": "CUSTOMER_CHURN",
+        "stage": "pull",
+        "settings_file": "pull.yaml",
+        "git_commit": "abc123",
+    }
+
+
+@pytest.mark.parametrize(
+    ("stamp", "overwrite", "message"),
+    [
+        (PULL_STAMP, False, r"^The table CUSTOMER_CHURN already exists: .*overwrite: true"),
+        (None, True, r"^The table CUSTOMER_CHURN has no table stamp, so the pipeline did not write it"),
+        (
+            PULL_STAMP | {"settings_file": "pull_2027.yaml"},
+            True,
+            r"^The table CUSTOMER_CHURN was written by the pull settings file pull_2027.yaml of the project",
+        ),
+    ],
+)
+def test_the_pull_stops_before_running_its_sql_when_its_table_may_not_be_written(
+    schema, tmp_path, stamp, overwrite, message
+):
+    folder = demo_project_with(tmp_path, "pull.yaml", {"overwrite": overwrite})
+    put_table(schema, "CUSTOMER_CHURN", KEPT, stamp)
+
+    with pytest.raises(ValueError, match=message):
+        job.run_pull_job(schema["session"], PROJECT, folder, "pull.yaml", GIT_COMMIT)
+
+    assert schema["calls"] == []
+    assert table(schema, "CUSTOMER_CHURN").equals(KEPT)
+
+
+def test_with_overwrite_true_the_pull_replaces_the_table_its_own_settings_file_wrote(schema, tmp_path):
     folder = demo_project_with(tmp_path, "pull.yaml", {"overwrite": True})
-    schema["tables"]["CUSTOMER_CHURN"] = pd.DataFrame({"kept": [1]})
+    put_table(schema, "CUSTOMER_CHURN", KEPT, PULL_STAMP | {"git_commit": "def456"})
 
-    job.run_pull_job(None, PROJECT, folder, "pull.yaml")
+    job.run_pull_job(schema["session"], PROJECT, folder, "pull.yaml", GIT_COMMIT)
 
-    assert len(schema["tables"]["CUSTOMER_CHURN"]) == 4_978
+    assert len(table(schema, "CUSTOMER_CHURN")) == 4_978
+    assert stamp_of(schema, "CUSTOMER_CHURN")["git_commit"] == "abc123"
 
 
 def test_the_pull_runs_the_sql_rule_again_and_stops_before_running_sql_that_breaks_it(schema, tmp_path):
@@ -122,7 +173,7 @@ def test_the_pull_runs_the_sql_rule_again_and_stops_before_running_sql_that_brea
     )
 
     with pytest.raises(ValueError, match=r"^The pull's SQL must be one statement with no semicolon, and it has ';'\.$"):
-        job.run_pull_job(None, PROJECT, folder, "pull.yaml")
+        job.run_pull_job(schema["session"], PROJECT, folder, "pull.yaml", GIT_COMMIT)
 
     assert schema["calls"] == []
 
@@ -130,26 +181,40 @@ def test_the_pull_runs_the_sql_rule_again_and_stops_before_running_sql_that_brea
 # --- the features stage -----------------------------------------------------
 
 
-def test_the_features_job_reads_its_table_applies_its_feature_functions_and_writes_its_table(schema):
-    schema["tables"]["CUSTOMER_CHURN"] = demo_rows().head(100)
+def test_the_features_job_reads_its_table_applies_its_feature_functions_and_writes_its_table_with_its_stamp(schema):
+    put_table(schema, "CUSTOMER_CHURN", demo_rows().head(100), PULL_STAMP)
 
-    written = job.run_features_job(None, PROJECT, DEMO_PROJECT, "features.yaml")
+    written = job.run_features_job(schema["session"], PROJECT, DEMO_PROJECT, "features.yaml", GIT_COMMIT)
 
     assert written == "CUSTOMER_CHURN_FEATURES_V1"
     assert schema["calls"] == [("read_table", "CUSTOMER_CHURN"), ("write_table", "CUSTOMER_CHURN_FEATURES_V1")]
-    featured = schema["tables"]["CUSTOMER_CHURN_FEATURES_V1"]
+    featured = table(schema, "CUSTOMER_CHURN_FEATURES_V1")
     assert len(featured) == 100
     assert {"channel_and_offer", "days_to_last_update"} <= set(featured.columns)
+    assert stamp_of(schema, "CUSTOMER_CHURN_FEATURES_V1")["settings_file"] == "features.yaml"
+    assert stamp_of(schema, "CUSTOMER_CHURN_FEATURES_V1")["stage"] == "features"
 
 
-def test_the_features_stage_stops_before_reading_when_its_table_already_exists(schema):
-    schema["tables"]["CUSTOMER_CHURN"] = demo_rows().head(100)
-    schema["tables"]["CUSTOMER_CHURN_FEATURES_V1"] = pd.DataFrame({"kept": [1]})
+@pytest.mark.parametrize(
+    ("stamp", "overwrite", "message"),
+    [
+        (FEATURES_STAMP, False, r"^The table CUSTOMER_CHURN_FEATURES_V1 already exists: "),
+        (None, True, r"^The table CUSTOMER_CHURN_FEATURES_V1 has no table stamp"),
+        (PULL_STAMP, True, r"^The table CUSTOMER_CHURN_FEATURES_V1 was written by the pull settings file pull.yaml"),
+    ],
+)
+def test_the_features_stage_stops_before_reading_when_its_table_may_not_be_written(
+    schema, tmp_path, stamp, overwrite, message
+):
+    folder = demo_project_with(tmp_path, "features.yaml", {"overwrite": overwrite})
+    put_table(schema, "CUSTOMER_CHURN", demo_rows().head(100), PULL_STAMP)
+    put_table(schema, "CUSTOMER_CHURN_FEATURES_V1", KEPT, stamp)
 
-    with pytest.raises(ValueError, match=r"^The table CUSTOMER_CHURN_FEATURES_V1 already exists: "):
-        job.run_features_job(None, PROJECT, DEMO_PROJECT, "features.yaml")
+    with pytest.raises(ValueError, match=message):
+        job.run_features_job(schema["session"], PROJECT, folder, "features.yaml", GIT_COMMIT)
 
     assert schema["calls"] == []
+    assert table(schema, "CUSTOMER_CHURN_FEATURES_V1").equals(KEPT)
 
 
 # --- the end-to-end run -----------------------------------------------------
@@ -159,7 +224,7 @@ END_TO_END = ["pull.yaml", "features.yaml", "experiments/base.yaml"]
 
 
 def test_an_end_to_end_run_runs_the_pull_the_features_stage_and_the_experiment_in_order(schema, tmp_path):
-    job.run_end_to_end_job(None, PROJECT, DEMO_PROJECT, END_TO_END, None, tmp_path / "record")
+    job.run_end_to_end_job(schema["session"], PROJECT, DEMO_PROJECT, END_TO_END, None, tmp_path / "record")
 
     assert [call[0] for call in schema["calls"]] == [
         "run_sql",
@@ -179,10 +244,10 @@ def test_an_end_to_end_run_runs_the_pull_the_features_stage_and_the_experiment_i
 
 
 def test_an_end_to_end_run_stops_at_the_first_stage_that_fails(schema, tmp_path):
-    schema["tables"]["CUSTOMER_CHURN_FEATURES_V1"] = pd.DataFrame({"kept": [1]})
+    put_table(schema, "CUSTOMER_CHURN_FEATURES_V1", KEPT, FEATURES_STAMP)
 
     with pytest.raises(ValueError, match=r"^The table CUSTOMER_CHURN_FEATURES_V1 already exists: "):
-        job.run_end_to_end_job(None, PROJECT, DEMO_PROJECT, END_TO_END, None, tmp_path / "record")
+        job.run_end_to_end_job(schema["session"], PROJECT, DEMO_PROJECT, END_TO_END, None, tmp_path / "record")
 
     # The pull ran and wrote its table; the features stage stopped; the experiment never ran.
     assert schema["calls"][1:] == [("write_table", "CUSTOMER_CHURN")]
@@ -193,7 +258,7 @@ def test_a_failed_experiment_in_an_end_to_end_run_is_logged_failed_and_fails_the
     folder = demo_project_with(tmp_path, "experiments/base.yaml", {"features": ["tenure_months", "not_a_column"]})
 
     with pytest.raises(ValueError, match="not_a_column"):
-        job.run_end_to_end_job(None, PROJECT, folder, END_TO_END, None, tmp_path / "record")
+        job.run_end_to_end_job(schema["session"], PROJECT, folder, END_TO_END, None, tmp_path / "record")
 
     assert schema["calls"][-1] == ("log_record", "failed")
 
@@ -202,7 +267,7 @@ def test_an_end_to_end_run_checks_all_three_settings_files_before_the_pull_runs(
     folder = demo_project_with(tmp_path, "experiments/base.yaml", {"sed": 8})
 
     with pytest.raises(ValueError, match=r"^Unknown experiment setting 'sed'\.$"):
-        job.run_end_to_end_job(None, PROJECT, folder, END_TO_END, None, tmp_path / "record")
+        job.run_end_to_end_job(schema["session"], PROJECT, folder, END_TO_END, None, tmp_path / "record")
 
     assert schema["calls"] == []
 
@@ -231,7 +296,7 @@ def test_an_end_to_end_run_stops_before_the_pull_when_a_stage_does_not_read_the_
     folder = demo_project_with(tmp_path, settings_file, changed)
 
     with pytest.raises(ValueError) as stopped:
-        job.run_end_to_end_job(None, PROJECT, folder, END_TO_END, None, tmp_path / "record")
+        job.run_end_to_end_job(schema["session"], PROJECT, folder, END_TO_END, None, tmp_path / "record")
 
     assert str(stopped.value) == message
     assert schema["calls"] == []

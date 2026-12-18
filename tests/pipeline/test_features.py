@@ -119,3 +119,13 @@ def test_check_features_settings_refuses_a_table_that_is_not_upper_case_in_one_l
 @pytest.mark.parametrize("table", UPPER_CASE_TABLES)
 def test_check_features_settings_accepts_an_upper_case_table(name, table):
     pipeline.check_features_settings(features_changed(**{name: table}))
+
+
+def test_check_features_settings_refuses_a_stage_that_writes_the_table_it_reads():
+    with pytest.raises(ValueError) as refused:
+        pipeline.check_features_settings(features_changed(read_table="CHURN", write_table="CHURN"))
+
+    assert str(refused.value) == (
+        "Setting 'write_table' must not be CHURN, the table 'read_table' names: "
+        "the features stage would replace the table it reads."
+    )

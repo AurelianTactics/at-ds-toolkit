@@ -20,7 +20,14 @@ what these tests check:
   ``CURRENT_SECONDARY_ROLES()`` gives them, as JSON (not yet proven in the
   account, docs/pipeline/jobs.md);
 - a table is kept by its database, schema and name: ``write_pandas`` and
-  ``table`` with no database or schema work in the session's own.
+  ``table`` with no database or schema work in the session's own;
+- ``write_pandas`` with ``overwrite`` makes the table anew, with no
+  comment, and without it adds its rows to a table that exists;
+- ``ALTER TABLE ... SET COMMENT = '...'`` sets a table's comment, its text
+  written with two quotes for a quote and two backslashes for a backslash,
+  and the query of ``information_schema.tables`` for a table's comment
+  reads it back, with no row for a table that does not exist (not yet
+  proven in the account, docs/pipeline/jobs.md).
 
 Every statement sent with ``sql``, and each ``use schema``, is kept in
 ``statements``, in order.
@@ -40,6 +47,10 @@ NO_SECONDARY_ROLES = "USE SECONDARY ROLES NONE"
 SESSION_QUERY_MARK = "current_secondary_roles()"
 # The database a count of information_schema.tables is in, as in AT_DS_TOOLKIT.information_schema.tables.
 TABLES_COUNT = re.compile(r"from (\w+)\.information_schema\.tables", re.IGNORECASE)
+# The statement that sets a table's comment: its database, schema and name, and the comment's text as written in SQL.
+SET_COMMENT = re.compile(r"ALTER TABLE (\w+)\.(\w+)\.(\w+) SET COMMENT = '(.*)'", re.DOTALL)
+# The start of the query that reads a table's comment from its database's information_schema.tables.
+COMMENT_QUERY = "select comment from "
 
 
 class StandInSession:
@@ -50,7 +61,8 @@ class StandInSession:
     empty text for none: a user's are active until switched off, so the
     default has one. With ``keeps_secondary_roles``, ``USE SECONDARY ROLES
     NONE`` leaves them active. ``tables`` maps each table's database,
-    schema and name to its rows. ``runs`` maps each Snowflake experiment
+    schema and name to its rows, and ``comments`` maps it to its comment,
+    or None when it has none. ``runs`` maps each Snowflake experiment
     that exists to its runs, each run's name to its status, such as
     ``FINISHED``. ``active`` is the Snowflake experiment and the name of
     the active run, or None. ``raise_in`` names a log call of the tracking,
@@ -74,12 +86,14 @@ class StandInSession:
         self.keeps_secondary_roles = keeps_secondary_roles
         self.statements = []
         self.tables = {}
+        self.comments = {}
         self.runs = {}
         self.active = None
         self.raise_in = raise_in
 
     def sql(self, query: str, params: list | None = None):
-        """Keep the statement, and run it: switch secondary roles off, read the session, count a table, or show runs."""
+        """Keep the statement, and run it: switch secondary roles off, read the session, set or read a table's comment,
+        count a table, or show runs."""
         self.statements.append(query)
         if query == NO_SECONDARY_ROLES:
             if not self.keeps_secondary_roles:
@@ -88,6 +102,15 @@ class StandInSession:
         elif SESSION_QUERY_MARK in query:
             secondary = json.dumps({"roles": self.secondary_roles, "value": ""})
             rows = [(self.role, self.database, self.schema, secondary)]
+        elif SET_COMMENT.fullmatch(query):
+            database, schema, name, text = SET_COMMENT.fullmatch(query).groups()
+            if (database, schema, name) not in self.tables:
+                raise RuntimeError(f"SQL compilation error: Table '{database}.{schema}.{name}' does not exist.")
+            self.comments[(database, schema, name)] = text.replace("''", "'").replace("\\\\", "\\")
+            rows = []
+        elif query.startswith(COMMENT_QUERY):
+            key = (TABLES_COUNT.search(query).group(1), *params)
+            rows = [(self.comments.get(key),)] if key in self.tables else []
         elif TABLES_COUNT.search(query):
             schema, name = params
             rows = [(int((TABLES_COUNT.search(query).group(1), schema, name) in self.tables),)]
@@ -108,9 +131,27 @@ class StandInSession:
         self.statements.append(f"use schema {schema}")
         self.schema = schema
 
-    def write_pandas(self, df, table_name: str, *, database: str | None = None, schema: str | None = None, **options):
-        """Keep ``df`` as the table ``table_name``, in ``database`` and ``schema``, or the session's own when None."""
-        self.tables[(database or self.database, schema or self.schema, table_name)] = df.copy()
+    def write_pandas(
+        self,
+        df,
+        table_name: str,
+        *,
+        database: str | None = None,
+        schema: str | None = None,
+        overwrite: bool = False,
+        **options,
+    ):
+        """Keep ``df`` as the table ``table_name``, in ``database`` and ``schema``, or the session's own when None.
+
+        With ``overwrite``, or when the table does not exist, the table is
+        made anew, with no comment; otherwise the rows are added to it.
+        """
+        key = (database or self.database, schema or self.schema, table_name)
+        if overwrite or key not in self.tables:
+            self.tables[key] = df.copy()
+            self.comments[key] = None
+        else:
+            self.tables[key] = pd.concat([self.tables[key], df], ignore_index=True)
 
     def table(self, name):
         """The table ``name``, given as its database, schema and name, or as its name in the session's schema."""

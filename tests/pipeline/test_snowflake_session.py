@@ -114,7 +114,7 @@ def test_a_table_is_written_read_and_found_in_the_database_and_schema_named_not_
     session = StandInSession(database="AT_DS_TOOLKIT", schema="PUBLIC")
     df = pd.DataFrame({"customer_id": [1, 2]})
 
-    snowflake.write_table(session, df, "AT_DS_TOOLKIT", "PIPELINE", "CUSTOMER_CHURN")
+    snowflake.write_table(session, df, "AT_DS_TOOLKIT", "PIPELINE", "CUSTOMER_CHURN", STAMP, overwrite=False)
 
     assert list(session.tables) == [("AT_DS_TOOLKIT", "PIPELINE", "CUSTOMER_CHURN")]
     assert snowflake.table_exists(session, "AT_DS_TOOLKIT", "PIPELINE", "CUSTOMER_CHURN")
@@ -128,3 +128,74 @@ def test_table_exists_names_the_database_in_its_query(monkeypatch):
     assert not snowflake.table_exists(session, "OTHER_DATABASE", "PIPELINE", "CUSTOMER_CHURN")
 
     assert session.statements[-1].startswith("select count(*) from OTHER_DATABASE.information_schema.tables ")
+
+
+# --- the table stamp -------------------------------------------------------------------
+
+# The table stamp a pull of the demo project gives the table it writes.
+STAMP = {"project": "CUSTOMER_CHURN", "stage": "pull", "settings_file": "pull.yaml", "git_commit": "abc123"}
+
+
+def test_after_a_write_the_table_stamp_is_set_as_the_tables_comment_in_a_second_statement():
+    session = StandInSession()
+    df = pd.DataFrame({"customer_id": [1, 2]})
+
+    snowflake.write_table(session, df, "AT_DS_TOOLKIT", "PIPELINE", "CUSTOMER_CHURN", STAMP, overwrite=False)
+
+    stamp_statement = session.statements[-1]
+    assert stamp_statement.startswith("ALTER TABLE AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN SET COMMENT = '{")
+    stamp = snowflake.read_table_stamp(session, "AT_DS_TOOLKIT", "PIPELINE", "CUSTOMER_CHURN")
+    assert stamp.items() >= STAMP.items()
+    assert set(stamp) == {"project", "stage", "settings_file", "git_commit", "written"}
+    assert "\n" not in session.comments[("AT_DS_TOOLKIT", "PIPELINE", "CUSTOMER_CHURN")]
+
+
+def test_the_stamps_statement_escapes_quotes_and_backslashes_so_the_comment_reads_back_as_written():
+    session = StandInSession()
+    stamp = STAMP | {"settings_file": "it's \\ odd.yaml"}
+
+    snowflake.write_table(session, pd.DataFrame({"a": [1]}), "AT_DS_TOOLKIT", "PIPELINE", "T", stamp, overwrite=False)
+
+    assert "it''s" in session.statements[-1]
+    assert snowflake.read_table_stamp(session, "AT_DS_TOOLKIT", "PIPELINE", "T")["settings_file"] == "it's \\ odd.yaml"
+
+
+def test_a_table_with_no_stamp_and_a_table_that_does_not_exist_read_as_no_stamp():
+    session = StandInSession()
+    session.tables[("AT_DS_TOOLKIT", "PIPELINE", "BY_HAND")] = pd.DataFrame({"a": [1]})
+    session.comments[("AT_DS_TOOLKIT", "PIPELINE", "BY_HAND")] = "Loaded by hand."
+
+    assert snowflake.read_table_stamp(session, "AT_DS_TOOLKIT", "PIPELINE", "BY_HAND") is None
+    assert snowflake.read_table_stamp(session, "AT_DS_TOOLKIT", "PIPELINE", "MISSING") is None
+
+
+def test_write_table_replaces_its_own_table_when_overwrite_is_true():
+    session = StandInSession()
+    snowflake.write_table(session, pd.DataFrame({"a": [1]}), "AT_DS_TOOLKIT", "PIPELINE", "T", STAMP, overwrite=True)
+
+    snowflake.write_table(session, pd.DataFrame({"a": [2]}), "AT_DS_TOOLKIT", "PIPELINE", "T", STAMP, overwrite=True)
+
+    assert session.tables[("AT_DS_TOOLKIT", "PIPELINE", "T")]["a"].tolist() == [2]
+
+
+@pytest.mark.parametrize(
+    ("comment", "stamp", "overwrite", "message"),
+    [
+        (None, STAMP, True, r"^The table T has no table stamp"),
+        ("by hand", STAMP, True, r"^The table T has no table stamp"),
+        ("earlier", STAMP | {"settings_file": "other.yaml"}, True, r"^The table T was written by the pull settings"),
+        ("earlier", STAMP, False, r"^The table T already exists"),
+    ],
+)
+def test_write_table_refuses_a_table_that_exists_and_leaves_it_as_it_was(comment, stamp, overwrite, message):
+    session = StandInSession()
+    snowflake.write_table(session, pd.DataFrame({"a": [1]}), "AT_DS_TOOLKIT", "PIPELINE", "T", STAMP, overwrite=False)
+    if comment != "earlier":
+        session.comments[("AT_DS_TOOLKIT", "PIPELINE", "T")] = comment
+    kept = session.comments[("AT_DS_TOOLKIT", "PIPELINE", "T")]
+
+    with pytest.raises(ValueError, match=message):
+        snowflake.write_table(session, pd.DataFrame({"a": [2]}), "AT_DS_TOOLKIT", "PIPELINE", "T", stamp, overwrite)
+
+    assert session.tables[("AT_DS_TOOLKIT", "PIPELINE", "T")]["a"].tolist() == [1]
+    assert session.comments[("AT_DS_TOOLKIT", "PIPELINE", "T")] == kept

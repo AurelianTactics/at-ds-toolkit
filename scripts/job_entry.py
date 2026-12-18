@@ -58,10 +58,10 @@ from at_ds_toolkit.pipeline.job_rules import (
     PROJECT_DIR,
     STAGES,
     check_end_to_end_settings,
-    check_overwrite,
     check_project,
     check_sql,
     settings_count_fault,
+    table_stamp,
 )
 from at_ds_toolkit.pipeline.record import (
     MODEL_FILE,
@@ -385,51 +385,61 @@ def fail_when_any_failed(table: pd.DataFrame) -> None:
         raise RuntimeError(f"{failed} of the {len(table)} experiments of the batch failed: see the closing table.")
 
 
-def run_pull_job(session, project: dict, project_folder: str | Path, settings_path: str) -> str:
+def run_pull_job(session, project: dict, project_folder: str | Path, settings_path: str, git_commit: str | None) -> str:
     """Run the pull of one settings file and return the name of the table it wrote.
 
     ``project`` is the project settings, whose ``database`` and ``schema``
     every table call names. ``settings_path`` is the pull settings file's
-    path in ``project_folder``. The settings are read and checked, and the
-    overwrite rule is checked (``check_overwrite``) before the SQL runs.
-    The SQL file they name is read and held to the SQL rule again
-    (``check_sql``), just before it is run (``snowflake.run_sql``). Then
-    the treatment functions are applied to its rows (``run_pull``), and the
-    result is written as the table ``write_table`` names
-    (``snowflake.write_table``).
+    path in ``project_folder``. The settings are read and checked, and
+    whether the table ``write_table`` names may be written, with the table
+    stamp the pull gives it (``table_stamp``: the project's Snowflake
+    experiment, ``pull``, the settings file and ``git_commit``), is checked
+    (``snowflake.check_table_write``) before the SQL runs. The SQL file they
+    name is read and held to the SQL rule again (``check_sql``), just
+    before it is run (``snowflake.run_sql``). Then the treatment functions
+    are applied to its rows (``run_pull``), and the result is written as
+    that table, with that stamp (``snowflake.write_table``, which checks
+    again).
     """
     settings = read_settings(Path(project_folder) / settings_path)
     check_pull_settings(settings)
     database, schema, table = project["database"], project["schema"], settings["write_table"]
-    check_overwrite(table, snowflake.table_exists(session, database, schema, table), settings["overwrite"])
+    stamp = table_stamp(project["snowflake_experiment"], "pull", settings_path, git_commit)
+    snowflake.check_table_write(session, database, schema, table, stamp, settings["overwrite"])
     sql = (Path(project_folder) / settings["sql"]).read_text(encoding="utf-8")
     check_sql(sql)
     df = snowflake.run_sql(session, sql)
     pulled = run_pull(settings, df, project_folder)
-    snowflake.write_table(session, pulled, database, schema, table)
+    snowflake.write_table(session, pulled, database, schema, table, stamp, settings["overwrite"])
     print(f"The pull wrote the table {table}: {len(pulled):,} rows and {pulled.shape[1]} columns.")
     return table
 
 
-def run_features_job(session, project: dict, project_folder: str | Path, settings_path: str) -> str:
+def run_features_job(
+    session, project: dict, project_folder: str | Path, settings_path: str, git_commit: str | None
+) -> str:
     """Run the features stage of one settings file and return the name of the table it wrote.
 
     ``project`` is the project settings, whose ``database`` and ``schema``
     every table call names. ``settings_path`` is the features settings
-    file's path in ``project_folder``. The settings are read and checked, and the
-    overwrite rule is checked (``check_overwrite``) before the table is
-    read. Then the table ``read_table`` names is read
+    file's path in ``project_folder``. The settings are read and checked,
+    and whether the table ``write_table`` names may be written, with the
+    table stamp the stage gives it (``table_stamp``: the project's
+    Snowflake experiment, ``features``, the settings file and
+    ``git_commit``), is checked (``snowflake.check_table_write``) before the
+    table is read. Then the table ``read_table`` names is read
     (``snowflake.read_table``), the feature functions are applied to it
-    (``run_features``), and the result is written as the table
-    ``write_table`` names (``snowflake.write_table``).
+    (``run_features``), and the result is written as that table, with that
+    stamp (``snowflake.write_table``, which checks again).
     """
     settings = read_settings(Path(project_folder) / settings_path)
     check_features_settings(settings)
     database, schema, table = project["database"], project["schema"], settings["write_table"]
-    check_overwrite(table, snowflake.table_exists(session, database, schema, table), settings["overwrite"])
+    stamp = table_stamp(project["snowflake_experiment"], "features", settings_path, git_commit)
+    snowflake.check_table_write(session, database, schema, table, stamp, settings["overwrite"])
     df = snowflake.read_table(session, database, schema, settings["read_table"])
     featured = run_features(settings, df, project_folder)
-    snowflake.write_table(session, featured, database, schema, table)
+    snowflake.write_table(session, featured, database, schema, table, stamp, settings["overwrite"])
     print(f"The features stage wrote the table {table}: {len(featured):,} rows and {featured.shape[1]} columns.")
     return table
 
@@ -457,8 +467,8 @@ def run_end_to_end_job(
     """
     check_end_to_end_settings(project_folder, settings_paths)
     pull_path, features_path, experiment_path = settings_paths
-    run_pull_job(session, project, project_folder, pull_path)
-    run_features_job(session, project, project_folder, features_path)
+    run_pull_job(session, project, project_folder, pull_path, git_commit)
+    run_features_job(session, project, project_folder, features_path, git_commit)
     return run_experiment_job(session, project, project_folder, experiment_path, git_commit, record_folder)
 
 
@@ -492,9 +502,9 @@ def main(argv: list[str] | None = None) -> None:
         record_folder = tempfile.mkdtemp(prefix="record_")
         run_experiment_job(session, project, project_folder, arguments.settings, arguments.git_commit, record_folder)
     elif arguments.stage == "pull":
-        run_pull_job(session, project, project_folder, arguments.settings)
+        run_pull_job(session, project, project_folder, arguments.settings, arguments.git_commit)
     elif arguments.stage == "features":
-        run_features_job(session, project, project_folder, arguments.settings)
+        run_features_job(session, project, project_folder, arguments.settings, arguments.git_commit)
     elif arguments.stage == "end_to_end":
         settings_paths = [arguments.settings, *arguments.more_settings]
         record_folder = tempfile.mkdtemp(prefix="record_")

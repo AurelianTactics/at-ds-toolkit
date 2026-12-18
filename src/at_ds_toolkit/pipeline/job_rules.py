@@ -4,14 +4,18 @@ The job entry, scripts/job_entry.py, and the submit command,
 scripts/submit_job.py, both take a stage and its settings files, and both
 run every job rule on the project folder before anything else
 (``check_project``), as the check_project command, scripts/check_project.py,
-does by itself. The job entry also keeps a table from being replaced by
-mistake and checks an end-to-end run's three settings files before its pull
+does by itself. The table stamp is made and read here too, and whether a
+table may be written is decided from it (``write_decision``), which the
+Snowflake module's ``write_table`` applies before every write. The job
+entry also checks an end-to-end run's three settings files before its pull
 runs. Nothing here imports Snowflake, so CI tests it with no connection
 (docs/pipeline/jobs.md).
 """
 
 import ast
-from pathlib import Path
+import json
+from datetime import datetime
+from pathlib import Path, PurePosixPath
 
 import sqlparse
 from sqlparse import tokens
@@ -53,6 +57,11 @@ REFUSED_SQL_TEXTS = ["system$", ".nextval", "$$"]
 REFUSED_JOINS = ["cross join", "natural join"]
 JOIN_CONDITIONS = ["on", "using"]
 
+# The table stamp: the keys of the one line of JSON the pipeline leaves as the comment of each table it writes, and
+# the three of them that must match for a table to be replaced.
+STAMP_KEYS = ["project", "stage", "settings_file", "git_commit", "written"]
+STAMP_OWNER = ["project", "stage", "settings_file"]
+
 
 def settings_count_fault(stage: str, more_settings: list[str]) -> str | None:
     """Return the one line that says ``stage`` was given the wrong number of settings files, or None when it was not.
@@ -68,16 +77,79 @@ def settings_count_fault(stage: str, more_settings: list[str]) -> str | None:
     return None
 
 
-def check_overwrite(table: str, exists: bool, overwrite: bool) -> None:
-    """Raise a ValueError, one line naming the table, when it already exists and ``overwrite`` is not true.
+def table_stamp(project: str, stage: str, settings_file: str, git_commit: str | None) -> dict:
+    """Return the table stamp a stage gives the table it writes: its ``project``, ``stage``, ``settings_file`` and
+    ``git_commit``.
 
-    The overwrite rule of the pull and the features stage: a table other
-    experiments ran on is never silently replaced (ADR 0005).
+    ``project`` is the project's Snowflake experiment's name, and
+    ``settings_file`` the settings file's path in the project folder,
+    written with ``/``, so ``./pull.yaml`` is ``pull.yaml``. The time
+    written is added when the table is written (``stamp_text``).
     """
-    if exists and not overwrite:
+    return {
+        "project": project,
+        "stage": stage,
+        "settings_file": PurePosixPath(settings_file.replace("\\", "/")).as_posix(),
+        "git_commit": git_commit,
+    }
+
+
+def stamp_text(stamp: dict, written: datetime) -> str:
+    """Return the table stamp as the table's comment holds it: one line of JSON, with ``written``, the time written.
+
+    The time is in ISO 8601, to the second, such as
+    ``2026-12-18T14:05:09+00:00``.
+    """
+    return json.dumps(stamp | {"written": written.isoformat(timespec="seconds")})
+
+
+def read_stamp(comment: str | None) -> dict | None:
+    """Return the table stamp a table's comment holds, as a dict, or None when the comment is not a table stamp.
+
+    A comment is a table stamp when it is JSON with every key of
+    ``STAMP_KEYS``. A table with no comment, or another comment, such as
+    one written by hand, has no stamp.
+    """
+    try:
+        stamp = json.loads(comment or "")
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(stamp, dict) or any(key not in stamp for key in STAMP_KEYS):
+        return None
+    return stamp
+
+
+def write_decision(table: str, exists: bool, existing: dict | None, stamp: dict, overwrite: bool) -> str:
+    """Decide whether a stage may write the table ``table``: return ``write`` or ``replace``, or raise a ValueError.
+
+    ``exists`` says whether the table exists, ``existing`` is its table
+    stamp, None when it has none (``read_stamp``), ``stamp`` the stamp the
+    stage would give it (``table_stamp``), and ``overwrite`` the stage's
+    setting. A table that does not exist is written. One that exists is
+    replaced only when its stamp names the same project, stage and settings
+    file (``STAMP_OWNER``) and ``overwrite`` is true, whatever its git
+    commit and time. Otherwise the ValueError is one line naming the table
+    and the reason: it has no stamp, so the pipeline did not write it; its
+    stamp names another settings file; or ``overwrite`` is not true.
+    """
+    if not exists:
+        return "write"
+    if existing is None:
+        raise ValueError(
+            f"The table {table} has no table stamp, so the pipeline did not write it, and it is never replaced: "
+            "give the table a new name."
+        )
+    if any(existing[key] != stamp[key] for key in STAMP_OWNER):
+        raise ValueError(
+            f"The table {table} was written by the {existing['stage']} settings file {existing['settings_file']} "
+            f"of the project {existing['project']}: only the settings file its table stamp names may replace it, "
+            "so give the table a new name."
+        )
+    if not overwrite:
         raise ValueError(
             f"The table {table} already exists: give the table a new name, or set overwrite: true to replace it."
         )
+    return "replace"
 
 
 def project_faults(project_folder: str | Path) -> list[str]:
