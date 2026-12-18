@@ -1,10 +1,13 @@
 """The plain rules of running a stage as a Snowflake job, shared by the job entry and the submit command.
 
 The job entry, scripts/job_entry.py, and the submit command,
-scripts/submit_job.py, both take a stage and its settings files; the job
-entry also keeps a table from being replaced by mistake and checks an
-end-to-end run's three settings files before its pull runs. Nothing here
-imports Snowflake, so CI tests it with no connection (docs/pipeline/jobs.md).
+scripts/submit_job.py, both take a stage and its settings files, and both
+run every job rule on the project folder before anything else
+(``check_project``), as the check_project command, scripts/check_project.py,
+does by itself. The job entry also keeps a table from being replaced by
+mistake and checks an end-to-end run's three settings files before its pull
+runs. Nothing here imports Snowflake, so CI tests it with no connection
+(docs/pipeline/jobs.md).
 """
 
 from pathlib import Path
@@ -73,6 +76,17 @@ def project_faults(project_folder: str | Path) -> list[str]:
         except Exception as error:  # noqa: BLE001
             faults.append(f"{path.relative_to(folder).as_posix()}: {str(error).splitlines()[0]}")
     return faults
+
+
+def check_project(project_folder: str | Path) -> None:
+    """Raise a ValueError listing every fault of the project folder (``project_faults``), one per line, when there is one.
+
+    The submit command calls it before it connects, and the job entry
+    before it reads or writes, always: no setting or flag skips it.
+    """
+    faults = project_faults(project_folder)
+    if faults:
+        raise ValueError(f"The project folder {project_folder} breaks a job rule:\n" + "\n".join(faults))
 
 
 def settings_files(project_folder: Path) -> list[Path]:
