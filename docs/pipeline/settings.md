@@ -322,7 +322,7 @@ overwrite: false
 
 ### `sql`
 
-Required. The name of the pull's SQL file, in the project folder.
+Required. The name of the pull's SQL file, in the project folder, or in a folder of it, such as `sql/pull.sql`. A name that leaves the project folder, by `..` or by an absolute path, stops the job before it is submitted with one line, so that a pull runs only SQL that belongs to its project (see [Job rules](jobs.md#job-rules)).
 
 ### `treatment_functions`
 
@@ -365,7 +365,7 @@ Required, with no default, as for the pull: `true` or `false`. With `false`, the
 
 ## Project settings
 
-A project's settings file, `project.yaml` in the project folder, holds what every stage of the project shares on Snowflake, so it is written once. `check_project_settings(settings)` checks it; [the submit command and the job entry](jobs.md) read it with `read_project_settings(project_folder)`, which runs the check. Every setting below must be given, as text; an unknown or a missing setting raises a ValueError, and a value that is not text, or is empty, a TypeError. The demo project's `projects/customer_churn/project.yaml` gives them all, with the names the Snowflake setup wizard (`scripts/setup_snowflake.sh`) offers.
+A project's settings file, `project.yaml` in the project folder, holds what every stage of the project shares on Snowflake, so it is written once. `check_project_settings(settings)` checks it; [the submit command and the job entry](jobs.md) read it with `read_project_settings(project_folder)`, which runs the check. Every setting below must be given, as text; an unknown or a missing setting raises a ValueError, and a value that is not text, or is empty, a TypeError. Each setting that names a Snowflake object, `database`, `schema`, `compute_pool`, `snowflake_stage` and `snowflake_experiment`, must be a plain upper-case Snowflake name, as a table name must (see [Table names](#table-names)), so that no setting can carry SQL into a statement; any other text, such as `at_ds_toolkit` or `DB.PIPELINE`, raises a ValueError that names the setting. `runtime` keeps its own check. The demo project's `projects/customer_churn/project.yaml` gives them all, with the names the Snowflake setup wizard (`scripts/setup_snowflake.sh`) offers.
 
 ```yaml
 database: AT_DS_TOOLKIT
