@@ -102,3 +102,11 @@ def test_the_job_entry_starts_its_session_for_a_project_with_no_fault(tmp_path, 
 
     with pytest.raises(Connected):
         job.main(["pull", "pull.yaml", "--role", "DS_ROLE"])
+
+
+def test_the_pre_commit_hook_runs_the_command_on_the_demo_project():
+    hook = (REPO_DIR / ".githooks" / "pre-commit").read_text(encoding="utf-8")
+
+    commands = [line.split("||")[0].strip() for line in hook.splitlines() if line.startswith("uv run ")]
+
+    assert "uv run python scripts/check_project.py projects/customer_churn" in commands

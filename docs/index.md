@@ -11,7 +11,7 @@ Start here, then read only the part your task needs.
 ## Across the toolkit
 
 - [`GLOSSARY.md`](../GLOSSARY.md): the vocabulary used in code, docstrings and docs.
-- [Guardrails](guardrails.md): the commands to run before reporting work done, how an agent runs the tests and waits for the full suite, the pre-commit hook, the agent's command hook, what CI runs, why notebooks are committed without outputs and how to clear one, and when notebooks are run, including how to write the demo notebooks as HTML pages into the git-ignored `notebooks/eda/html/`.
+- [Guardrails](guardrails.md): the commands to run before reporting work done, how an agent runs the tests and waits for the full suite, the pre-commit hook, the agent's hooks and the permission rule that keeps an agent from Snowflake and the rule files, what CI runs, why notebooks are committed without outputs and how to clear one, and when notebooks are run, including how to write the demo notebooks as HTML pages into the git-ignored `notebooks/eda/html/`.
 - [Coverage](coverage.md): the command that measures the test coverage of the package, and its last measurement with its date. Coverage is a measurement, not a guardrail.
 - [`docs/adr/`](adr/): decisions with lasting consequences.
   - [0001](adr/0001-mirrored-pandas-and-polars-packages.md): mirrored pandas and polars packages, no shared abstraction.

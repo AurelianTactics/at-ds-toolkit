@@ -138,3 +138,45 @@ def test_switching_branches_in_a_worktree_goes_ahead_named_by_its_folder_or_by_g
 
     assert in_the_worktree == ["allow"] * len(SWITCHING_COMMANDS)
     assert [named_with_git_c, named_as_git_bash_does] == ["allow", "allow"]
+
+
+# --- commands that reach Snowflake ---------------------------------------------
+
+# One command for each of the five names, as an agent would write it.
+SNOWFLAKE_COMMANDS = [
+    "uv run python scripts/submit_job.py pull projects/customer_churn/pull.yaml",
+    "uv run python scripts/submit_proving_job.py",
+    'snow sql -q "select current_role()"',
+    "snowsql -c dev -q 'select 1'",
+    "cat ~/.snowflake/connections.toml",
+]
+
+
+def test_a_command_that_names_a_way_to_snowflake_asks_the_user_from_bash_and_from_powershell(tmp_path):
+    decisions = [
+        hook_decision(command, tmp_path, tool=tool) for tool in ["Bash", "PowerShell"] for command in SNOWFLAKE_COMMANDS
+    ]
+
+    assert [verdict for verdict, _ in decisions] == ["ask"] * len(decisions)
+    assert all("Snowflake" in reason for _, reason in decisions)
+
+
+def test_a_command_that_names_one_inside_quoted_text_or_as_a_program_path_asks_too(tmp_path):
+    commands = [
+        'uv run python "scripts/submit_job.py" experiment projects/customer_churn/experiments/base.yaml',
+        "bash -c 'snow connection test'",
+        "C:/tools/snowsql.exe -q 'select 1'",
+    ]
+
+    assert [hook_decision(command, tmp_path)[0] for command in commands] == ["ask"] * len(commands)
+
+
+def test_a_command_whose_words_only_hold_snow_goes_ahead(tmp_path):
+    commands = [
+        "cat scripts/setup_snowflake.sh",
+        "uv run pytest tests/test_pipeline_job.py",
+        "echo snowball snowfall",
+        "ls src/at_ds_toolkit/pipeline/snowflake.py",
+    ]
+
+    assert [hook_decision(command, tmp_path)[0] for command in commands] == ["allow"] * len(commands)
