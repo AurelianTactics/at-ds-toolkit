@@ -74,7 +74,8 @@ def project_faults(project_folder: str | Path) -> list[str]:
             check_settings_file(folder, path)
         # Any error of a check is a fault of the project, given as its first line.
         except Exception as error:  # noqa: BLE001
-            faults.append(f"{path.relative_to(folder).as_posix()}: {str(error).splitlines()[0]}")
+            message = str(error).splitlines()[0] if str(error) else type(error).__name__
+            faults.append(f"{path.relative_to(folder).as_posix()}: {message}")
     return faults
 
 
@@ -111,9 +112,10 @@ def check_settings_file(project_folder: Path, path: Path) -> None:
     ``project.yaml`` in the project folder is the project settings. Any
     other settings file is told by the one setting only its stage has: a
     pull's has ``sql``, the features stage's ``feature_functions`` and the
-    register stage's ``model_name``. A pull's ``sql`` must name a file in
-    the project folder (``check_sql_in_project``). Any other is an experiment's, and is
-    resolved over its base file (``resolve_experiment_settings``).
+    register stage's ``model_name``. Any other is an experiment's, and is
+    resolved over its base file (``resolve_experiment_settings``). A pull's
+    ``sql`` must also name a file in the project folder
+    (``check_sql_in_project``).
     """
     if path == project_folder / PROJECT_SETTINGS_FILE:
         check_project_settings(read_settings(path))
