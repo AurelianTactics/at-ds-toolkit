@@ -20,6 +20,8 @@ from at_ds_toolkit.pipeline.job_rules import (
     REFUSED_JOINS,
     REFUSED_SQL_TEXTS,
     REFUSED_SQL_WORDS,
+    approval_lines,
+    approval_name,
     check_end_to_end_settings,
     check_sql,
     functions_faults,
@@ -689,3 +691,116 @@ def test_a_pull_reading_its_table_from_the_source_database_passes(tmp_path):
     (folder / "pull.sql").write_text("select * from SOURCE.SALES.CUSTOMERS", encoding="utf-8")
 
     assert project_faults(folder) == []
+
+
+# --- the approval prompt's lines: what a job reads, writes and registers ------------
+
+# The demo project's settings, and the role the submit command found.
+PROJECT = read_settings(DEMO_PROJECT / "project.yaml")
+ROLE = "AT_DS_TOOLKIT_ROLE"
+
+
+def test_the_lines_of_a_pull_name_the_role_the_tables_its_sql_reads_and_the_new_table_it_writes():
+    assert approval_lines(DEMO_PROJECT, PROJECT, "pull", ["pull.yaml"], ROLE, {}) == [
+        "The job runs as the role AT_DS_TOOLKIT_ROLE.",
+        "It reads AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN_RAW.",
+        "It writes AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN, a new table.",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("stage", "settings_paths", "lines"),
+    [
+        (
+            "features",
+            ["features.yaml"],
+            [
+                "It reads AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN.",
+                "It writes AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN_FEATURES_V1, a new table.",
+            ],
+        ),
+        (
+            "experiment",
+            ["experiments/drop_income.yaml"],
+            ["It reads AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN_FEATURES_V1.", "It writes no table."],
+        ),
+        (
+            "experiment",
+            ["experiments"],
+            ["It reads AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN_FEATURES_V1.", "It writes no table."],
+        ),
+        (
+            "end_to_end",
+            ["pull.yaml", "features.yaml", "experiments/base.yaml"],
+            [
+                "It reads AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN_RAW.",
+                "It reads AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN.",
+                "It reads AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN_FEATURES_V1.",
+                "It writes AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN, a new table.",
+                "It writes AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN_FEATURES_V1, a new table.",
+            ],
+        ),
+    ],
+)
+def test_the_lines_of_each_stage_name_the_tables_its_settings_read_and_write(stage, settings_paths, lines):
+    assert approval_lines(DEMO_PROJECT, PROJECT, stage, settings_paths, ROLE, {}) == [
+        "The job runs as the role AT_DS_TOOLKIT_ROLE.",
+        *lines,
+    ]
+
+
+def test_the_lines_say_when_a_table_that_exists_will_be_replaced_with_when_it_was_written_and_its_rows():
+    existing = {
+        "AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN": {"written": "2026-12-01T09:30:00+00:00", "rows": 4985},
+        "AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN_FEATURES_V1": {"written": None, "rows": 1234567},
+    }
+
+    lines = approval_lines(
+        DEMO_PROJECT, PROJECT, "end_to_end", ["pull.yaml", "features.yaml", "experiments/base.yaml"], ROLE, existing
+    )
+
+    assert lines[-2:] == [
+        (
+            "It replaces AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN, a table that exists: "
+            "written 2026-12-01T09:30:00+00:00, 4,985 rows."
+        ),
+        (
+            "It replaces AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN_FEATURES_V1, a table that exists: "
+            "with no table stamp, 1,234,567 rows."
+        ),
+    ]
+
+
+def test_the_lines_of_the_register_stage_name_the_run_it_reads_and_the_model_it_registers():
+    assert approval_lines(DEMO_PROJECT, PROJECT, "register", ["register.yaml"], ROLE, {}) == [
+        "The job runs as the role AT_DS_TOOLKIT_ROLE.",
+        "It reads the table the run TUNED_20261216_185125 of the Snowflake experiment CUSTOMER_CHURN read.",
+        "It writes no table.",
+        "It registers the model CUSTOMER_CHURN, version V1, from the run TUNED_20261216_185125.",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("stage", "settings_paths", "name"),
+    [
+        ("pull", ["pull.yaml"], "CUSTOMER_CHURN"),
+        ("features", ["features.yaml"], "CUSTOMER_CHURN_FEATURES_V1"),
+        ("end_to_end", ["pull.yaml", "features.yaml", "experiments/base.yaml"], "CUSTOMER_CHURN"),
+        ("register", ["register.yaml"], "CUSTOMER_CHURN"),
+        ("experiment", ["experiments/base.yaml"], None),
+        ("experiment", ["experiments"], None),
+    ],
+)
+def test_the_name_to_type_is_the_first_kept_table_written_or_the_models_and_none_for_an_experiment(
+    stage, settings_paths, name
+):
+    assert approval_name(DEMO_PROJECT, PROJECT, stage, settings_paths) == name
+
+
+def test_the_name_to_type_for_the_register_stage_is_the_models_not_the_runs(tmp_path):
+    folder = project_copy(tmp_path)
+    write_settings(
+        folder / "register.yaml", {"run": "BASE_20261216_120000", "model_name": "CHURN", "version_name": "V2"}
+    )
+
+    assert approval_name(folder, PROJECT, "register", ["register.yaml"]) == "CHURN"

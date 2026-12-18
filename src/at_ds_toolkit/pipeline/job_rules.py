@@ -537,3 +537,118 @@ def check_end_to_end_settings(project_folder: str | Path, settings_paths: list[s
             f"The experiment reads {experiment['table']}, not {features['write_table']}, "
             "the table the features stage writes."
         )
+
+
+def approval_lines(
+    project_folder: str | Path, project: dict, stage: str, settings_paths: list[str], role: str, existing: dict
+) -> list[str]:
+    """Return the lines the submit command prints before every job: the role, each table read and each table written.
+
+    ``project`` is the project settings, ``stage`` the stage, and
+    ``settings_paths`` its settings files, each a path in
+    ``project_folder``. ``role`` is the role the submit command found.
+    The tables are named in full (``tables_read``, ``tables_written``).
+    ``existing`` maps each table written that exists, named in full, to
+    its ``written``, the time its table stamp gives, or None when it has
+    none, and its ``rows``; a table written that is not in it is new. A
+    table that exists is said to be replaced, as the job replaces it when
+    its table stamp and ``overwrite`` allow (``write_decision``), and
+    otherwise stops before it reads.
+    """
+    read = tables_read(project_folder, project, stage, settings_paths)
+    written = tables_written(project_folder, project, stage, settings_paths)
+    lines = [f"The job runs as the role {role}."]
+    if stage == "register":
+        return lines + register_lines(Path(project_folder), project, settings_paths[0])
+    lines += [f"It reads {table}." for table in read] or ["It reads no table."]
+    lines += [written_line(table, existing.get(table)) for table in written] or ["It writes no table."]
+    return lines
+
+
+def register_lines(project_folder: Path, project: dict, settings_path: str) -> list[str]:
+    """Return the register stage's lines but the role's: the run whose table it reads, and the model it registers.
+
+    The table the run read is named in the run's settings, which only
+    Snowflake holds, so it is named by its run.
+    """
+    settings = read_settings(project_folder / settings_path)
+    run, model, version = settings["run"], settings["model_name"], settings["version_name"]
+    return [
+        f"It reads the table the run {run} of the Snowflake experiment {project['snowflake_experiment']} read.",
+        "It writes no table.",
+        f"It registers the model {model}, version {version}, from the run {run}.",
+    ]
+
+
+def written_line(table: str, existing: dict | None) -> str:
+    """Return the line of a table the job writes: a new table, or, for ``existing``, one it replaces, with when it was
+    written and its rows."""
+    if existing is None:
+        return f"It writes {table}, a new table."
+    written = f"written {existing['written']}" if existing["written"] else "with no table stamp"
+    return f"It replaces {table}, a table that exists: {written}, {existing['rows']:,} rows."
+
+
+def job_stages(stage: str, settings_paths: list[str]) -> list[tuple[str, str]]:
+    """Return each stage the job runs with its settings path: an end-to-end run's three, in order, or the one stage."""
+    if stage == "end_to_end":
+        return list(zip(["pull", "features", "experiment"], settings_paths, strict=True))
+    return [(stage, settings_paths[0])]
+
+
+def tables_read(project_folder: str | Path, project: dict, stage: str, settings_paths: list[str]) -> list[str]:
+    """Return each table the job reads, named in full, in upper case, once each, in the order the job reads them.
+
+    A pull reads the tables of its SQL (``sql_tables``), the features
+    stage its ``read_table``, and an experiment its ``table``, or each
+    experiment of a batch its own. The register stage reads the table its
+    run read, which only the run knows, so none is returned for it.
+    """
+    found = []
+    for one_stage, settings_path in job_stages(stage, settings_paths):
+        for table in tables_a_stage_reads(Path(project_folder), project, one_stage, settings_path):
+            if table not in found:
+                found.append(table)
+    return found
+
+
+def tables_a_stage_reads(project_folder: Path, project: dict, stage: str, settings_path: str) -> list[str]:
+    """Return the tables one stage of a job reads, named in full, in upper case, as ``tables_read`` says."""
+    in_schema = f"{project['database']}.{project['schema']}."
+    if stage == "pull":
+        settings = read_settings(project_folder / settings_path)
+        sql = (project_folder / settings["sql"]).read_text(encoding="utf-8")
+        return [table.upper() for table in sql_tables(sql)]
+    if stage == "features":
+        return [in_schema + read_settings(project_folder / settings_path)["read_table"]]
+    if stage == "experiment":
+        path = project_folder / settings_path
+        paths = sorted(path.glob("*.yaml")) if path.is_dir() else [path]
+        return [in_schema + resolve_experiment_settings(one)["table"] for one in paths]
+    return []
+
+
+def tables_written(project_folder: str | Path, project: dict, stage: str, settings_paths: list[str]) -> list[str]:
+    """Return each table the job writes, named in full, in the order the job writes them: a pull's and the features
+    stage's ``write_table``. An experiment and the register stage write no table."""
+    written = []
+    for one_stage, settings_path in job_stages(stage, settings_paths):
+        if one_stage in ["pull", "features"]:
+            settings = read_settings(Path(project_folder) / settings_path)
+            written.append(f"{project['database']}.{project['schema']}.{settings['write_table']}")
+    return written
+
+
+def approval_name(project_folder: str | Path, project: dict, stage: str, settings_paths: list[str]) -> str | None:
+    """Return the name the user types to approve the job, or None when the job needs no approval.
+
+    It is the model's name, ``model_name``, for the register stage, and
+    otherwise the first kept table the job writes, by its name in its
+    settings file, as ``CUSTOMER_CHURN``. Until ``keep_rows`` exists
+    (#207), every table a job writes is kept. A job that writes no table
+    and registers nothing, an experiment alone among them, needs none.
+    """
+    if stage == "register":
+        return read_settings(Path(project_folder) / settings_paths[0])["model_name"]
+    written = tables_written(project_folder, project, stage, settings_paths)
+    return written[0].split(".")[-1] if written else None
