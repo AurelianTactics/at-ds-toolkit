@@ -13,41 +13,112 @@ what these tests check:
 - ``set_experiment`` creates the Snowflake experiment when it is missing;
 - ``SHOW RUNS IN EXPERIMENT`` on a Snowflake experiment that does not exist
   raises, as Snowflake does;
-- ``end_run`` with no status ends the run ``FINISHED``.
+- ``end_run`` with no status ends the run ``FINISHED``;
+- ``USE SECONDARY ROLES NONE`` switches the secondary roles off, unless
+  the session is made to keep them, and the session query reads the role,
+  database, schema and secondary roles, the last as Snowflake's
+  ``CURRENT_SECONDARY_ROLES()`` gives them, as JSON (not yet proven in the
+  account, docs/pipeline/jobs.md);
+- a table is kept by its database, schema and name: ``write_pandas`` and
+  ``table`` with no database or schema work in the session's own.
+
+Every statement sent with ``sql``, and each ``use schema``, is kept in
+``statements``, in order.
 """
 
 import json
+import re
 from types import SimpleNamespace
 
 import pandas as pd
 
 # The start of the query that reads a Snowflake experiment's runs and their statuses.
 SHOW_RUNS = "SHOW RUNS IN EXPERIMENT "
+# The statement that switches the session's secondary roles off.
+NO_SECONDARY_ROLES = "USE SECONDARY ROLES NONE"
+# What marks the query that reads the session's role, database, schema and secondary roles.
+SESSION_QUERY_MARK = "current_secondary_roles()"
+# The database a count of information_schema.tables is in, as in AT_DS_TOOLKIT.information_schema.tables.
+TABLES_COUNT = re.compile(r"from (\w+)\.information_schema\.tables", re.IGNORECASE)
 
 
 class StandInSession:
-    """A stand-in session that keeps the Snowflake experiments and their runs.
+    """A stand-in session that keeps its role, database and schema, its tables, and the Snowflake experiments.
 
-    ``runs`` maps each Snowflake experiment that exists to its runs, each
-    run's name to its status, such as ``FINISHED``. ``active`` is the
-    Snowflake experiment and the name of the active run, or None.
-    ``raise_in`` names a log call of the tracking, such as
-    ``"log_metrics"``, that raises the first time it is called, or None.
+    ``role``, ``database`` and ``schema`` are the session's own.
+    ``secondary_roles`` is the secondary roles active, comma-separated, or
+    empty text for none: a user's are active until switched off, so the
+    default has one. With ``keeps_secondary_roles``, ``USE SECONDARY ROLES
+    NONE`` leaves them active. ``tables`` maps each table's database,
+    schema and name to its rows. ``runs`` maps each Snowflake experiment
+    that exists to its runs, each run's name to its status, such as
+    ``FINISHED``. ``active`` is the Snowflake experiment and the name of
+    the active run, or None. ``raise_in`` names a log call of the tracking,
+    such as ``"log_metrics"``, that raises the first time it is called, or
+    None.
     """
 
-    def __init__(self, raise_in: str | None = None):
+    def __init__(
+        self,
+        raise_in: str | None = None,
+        role: str = "AT_DS_TOOLKIT_ROLE",
+        database: str = "AT_DS_TOOLKIT",
+        schema: str = "PIPELINE",
+        secondary_roles: str = "ANALYST",
+        keeps_secondary_roles: bool = False,
+    ):
+        self.role = role
+        self.database = database
+        self.schema = schema
+        self.secondary_roles = secondary_roles
+        self.keeps_secondary_roles = keeps_secondary_roles
+        self.statements = []
+        self.tables = {}
         self.runs = {}
         self.active = None
         self.raise_in = raise_in
 
-    def sql(self, query: str):
+    def sql(self, query: str, params: list | None = None):
+        """Keep the statement, and run it: switch secondary roles off, read the session, count a table, or show runs."""
+        self.statements.append(query)
+        if query == NO_SECONDARY_ROLES:
+            if not self.keeps_secondary_roles:
+                self.secondary_roles = ""
+            rows = []
+        elif SESSION_QUERY_MARK in query:
+            secondary = json.dumps({"roles": self.secondary_roles, "value": ""})
+            rows = [(self.role, self.database, self.schema, secondary)]
+        elif TABLES_COUNT.search(query):
+            schema, name = params
+            rows = [(int((TABLES_COUNT.search(query).group(1), schema, name) in self.tables),)]
+        else:
+            rows = self._show_runs(query)
+        return SimpleNamespace(collect=lambda: rows)
+
+    def _show_runs(self, query: str) -> list[dict]:
         """Run ``SHOW RUNS IN EXPERIMENT``: each run's ``name`` and its ``metadata``, the status as JSON."""
         experiment = query.removeprefix(SHOW_RUNS)
         if experiment not in self.runs:
             raise RuntimeError(f"SQL compilation error: Experiment '{experiment}' does not exist or not authorized.")
         runs = self.runs[experiment]
-        rows = [{"name": name, "metadata": json.dumps({"status": status})} for name, status in runs.items()]
-        return SimpleNamespace(collect=lambda: rows)
+        return [{"name": name, "metadata": json.dumps({"status": status})} for name, status in runs.items()]
+
+    def use_schema(self, schema: str) -> None:
+        """Keep ``use schema``, and work in the schema ``schema`` of the session's database."""
+        self.statements.append(f"use schema {schema}")
+        self.schema = schema
+
+    def write_pandas(self, df, table_name: str, *, database: str | None = None, schema: str | None = None, **options):
+        """Keep ``df`` as the table ``table_name``, in ``database`` and ``schema``, or the session's own when None."""
+        self.tables[(database or self.database, schema or self.schema, table_name)] = df.copy()
+
+    def table(self, name):
+        """The table ``name``, given as its database, schema and name, or as its name in the session's schema."""
+        key = tuple(name) if isinstance(name, list | tuple) else (self.database, self.schema, name)
+        if key not in self.tables:
+            raise RuntimeError(f"SQL compilation error: Object '{'.'.join(key)}' does not exist or not authorized.")
+        df = self.tables[key]
+        return SimpleNamespace(to_pandas=lambda: df.copy())
 
 
 class StandInTracking:

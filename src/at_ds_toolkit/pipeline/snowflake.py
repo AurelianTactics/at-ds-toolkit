@@ -38,6 +38,42 @@ from .tuning import TUNER_SCORE, tuner_outputs, tuner_search_space, tuner_trial
 
 # The folder of a run the record folder's files are logged under, as in record/metrics.csv.
 RECORD_ARTIFACT_PATH = "record"
+# The statement that switches the session's secondary roles off, so only its primary role's grants count.
+NO_SECONDARY_ROLES = "USE SECONDARY ROLES NONE"
+# The query that reads what the session runs as and where: its role, database, schema and secondary roles.
+SESSION_QUERY = "select current_role(), current_database(), current_schema(), current_secondary_roles()"
+
+
+def check_session(session: Session) -> dict:
+    """Switch the session's secondary roles off, then print and return its role, database, schema and secondary roles.
+
+    Run by ``connect`` and ``job_session``, so these are a job's first log
+    lines. It runs ``USE SECONDARY ROLES NONE``, then reads the four in one
+    query (``SESSION_QUERY``). The secondary roles are the ``roles`` of
+    the JSON Snowflake's ``CURRENT_SECONDARY_ROLES()`` gives, comma-separated,
+    or empty text when none is active. Returns a dict of ``role``,
+    ``database``, ``schema`` and ``secondary_roles``. Raises a ValueError,
+    after the lines are printed, when a secondary role is still active, as
+    its grants would add to what the session's role may do.
+    """
+    session.sql(NO_SECONDARY_ROLES).collect()
+    role, database, schema, secondary = session.sql(SESSION_QUERY).collect()[0]
+    found = {
+        "role": role,
+        "database": database,
+        "schema": schema,
+        "secondary_roles": json.loads(secondary)["roles"],
+    }
+    print(f"Role: {role}")
+    print(f"Database: {database}")
+    print(f"Schema: {schema}")
+    print(f"Secondary roles: {found['secondary_roles'] or 'none'}")
+    if found["secondary_roles"]:
+        raise ValueError(
+            f"A secondary role is still active, {found['secondary_roles']}: "
+            f"the session must run as the role {role} alone, and USE SECONDARY ROLES NONE did not switch it off."
+        )
+    return found
 
 
 def connect(connection: str | None, database: str, schema: str) -> Session:
