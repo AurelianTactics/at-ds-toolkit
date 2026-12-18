@@ -48,12 +48,12 @@ REFUSED_CALLS = ["open", "eval", "exec", "__import__", "print"]
 
 # The SQL rule: a pull's SQL is one statement, with no semicolon, whose first word is one of these.
 SQL_FIRST_WORDS = ["select", "with"]
-# The SQL rule: words that could change something, refused anywhere outside comments and quoted text, in any case.
+# The SQL rule: words that could change something, refused outside comments and single-quoted text, in any case.
 REFUSED_SQL_WORDS = [
     "insert", "update", "delete", "merge", "drop", "create", "alter", "truncate", "grant", "revoke", "call",
     "execute", "copy", "put", "get", "remove", "use", "set", "begin", "commit", "undrop", "into",
 ]  # fmt: skip
-# The SQL rule: a system function, a sequence's next value and $$ text, refused outside comments and quoted text.
+# The SQL rule: a system function, a sequence's next value and $$ text, refused outside comments and single-quoted text.
 REFUSED_SQL_TEXTS = ["system$", ".nextval", "$$"]
 # The SQL rule: the joins refused, as they pair every row with every row, and the words of which every other join
 # must have one.
@@ -311,21 +311,41 @@ def check_sql_in_project(project_folder: Path, sql: str) -> None:
 def check_sql(sql: str, source_database: str, database: str) -> None:
     """Raise a ValueError when the pull's SQL breaks the SQL rule, one line naming the rule and the word at fault.
 
-    The SQL rule is a list of what is allowed, read with sqlparse: one
-    statement, with no semicolon, whose first word is ``select`` or
-    ``with`` (``SQL_FIRST_WORDS``); none of the refused words
-    (``REFUSED_SQL_WORDS``), in any case, and none of the refused texts,
-    ``system$``, ``.nextval`` and ``$$`` (``REFUSED_SQL_TEXTS``), each
-    looked for outside comments and quoted text; and every join with an
-    ``on`` or a ``using`` (``check_from_or_join``). Every table it reads
-    (``sql_tables``) must be named in full, as ``DATABASE.SCHEMA.TABLE``,
-    and its database must be the project's ``source_database`` or its
-    ``database``, the data science database; a name the SQL's own ``with``
-    defines is not a table. It is a job rule, not the barrier: it refuses
-    some harmless SQL, such as a column named ``set``, and it cannot see a
-    side effect inside a function a select calls (ADR 0008).
+    The SQL rule is a list of what is allowed, read with sqlparse, and
+    each part is a function of its own, run in this order:
+
+    - no ``#``, which sqlparse may read as a comment and Snowflake does not
+      (``check_no_hash``);
+    - one statement, with no semicolon, whose first word is ``select`` or
+      ``with`` (``check_one_select``);
+    - none of the refused texts, ``system$``, ``.nextval`` and ``$$``
+      (``check_refused_texts``), and none of the refused words
+      (``check_refused_words``), in any case, each looked for outside
+      comments and single-quoted text: a double-quoted name is code;
+    - no comma between tables (``check_no_comma_between_tables``), and
+      every join with an ``on`` or a ``using`` (``check_from_or_join``);
+    - every table it reads named in full, in the project's
+      ``source_database`` or its ``database``, the data science database
+      (``check_tables``).
+
+    It is a job rule, not the barrier: it refuses some harmless SQL, such
+    as a column named ``set``, and it cannot see a side effect inside a
+    function a select calls (ADR 0008).
     """
+    check_no_hash(sql)
     code = sql_code_tokens(sql)
+    check_one_select(code)
+    check_refused_texts(code)
+    check_refused_words(code)
+    check_no_comma_between_tables(sql)
+    for keyword, *after in from_and_join_clauses(sql):
+        check_from_or_join(keyword, after)
+    check_tables(sql, source_database, database)
+
+
+def check_one_select(code: list[Token]) -> None:
+    """Raise a ValueError, one line, unless the SQL's code tokens (``sql_code_tokens``) are one statement, with no
+    semicolon, whose first word is ``select`` or ``with`` (``SQL_FIRST_WORDS``)."""
     if not code:
         raise ValueError("The pull's SQL is empty: it must be one select.")
     if any(token.match(tokens.Punctuation, ";") for token in code):
@@ -333,24 +353,64 @@ def check_sql(sql: str, source_database: str, database: str) -> None:
     first_word = code[0].value.lower()
     if first_word not in SQL_FIRST_WORDS:
         raise ValueError(f"The pull's SQL must start with select or with, not {first_word!r}.")
-    unquoted = [token for token in code if token.ttype not in tokens.String]
-    unquoted_text = "".join(token.value.lower() for token in unquoted)
-    for text in REFUSED_SQL_TEXTS:
-        if text in unquoted_text:
+
+
+def check_no_hash(sql: str) -> None:
+    """Raise a ValueError, one line, when the SQL holds a ``#`` outside single-quoted text and ``--`` and ``/* */``
+    comments.
+
+    sqlparse reads ``#`` to the end of the line as a comment, so it would
+    look for no word there; Snowflake reads it as code. Snowflake's own
+    ``//`` comment is read by sqlparse as code, so the words after it are
+    checked, which refuses more, never less.
+    """
+    for statement in sqlparse.parse(sql):
+        for token in statement.flatten():
+            other_comment = token.ttype in tokens.Comment and not token.value.startswith("#")
+            if "#" in token.value and not (token.ttype in tokens.String.Single or other_comment):
+                raise ValueError("The pull's SQL must not use #: Snowflake does not read it as a comment.")
+
+
+def code_outside_single_quotes(code: list[Token]) -> list[Token]:
+    """Return the SQL's code tokens but single-quoted text, the only text that may hold a refused word or text.
+
+    A double-quoted name, as ``"SYSTEM$X"`` or ``seq."NEXTVAL"``, is kept,
+    as Snowflake reads it as a name, so as code.
+    """
+    return [token for token in code if token.ttype not in tokens.String.Single]
+
+
+def check_refused_texts(code: list[Token]) -> None:
+    """Raise a ValueError, one line, when the SQL's code holds a text of ``REFUSED_SQL_TEXTS``, in any case.
+
+    The code outside single-quoted text (``code_outside_single_quotes``)
+    is joined with no space and no double quote, so ``seq . nextval`` and
+    ``seq."NEXTVAL"`` are both ``seq.nextval``.
+    """
+    text = "".join(token.value.lower() for token in code_outside_single_quotes(code)).replace('"', "")
+    for refused in REFUSED_SQL_TEXTS:
+        if refused in text:
             raise ValueError(
-                f"The pull's SQL must not use {text!r}, outside comments and quoted text: "
+                f"The pull's SQL must not use {refused!r}, outside comments and single-quoted text: "
                 "no system function, no sequence and no $$ text."
             )
-    for token in unquoted:
-        for word in token.value.lower().split():
+
+
+def check_refused_words(code: list[Token]) -> None:
+    """Raise a ValueError, one line, naming the first word of ``REFUSED_SQL_WORDS`` the SQL's code holds, in any
+    case, outside single-quoted text (``code_outside_single_quotes``); a double-quoted name's words are code too."""
+    for token in code_outside_single_quotes(code):
+        for word in token.value.lower().replace('"', " ").split():
             if word in REFUSED_SQL_WORDS:
                 raise ValueError(
-                    f"The pull's SQL must not use the word {word!r}, outside comments and quoted text: "
+                    f"The pull's SQL must not use the word {word!r}, outside comments and single-quoted text: "
                     "it could change something."
                 )
-    check_no_comma_between_tables(sql)
-    for keyword, *after in from_and_join_clauses(sql):
-        check_from_or_join(keyword, after)
+
+
+def check_tables(sql: str, source_database: str, database: str) -> None:
+    """Raise a ValueError, one line naming the table, unless every table the SQL reads (``sql_tables``) is named in
+    full, as ``DATABASE.SCHEMA.TABLE``, in ``source_database`` or ``database``."""
     for table in sql_tables(sql):
         parts = table.split(".")
         if len(parts) != 3:
@@ -365,6 +425,12 @@ def check_sql(sql: str, source_database: str, database: str) -> None:
             )
 
 
+def sql_words(token: Token) -> str:
+    """Return the token's text in lower case, with one space between its words: ``LEFT  OUTER JOIN`` is
+    ``left outer join``."""
+    return " ".join(token.value.lower().split())
+
+
 def check_from_or_join(keyword: Token, after: list[Token]) -> None:
     """Raise a ValueError, one line, when a from or a join of the pull's SQL could multiply its rows.
 
@@ -373,7 +439,7 @@ def check_from_or_join(keyword: Token, after: list[Token]) -> None:
     natural join (``REFUSED_JOINS``), and a join with no ``on`` or
     ``using`` (``JOIN_CONDITIONS``) after what it joins.
     """
-    words = " ".join(keyword.value.lower().split())
+    words = sql_words(keyword)
     if words in REFUSED_JOINS:
         raise ValueError(f"The pull's SQL must not use a cross join or a natural join, and it has {words!r}.")
     if words != "from" and not (len(after) == 2 and after[1].match(tokens.Keyword, JOIN_CONDITIONS)):
@@ -412,7 +478,7 @@ def from_clause_tokens(sql: str) -> list[list[Token]]:
         for group in token_groups(statement):
             clause = None
             for token in group.tokens:
-                words = " ".join(token.value.lower().split())
+                words = sql_words(token)
                 if token.is_keyword and words == "from":
                     clause = []
                     clauses.append(clause)
@@ -456,7 +522,7 @@ def sql_tables(sql: str) -> list[str]:
             continue
         name = table_name(after[0]) if after else None
         if name is None:
-            read = " ".join([" ".join(keyword.value.lower().split()), *(str(token) for token in after[:1])])
+            read = " ".join([sql_words(keyword), *(str(token) for token in after[:1])])
             raise ValueError(
                 "The pull's SQL must name a table or a subquery after every from and join, and the rule cannot tell "
                 f"that {read!r} is one."
@@ -537,7 +603,7 @@ def from_and_join_clauses(sql: str) -> list[list[Token]]:
             ]
             in_function = isinstance(group, Parenthesis) and isinstance(group.parent, Function)
             for index, token in enumerate(parts):
-                words = " ".join(token.value.lower().split())
+                words = sql_words(token)
                 selected = any(part.match(tokens.DML, "select") for part in parts[:index])
                 if words == "from" and in_function and not selected:
                     continue

@@ -426,7 +426,8 @@ def test_the_sql_rule_refuses_each_refused_word_in_any_case(word, case):
         check_sql(sql, SOURCE, DATABASE)
 
     assert str(raised.value) == (
-        f"The pull's SQL must not use the word {word!r}, outside comments and quoted text: it could change something."
+        f"The pull's SQL must not use the word {word!r}, outside comments and single-quoted text: "
+        "it could change something."
     )
 
 
@@ -437,11 +438,50 @@ def test_the_sql_rule_refuses_each_refused_word_in_any_case(word, case):
         "select x from A.B.C -- {word} the table\n",
         "/* {word} */ select x from A.B.C",
         "select x from A.B.C where y = '{word}'",
-        'select "{word}" from A.B.C',
     ],
 )
-def test_a_refused_word_in_a_comment_or_in_quoted_text_passes(word, sql):
+def test_a_refused_word_in_a_comment_or_in_single_quoted_text_passes(word, sql):
     check_sql(sql.format(word=word), SOURCE, DATABASE)
+
+
+@pytest.mark.parametrize("word", REFUSED_WORDS)
+@pytest.mark.parametrize("sql", ['select "{word}" from A.B.C', 'select x from A.B.C where "{upper}" = 1'])
+def test_a_refused_word_in_double_quotes_is_refused_as_code(word, sql):
+    with pytest.raises(ValueError, match=f"^The pull's SQL must not use the word '{word}', outside comments"):
+        check_sql(sql.format(word=word, upper=word.upper()), SOURCE, DATABASE)
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "select x from A.B.C # drop table A.B.C\n",
+        "select x from A.B.C a # , X.Y.Z x\n",
+        "#\nselect x from A.B.C",
+        "select a#b from A.B.C",
+    ],
+)
+def test_a_hash_comment_is_refused_as_snowflake_reads_it_as_code(sql):
+    with pytest.raises(ValueError) as raised:
+        check_sql(sql, SOURCE, DATABASE)
+
+    assert str(raised.value) == "The pull's SQL must not use #: Snowflake does not read it as a comment."
+
+
+def test_a_hash_in_single_quoted_text_or_in_a_comment_passes():
+    check_sql("select x from A.B.C where y = '#1' -- a # here\n", SOURCE, DATABASE)
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "select x from A.B.C // drop table A.B.C\n",
+        "select x from A.B.C a // join X.Y.Z x\n",
+        "select x from A.B.C a // , X.Y.Z x\n",
+    ],
+)
+def test_what_follows_a_double_slash_comment_is_checked_as_code(sql):
+    with pytest.raises(ValueError):
+        check_sql(sql, SOURCE, DATABASE)
 
 
 def test_the_refused_texts_are_held_as_written():
@@ -456,6 +496,9 @@ def test_the_refused_texts_are_held_as_written():
         ("select SEQ.NEXTVAL from A.B.C", ".nextval"),
         ("select seq . nextval from A.B.C", ".nextval"),
         ("select $$ hidden code $$ from A.B.C", "$$"),
+        ('select "SYSTEM$WHITELIST"() from A.B.C', "system$"),
+        ('select seq."NEXTVAL" from A.B.C', ".nextval"),
+        ('select "SEQ"."NEXTVAL" from A.B.C', ".nextval"),
     ],
 )
 def test_the_sql_rule_refuses_a_system_function_a_sequences_next_value_and_dollar_quoted_text(sql, text):
@@ -463,7 +506,7 @@ def test_the_sql_rule_refuses_a_system_function_a_sequences_next_value_and_dolla
         check_sql(sql, SOURCE, DATABASE)
 
     assert str(raised.value) == (
-        f"The pull's SQL must not use {text!r}, outside comments and quoted text: "
+        f"The pull's SQL must not use {text!r}, outside comments and single-quoted text: "
         "no system function, no sequence and no $$ text."
     )
 
@@ -475,7 +518,7 @@ def test_the_sql_rule_refuses_a_system_function_a_sequences_next_value_and_dolla
         "select x from A.B.C -- system$whitelist() seq.nextval $$\n",
     ],
 )
-def test_a_refused_text_in_a_comment_or_in_quoted_text_passes(sql):
+def test_a_refused_text_in_a_comment_or_in_single_quoted_text_passes(sql):
     check_sql(sql, SOURCE, DATABASE)
 
 
@@ -496,7 +539,7 @@ def test_the_join_lists_are_held_as_written():
         "with t as (select * from A.B.C a join D.E.F d on a.id = d.id) select * from t",
         "select a, b from A.B.C",
         # A comma in a later clause, or inside parentheses, puts no table beside another.
-        "select * from A.B.C a join D.E.F d on f(a.id, 1) = d.id where a.x in (1, 2) group by a.x, d.y order by a.x, d.y",
+        "select * from A.B.C a join D.E.F d on f(a.id, 1) = d.id where a.x in (1, 2) group by a.x, d.y order by d.y",
         "select a from A.B.C qualify row_number() over (partition by a, b order by c) = 1",
         "select a, count(*) from A.B.C group by a having count(*) > 1 order by a, 2 limit 10",
     ],
@@ -522,7 +565,10 @@ def test_the_sql_rule_passes_every_join_with_on_or_using(sql):
         ),
         (
             "select * from A.B.C a join D.E.F d on a.id = d.id, X.Y.Z x",
-            "The pull's SQL must not put a comma between tables, as in 'a.id = d.id, X.Y.Z x': join them with on or using.",
+            (
+                "The pull's SQL must not put a comma between tables, as in 'a.id = d.id, X.Y.Z x': "
+                "join them with on or using."
+            ),
         ),
         (
             "select * from A.B.C a join D.E.F d on a.id = d.id and a.y = 1, X.Y.Z x where a.id = x.id",
