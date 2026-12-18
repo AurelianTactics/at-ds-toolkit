@@ -891,11 +891,34 @@ PROJECT = {
     "snowflake_stage": "CUSTOMER_CHURN_JOBS",
     "runtime": "3.1",
     "snowflake_experiment": "CUSTOMER_CHURN",
+    "keep_rows": "tables",
 }
 
 
 def test_check_project_settings_accepts_a_whole_project():
     pipeline.check_project_settings(dict(PROJECT))
+
+
+@pytest.mark.parametrize("value", ["tables", "temporary_tables"])
+def test_keep_rows_may_be_tables_or_temporary_tables(value):
+    pipeline.check_project_settings(PROJECT | {"keep_rows": value})
+
+
+@pytest.mark.parametrize("value", ["table", "TABLES", "", None, True])
+def test_keep_rows_of_any_other_value_is_refused_with_the_three_it_allows(value):
+    message = f"Setting 'keep_rows' must be one of 'tables', 'temporary_tables', 'none', not {value!r}."
+
+    with pytest.raises(ValueError, match="^" + re.escape(message) + "$"):
+        pipeline.check_project_settings(PROJECT | {"keep_rows": value})
+
+
+def test_keep_rows_none_is_refused_with_one_line_until_it_is_built():
+    with pytest.raises(ValueError) as refused:
+        pipeline.check_project_settings(PROJECT | {"keep_rows": "none"})
+
+    assert str(refused.value) == (
+        "Setting 'keep_rows' cannot be 'none' yet: writing no table is not built, so give 'tables' or 'temporary_tables'."
+    )
 
 
 @pytest.mark.parametrize("name", ["password", "account", "databse"])
@@ -933,7 +956,7 @@ def test_check_project_settings_names_a_setting_of_the_wrong_type(name, value, m
 def test_read_project_settings_reads_and_checks_the_project_settings_file_of_a_project_folder(tmp_path):
     (tmp_path / "project.yaml").write_text(
         "database: DB\nschema: S\nsource_database: SOURCE\ncompute_pool: POOL\nsnowflake_stage: JOBS\nruntime: '3.1'\n"
-        "snowflake_experiment: E\n",
+        "snowflake_experiment: E\nkeep_rows: temporary_tables\n",
         encoding="utf-8",
     )
 
@@ -945,6 +968,7 @@ def test_read_project_settings_reads_and_checks_the_project_settings_file_of_a_p
         "snowflake_stage": "JOBS",
         "runtime": "3.1",
         "snowflake_experiment": "E",
+        "keep_rows": "temporary_tables",
     }
 
 

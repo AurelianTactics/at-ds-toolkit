@@ -815,7 +815,13 @@ PROJECT_SETTINGS = {
     "snowflake_stage": "a Snowflake stage name",
     "runtime": 'a runtime version as text, such as "3.1"',
     "snowflake_experiment": "a Snowflake experiment name",
+    "keep_rows": "whether the rows rest in tables",
 }
+
+# The values of keep_rows: tables keeps the pull's and the features stage's tables, as transient tables;
+# temporary_tables writes them as temporary tables, which Snowflake removes when the job's session ends; none writes no
+# table (ADR 0009). None is refused until it is built.
+KEEP_ROWS_VALUES = ["tables", "temporary_tables", "none"]
 
 # The project settings that name a Snowflake object, each held to a plain upper-case name, so that none can carry SQL
 # into a statement. The runtime is a version, with its own check.
@@ -834,12 +840,29 @@ def check_project_settings(settings: dict) -> None:
     name (``_check_upper_case_name``). A runtime written ``3.1`` without
     quotes is read by PyYAML as a number, and so is refused. No setting may
     give an account, a user or a credential, so any such setting is unknown.
+    ``keep_rows`` must be one of ``KEEP_ROWS_VALUES`` (``_check_keep_rows``).
     """
     _check_names(settings, dict.fromkeys(PROJECT_SETTINGS, True), "", "project")
     for name, what in PROJECT_SETTINGS.items():
-        _check_name(settings[name], name, what)
+        if name != "keep_rows":
+            _check_name(settings[name], name, what)
     for name in PROJECT_SNOWFLAKE_NAMES:
         _check_upper_case_name(settings[name], name)
+    _check_keep_rows(settings["keep_rows"])
+
+
+def _check_keep_rows(value) -> None:
+    """Raise a ValueError unless ``keep_rows`` is ``tables`` or ``temporary_tables``.
+
+    Any value not of ``KEEP_ROWS_VALUES`` is refused naming the three, and
+    ``none``, which is not built yet, with one line of its own.
+    """
+    _check_one_of(value, KEEP_ROWS_VALUES, "keep_rows")
+    if value == "none":
+        raise ValueError(
+            "Setting 'keep_rows' cannot be 'none' yet: writing no table is not built, "
+            "so give 'tables' or 'temporary_tables'."
+        )
 
 
 def _check_upper_case_name(value: str, name: str) -> None:
