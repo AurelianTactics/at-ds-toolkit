@@ -15,6 +15,7 @@ The whole design is spec #133 (a GitHub issue), with its decisions in ADRs [0004
 - [Running a stage as a Snowflake job](jobs.md): the Snowflake module, the job entry and the submit command; the job rules, and `check_project`, which runs them on a project folder with no connection; the steps to load the demo csv once and to run the demo project's pull, features stage, experiment and end-to-end run as jobs; an experiment batch as one job, run again with `--skip-finished`; the tuned experiment with Snowflake's tuner; a refresh; and what to look for in Snowsight.
 - [The metrics, and where to find them](metrics.md): each metric and each file of the record that holds metrics, what a good or bad value looks like and where it is found; the one command that runs an experiment as a job, and how to read the results back.
 - [The comparison table](comparison.md): every run of a project's Snowflake experiment in one table, best first, read from a notebook; how to call it and how to read it.
+- [The toolkit as a copy in another repo](copy-in-another-repo.md): what to do after dragging the toolkit's zip into another repo, which may have no hook and no CI: the files written by hand, the connection file among them, the job-rule tests to run after each copy and after any edit to a rule file, and the pre-commit hook; what holds whatever the agent does; the steps, not yet tried, that make GitHub Copilot ask before a submit command and before an edit to a rule file, and its instructions file.
 - [The proving job](proving-job.md): the job that settled, in the owner's Snowflake account, the five facts about Snowflake ML Jobs the pipeline is built on; the setup wizard, what to set up, the one command that submits it, and how to read its result.
 
 ## Stages
@@ -183,6 +184,11 @@ tests/data/pipeline_snowflake.py        stand-ins for a session, which records e
 tests/test_docs.py                      the settings page has an entry for every setting each check accepts, each
                                           starting with whether it is required, and its default when it is not;
                                           every pipeline page's links lead to files
+tests/test_copy_page.py                 the page for the toolkit as a copy in another repo: the index lists it, its links
+                                          lead to files, and it and the Copilot instructions file name the rule files
+                                          and the test files they should
+
+.github/copilot-instructions.md         the instructions file for GitHub Copilot, for the toolkit as a copy in another repo
 
 docs/pipeline/index.md                  this page
 docs/pipeline/pull.md                   the pull stage
@@ -195,4 +201,5 @@ docs/pipeline/jobs.md                   running a stage as a Snowflake job, and 
 docs/pipeline/metrics.md                the metrics and the files that hold them: what each is, good or bad, and where
 docs/pipeline/comparison.md             the comparison table: how to call it from a notebook and how to read it
 docs/pipeline/proving-job.md            the proving job, which settles five facts about Snowflake ML Jobs
+docs/pipeline/copy-in-another-repo.md   the toolkit as a copy in another repo, and the steps for GitHub Copilot
 ```
