@@ -334,7 +334,7 @@ Required. The name of the table the pull writes its treated rows to. It must be 
 
 ### `overwrite`
 
-Required, with no default, so that replacing a table is always written down: `true` or `false`. With `false`, the pull stops when `write_table` already exists, so data other experiments ran on is never silently replaced ([ADR 0005](../adr/0005-every-snowflake-call-sits-in-one-module.md)); with `true`, it replaces the table. The job checks the rule before it runs the SQL (see [Running a stage as a Snowflake job](jobs.md#what-a-job-does)).
+Required, with no default, so that replacing a table is always written down: `true` or `false`. With `false`, the pull stops when `write_table` already exists, so data other experiments ran on is never silently replaced ([ADR 0005](../adr/0005-every-snowflake-call-sits-in-one-module.md)); with `true`, it replaces the table, but only when the table's table stamp names this pull's settings file: a table another settings file wrote, or one with no table stamp, is never replaced (see [The table stamp](jobs.md#the-table-stamp)). The job checks the rule before it runs the SQL (see [Running a stage as a Snowflake job](jobs.md#what-a-job-does)).
 
 ## Features settings
 
@@ -357,11 +357,11 @@ Required. The feature functions, by name, in the order they are applied: a list,
 
 ### `write_table`
 
-Required. The name of the table the features stage writes, which an experiment's `table` then names. A new set of features gets a new name, such as `CUSTOMER_CHURN_FEATURES_V2`, so the experiments that ran on the old one can still be repeated. It must be a plain upper-case Snowflake name (see [Table names](#table-names)).
+Required. The name of the table the features stage writes, which an experiment's `table` then names. A new set of features gets a new name, such as `CUSTOMER_CHURN_FEATURES_V2`, so the experiments that ran on the old one can still be repeated. It must be a plain upper-case Snowflake name (see [Table names](#table-names)), and not the table `read_table` names, as the stage would replace the table it reads: `Setting 'write_table' must not be CUSTOMER_CHURN, the table 'read_table' names: the features stage would replace the table it reads.`
 
 ### `overwrite`
 
-Required, with no default, as for the pull: `true` or `false`. With `false`, the stage stops when `write_table` already exists, before it reads `read_table`.
+Required, with no default, as for the pull: `true` or `false`. With `false`, the stage stops when `write_table` already exists, before it reads `read_table`; with `true`, it replaces the table only when the table's table stamp names this features settings file (see [The table stamp](jobs.md#the-table-stamp)).
 
 ## Project settings
 

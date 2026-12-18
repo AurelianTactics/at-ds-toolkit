@@ -6,11 +6,11 @@ Three pieces make it, and every stage run as a job uses them ([ADR 0005](../adr/
 
 | Piece | Where | What it does |
 | --- | --- | --- |
-| The Snowflake module | `src/at_ds_toolkit/pipeline/snowflake.py` | Every Snowflake call of the pipeline, as plain functions: connect from the owner's connection file, start a job's session, check each session (see [The session check](#the-session-check)), read a table into a pandas DataFrame, run the pull's SQL, write a DataFrame as a table, check that a table exists, tune with Snowflake's tuner, log a record to a run, read the runs back into [the comparison table](comparison.md) and for `--skip-finished`, submit a job; for the register stage, read a run's file back and register a model. No other module of the pipeline imports Snowflake, and a test fails if one does. |
+| The Snowflake module | `src/at_ds_toolkit/pipeline/snowflake.py` | Every Snowflake call of the pipeline, as plain functions: connect from the owner's connection file, start a job's session, check each session (see [The session check](#the-session-check)), read a table into a pandas DataFrame, run the pull's SQL, write a DataFrame as a table with its table stamp, refusing a table it may not replace (see [The table stamp](#the-table-stamp)), check that a table exists, read a table's stamp, tune with Snowflake's tuner, log a record to a run, read the runs back into [the comparison table](comparison.md) and for `--skip-finished`, submit a job; for the register stage, read a run's file back and register a model. No other module of the pipeline imports Snowflake, and a test fails if one does. |
 | The job entry | `scripts/job_entry.py` | The one script a job runs. It takes a stage and the path of a settings file (three for an end-to-end run, or a folder of experiment settings files run as an experiment batch), calls the Snowflake module to run SQL, read, write and log, and calls the stage function between. |
 | The submit command | `scripts/submit_job.py` | Run on the owner's machine. It takes a project folder, a stage and a settings path, reads the git commit and passes it to the job, and submits the job. |
 
-The plain rules the two scripts share sit in the package, in `src/at_ds_toolkit/pipeline/job_rules.py`, with no Snowflake: the stages a job runs, the number of settings files each takes, the overwrite rule, the end-to-end check and the job rules run on a whole project folder (see [Job rules](#job-rules)), tested in `tests/pipeline/test_job_rules.py`.
+The plain rules the two scripts share sit in the package, in `src/at_ds_toolkit/pipeline/job_rules.py`, with no Snowflake: the stages a job runs, the number of settings files each takes, the table stamp and whether a table may be written, the end-to-end check and the job rules run on a whole project folder (see [Job rules](#job-rules)), tested in `tests/pipeline/test_job_rules.py`.
 
 ## Job rules
 
@@ -61,15 +61,39 @@ A metric, table or plot of the evaluation that fails does not fail the experimen
 The job entry, for the pull:
 
 1. reads the pull settings and checks them;
-2. checks the overwrite rule: when the table `write_table` names already exists, and the settings do not say `overwrite: true`, the pull stops with one line, `The table CUSTOMER_CHURN already exists: give the table a new name, or set overwrite: true to replace it.`, before its SQL runs;
+2. checks whether the table `write_table` names may be written, from its table stamp and `overwrite` (see [The table stamp](#the-table-stamp)), before its SQL runs: a table that exists and may not be replaced stops the pull with one line, such as `The table CUSTOMER_CHURN already exists: give the table a new name, or set overwrite: true to replace it.`;
 3. reads the SQL file `sql` names and holds it to the SQL rule again (see [The SQL rule](pull.md#the-sql-rule)), then runs it and reads its rows into a DataFrame;
-4. applies the treatment functions ([`run_pull`](pull.md)) and writes the result as the table `write_table` names, replacing it when `overwrite: true` allowed it, and prints a line with its rows and columns.
+4. applies the treatment functions ([`run_pull`](pull.md)) and writes the result as the table `write_table` names, with the pull's table stamp, and prints a line with its rows and columns. `write_table` checks again before it writes.
 
-For the features stage it does the same, but reads the table `read_table` names in place of running SQL, and applies the feature functions ([`run_features`](features.md)). The overwrite rule is checked before the table is read.
+For the features stage it does the same, but reads the table `read_table` names in place of running SQL, and applies the feature functions ([`run_features`](features.md)). Whether its table may be written is checked before the table is read. Its settings check refuses a `write_table` that is its own `read_table`, as the stage would replace the table it reads.
 
 Every table name in a settings file must be a plain upper-case Snowflake name, as `CUSTOMER_CHURN`, or the settings check stops the job (see [Table names](settings.md#table-names)). Every read, write and check that a table exists names the project's `database` and `schema` with the table, so none relies on the session's current database or schema.
 
 **An end-to-end run** is one job given three settings files: the pull's, the features stage's and an experiment's. Before anything runs it reads and checks all three, and checks that the features stage reads the table the pull writes and the experiment reads the table the features stage writes; a mismatch stops it with one line naming both tables, so a refresh never trains on an old table. Then it runs the pull, the features stage and the experiment, in that order, each as it runs alone. The first stage that fails stops the run, and no stage after it runs: a pull whose table already exists leaves the features stage and the experiment unrun. A failed experiment is logged failed as above. The register stage is never part of an end-to-end run: registering is always a job of its own.
+
+## The table stamp
+
+Every table the pipeline writes carries a **table stamp**: the note that says which project, stage and settings file wrote it. It is one line of JSON, which `write_table` sets as the table's comment in a second statement, after the write, as `write_pandas` takes no comment:
+
+```json
+{"project": "CUSTOMER_CHURN", "stage": "pull", "settings_file": "pull.yaml", "git_commit": "3eabaf9...", "written": "2026-12-18T14:05:09+00:00"}
+```
+
+The project is the project's Snowflake experiment, `snowflake_experiment` in `project.yaml`; the stage is `pull` or `features`; the settings file is its path in the project folder, with `/`; the git commit is the one the submit command passed, or `null` when it found none; and the time written is in UTC, to the second. Snowsight shows the stamp as the table's comment, and `SHOW TABLES LIKE 'CUSTOMER_CHURN'` gives it in its `comment` column.
+
+`write_table` itself decides whether a table may be written, before every write, so no caller can forget. A table is replaced only by the settings file its table stamp names, and only when that settings file says `overwrite: true`:
+
+| The table | `overwrite` | What `write_table` does |
+| --- | --- | --- |
+| does not exist | `true` or `false` | writes it |
+| exists, and its stamp names the same project, stage and settings file | `true` | replaces it, whatever its git commit and time |
+| exists, and its stamp names the same project, stage and settings file | `false` | refuses: `The table CUSTOMER_CHURN already exists: give the table a new name, or set overwrite: true to replace it.` |
+| exists, and its stamp names another project, stage or settings file | `true` or `false` | refuses: `The table CUSTOMER_CHURN was written by the pull settings file pull_2027.yaml of the project CUSTOMER_CHURN: only the settings file its table stamp names may replace it, so give the table a new name.` |
+| exists with no stamp, such as a source table or a table made by hand | `true` or `false` | refuses: `The table CUSTOMER_CHURN has no table stamp, so the pipeline did not write it, and it is never replaced: give the table a new name.` |
+
+A refused table is left as it was. The decision is a plain function of the job rules, `write_decision`, tested in `tests/pipeline/test_job_rules.py` with no connection; `write_table` reads whether the table exists and its stamp (`read_table_stamp`), and applies the decision (`check_table_write`). The pull and the features stage make the same check before they run their SQL or read their table, so a stage whose table may not be written stops before it reads. A comment that is not a whole table stamp counts as none. The settings file is named by its path, so a settings file that is renamed or moved is another settings file, and does not replace the tables it wrote under its old name.
+
+The table stamp is a job rule, not the barrier: anyone whose role may change the table may change its comment ([ADR 0008](../adr/0008-grants-are-the-barrier-job-rules-the-second-line.md)). Not yet proven in the account: that the role may set a comment on a table it wrote, and that `information_schema.tables` gives the comment back as it was set (see [What the owner proves by running it](#what-the-owner-proves-by-running-it)).
 
 ## The session check
 
@@ -106,14 +130,16 @@ Set up once, as for the proving job (see [What to set up](proving-job.md#what-to
    import pandas as pd
    from at_ds_toolkit import pipeline
    from at_ds_toolkit.pipeline import snowflake
+   from at_ds_toolkit.pipeline.job_rules import table_stamp
 
    names = pipeline.read_settings("projects/customer_churn/project.yaml")
    session = snowflake.connect("at_ds_toolkit", names["database"], names["schema"])
    data_df = pd.read_csv("data/customer_churn.csv", converters={"plan": str}, parse_dates=["dob", "signup_date", "last_updated"])
-   snowflake.write_table(session, data_df, names["database"], names["schema"], "CUSTOMER_CHURN_RAW")
+   stamp = table_stamp(names["snowflake_experiment"], "load", "data/customer_churn.csv", None)
+   snowflake.write_table(session, data_df, names["database"], names["schema"], "CUSTOMER_CHURN_RAW", stamp, overwrite=False)
    ```
 
-   Give your connection's name in place of `at_ds_toolkit`, or `None` for the default connection. `connect` checks the session as the submit command does (see [The session check](#the-session-check)), so it prints four lines and stops when the connection's database is not the project's. `write_table` writes as the proving job's fact 2 wrote, so the column names keep their lower case and the three dates stay dates. Loading the csv with Snowsight's own loader would make the column names capitals, which the demo project's functions do not know.
+   Give your connection's name in place of `at_ds_toolkit`, or `None` for the default connection. `connect` checks the session as the submit command does (see [The session check](#the-session-check)), so it prints four lines and stops when the connection's database is not the project's. `write_table` writes as the proving job's fact 2 wrote, so the column names keep their lower case and the three dates stay dates. Loading the csv with Snowsight's own loader would make the column names capitals, which the demo project's functions do not know. The table carries a table stamp that names the load, as every table `write_table` writes does; running these lines again is refused, as the table exists.
 
 3. **Run the pull.** From the repo root:
 
@@ -172,7 +198,7 @@ Set up once, as for the proving job (see [What to set up](proving-job.md#what-to
 A refresh, running the pull, features and experiment stages again on newer data, needs nothing new: it is an end-to-end run. Choose one of two ways:
 
 - **New table names (the safer way).** Copy `pull.yaml` and `features.yaml` with new names in `write_table`, such as `CUSTOMER_CHURN_2027_01` and `CUSTOMER_CHURN_FEATURES_V1_2027_01`, point the features copy's `read_table` at the new pull table, and write an experiment settings file whose `table` is the new features table: an ablation of the base that sets only `table` will do. Submit the end-to-end run with the three copies. The old tables stay, so the experiments run on them can still be repeated.
-- **`overwrite: true`.** Set `overwrite: true` in `pull.yaml` and `features.yaml` and submit the same end-to-end run. The tables are replaced, so an experiment run on the old rows can no longer be repeated on them.
+- **`overwrite: true`.** Set `overwrite: true` in `pull.yaml` and `features.yaml` and submit the same end-to-end run. The tables are replaced, so an experiment run on the old rows can no longer be repeated on them. Only the settings file a table's stamp names replaces it (see [The table stamp](#the-table-stamp)): a copy of `pull.yaml` under another name, with the same `write_table`, is refused.
 
 Either way, the end-to-end run checks before the pull runs that each stage reads the table the one before it writes, so a forgotten table name stops the run with one line instead of training on the old table.
 
@@ -276,6 +302,10 @@ The proving job proved each kind of call. These were not proved by it, and the s
 - That `session.sql(...).to_pandas()` runs the pull's SQL file, its comment lines included, and gives the columns their lower-case names: step 3. The proving job read a table with `session.table`, never ran SQL.
 - That `table_exists`, a count of the project database's own `information_schema.tables`, as `AT_DS_TOOLKIT.information_schema.tables`, with the schema and the name bound as parameters, finds a table `write_table` wrote and no other: steps 3 and 6, where a second pull stops and the first does not.
 - That `read_table`, which names the table as its database, schema and name (`session.table([database, schema, name])`), and `write_table`, which passes the database and schema to `write_pandas`, read and write the table in the project's database and schema: steps 2 to 4.
+- The table stamp (see [The table stamp](#the-table-stamp)), from step 2 on. Not yet proven in the account:
+  - that the role may set a comment on a table it wrote, with `ALTER TABLE AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN SET COMMENT = '...'`, its quotes doubled and its backslashes doubled: check the comment in Snowsight after step 3;
+  - that `select comment from AT_DS_TOOLKIT.information_schema.tables`, with the schema and the name bound as parameters, gives the comment back as it was set, so a second pull with `overwrite: true` replaces its own table, and a pull that names another settings file's table is refused;
+  - that `write_pandas` with `overwrite=True` replaces a table that exists; the stamp is set again after every write, whether or not the old comment survives it.
 - The session check, in the submit command and in a job: step 3 and every job after it. Not yet proven in the account:
   - which role a job's session has: the check expects the role the submit command's session has, as the job is submitted with that session;
   - which secondary roles a job's session has, and that `USE SECONDARY ROLES NONE` switches them off, inside a job and on the user's machine;
