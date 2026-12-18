@@ -886,6 +886,7 @@ def test_check_experiment_settings_says_calibrate_is_true_or_false(value):
 PROJECT = {
     "database": "AT_DS_TOOLKIT",
     "schema": "PIPELINE",
+    "source_database": "DEVELOP",
     "compute_pool": "AT_DS_TOOLKIT_POOL",
     "snowflake_stage": "CUSTOMER_CHURN_JOBS",
     "runtime": "3.1",
@@ -916,6 +917,7 @@ def test_check_project_settings_names_a_missing_setting(name):
     [
         ("database", "", "Setting 'database' must be a database name, not ''."),
         ("schema", 3, "Setting 'schema' must be a schema name, not 3."),
+        ("source_database", "", "Setting 'source_database' must be a database name, not ''."),
         ("compute_pool", None, "Setting 'compute_pool' must be a compute pool name, not None."),
         ("snowflake_stage", ["JOBS"], "Setting 'snowflake_stage' must be a Snowflake stage name, not ['JOBS']."),
         # PyYAML reads 3.1 written without quotes as a number.
@@ -930,13 +932,15 @@ def test_check_project_settings_names_a_setting_of_the_wrong_type(name, value, m
 
 def test_read_project_settings_reads_and_checks_the_project_settings_file_of_a_project_folder(tmp_path):
     (tmp_path / "project.yaml").write_text(
-        "database: DB\nschema: S\ncompute_pool: POOL\nsnowflake_stage: JOBS\nruntime: '3.1'\nsnowflake_experiment: E\n",
+        "database: DB\nschema: S\nsource_database: SOURCE\ncompute_pool: POOL\nsnowflake_stage: JOBS\nruntime: '3.1'\n"
+        "snowflake_experiment: E\n",
         encoding="utf-8",
     )
 
     assert read_project_settings(tmp_path) == {
         "database": "DB",
         "schema": "S",
+        "source_database": "SOURCE",
         "compute_pool": "POOL",
         "snowflake_stage": "JOBS",
         "runtime": "3.1",

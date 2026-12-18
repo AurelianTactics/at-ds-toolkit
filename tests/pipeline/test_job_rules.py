@@ -134,7 +134,9 @@ def test_a_settings_file_that_is_not_a_mapping_is_a_fault(tmp_path):
     ]
 
 
-SNOWFLAKE_NAME_SETTINGS = ["database", "schema", "compute_pool", "snowflake_stage", "snowflake_experiment"]
+SNOWFLAKE_NAME_SETTINGS = [
+    "database", "schema", "source_database", "compute_pool", "snowflake_stage", "snowflake_experiment",
+]  # fmt: skip
 
 
 @pytest.mark.parametrize("name", SNOWFLAKE_NAME_SETTINGS)

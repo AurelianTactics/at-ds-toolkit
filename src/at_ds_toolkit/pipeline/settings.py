@@ -803,6 +803,7 @@ PROJECT_SETTINGS_FILE = "project.yaml"
 PROJECT_SETTINGS = {
     "database": "a database name",
     "schema": "a schema name",
+    "source_database": "a database name",
     "compute_pool": "a compute pool name",
     "snowflake_stage": "a Snowflake stage name",
     "runtime": 'a runtime version as text, such as "3.1"',
@@ -811,7 +812,9 @@ PROJECT_SETTINGS = {
 
 # The project settings that name a Snowflake object, each held to a plain upper-case name, so that none can carry SQL
 # into a statement. The runtime is a version, with its own check.
-PROJECT_SNOWFLAKE_NAMES = ["database", "schema", "compute_pool", "snowflake_stage", "snowflake_experiment"]
+PROJECT_SNOWFLAKE_NAMES = [
+    "database", "schema", "source_database", "compute_pool", "snowflake_stage", "snowflake_experiment",
+]  # fmt: skip
 
 
 def check_project_settings(settings: dict) -> None:
