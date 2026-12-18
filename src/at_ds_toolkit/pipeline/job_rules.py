@@ -8,7 +8,9 @@ does by itself. The table stamp is made and read here too, and whether a
 table may be written is decided from it (``write_decision``), which the
 Snowflake module's ``write_table`` applies before every write. The job
 entry also checks an end-to-end run's three settings files before its pull
-runs. Nothing here imports Snowflake, so CI tests it with no connection
+runs. The submit command's approval prompt is built here too: the lines
+that say what a job reads and writes (``approval_lines``) and the name the
+user types to approve it (``approval_name``). Nothing here imports Snowflake, so CI tests it with no connection
 (docs/pipeline/jobs.md).
 """
 
@@ -555,11 +557,11 @@ def approval_lines(
     its table stamp and ``overwrite`` allow (``write_decision``), and
     otherwise stops before it reads.
     """
-    read = tables_read(project_folder, project, stage, settings_paths)
-    written = tables_written(project_folder, project, stage, settings_paths)
     lines = [f"The job runs as the role {role}."]
     if stage == "register":
         return lines + register_lines(Path(project_folder), project, settings_paths[0])
+    read = tables_read(project_folder, project, stage, settings_paths)
+    written = tables_written(project_folder, project, stage, settings_paths)
     lines += [f"It reads {table}." for table in read] or ["It reads no table."]
     lines += [written_line(table, existing.get(table)) for table in written] or ["It writes no table."]
     return lines

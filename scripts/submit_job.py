@@ -24,7 +24,12 @@ each settings file is in the project folder, and reads the project folder's
 git commit. It then connects, which checks the session
 (``snowflake.connect``): it prints the role, database, schema and secondary
 roles, and stops when a secondary role is still active or the connection's
-database is not the project's. It builds the job's directory: the job
+database is not the project's. It prints the approval prompt's lines, the
+role and each table the job reads and writes (``approval_lines``), and,
+before a job that writes a kept table or registers a model, waits for the
+user to type a name (``approval_name``, ``ask_for_name``): any other
+answer, or no terminal on standard input, stops it before anything is
+uploaded, and no argument skips it. It builds the job's directory: the job
 entry, scripts/job_entry.py, beside a copy of the project folder. It
 submits that directory, with the toolkit as an import, passing the job
 entry the stage, the settings path, the role it found and the git commit;
