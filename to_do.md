@@ -120,3 +120,19 @@
   * a `Decimal` column (a Snowflake `NUMBER`) is categorical in pandas and in neither `numeric_summary` nor `categorical_summary` in polars
   * a finding for numbers stored as text (a VARCHAR column that holds numbers)
   * a scrollable box around each displayed table, if the VS Code setting `notebook.output.scrolling` is not enough
+
+### Pipeline
+* More algs like xgboost
+* Venn abers package or something similar for calibration
+* Calibration bar plot
+* Calibration tables by part
+* When fitting a LR model way to monitor the correlation and print a warning?
+* WoE and working with summing over multiple feature columns
+* Run same experiment but on different random seeds and compare results and stabilities
+* Polars/numpy for pipeline for large data
+* More sql statements ofr light feature treatments
+* Treat columns for capitalization
+* Guide or skill for making the experiment yaml files
+* Learn from experiments and suggest the next ones. Can be rules or eventually an llm
+* Understand the hyper param tunings better in snowflake. Use optuna or a good package
+* Better hyper param tuning: categories, log scale, check hyperparam names with the algo in case they fail silently

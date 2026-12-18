@@ -117,6 +117,8 @@ src/at_ds_toolkit/pipeline/             training pipeline package, pandas only
 scripts/job_entry.py                    the job entry: the one script a job runs, inside Snowflake
 scripts/submit_job.py                   the submit command, run on the owner's machine: submits a stage of a project as a job
 scripts/setup_snowflake.sh              the setup wizard: walks the owner through the Snowflake objects the jobs need
+scripts/snowflake_role_grants.sql       the grants of the role the pipeline runs as, for a tech team to run: read only on
+                                          the named source tables, writes in one schema of the data science database
 scripts/submit_proving_job.py           submits the proving job
 scripts/proving_job/proving_job.py      the proving job, which settles five facts about Snowflake ML Jobs
 scripts/proving_job/stub_project/       the stub project the proving job imports: functions.py and pull.sql

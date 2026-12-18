@@ -327,6 +327,24 @@ _Avoid_: Calibration gap, calibration score
 An argument of an algorithm that is chosen before fitting, by the owner or by tuning, and not learned from the data.
 _Avoid_: Parameter, model argument, knob
 
+### Data safety
+
+**Data science database**:
+The one database the training pipeline may write to: every table, Snowflake stage, Snowflake experiment and model it makes is in it.
+_Avoid_: Sandbox, scratch database, DS database
+
+**Source table**:
+A table that holds data the training pipeline did not make, which a pull's SQL reads. The pipeline only ever reads it.
+_Avoid_: Raw table, production table, upstream table
+
+**Job rule**:
+A fixed rule that a job of the training pipeline must pass before it reads or writes on Snowflake, such as the overwrite rule. A guardrail is passed before code is merged; a job rule is passed each time a job runs.
+_Avoid_: Safety check, guard
+
+**Table stamp**:
+The note the training pipeline leaves on each table it writes, saying which project, stage and settings file wrote it. A table is only ever replaced by the settings file its table stamp names.
+_Avoid_: Tag, label, mark, table comment
+
 ### Privacy
 
 **PII column**:
