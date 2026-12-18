@@ -25,6 +25,10 @@ DEMO_CSV = REPO_DIR / "data" / "customer_churn.csv"
 job = load_script(REPO_DIR / "scripts" / "job_entry.py")
 submit = load_script(REPO_DIR / "scripts" / "submit_job.py")
 
+# The project settings the job entry is handed: the database and schema every table is in, and the Snowflake
+# experiment an end-to-end run logs to.
+PROJECT = {"database": "AT_DS_TOOLKIT", "schema": "PIPELINE", "snowflake_experiment": "CUSTOMER_CHURN"}
+
 
 def demo_rows() -> pd.DataFrame:
     """The demo csv, read as the demo project's tests read it, standing in for the rows the pull's SQL returns."""
@@ -37,7 +41,8 @@ def schema(monkeypatch):
 
     Returns a dict: ``tables``, the tables of the stand-in schema by name,
     and ``calls``, each call in order as a tuple of its name and the table
-    or SQL it was given.
+    or SQL it was given. The stand-in schema is the project's database and
+    schema: a table call that names another fails the test.
     """
     kept = {"tables": {}, "calls": []}
 
@@ -45,14 +50,17 @@ def schema(monkeypatch):
         kept["calls"].append(("run_sql", sql))
         return demo_rows()
 
-    def table_exists(session, name):
+    def table_exists(session, database, schema, name):
+        assert (database, schema) == (PROJECT["database"], PROJECT["schema"])
         return name in kept["tables"]
 
-    def write_table(session, df, name):
+    def write_table(session, df, database, schema, name):
+        assert (database, schema) == (PROJECT["database"], PROJECT["schema"])
         kept["calls"].append(("write_table", name))
         kept["tables"][name] = df.copy()
 
-    def read_table(session, name):
+    def read_table(session, database, schema, name):
+        assert (database, schema) == (PROJECT["database"], PROJECT["schema"])
         kept["calls"].append(("read_table", name))
         return kept["tables"][name].copy()
 
@@ -71,7 +79,7 @@ def schema(monkeypatch):
 
 
 def test_the_pull_job_runs_its_sql_applies_its_treatment_functions_and_writes_its_table(schema):
-    written = job.run_pull_job(None, DEMO_PROJECT, "pull.yaml")
+    written = job.run_pull_job(None, PROJECT, DEMO_PROJECT, "pull.yaml")
 
     sql = (DEMO_PROJECT / "pull.sql").read_text(encoding="utf-8")
     assert written == "CUSTOMER_CHURN"
@@ -83,7 +91,7 @@ def test_the_pull_stops_before_running_its_sql_when_its_table_already_exists(sch
     schema["tables"]["CUSTOMER_CHURN"] = pd.DataFrame({"kept": [1]})
 
     with pytest.raises(ValueError, match=r"^The table CUSTOMER_CHURN already exists: .*overwrite: true"):
-        job.run_pull_job(None, DEMO_PROJECT, "pull.yaml")
+        job.run_pull_job(None, PROJECT, DEMO_PROJECT, "pull.yaml")
 
     assert schema["calls"] == []
     assert schema["tables"]["CUSTOMER_CHURN"].equals(pd.DataFrame({"kept": [1]}))
@@ -102,9 +110,21 @@ def test_with_overwrite_true_the_pull_replaces_a_table_that_exists(schema, tmp_p
     folder = demo_project_with(tmp_path, "pull.yaml", {"overwrite": True})
     schema["tables"]["CUSTOMER_CHURN"] = pd.DataFrame({"kept": [1]})
 
-    job.run_pull_job(None, folder, "pull.yaml")
+    job.run_pull_job(None, PROJECT, folder, "pull.yaml")
 
     assert len(schema["tables"]["CUSTOMER_CHURN"]) == 4_978
+
+
+def test_the_pull_runs_the_sql_rule_again_and_stops_before_running_sql_that_breaks_it(schema, tmp_path):
+    folder = demo_project_with(tmp_path, "pull.yaml", {})
+    (folder / "pull.sql").write_text(
+        "select * from CUSTOMER_CHURN_RAW; drop table CUSTOMER_CHURN_RAW", encoding="utf-8"
+    )
+
+    with pytest.raises(ValueError, match=r"^The pull's SQL must be one statement with no semicolon, and it has ';'\.$"):
+        job.run_pull_job(None, PROJECT, folder, "pull.yaml")
+
+    assert schema["calls"] == []
 
 
 # --- the features stage -----------------------------------------------------
@@ -113,7 +133,7 @@ def test_with_overwrite_true_the_pull_replaces_a_table_that_exists(schema, tmp_p
 def test_the_features_job_reads_its_table_applies_its_feature_functions_and_writes_its_table(schema):
     schema["tables"]["CUSTOMER_CHURN"] = demo_rows().head(100)
 
-    written = job.run_features_job(None, DEMO_PROJECT, "features.yaml")
+    written = job.run_features_job(None, PROJECT, DEMO_PROJECT, "features.yaml")
 
     assert written == "CUSTOMER_CHURN_FEATURES_V1"
     assert schema["calls"] == [("read_table", "CUSTOMER_CHURN"), ("write_table", "CUSTOMER_CHURN_FEATURES_V1")]
@@ -127,16 +147,15 @@ def test_the_features_stage_stops_before_reading_when_its_table_already_exists(s
     schema["tables"]["CUSTOMER_CHURN_FEATURES_V1"] = pd.DataFrame({"kept": [1]})
 
     with pytest.raises(ValueError, match=r"^The table CUSTOMER_CHURN_FEATURES_V1 already exists: "):
-        job.run_features_job(None, DEMO_PROJECT, "features.yaml")
+        job.run_features_job(None, PROJECT, DEMO_PROJECT, "features.yaml")
 
     assert schema["calls"] == []
 
 
 # --- the end-to-end run -----------------------------------------------------
 
-# The demo project's three settings files of an end-to-end run, and the project settings the job entry is handed.
+# The demo project's three settings files of an end-to-end run.
 END_TO_END = ["pull.yaml", "features.yaml", "experiments/base.yaml"]
-PROJECT = {"snowflake_experiment": "CUSTOMER_CHURN"}
 
 
 def test_an_end_to_end_run_runs_the_pull_the_features_stage_and_the_experiment_in_order(schema, tmp_path):
@@ -223,15 +242,26 @@ def test_an_end_to_end_run_stops_before_the_pull_when_a_stage_does_not_read_the_
 
 @pytest.mark.parametrize("stage", ["pull", "features"])
 def test_the_job_entry_and_the_submit_command_run_the_pull_and_the_features_stage(stage):
-    assert job.parse_arguments([stage, f"{stage}.yaml"]).settings == f"{stage}.yaml"
+    assert job.parse_arguments([stage, f"{stage}.yaml", "--role", "DS_ROLE"]).settings == f"{stage}.yaml"
     assert submit.parse_arguments(["projects/customer_churn", stage, f"{stage}.yaml"]).settings == f"{stage}.yaml"
 
 
 def test_an_end_to_end_run_is_given_three_settings_files_through_both_scripts():
-    passed = submit.job_arguments("end_to_end", "pull.yaml", "abc123", ["features.yaml", "experiments/base.yaml"])
+    passed = submit.job_arguments(
+        "end_to_end", "pull.yaml", "DS_ROLE", "abc123", ["features.yaml", "experiments/base.yaml"]
+    )
     arguments = job.parse_arguments(passed)
 
-    assert passed == ["end_to_end", "pull.yaml", "features.yaml", "experiments/base.yaml", "--git-commit", "abc123"]
+    assert passed == [
+        "end_to_end",
+        "pull.yaml",
+        "features.yaml",
+        "experiments/base.yaml",
+        "--role",
+        "DS_ROLE",
+        "--git-commit",
+        "abc123",
+    ]
     assert (arguments.stage, arguments.settings, arguments.more_settings, arguments.git_commit) == (
         "end_to_end",
         "pull.yaml",
@@ -252,7 +282,7 @@ def test_an_end_to_end_run_is_given_three_settings_files_through_both_scripts():
 )
 def test_a_stage_given_the_wrong_number_of_settings_files_stops_with_one_line(argv, capsys):
     with pytest.raises(SystemExit):
-        job.parse_arguments(argv)
+        job.parse_arguments([*argv, "--role", "DS_ROLE"])
     assert f"the {argv[0]} stage takes" in capsys.readouterr().err
 
     with pytest.raises(SystemExit):

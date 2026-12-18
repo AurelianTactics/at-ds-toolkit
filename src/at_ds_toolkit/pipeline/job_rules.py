@@ -13,6 +13,10 @@ runs. Nothing here imports Snowflake, so CI tests it with no connection
 import ast
 from pathlib import Path
 
+import sqlparse
+from sqlparse import tokens
+from sqlparse.sql import Comment, IdentifierList, Token, TokenList
+
 from .settings import (
     PROJECT_SETTINGS_FILE,
     check_features_settings,
@@ -34,6 +38,20 @@ FUNCTIONS_FILE = "functions.py"
 ALLOWED_IMPORTS = ["pandas", "numpy", "re", "math", "datetime"]
 # The names a project's functions.py may not call: they write a file, run hidden code, or print a value into the log.
 REFUSED_CALLS = ["open", "eval", "exec", "__import__", "print"]
+
+# The SQL rule: a pull's SQL is one statement, with no semicolon, whose first word is one of these.
+SQL_FIRST_WORDS = ["select", "with"]
+# The SQL rule: words that could change something, refused anywhere outside comments and quoted text, in any case.
+REFUSED_SQL_WORDS = [
+    "insert", "update", "delete", "merge", "drop", "create", "alter", "truncate", "grant", "revoke", "call",
+    "execute", "copy", "put", "get", "remove", "use", "set", "begin", "commit", "undrop", "into",
+]  # fmt: skip
+# The SQL rule: a system function, a sequence's next value and $$ text, refused outside comments and quoted text.
+REFUSED_SQL_TEXTS = ["system$", ".nextval", "$$"]
+# The SQL rule: the joins refused, as they pair every row with every row, and the words of which every other join
+# must have one.
+REFUSED_JOINS = ["cross join", "natural join"]
+JOIN_CONDITIONS = ["on", "using"]
 
 
 def settings_count_fault(stage: str, more_settings: list[str]) -> str | None:
@@ -127,7 +145,8 @@ def check_settings_file(project_folder: Path, path: Path) -> None:
     register stage's ``model_name``. Any other is an experiment's, and is
     resolved over its base file (``resolve_experiment_settings``). A pull's
     ``sql`` must also name a file in the project folder
-    (``check_sql_in_project``).
+    (``check_sql_in_project``), whose SQL passes the SQL rule
+    (``check_sql``).
     """
     if path == project_folder / PROJECT_SETTINGS_FILE:
         check_project_settings(read_settings(path))
@@ -136,6 +155,7 @@ def check_settings_file(project_folder: Path, path: Path) -> None:
     if "sql" in settings:
         check_pull_settings(settings)
         check_sql_in_project(project_folder, settings["sql"])
+        check_sql((project_folder / settings["sql"]).read_text(encoding="utf-8"))
     elif "feature_functions" in settings:
         check_features_settings(settings)
     elif "model_name" in settings:
@@ -189,6 +209,112 @@ def check_sql_in_project(project_folder: Path, sql: str) -> None:
     """
     if not (project_folder / sql).resolve().is_relative_to(project_folder.resolve()):
         raise ValueError(f"Setting 'sql' must name a file in the project folder {project_folder}, not {sql!r}.")
+
+
+def check_sql(sql: str) -> None:
+    """Raise a ValueError when the pull's SQL breaks the SQL rule, one line naming the rule and the word at fault.
+
+    The SQL rule is a list of what is allowed, read with sqlparse: one
+    statement, with no semicolon, whose first word is ``select`` or
+    ``with`` (``SQL_FIRST_WORDS``); none of the refused words
+    (``REFUSED_SQL_WORDS``), in any case, and none of the refused texts,
+    ``system$``, ``.nextval`` and ``$$`` (``REFUSED_SQL_TEXTS``), each
+    looked for outside comments and quoted text; and every join with an
+    ``on`` or a ``using`` (``check_from_or_join``). It is a job rule, not
+    the barrier: it refuses some harmless SQL, such as a column named
+    ``set``, and it cannot see a side effect inside a function a select
+    calls (ADR 0008).
+    """
+    code = sql_code_tokens(sql)
+    if not code:
+        raise ValueError("The pull's SQL is empty: it must be one select.")
+    if any(token.match(tokens.Punctuation, ";") for token in code):
+        raise ValueError("The pull's SQL must be one statement with no semicolon, and it has ';'.")
+    first_word = code[0].value.lower()
+    if first_word not in SQL_FIRST_WORDS:
+        raise ValueError(f"The pull's SQL must start with select or with, not {first_word!r}.")
+    unquoted = [token for token in code if token.ttype not in tokens.String]
+    unquoted_text = "".join(token.value.lower() for token in unquoted)
+    for text in REFUSED_SQL_TEXTS:
+        if text in unquoted_text:
+            raise ValueError(
+                f"The pull's SQL must not use {text!r}, outside comments and quoted text: "
+                "no system function, no sequence and no $$ text."
+            )
+    for token in unquoted:
+        for word in token.value.lower().split():
+            if word in REFUSED_SQL_WORDS:
+                raise ValueError(
+                    f"The pull's SQL must not use the word {word!r}, outside comments and quoted text: "
+                    "it could change something."
+                )
+    for keyword, *after in from_and_join_clauses(sql):
+        check_from_or_join(keyword, after)
+
+
+def check_from_or_join(keyword: Token, after: list[Token]) -> None:
+    """Raise a ValueError, one line, when a from or a join of the pull's SQL could multiply its rows.
+
+    ``keyword`` is the from or join keyword, and ``after`` the one or two
+    tokens after it (``from_and_join_clauses``). Refused: a cross join or a
+    natural join (``REFUSED_JOINS``), a comma between tables, and a join
+    with no ``on`` or ``using`` (``JOIN_CONDITIONS``) after what it joins.
+    """
+    words = " ".join(keyword.value.lower().split())
+    if words in REFUSED_JOINS:
+        raise ValueError(f"The pull's SQL must not use a cross join or a natural join, and it has {words!r}.")
+    if after and isinstance(after[0], IdentifierList):
+        raise ValueError(
+            f"The pull's SQL must not put a comma between tables, as in {str(after[0])!r}: join them with on or using."
+        )
+    if words != "from" and not (len(after) == 2 and after[1].match(tokens.Keyword, JOIN_CONDITIONS)):
+        join = " ".join([words, *(str(token) for token in after[:1])])
+        raise ValueError(f"The pull's SQL must give every join an on or a using, and its {join!r} has none.")
+
+
+def from_and_join_clauses(sql: str) -> list[list[Token]]:
+    """Return each from and each join of the SQL, as its keyword and the tokens after it, up to two, in a list.
+
+    The first token after the keyword is what is read: a table, a subquery,
+    or a list of tables with a comma between them, as sqlparse groups it.
+    The second, in a join that has one, is its ``on`` or ``using``. A
+    token missing at the end of the SQL, or at the end of a subquery, is
+    left out. Every from and join is found, in a subquery or a ``with``
+    too, in the order of the SQL; comments and white space are left out.
+    """
+    clauses = []
+    for statement in sqlparse.parse(sql):
+        for group in token_groups(statement):
+            parts = [
+                token
+                for token in group.tokens
+                if not (token.is_whitespace or isinstance(token, Comment) or token.ttype in tokens.Comment)
+            ]
+            for index, token in enumerate(parts):
+                words = " ".join(token.value.lower().split())
+                if token.is_keyword and (words == "from" or words.endswith("join")):
+                    clauses.append(parts[index : index + 3])
+    return clauses
+
+
+def token_groups(group: TokenList) -> list[TokenList]:
+    """Return the group sqlparse made of a statement, and every group inside it, at any depth: a subquery, a
+    ``with``'s query and a where are groups of their own."""
+    found = [group]
+    for inner in group.get_sublists():
+        found.extend(token_groups(inner))
+    return found
+
+
+def sql_code_tokens(sql: str) -> list[Token]:
+    """Return the SQL's tokens as sqlparse reads them, each word, name, quoted text or sign, leaving out comments and
+    white space, in order, across every statement."""
+    return [
+        token
+        for statement in sqlparse.parse(sql)
+        for token in statement.flatten()
+        if not token.is_whitespace and token.ttype not in tokens.Comment
+    ]
 
 
 def check_end_to_end_settings(project_folder: str | Path, settings_paths: list[str]) -> None:

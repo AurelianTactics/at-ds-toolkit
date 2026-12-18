@@ -18,6 +18,11 @@ prove reading a run's settings, metrics and status back
 (docs/pipeline/comparison.md). For the register stage, the job entry reads
 a run's file back and registers a model; registering was not proved either
 (docs/pipeline/register.md).
+
+Every session is checked as it starts (``check_session``, called by
+``connect`` and ``job_session``), and every read, write and check that a
+table exists names its database and schema, so none relies on the
+session's current ones (docs/pipeline/jobs.md, "The session check").
 """
 
 import json
@@ -38,61 +43,139 @@ from .tuning import TUNER_SCORE, tuner_outputs, tuner_search_space, tuner_trial
 
 # The folder of a run the record folder's files are logged under, as in record/metrics.csv.
 RECORD_ARTIFACT_PATH = "record"
+# The statement that switches the session's secondary roles off, so only its primary role's grants count.
+NO_SECONDARY_ROLES = "USE SECONDARY ROLES NONE"
+# The query that reads what the session runs as and where: its role, database, schema and secondary roles.
+SESSION_QUERY = "select current_role(), current_database(), current_schema(), current_secondary_roles()"
+
+
+def check_session(session: Session) -> dict:
+    """Switch the session's secondary roles off, then print and return its role, database, schema and secondary roles.
+
+    Run by ``connect`` and ``job_session``, so these are a job's first log
+    lines. It runs ``USE SECONDARY ROLES NONE``, then reads the four in one
+    query (``SESSION_QUERY``). The secondary roles are the ``roles`` of
+    the JSON Snowflake's ``CURRENT_SECONDARY_ROLES()`` gives, comma-separated,
+    or empty text when none is active. Returns a dict of ``role``,
+    ``database``, ``schema`` and ``secondary_roles``. Raises a ValueError,
+    after the lines are printed, when a secondary role is still active, as
+    its grants would add to what the session's role may do.
+    """
+    session.sql(NO_SECONDARY_ROLES).collect()
+    role, database, schema, secondary = session.sql(SESSION_QUERY).collect()[0]
+    found = {
+        "role": role,
+        "database": database,
+        "schema": schema,
+        "secondary_roles": json.loads(secondary)["roles"],
+    }
+    print(f"Role: {role}")
+    print(f"Database: {database}")
+    print(f"Schema: {schema}")
+    print(f"Secondary roles: {found['secondary_roles'] or 'none'}")
+    if found["secondary_roles"]:
+        raise ValueError(
+            f"A secondary role is still active, {found['secondary_roles']}: "
+            f"the session must run as the role {role} alone, and USE SECONDARY ROLES NONE did not switch it off."
+        )
+    return found
 
 
 def connect(connection: str | None, database: str, schema: str) -> Session:
-    """Return a session from the owner's own Snowflake connection file, working in ``database`` and ``schema``.
+    """Return a session from the user's own Snowflake connection file, checked, working in ``database`` and ``schema``.
 
     The connection is the one named ``connection`` in the connection file
     (``~/.snowflake/connections.toml``), or its default one when None, so
-    no account and no credential is ever in a settings file. Run on the
-    owner's machine.
+    no account and no credential is ever in a settings file. The session is
+    checked first (``check_session``), which prints its role, database,
+    schema and secondary roles and raises when a secondary role is still
+    active. Then a ValueError is raised when the connection's own database
+    is not ``database``, the project's: the connection file and
+    ``project.yaml`` must name the same data science database, so a
+    ``project.yaml`` pointed at another database stops before anything is
+    uploaded. Run on the user's machine.
     """
     if connection is None:
         session = Session.builder.create()
     else:
         session = Session.builder.config("connection_name", connection).create()
-    session.use_database(database)
+    found = check_session(session)
+    if found["database"] != database:
+        raise ValueError(
+            f"The connection's database is {found['database']}, not {database}, the project's database: "
+            "the connection file and project.yaml must name the same data science database."
+        )
     session.use_schema(schema)
     return session
 
 
-def job_session(database: str, schema: str) -> Session:
-    """Return the session a job runs with, working in ``database`` and ``schema``. Run inside a job."""
+def current_role(session: Session) -> str:
+    """Return the session's role, as the session check reads it, for the submit command to pass to the job."""
+    return session.sql(SESSION_QUERY).collect()[0][0]
+
+
+def job_session(database: str, schema: str, role: str) -> Session:
+    """Return the session a job runs with, checked: its role ``role``, its database ``database``, its schema ``schema``.
+
+    The session is used as Snowflake starts it, in the database and schema
+    the job was submitted to, never moved. It is checked first
+    (``check_session``), which prints the job's first log lines and raises
+    when a secondary role is still active. Then a ValueError naming the
+    first that differs is raised when its role is not ``role``, the one the
+    submit command found, or its database or schema is not the project's.
+    Run inside a job.
+    """
     session = Session.builder.getOrCreate()
-    session.use_database(database)
-    session.use_schema(schema)
+    found = check_session(session)
+    if found["role"] != role:
+        raise ValueError(f"The job's role is {found['role']}, not {role}, the role the submit command found.")
+    if found["database"] != database:
+        raise ValueError(f"The job's database is {found['database']}, not {database}, the project's.")
+    if found["schema"] != schema:
+        raise ValueError(f"The job's schema is {found['schema']}, not {schema}, the project's.")
     return session
 
 
-def read_table(session: Session, name: str) -> pd.DataFrame:
-    """Read the table ``name``, in the session's database and schema, into a pandas DataFrame and return it."""
-    return session.table(name).to_pandas()
+def read_table(session: Session, database: str, schema: str, name: str) -> pd.DataFrame:
+    """Read the table ``name``, in the database ``database`` and schema ``schema``, into a pandas DataFrame; return it.
+
+    The table is named in full, so the read never relies on the session's
+    current database or schema.
+    """
+    return session.table([database, schema, name]).to_pandas()
 
 
 def run_sql(session: Session, sql: str) -> pd.DataFrame:
-    """Run the query ``sql``, one select statement, in the session's database and schema, and return its rows."""
+    """Run the query ``sql``, one select statement that names each table in full, and return its rows."""
     return session.sql(sql).to_pandas()
 
 
-def write_table(session: Session, df: pd.DataFrame, name: str) -> None:
-    """Write ``df`` as the table ``name``, in the session's database and schema, replacing a table of that name.
+def write_table(session: Session, df: pd.DataFrame, database: str, schema: str, name: str) -> None:
+    """Write ``df`` as the table ``name``, in the database ``database`` and schema ``schema``, replacing one of that name.
 
-    Written as the proving job's fact 2 wrote its table, so the column names
-    keep their case and a date column stays a date. Whether a table of that
-    name may be replaced is the caller's to check first (``table_exists``).
+    The database and schema are passed with the write, so it never relies
+    on the session's current ones. Written as the proving job's fact 2
+    wrote its table, so the column names keep their case and a date column
+    stays a date. Whether a table of that name may be replaced is the
+    caller's to check first (``table_exists``).
     """
-    session.write_pandas(df, name, auto_create_table=True, overwrite=True, use_logical_type=True)
+    session.write_pandas(
+        df, name, database=database, schema=schema, auto_create_table=True, overwrite=True, use_logical_type=True
+    )
 
 
-def table_exists(session: Session, name: str) -> bool:
-    """Return whether the table ``name`` exists in the session's database and schema.
+def table_exists(session: Session, database: str, schema: str, name: str) -> bool:
+    """Return whether the table ``name`` exists in the database ``database`` and schema ``schema``.
 
-    The name is matched exactly, as ``write_table`` writes it: a name in
-    capitals, such as ``CUSTOMER_CHURN``, is the table Snowflake shows.
+    The count is of ``database``'s own ``information_schema.tables``, with
+    the schema and the name bound as parameters; a database cannot be
+    bound, so it is written into the query, and must be a plain name, as
+    the project settings' ``database`` is. The names are matched exactly,
+    as ``write_table`` writes them: a name in capitals, such as
+    ``CUSTOMER_CHURN``, is the table Snowflake shows.
     """
-    query = "select count(*) from information_schema.tables where table_schema = current_schema() and table_name = ?"
-    return session.sql(query, params=[name]).collect()[0][0] > 0
+    query = f"select count(*) from {database}.information_schema.tables where table_schema = ? and table_name = ?"
+    return session.sql(query, params=[schema, name]).collect()[0][0] > 0
 
 
 def experiment_tracking(session: Session, snowflake_experiment: str) -> ExperimentTracking:

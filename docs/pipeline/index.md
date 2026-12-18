@@ -6,7 +6,7 @@ The training pipeline turns a table into a model to keep: it fits and evaluates 
 
 The whole design is spec #133 (a GitHub issue), with its decisions in ADRs [0004](../adr/0004-rows-are-assigned-to-row-sets-by-a-hash.md), [0005](../adr/0005-every-snowflake-call-sits-in-one-module.md) and [0006](../adr/0006-fitted-treatment-is-plain-functions-inside-an-experiment.md), and its vocabulary in the "Training pipeline" section of [`GLOSSARY.md`](../../GLOSSARY.md). These pages describe its first version: the four stages, the experiment batch, the end-to-end run and the comparison table. What the first version left out is on the backlog in [`to_do.md`](../../to_do.md).
 
-- [The pull stage](pull.md): the project's treatment functions, applied in order to the rows its SQL returns.
+- [The pull stage](pull.md): the project's treatment functions, applied in order to the rows its SQL returns; the SQL rule, which holds the SQL to one select.
 - [The features stage](features.md): the project's feature functions, applied in order to a table; it never fits anything.
 - [The experiment stage](experiment.md): what an experiment does, from its settings to its record.
 - [The experiment batch](batch.md): every experiment settings file of a folder run one after another, a failure stopping none, ending with one table.
@@ -112,8 +112,8 @@ src/at_ds_toolkit/pipeline/             training pipeline package, pandas only
     batch.py                            the experiment batch, run_batch: every settings file of a folder, one at a time
     comparison.py                       the comparison table, comparison_table: a row per run of a Snowflake experiment, best first
     register.py                         the register stage's plain parts: the stops, reading a model back, the sample rows, the code saved
-    job_rules.py                        the plain rules of a job the job entry and the submit command share: the stages, the settings files each takes, the overwrite rule, the end-to-end check, and project_faults, every job rule on a project folder
-    snowflake.py                        the Snowflake module, the only one that imports Snowflake: connect, run SQL, read, write and check a table, tune with Snowflake's tuner, log a record to a run, read the runs and a run's files back, submit a job, register a model
+    job_rules.py                        the plain rules of a job the job entry and the submit command share: the stages, the settings files each takes, the overwrite rule, the end-to-end check, the SQL rule, and project_faults, every job rule on a project folder
+    snowflake.py                        the Snowflake module, the only one that imports Snowflake: connect, check a session, run SQL, read, write and check a table, tune with Snowflake's tuner, log a record to a run, read the runs and a run's files back, submit a job, register a model
 
 scripts/job_entry.py                    the job entry: the one script a job runs, inside Snowflake
 scripts/submit_job.py                   the submit command, run on the owner's machine: submits a stage of a project as a job
@@ -170,6 +170,7 @@ tests/pipeline/test_experiment_failed_outputs.py  a failed metrics table leaves 
 tests/pipeline/test_public_functions.py __all__ lists every public function; only the Snowflake module imports Snowflake
 tests/pipeline/test_record.py           what of a record is logged to a run: the flattened settings, their hash, the metrics, the run's name
 tests/pipeline/test_comparison.py       the comparison table, built from hand-built runs with no connection, and read from a new Snowflake experiment with stand-ins
+tests/pipeline/test_snowflake_session.py  the session check in connect and job_session, and the table calls naming their database and schema, against the stand-in session
 tests/test_pipeline_job.py              the job entry and the submit command, with no connection
 tests/test_pipeline_table_jobs.py       the pull, features and end-to-end jobs: the overwrite rule, the order, the stop at the first failure
 tests/test_check_project.py             the check_project command's lines; a faulty project stops the submit command and
@@ -178,7 +179,7 @@ tests/test_pipeline_register_job.py     the register stage as the job entry runs
 tests/test_proving_job.py               the proving job and its submit command, with no connection
 tests/data/pipeline_<module>.py         hand-built test data with hand-worked expectations
 tests/data/pipeline_runs.py             the tests' shared helpers: run an experiment, read a record's JSON and model back, load a script from its file
-tests/data/pipeline_snowflake.py        stand-ins for a session and Snowflake's tracking, so the Snowflake module's logging and reading of runs run with no connection
+tests/data/pipeline_snowflake.py        stand-ins for a session, which records each statement sent, and Snowflake's tracking, so the Snowflake module's session check, table calls, logging and reading of runs run with no connection
 tests/test_docs.py                      the settings page has an entry for every setting each check accepts, each
                                           starting with whether it is required, and its default when it is not;
                                           every pipeline page's links lead to files
