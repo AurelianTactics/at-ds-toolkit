@@ -38,10 +38,10 @@ what these tests check:
   of that name that exists, and ``SHOW RUN PARAMETERS IN EXPERIMENT`` each
   setting of each run, as its ``run_name``, ``name`` and ``value``, and
   fails on one that does not exist (not yet proven in the account);
-- ``SHOW GRANTS TO ROLE`` on the session's role gives its grants, each a
-  row as Snowpark gives it, read with ``as_dict()``, and the query of
-  ``current_warehouse()`` gives the session's warehouse, or None when it
-  has none (not yet proven in the account).
+- ``SHOW GRANTS TO ROLE`` on the session's role, named as a quoted
+  identifier, gives its grants, each a row as Snowpark gives it, read with
+  ``as_dict()``, and the session query gives the session's warehouse, or
+  None when it has none (not yet proven in the account).
 
 Every statement sent with ``sql``, and each ``use schema``, is kept in
 ``statements``, in order.
@@ -59,7 +59,7 @@ from snowflake.snowpark import Row
 SHOW_RUNS = "SHOW RUNS IN EXPERIMENT "
 # The statement that switches the session's secondary roles off.
 NO_SECONDARY_ROLES = "USE SECONDARY ROLES NONE"
-# What marks the query that reads the session's role, database, schema and secondary roles.
+# What marks the query that reads the session's role, database, schema, secondary roles and warehouse.
 SESSION_QUERY_MARK = "current_secondary_roles()"
 # The database a count of information_schema.tables is in, as in AT_DS_TOOLKIT.information_schema.tables.
 TABLES_COUNT = re.compile(r"from (\w+)\.information_schema\.tables", re.IGNORECASE)
@@ -77,9 +77,8 @@ CREATED = datetime(2026, 12, 1, 9, 30, 0, tzinfo=UTC)
 # runs of a Snowflake experiment named in full.
 SHOW_EXPERIMENTS = re.compile(r"SHOW EXPERIMENTS LIKE '(\w+)' IN SCHEMA (\w+)\.(\w+)")
 SHOW_RUN_PARAMETERS = re.compile(r"SHOW RUN PARAMETERS IN EXPERIMENT (\w+)\.(\w+)\.(\w+)")
-# The statement that shows the grants of a role, and the query that reads the session's warehouse.
-SHOW_GRANTS = re.compile(r"SHOW GRANTS TO ROLE (\w+)")
-WAREHOUSE_QUERY = "select current_warehouse()"
+# The statement that shows the grants of a role, the role named as a quoted identifier.
+SHOW_GRANTS = re.compile(r'SHOW GRANTS TO ROLE "((?:[^"]|"")+)"')
 
 
 class StandInSession:
@@ -133,7 +132,7 @@ class StandInSession:
 
     def sql(self, query: str, params: list | None = None):
         """Keep the statement, and run it: switch secondary roles off, read the session, set or read a table's comment,
-        read a table's rows, count a table, show runs, show the role's grants or read the warehouse."""
+        read a table's rows, count a table, show runs or show the role's grants."""
         self.statements.append(query)
         if query == NO_SECONDARY_ROLES:
             if not self.keeps_secondary_roles:
@@ -141,7 +140,7 @@ class StandInSession:
             rows = []
         elif SESSION_QUERY_MARK in query:
             secondary = json.dumps({"roles": self.secondary_roles, "value": ""})
-            rows = [(self.role, self.database, self.schema, secondary)]
+            rows = [(self.role, self.database, self.schema, secondary, self.warehouse)]
         elif SET_COMMENT.fullmatch(query):
             database, schema, name, text = SET_COMMENT.fullmatch(query).groups()
             if (database, schema, name) not in self.tables:
@@ -159,12 +158,10 @@ class StandInSession:
             in_schema = [key for key in self.tables if key[:2] == schema_key]
             rows = [(key[2], self.comments.get(key), CREATED, len(self.tables[key])) for key in in_schema]
         elif SHOW_GRANTS.fullmatch(query):
-            role = SHOW_GRANTS.fullmatch(query).group(1)
+            role = SHOW_GRANTS.fullmatch(query).group(1).replace('""', '"')
             if role != self.role:
                 raise RuntimeError(f"SQL compilation error: Role '{role}' does not exist or not authorized.")
             rows = [Row(**row) for row in self.grants]
-        elif query == WAREHOUSE_QUERY:
-            rows = [(self.warehouse,)]
         elif SHOW_EXPERIMENTS.fullmatch(query):
             name = SHOW_EXPERIMENTS.fullmatch(query).group(1)
             rows = [{"name": name}] if name in self.runs else []

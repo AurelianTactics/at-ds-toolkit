@@ -91,8 +91,23 @@ def test_the_command_sends_only_statements_that_read(monkeypatch):
     check_grants.main([str(DEMO_PROJECT)])
 
     sent = [statement for statement in session.statements if statement not in SESSION_STATEMENTS]
-    assert "SHOW GRANTS TO ROLE AT_DS_TOOLKIT_ROLE" in sent
+    assert 'SHOW GRANTS TO ROLE "AT_DS_TOOLKIT_ROLE"' in sent
     assert [statement for statement in sent if statement.split()[0].lower() not in ["select", "show"]] == []
+
+
+def test_past_the_session_check_the_command_sends_two_statements_the_session_query_and_the_show(monkeypatch):
+    session = StandInSession(grants=demo_grants())
+    monkeypatch.setattr(snowflake, "Session", stand_in_session_class(session))
+
+    check_grants.main([str(DEMO_PROJECT)])
+
+    assert session.statements == [
+        "USE SECONDARY ROLES NONE",
+        snowflake.SESSION_QUERY,
+        "use schema PIPELINE",
+        snowflake.SESSION_QUERY,
+        'SHOW GRANTS TO ROLE "AT_DS_TOOLKIT_ROLE"',
+    ]
 
 
 def test_a_session_with_no_warehouse_stops_the_command(monkeypatch):

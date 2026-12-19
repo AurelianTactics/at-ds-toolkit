@@ -58,29 +58,34 @@ from .tuning import TUNER_SCORE, tuner_outputs, tuner_search_space, tuner_trial
 RECORD_ARTIFACT_PATH = "record"
 # The statement that switches the session's secondary roles off, so only its primary role's grants count.
 NO_SECONDARY_ROLES = "USE SECONDARY ROLES NONE"
-# The query that reads what the session runs as and where: its role, database, schema and secondary roles.
-SESSION_QUERY = "select current_role(), current_database(), current_schema(), current_secondary_roles()"
+# The query that reads what the session runs as and where: its role, database, schema, secondary roles and warehouse.
+SESSION_QUERY = (
+    "select current_role(), current_database(), current_schema(), current_secondary_roles(), current_warehouse()"
+)
 
 
 def check_session(session: Session) -> dict:
     """Switch the session's secondary roles off, then print and return its role, database, schema and secondary roles.
 
     Run by ``connect`` and ``job_session``, so these are a job's first log
-    lines. It runs ``USE SECONDARY ROLES NONE``, then reads the four in one
-    query (``SESSION_QUERY``). The secondary roles are the ``roles`` of
-    the JSON Snowflake's ``CURRENT_SECONDARY_ROLES()`` gives, comma-separated,
-    or empty text when none is active. Returns a dict of ``role``,
-    ``database``, ``schema`` and ``secondary_roles``. Raises a ValueError,
-    after the lines are printed, when a secondary role is still active, as
-    its grants would add to what the session's role may do.
+    lines. It runs ``USE SECONDARY ROLES NONE``, then reads the four, and
+    the session's warehouse, in one query (``SESSION_QUERY``). The
+    secondary roles are the ``roles`` of the JSON Snowflake's
+    ``CURRENT_SECONDARY_ROLES()`` gives, comma-separated, or empty text when
+    none is active. Returns a dict of ``role``, ``database``, ``schema``,
+    ``secondary_roles`` and ``warehouse``, None when it has none; the
+    warehouse is not printed. Raises a ValueError, after the lines are
+    printed, when a secondary role is still active, as its grants would add
+    to what the session's role may do.
     """
     session.sql(NO_SECONDARY_ROLES).collect()
-    role, database, schema, secondary = session.sql(SESSION_QUERY).collect()[0]
+    role, database, schema, secondary, warehouse = session.sql(SESSION_QUERY).collect()[0]
     found = {
         "role": role,
         "database": database,
         "schema": schema,
         "secondary_roles": json.loads(secondary)["roles"],
+        "warehouse": warehouse,
     }
     print(f"Role: {role}")
     print(f"Database: {database}")
@@ -122,29 +127,33 @@ def connect(connection: str | None, database: str, schema: str) -> Session:
     return session
 
 
-def current_role(session: Session) -> str:
-    """Return the session's role, as the session check reads it, for the submit command to pass to the job."""
-    return session.sql(SESSION_QUERY).collect()[0][0]
+def current_role_and_warehouse(session: Session) -> tuple[str, str | None]:
+    """Return the session's role and warehouse, as the session check reads them, in one statement (``SESSION_QUERY``).
 
-
-def role_grants(session: Session) -> list[dict]:
-    """Return the grants of the session's role, each a row of ``SHOW GRANTS TO ROLE`` as a dict of its columns.
-
-    The role is the session's current one (``current_role``). Each dict has
-    Snowflake's columns, such as ``privilege``, ``granted_on`` and ``name``,
-    which the grant check reads (``job_rules.grant_lines``). It sends only
-    statements that read. The check_grants command calls it, and so does the
-    submit command, before every job. Not yet proven
-    in the account: the shape of a row for a compute pool, a Snowflake
-    experiment and a model.
+    The submit command passes the role to the job; it and the check_grants
+    command pass both to the grant check. The warehouse is the one a pull's
+    SQL runs on, or None when the session has none.
     """
-    rows = session.sql(f"SHOW GRANTS TO ROLE {current_role(session)}").collect()
+    row = session.sql(SESSION_QUERY).collect()[0]
+    return row[0], row[4]
+
+
+def role_grants(session: Session, role: str) -> list[dict]:
+    """Return the grants of the role ``role``, each a row of ``SHOW GRANTS TO ROLE`` as a dict of its columns.
+
+    The role is the session's own, as the caller read it
+    (``current_role_and_warehouse``), named as a quoted identifier: in
+    double quotes, each double quote in it doubled. It sends one statement,
+    the ``SHOW``, which reads. Each dict has Snowflake's columns, such as
+    ``privilege``, ``granted_on`` and ``name``, which the grant check reads
+    (``job_rules.grant_lines``). The check_grants command calls it, and so
+    does the submit command, before every job. Not yet proven in the
+    account: the shape of a row for a compute pool, a Snowflake experiment
+    and a model.
+    """
+    quoted = '"' + role.replace('"', '""') + '"'
+    rows = session.sql(f"SHOW GRANTS TO ROLE {quoted}").collect()
     return [row.as_dict() for row in rows]
-
-
-def current_warehouse(session: Session) -> str | None:
-    """Return the session's warehouse, the one a pull's SQL runs on, or None when it has none."""
-    return session.sql("select current_warehouse()").collect()[0][0]
 
 
 def job_session(database: str, schema: str, role: str) -> Session:

@@ -810,6 +810,23 @@ def test_a_missing_grant_is_printed_and_the_submit_command_still_submits_the_job
     ]
 
 
+def test_the_grant_check_at_submit_sends_one_statement_the_show(monkeypatch, submitted):
+    session = StandInSession(database="AT_DS_TOOLKIT", grants=demo_grants())
+    monkeypatch.setattr(submit.snowflake, "Session", stand_in_session_class(session))
+    monkeypatch.setattr("sys.stdin", Terminal("CUSTOMER_CHURN\n"))
+
+    submit.main(["projects/customer_churn", "pull", "pull.yaml"])
+
+    # The session check, then the session query that reads the role and the warehouse, then the grant check's one.
+    assert session.statements[:5] == [
+        "USE SECONDARY ROLES NONE",
+        submit.snowflake.SESSION_QUERY,
+        "use schema PIPELINE",
+        submit.snowflake.SESSION_QUERY,
+        'SHOW GRANTS TO ROLE "AT_DS_TOOLKIT_ROLE"',
+    ]
+
+
 # --- the approval prompt, through the submit command ------------------------------------------
 
 

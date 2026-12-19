@@ -16,12 +16,12 @@ from at_ds_toolkit.pipeline.job_rules import grant_lines, project_needs
 REPO_DIR = Path(__file__).parent.parent.parent
 DEMO_PROJECT = REPO_DIR / "projects" / "customer_churn"
 
-# What a project of the grants script needs: its two databases, its schema, warehouse and compute pool, and the two
-# source tables its pull's SQL reads.
+# What a project of the grants script needs: its two databases, its schema named in full, warehouse and compute pool,
+# and the two source tables its pull's SQL reads.
 NEEDS = {
     "source_database": "DEVELOP",
     "database": "DATA_SCIENCE",
-    "schema": "DS_TOOLKIT",
+    "schema": "DATA_SCIENCE.DS_TOOLKIT",
     "warehouse": "DS_TOOLKIT_WH",
     "compute_pool": "DS_TOOLKIT_POOL",
     "tables": ["DEVELOP.SALES.CUSTOMERS", "DEVELOP.SALES.ORDERS_VIEW"],
@@ -259,6 +259,46 @@ def test_ownership_of_a_table_in_another_schema_of_the_data_science_database_giv
     )
 
 
+@pytest.mark.parametrize(
+    ("extra", "line"),
+    [
+        (
+            grant("USAGE", "ROLE", "DEVELOP"),
+            "Beyond the list: USAGE on role DEVELOP: a role granted to this one, and the role must be given no other role.",
+        ),
+        (
+            grant("USAGE", "WAREHOUSE", "DEVELOP"),
+            (
+                "Beyond the list: USAGE on warehouse DEVELOP: an object outside the source database, the data science "
+                "database, the warehouse and the compute pool."
+            ),
+        ),
+    ],
+)
+def test_a_role_or_warehouse_named_as_the_source_database_is_beyond_the_list(extra, line):
+    assert grant_lines([*agreed_grants(), extra], NEEDS) == ([], [line])
+
+
+def test_a_role_named_as_the_database_of_a_table_the_pull_reads_is_beyond_the_list():
+    needs = NEEDS | {"tables": ["DATA_SCIENCE.SHARED.CALENDAR"]}
+    grants = [row for row in agreed_grants() if not row["name"].startswith("DEVELOP.")]
+    grants += [
+        grant("USAGE", "SCHEMA", "DATA_SCIENCE.SHARED"),
+        grant("SELECT", "TABLE", "DATA_SCIENCE.SHARED.CALENDAR"),
+        grant("USAGE", "ROLE", "DATA_SCIENCE.SHARED"),
+    ]
+
+    assert grant_lines(grants, needs) == (
+        [],
+        [
+            (
+                "Beyond the list: USAGE on role DATA_SCIENCE.SHARED: a role granted to this one, and the role must be "
+                "given no other role."
+            )
+        ],
+    )
+
+
 def test_usage_and_select_on_another_source_table_give_no_line():
     more = [grant("USAGE", "SCHEMA", "DEVELOP.FINANCE"), grant("SELECT", "TABLE", "DEVELOP.FINANCE.INVOICES")]
 
@@ -301,7 +341,7 @@ def test_the_demo_project_needs_its_settings_names_the_warehouse_and_the_table_i
     assert project_needs(DEMO_PROJECT, "AT_DS_TOOLKIT_WH") == {
         "source_database": "AT_DS_TOOLKIT",
         "database": "AT_DS_TOOLKIT",
-        "schema": "PIPELINE",
+        "schema": "AT_DS_TOOLKIT.PIPELINE",
         "warehouse": "AT_DS_TOOLKIT_WH",
         "compute_pool": "AT_DS_TOOLKIT_POOL",
         "tables": ["AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN_RAW"],
@@ -339,6 +379,10 @@ def test_a_project_needs_every_table_of_every_pull_once(tmp_path):
         "AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN_RAW",
         "AT_DS_TOOLKIT.SALES.REGIONS",
     ]
+
+
+def test_a_project_needs_the_sessions_warehouse_in_upper_case():
+    assert project_needs(DEMO_PROJECT, "at_ds_toolkit_wh")["warehouse"] == "AT_DS_TOOLKIT_WH"
 
 
 def test_a_session_with_no_warehouse_is_refused():

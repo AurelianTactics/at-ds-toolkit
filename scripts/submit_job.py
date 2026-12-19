@@ -64,6 +64,7 @@ from at_ds_toolkit.pipeline.job_rules import (
     approval_name,
     check_project,
     check_stage_allowed,
+    grant_count,
     grant_lines,
     project_needs,
     settings_count_fault,
@@ -189,26 +190,27 @@ def replaced_tables(session, writes: list[dict]) -> dict:
     return replaced
 
 
-def check_role_grants(session, project_folder: str | Path, role: str) -> None:
+def check_role_grants(session, project_folder: str | Path, role: str, warehouse: str | None) -> None:
     """Print each grant the project needs that the role lacks, and raise a ValueError, with each line, at a grant the
     role holds beyond the list, so nothing is uploaded.
 
-    It is the check of the check_grants command: what the project needs
-    (``project_needs``), from the project settings, the session's warehouse
-    (``snowflake.current_warehouse``) and the tables of the pull's SQL, read
-    against the grants of the session's role (``snowflake.role_grants``) by
-    ``grant_lines``. A missing grant does not stop the command, as the job
-    fails by itself and says so. A grant beyond the list does: a role that
-    has grown is noticed at the next job. A session with no warehouse
-    raises, as in check_grants.
+    It is the grant check of the check_grants command: what the project
+    needs (``project_needs``), from the project settings, the session's
+    warehouse ``warehouse`` and the tables of the pull's SQL, read against
+    the grants of the session's role ``role`` (``snowflake.role_grants``)
+    by ``grant_lines``. The caller has read the role and the warehouse
+    (``snowflake.current_role_and_warehouse``), so the check sends one
+    statement, the ``SHOW GRANTS TO ROLE``. A missing grant does not stop
+    the command, as the job fails by itself and says so. A grant beyond the
+    list does: a role that has grown is noticed at the next job. A session
+    with no warehouse raises, as in check_grants.
     """
-    needs = project_needs(project_folder, snowflake.current_warehouse(session))
-    missing, beyond = grant_lines(snowflake.role_grants(session), needs)
+    needs = project_needs(project_folder, warehouse)
+    missing, beyond = grant_lines(snowflake.role_grants(session, role), needs)
     for line in missing:
         print(line)
     if beyond:
-        count = "1 grant" if len(beyond) == 1 else f"{len(beyond)} grants"
-        first = f"The role {role} holds {count} beyond the list: the job is not submitted."
+        first = f"The role {role} holds {grant_count(len(beyond))} beyond the list: the job is not submitted."
         raise ValueError("\n".join([first, *beyond]))
 
 
@@ -264,8 +266,8 @@ def main(argv: list[str] | None = None) -> None:
     check_skip_finished(arguments.project, arguments.settings, arguments.skip_finished)
     git_commit = read_git_commit(arguments.project)
     session = snowflake.connect(arguments.connection, project["database"], project["schema"])
-    role = snowflake.current_role(session)
-    check_role_grants(session, arguments.project, role)
+    role, warehouse = snowflake.current_role_and_warehouse(session)
+    check_role_grants(session, arguments.project, role, warehouse)
     settings_paths = [arguments.settings, *arguments.more_settings]
     writes = table_writes(arguments.project, project, arguments.stage, settings_paths, git_commit)
     replaced = replaced_tables(session, writes)

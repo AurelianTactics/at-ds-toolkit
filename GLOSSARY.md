@@ -341,6 +341,18 @@ _Avoid_: Raw table, production table, upstream table
 A fixed rule that a job of the training pipeline must pass before it reads or writes on Snowflake, such as the overwrite rule. A guardrail is passed before code is merged; a job rule is passed each time a job runs.
 _Avoid_: Safety check, guard
 
+**Grant check**:
+The job rule that reads the grants of the role a project's jobs run as against what the project needs, and reports each missing grant and each grant beyond the list. The check_grants command runs it, and the submit command before every job. It is a job rule, not the barrier: the role's grants are (ADR 0008).
+_Avoid_: Grants audit, permission check
+
+**Missing grant**:
+A grant the project needs that the role does not hold, such as SELECT on a source table the pull reads. The grant check prints it; it does not stop the submit command, as the job fails by itself and says so.
+_Avoid_: Absent grant, lacking privilege
+
+**Beyond the list**:
+Said of a grant the role holds that is not on the agreed list of the grants script, such as INSERT on a source table or any role granted to it. The grant check prints it, with why, and the submit command stops at one.
+_Avoid_: Extra grant, excess privilege, over-grant
+
 **Table stamp**:
 The note the training pipeline leaves on each table it writes, saying which project, stage and settings file wrote it. A table is only ever replaced by the settings file its table stamp names.
 _Avoid_: Tag, label, mark, table comment

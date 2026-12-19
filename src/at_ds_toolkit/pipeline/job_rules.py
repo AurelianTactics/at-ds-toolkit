@@ -1081,12 +1081,16 @@ POOL_PRIVILEGES = ["USAGE", "MONITOR"]
 def project_needs(project_folder: str | Path, warehouse: str | None) -> dict:
     """Return what the project needs of its role, from its settings, the session's warehouse and its pull's SQL.
 
-    A dict of the project settings' ``source_database``, ``database``,
-    ``schema`` and ``compute_pool``, the session's ``warehouse``, and the
-    ``tables`` the SQL of every pull of the project reads (``sql_tables``),
-    named as written, in upper case, once each. ``grant_lines`` reads a
-    role's grants against it. Raise a ValueError when the session has no
-    warehouse, as a pull's SQL runs on the session's warehouse.
+    A dict of the project settings' ``source_database`` and ``database``,
+    its ``schema`` named in full, as ``DATABASE.SCHEMA``, its
+    ``compute_pool``, the session's ``warehouse``, and the ``tables`` the SQL
+    of every pull of the project reads (``sql_tables``), named as written,
+    once each. Every name is in upper case, as ``grant_key`` reads a
+    grant's: the warehouse and the tables are put in upper case here, and
+    the project settings' names are already, as ``read_project_settings``
+    checks. ``grant_lines`` reads a role's grants against it. Raise a
+    ValueError when the session has no warehouse, as a pull's SQL runs on
+    the session's warehouse.
     """
     if not warehouse:
         raise ValueError("The session has no warehouse: the connection file must name the warehouse a pull runs on.")
@@ -1102,8 +1106,8 @@ def project_needs(project_folder: str | Path, warehouse: str | None) -> dict:
     return {
         "source_database": project["source_database"],
         "database": project["database"],
-        "schema": project["schema"],
-        "warehouse": warehouse,
+        "schema": f"{project['database']}.{project['schema']}",
+        "warehouse": warehouse.upper(),
         "compute_pool": project["compute_pool"],
         "tables": tables,
     }
@@ -1117,9 +1121,10 @@ def grant_lines(grants: list[dict], needs: dict) -> tuple[list[str], list[str]]:
     its privilege, the kind of object it is on and the object's name, each in
     upper case, a name with no double quotes (``grant_key``). The first list
     has a line for each grant of ``needed_grants`` the role lacks, in that
-    order; the second a line for each row that is beyond the list
-    (``beyond_reason``), in the order of the rows. Both are empty when the
-    role holds what the project needs and nothing more.
+    order; the second a line for each row not on the list (``on_the_list``),
+    with why it is beyond it (``beyond_reason``), in the order of the rows.
+    Both are empty when the role holds what the project needs and nothing
+    more.
     """
     held = [grant_key(row) for row in grants]
     missing = []
@@ -1133,18 +1138,24 @@ def grant_lines(grants: list[dict], needs: dict) -> tuple[list[str], list[str]]:
             missing.append(f"Missing grant: {privilege} on {kind.lower()} {name}.")
     beyond = []
     for privilege, kind, name in held:
-        reason = beyond_reason(privilege, kind, name, needs)
-        if reason is not None:
+        if not on_the_list(privilege, kind, name, needs):
+            reason = beyond_reason(privilege, kind, name, needs)
             beyond.append(f"Beyond the list: {privilege} on {kind.lower()} {name}: {reason}.")
     return missing, beyond
+
+
+def grant_count(count: int) -> str:
+    """Return the count of grants in words, as ``1 grant`` or ``2 grants``, for the lines of the grant check."""
+    return f"{count} grant" if count == 1 else f"{count} grants"
 
 
 def grant_key(row: dict) -> tuple[str, str, str]:
     """Return a row of ``SHOW GRANTS TO ROLE`` as its privilege, the kind of object and its name, in upper case.
 
     The kind is written with spaces, as ``COMPUTE POOL`` for Snowflake's
-    ``COMPUTE_POOL``, and the name with no double quotes, as the grant check
-    of scripts/setup_snowflake.sh reads them.
+    ``COMPUTE_POOL``, and the name with no double quotes, as the setup
+    wizard, scripts/setup_snowflake.sh, reads them when it checks the role
+    it made.
     """
     kind = str(row["granted_on"]).replace("_", " ").upper()
     return str(row["privilege"]).upper(), kind, str(row["name"]).replace('"', "").upper()
@@ -1160,72 +1171,88 @@ def needed_grants(needs: dict) -> list[tuple[str, str, str]]:
     the compute pool. These are the grants of
     scripts/snowflake_role_grants.sql.
     """
-    source, database = needs["source_database"].upper(), needs["database"].upper()
-    schema = f"{database}.{needs['schema'].upper()}"
-    needed = [("USAGE", "DATABASE", source)]
+    needed = [("USAGE", "DATABASE", needs["source_database"])]
     for table in needs["tables"]:
-        table_database, table_schema = table.upper().split(".")[:2]
+        table_database, table_schema = table.split(".")[:2]
         needed.append(("USAGE", "DATABASE", table_database))
         needed.append(("USAGE", "SCHEMA", f"{table_database}.{table_schema}"))
-        needed.append(("SELECT", "TABLE OR VIEW", table.upper()))
-    needed.append(("USAGE", "DATABASE", database))
-    needed += [(privilege, "SCHEMA", schema) for privilege in SCHEMA_PRIVILEGES]
-    needed.append(("USAGE", "WAREHOUSE", needs["warehouse"].upper()))
-    needed += [(privilege, "COMPUTE POOL", needs["compute_pool"].upper()) for privilege in POOL_PRIVILEGES]
+        needed.append(("SELECT", "TABLE OR VIEW", table))
+    needed.append(("USAGE", "DATABASE", needs["database"]))
+    needed += [(privilege, "SCHEMA", needs["schema"]) for privilege in SCHEMA_PRIVILEGES]
+    needed.append(("USAGE", "WAREHOUSE", needs["warehouse"]))
+    needed += [(privilege, "COMPUTE POOL", needs["compute_pool"]) for privilege in POOL_PRIVILEGES]
     return list(dict.fromkeys(needed))
 
 
-def in_database(kind: str, name: str, database: str) -> bool:
-    """Return whether the object is the database ``database`` or anything in it, by its kind and name."""
-    return (kind == "DATABASE" and name == database) or name.startswith(database + ".")
+def is_or_in(kind: str, name: str, outer_kind: str, outer_name: str) -> bool:
+    """Return whether the object, by its kind and name, is the ``outer_kind`` named ``outer_name``, or anything in it.
+
+    As ``is_or_in(kind, name, "DATABASE", "DEVELOP")`` for the database
+    DEVELOP, its schemas and their tables.
+    """
+    return (kind == outer_kind and name == outer_name) or name.startswith(outer_name + ".")
 
 
-def beyond_reason(privilege: str, kind: str, name: str, needs: dict) -> str | None:
-    """Return why a grant the role holds is beyond the list, or None when it is on the list.
+def read_by_pull(kind: str, name: str, needs: dict) -> bool:
+    """Return whether the object, by its kind and name, is a table or view a pull reads, or its database or schema."""
+    for table in needs["tables"]:
+        database, schema = table.split(".")[:2]
+        if (kind, name) in [("DATABASE", database), ("SCHEMA", f"{database}.{schema}")]:
+            return True
+        if kind in ["TABLE", "VIEW"] and name == table:
+            return True
+    return False
+
+
+def on_the_list(privilege: str, kind: str, name: str, needs: dict) -> bool:
+    """Return whether a grant the role holds is on the agreed list, by its privilege, kind of object and name.
 
     On the list: USAGE and SELECT on the source database and anything in
-    it, and on what the pull reads with its schema and database; USAGE on
-    the data science database; each of ``SCHEMA_PRIVILEGES`` on its schema;
-    OWNERSHIP of an object of ``OWNED_KINDS`` in that schema, which the role
-    has made; USAGE on the warehouse; and each of ``POOL_PRIVILEGES`` on the
-    compute pool. Any other grant is beyond it, and the reason names the
-    first that fits: a role granted to this one; OWNERSHIP of a schema or a
-    database; on the data science schema; on the source database; in the
-    data science database; on the warehouse or the compute pool; or on an
-    object outside all four.
+    it, and on what the pull reads with its schema and database
+    (``read_by_pull``); USAGE on the data science database; each of
+    ``SCHEMA_PRIVILEGES`` on its schema; OWNERSHIP of an object of
+    ``OWNED_KINDS`` in that schema, which the role has made; USAGE on the
+    warehouse; and each of ``POOL_PRIVILEGES`` on the compute pool. Each is
+    matched on the kind of object as well as its name.
     """
-    source, database = needs["source_database"].upper(), needs["database"].upper()
-    schema = f"{database}.{needs['schema'].upper()}"
-    warehouse, pool = needs["warehouse"].upper(), needs["compute_pool"].upper()
-    read = set()
-    for table in needs["tables"]:
-        parts = table.upper().split(".")
-        read.update([parts[0], ".".join(parts[:2]), table.upper()])
-    on_list = [
-        privilege in READ_PRIVILEGES and (in_database(kind, name, source) or name in read),
-        kind == "DATABASE" and name == database and privilege == "USAGE",
-        kind == "SCHEMA" and name == schema and privilege in SCHEMA_PRIVILEGES,
-        privilege == "OWNERSHIP" and kind in OWNED_KINDS and name.startswith(schema + "."),
-        kind == "WAREHOUSE" and name == warehouse and privilege == "USAGE",
-        kind == "COMPUTE POOL" and name == pool and privilege in POOL_PRIVILEGES,
-    ]
-    if any(on_list):
-        return None
+    schema = needs["schema"]
+    return any(
+        [
+            privilege in READ_PRIVILEGES
+            and (is_or_in(kind, name, "DATABASE", needs["source_database"]) or read_by_pull(kind, name, needs)),
+            (privilege, kind, name) == ("USAGE", "DATABASE", needs["database"]),
+            kind == "SCHEMA" and name == schema and privilege in SCHEMA_PRIVILEGES,
+            privilege == "OWNERSHIP" and kind in OWNED_KINDS and is_or_in(kind, name, "SCHEMA", schema),
+            (privilege, kind, name) == ("USAGE", "WAREHOUSE", needs["warehouse"]),
+            kind == "COMPUTE POOL" and name == needs["compute_pool"] and privilege in POOL_PRIVILEGES,
+        ]
+    )
+
+
+def beyond_reason(privilege: str, kind: str, name: str, needs: dict) -> str:
+    """Return why a grant the role holds, one not on the list (``on_the_list``), is beyond it.
+
+    The reason names the first that fits: a role granted to this one;
+    OWNERSHIP of a schema or a database; on the data science schema; on the
+    source database; in the data science database; on the warehouse or the
+    compute pool; or on an object outside all four.
+    """
+    schema = needs["schema"]
     if kind == "ROLE":
         return "a role granted to this one, and the role must be given no other role"
     if privilege == "OWNERSHIP" and kind in ["SCHEMA", "DATABASE"]:
         return "the role must own no schema and no database"
-    if name == schema or name.startswith(schema + "."):
+    if is_or_in(kind, name, "SCHEMA", schema):
         return (
             "on the data science schema the role holds only " + ", ".join(SCHEMA_PRIVILEGES) + ", and owns only "
             "the tables, Snowflake stages, jobs, Snowflake experiments and models it makes"
         )
-    if in_database(kind, name, source):
+    if is_or_in(kind, name, "DATABASE", needs["source_database"]):
         return "on the source database and anything in it the role holds only USAGE and SELECT"
-    if in_database(kind, name, database):
+    if is_or_in(kind, name, "DATABASE", needs["database"]):
         return f"in the data science database the role holds only USAGE on it and the agreed grants on {schema}"
-    if kind == "WAREHOUSE" and name == warehouse:
+    if kind == "WAREHOUSE" and name == needs["warehouse"]:
         return "on the warehouse the role holds only USAGE"
-    if kind == "COMPUTE POOL" and name == pool:
+    if kind == "COMPUTE POOL" and name == needs["compute_pool"]:
         return "on the compute pool the role holds only USAGE and MONITOR"
     return "an object outside the source database, the data science database, the warehouse and the compute pool"

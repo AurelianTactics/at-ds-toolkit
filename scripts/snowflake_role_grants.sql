@@ -18,16 +18,16 @@
 
 -- 1. The names. Set each once here; nothing below this step repeats a name but step 3's lines.
 
-SET toolkit_role        = 'DS_TOOLKIT_DEVELOP_ROLE';    -- the role this script creates
-SET toolkit_user        = 'JANE_DOE';                   -- the user who runs the pipeline
-SET source_database     = 'DEVELOP';                    -- the database of the source tables
-SET data_science_db     = 'DATA_SCIENCE';               -- the data science database
-SET data_science_name   = 'DS_TOOLKIT';                 -- the one schema of it the pipeline writes in
-SET toolkit_warehouse   = 'DS_TOOLKIT_WH';              -- the warehouse that runs the pull's SQL
-SET toolkit_pool        = 'DS_TOOLKIT_POOL';            -- the compute pool the jobs run on
+SET toolkit_role             = 'DS_TOOLKIT_DEVELOP_ROLE';    -- the role this script creates
+SET toolkit_user             = 'JANE_DOE';                   -- the user who runs the pipeline
+SET source_database          = 'DEVELOP';                    -- the database of the source tables
+SET data_science_db          = 'DATA_SCIENCE';               -- the data science database
+SET data_science_schema_name = 'DS_TOOLKIT';                 -- the one schema of it the pipeline writes in
+SET toolkit_warehouse        = 'DS_TOOLKIT_WH';              -- the warehouse that runs the pull's SQL
+SET toolkit_pool             = 'DS_TOOLKIT_POOL';            -- the compute pool the jobs run on
 
 -- That schema as database.schema, made from the two names above.
-SET data_science_schema = $data_science_db || '.' || $data_science_name;
+SET data_science_schema      = $data_science_db || '.' || $data_science_schema_name;
 
 
 -- 2. The role, given to the one user.

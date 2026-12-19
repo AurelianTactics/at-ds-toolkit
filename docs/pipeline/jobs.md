@@ -45,7 +45,7 @@ The submit command:
 3. checks that the settings file is in the project folder, or each of the three for an end-to-end run;
 4. reads the git commit the project folder is at (`git rev-parse HEAD`), because a job has no git repository; a folder outside git gives none, and a line says so;
 5. connects with the user's own Snowflake connection file and checks the session (see [The session check](#the-session-check)): it prints the role, database, schema and secondary roles, and stops when a secondary role is still active or when the connection's own database is not the project's `database`; then it works in the project's schema;
-6. checks the role's grants, as `check_grants` does (see [The grant check at submit](#the-grant-check-at-submit)): it prints each grant the project needs that the role lacks, and stops at a grant the role holds beyond the list;
+6. runs the grant check, a job rule, on the role, as `check_grants` does (see [The grant check at submit](#the-grant-check-at-submit)): it prints each grant the project needs that the role lacks, and stops at a grant the role holds beyond the list;
 7. prints the role, the value of `keep_rows`, each table the job reads and writes and the tables that remain after it, and, before a job that writes a kept table or registers a model, waits for the user to type a name, and stops at any other answer (see [The approval prompt](#the-approval-prompt));
 8. builds the job's directory: the job entry, beside the project folder's `.sql`, `.py`, `.yaml` and `.yml` files, in their folders, under `project/`, and prints one line for each other file of the project folder it left out (see [What is uploaded](#what-is-uploaded)); Python's caches and hidden files such as `.git` are left out and not named;
 9. submits it on the project's compute pool, with its runtime named and the toolkit uploaded as an import, uploading it to the project's Snowflake stage, and passes the job entry the stage, the settings files, the role it found (`--role`) and the git commit; the job is named by its stage, such as `PIPELINE_EXPERIMENT` or `PIPELINE_END_TO_END`, to which Snowflake adds a unique suffix;
@@ -138,7 +138,7 @@ The table stamp is a job rule, not the barrier: anyone whose role may change the
 
 ## The session check
 
-Every session of the pipeline is checked as it starts: the submit command's, by `snowflake.connect`, and the job's, by `snowflake.job_session`. Both call one function of the Snowflake module, `check_session`, which runs `USE SECONDARY ROLES NONE`, so that only the grants of the session's own role count, then reads the role, the database, the schema and the secondary roles in one query, and prints them. In a job these are the first lines of the log:
+Every session of the pipeline is checked as it starts: the submit command's, by `snowflake.connect`, and the job's, by `snowflake.job_session`. Both call one function of the Snowflake module, `check_session`, which runs `USE SECONDARY ROLES NONE`, so that only the grants of the session's own role count, then reads the role, the database, the schema, the secondary roles and the session's warehouse in one query, and prints the first four. In a job these are the first lines of the log:
 
 ```text
 Role: AT_DS_TOOLKIT_ROLE
@@ -161,7 +161,7 @@ So the connection file must name the data science database (`database = "AT_DS_T
 
 ## The grant check at submit
 
-Right after the session check, before the approval prompt and before anything is uploaded, the submit command makes the check of [`check_grants`](grants.md#check-the-grants) on the session's role: what the project needs, from the project settings, the session's warehouse and the tables of the pull's SQL (`project_needs`), read against the rows of `SHOW GRANTS TO ROLE` (`snowflake.role_grants`) by `grant_lines`. So a role that has grown is noticed the next time the user submits.
+Right after the session check, before the approval prompt and before anything is uploaded, the submit command runs the grant check, the job rule of [`check_grants`](grants.md#check-the-grants), on the session's role: what the project needs, from the project settings, the session's warehouse and the tables of the pull's SQL (`project_needs`), read against the rows of `SHOW GRANTS TO ROLE` (`snowflake.role_grants`) by `grant_lines`. So a role that has grown is noticed the next time the user submits.
 
 - **A grant beyond the list stops the command**, with one line that counts them, then each grant's own line, as `check_grants` prints it:
 
@@ -172,7 +172,7 @@ Right after the session check, before the approval prompt and before anything is
 
 - **A missing grant is printed and does not stop it**, such as `Missing grant: CREATE MODEL on schema AT_DS_TOOLKIT.PIPELINE.`: the job fails by itself and says so. `check_grants` is the command to run for the full list.
 
-A session with no warehouse stops it, as in `check_grants`, as a pull's SQL runs on the session's warehouse. It costs one `select` and one `SHOW` a job, and changes nothing in Snowflake. No setting or flag skips it. The tech team takes away a grant beyond the list, or the user asks them why it is there; the check is not the barrier, the grants are ([ADR 0008](../adr/0008-grants-are-the-barrier-job-rules-the-second-line.md)). It is tested in `tests/test_pipeline_job.py`, with the stand-in session giving grant rows: an extra grant stops the command before the upload, and a missing one is printed and does not.
+A session with no warehouse stops it, as in `check_grants`, as a pull's SQL runs on the session's warehouse. The grant check sends one statement a job, the `SHOW GRANTS TO ROLE`, and changes nothing in Snowflake: the role and the warehouse come from the session query the submit command sends anyway, to find the role it passes to the job (`snowflake.current_role_and_warehouse`). No setting or flag skips it. The tech team takes away a grant beyond the list, or the user asks them why it is there; the check is not the barrier, the grants are ([ADR 0008](../adr/0008-grants-are-the-barrier-job-rules-the-second-line.md)). It is tested in `tests/test_pipeline_job.py`, with the stand-in session giving grant rows: an extra grant stops the command before the upload, and a missing one is printed and does not.
 
 ## The approval prompt
 
