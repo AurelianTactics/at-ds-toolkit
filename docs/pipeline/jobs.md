@@ -1,13 +1,13 @@
 # Running a stage as a Snowflake job
 
-From their own machine, the owner submits one command naming a project folder, a stage and a settings file. Snowflake runs the stage as a job: the pull and the features stage write their table, and an experiment logs its record to a run of the project's Snowflake experiment, where it outlives the job and shows in Snowsight. An end-to-end run is one job given three settings files that runs the pull, the features stage and an experiment in order, and an experiment batch is one job given a folder of experiment settings files. The register stage, which registers one finished run's model, is always a job of its own, never part of an end-to-end run or a batch, and has its own page: [the register stage](register.md).
+From their own machine, the owner submits one command naming a project folder, a stage and a settings file. Snowflake runs the stage as a job: the pull and the features stage write their table, and an experiment logs its record to a run of the project's Snowflake experiment, where it outlives the job and shows in Snowsight. An end-to-end run is one job given three settings files that runs the pull, the features stage and an experiment in order, and an experiment batch is one job given a folder of experiment settings files; an end-to-end run given such a folder as its third runs the whole batch on one pull (see [Run an end-to-end run of a folder of experiments](#run-an-end-to-end-run-of-a-folder-of-experiments)). The register stage, which registers one finished run's model, is always a job of its own, never part of an end-to-end run or a batch, and has its own page: [the register stage](register.md).
 
 Three pieces make it, and every stage run as a job uses them ([ADR 0005](../adr/0005-every-snowflake-call-sits-in-one-module.md)):
 
 | Piece | Where | What it does |
 | --- | --- | --- |
 | The Snowflake module | `src/at_ds_toolkit/pipeline/snowflake.py` | Every Snowflake call of the pipeline, as plain functions: connect from the user's connection file, start a job's session, check each session (see [The session check](#the-session-check)), read a table into a pandas DataFrame, run the pull's SQL, write a DataFrame as a table with its table stamp, refusing a table it may not replace (see [The table stamp](#the-table-stamp)), check that a table exists, read a table's stamp and its rows, tune with Snowflake's tuner, log a record to a run, read the runs back into [the comparison table](comparison.md) and for `--skip-finished`, submit a job; for the register stage, read a run's file back and register a model. No other module of the pipeline imports Snowflake, and a test fails if one does. |
-| The job entry | `scripts/job_entry.py` | The one script a job runs. It takes a stage and the path of a settings file (three for an end-to-end run, or a folder of experiment settings files run as an experiment batch), calls the Snowflake module to run SQL, read, write and log, and calls the stage function between. |
+| The job entry | `scripts/job_entry.py` | The one script a job runs. It takes a stage and the path of a settings file (three for an end-to-end run, or a folder of experiment settings files run as an experiment batch, alone or as an end-to-end run's third), calls the Snowflake module to run SQL, read, write and log, and calls the stage function between. |
 | The submit command | `scripts/submit_job.py` | Run on the user's machine. It takes a project folder, a stage and a settings path, reads the git commit and passes it to the job, prints what the job will do and, before a job that writes a kept table or registers a model, waits for the user to type a name (see [The approval prompt](#the-approval-prompt)), and submits the job. |
 
 The plain rules the two scripts share sit in the package, in `src/at_ds_toolkit/pipeline/job_rules.py`, with no Snowflake: the stages a job runs, the number of settings files each takes, the table stamp and whether a table may be written, the end-to-end check, the approval prompt's lines and the name to type, and the job rules run on a whole project folder (see [Job rules](#job-rules)), tested in `tests/pipeline/test_job_rules.py`.
@@ -46,7 +46,7 @@ The submit command:
 4. reads the git commit the project folder is at (`git rev-parse HEAD`), because a job has no git repository; a folder outside git gives none, and a line says so;
 5. connects with the user's own Snowflake connection file and checks the session (see [The session check](#the-session-check)): it prints the role, database, schema and secondary roles, and stops when a secondary role is still active or when the connection's own database is not the project's `database`; then it works in the project's schema;
 6. prints the role, the value of `keep_rows`, each table the job reads and writes and the tables that remain after it, and, before a job that writes a kept table or registers a model, waits for the user to type a name, and stops at any other answer (see [The approval prompt](#the-approval-prompt));
-7. builds the job's directory: the job entry, beside a copy of the project folder as `project/`, without Python's caches or hidden files such as `.git`;
+7. builds the job's directory: the job entry, beside the project folder's `.sql`, `.py`, `.yaml` and `.yml` files, in their folders, under `project/`, and prints one line for each other file of the project folder it left out (see [What is uploaded](#what-is-uploaded)); Python's caches and hidden files such as `.git` are left out and not named;
 8. submits it on the project's compute pool, with its runtime named and the toolkit uploaded as an import, uploading it to the project's Snowflake stage, and passes the job entry the stage, the settings files, the role it found (`--role`) and the git commit; the job is named by its stage, such as `PIPELINE_EXPERIMENT` or `PIPELINE_END_TO_END`, to which Snowflake adds a unique suffix;
 9. waits for the job to end, prints its log, and ends with its status.
 
@@ -95,6 +95,19 @@ Under keep_rows: temporary_tables no table outlives the job, so the pull stage c
 The register stage is allowed under every value, as it reads a run and no table. A temporary table gets no table stamp, as it is never replaced nor listed. A name that a table already has is refused under `temporary_tables`, kept or not, whatever its stamp and `overwrite`, as a temporary table of that name would hide it for the job's session: `The table CUSTOMER_CHURN already exists, and under keep_rows: temporary_tables a temporary table of that name would hide it for the job's session: give the table a new name.` So a project that switches from `tables` to `temporary_tables` gives its tables new names, or drops the kept ones by hand first.
 
 Not yet proven in the account: that a temporary table is gone when a job's session ends, that an experiment, and Snowflake's tuner, can read a temporary table written earlier in the same job, and that a kept table shows as transient (see [What the user proves by running it](#what-the-owner-proves-by-running-it)).
+
+## What is uploaded
+
+Rows of real data rest only in tables of the data science database that a settings file names ([ADR 0009](../adr/0009-rows-rest-only-in-tables-a-settings-file-names.md)). The job's directory, which the submit command uploads to the project's Snowflake stage, holds only the job entry and the project folder's `.sql`, `.py`, `.yaml` and `.yml` files, in their folders: the pull's SQL, `functions.py` and the settings files are all a job reads. Any other file of the project folder, such as a csv or a notebook left there, is left out, so it never reaches the Snowflake stage, and the submit command names it, before it submits, by its path in the project folder:
+
+```text
+Left out of the upload, as not a .sql, .py, .yaml or .yml file: explore.ipynb
+Left out of the upload, as not a .sql, .py, .yaml or .yml file: rows.csv
+```
+
+A file you expected the job to use and see named here is one the job cannot read: give it one of the four extensions, or move what it holds into one of the files the job reads. On the demo project the command names no file. Python's caches and hidden files and folders, such as `.git`, are left out too and not named. The test is in `tests/test_pipeline_job.py`: a project folder with a csv and a notebook gives a job's directory without them, and the command's output names both.
+
+The one place on the user's machine rows may be: a notebook may read a kept table into memory, under the same role the jobs run as. It never saves the rows to a file, and it is never committed with outputs: the pre-commit hook refuses a data file and a notebook with outputs anywhere in the repo (see [the guardrails page](../guardrails.md#the-pre-commit-hook)).
 
 ## The table stamp
 
@@ -317,6 +330,20 @@ Before the first experiment, the job reads the runs of the project's Snowflake e
 A skipped experiment reads no table and logs no run. Its row of the closing table has the status `skipped`, and its `run_name` is the finished run that skipped it, the latest when there are several. `--skip-finished` is given only with a folder; with one settings file the submit command stops before it connects.
 
 To see it on the demo project: submit the folder, cancel the job in Snowsight once two or three runs show as finished (or wait for the job to end), then submit it again with `--skip-finished`. The experiments whose runs finished show as `skipped` in the closing table, and the rest run. Edit one finished settings file, such as `fewer_leaves.yaml`'s `num_leaves`, and submit again with `--skip-finished`: that file runs again, and the others are skipped.
+
+## Run an end-to-end run of a folder of experiments
+
+An end-to-end run's third settings path may be a folder of experiment settings files in place of one file, so that a whole experiment batch shares one pull: the job runs the pull, then the features stage, then every experiment of the folder on the table the features stage wrote. For the demo project, once its two tables are dropped as in step 6 of [Run the demo project as jobs](#run-the-demo-project-as-jobs):
+
+```bash
+uv run python scripts/submit_job.py projects/customer_churn end_to_end pull.yaml features.yaml experiments --connection at_ds_toolkit
+```
+
+- **Before the pull runs**, every `.yaml` file of the folder is resolved, and each must read the table the features stage writes. One that reads another table stops the run with one line naming the settings file and both tables, such as `The experiment experiments/old_table.yaml reads CUSTOMER_CHURN_FEATURES_V0, not CUSTOMER_CHURN_FEATURES_V1, the table the features stage writes.`; one that fails its check stops it too, with its check's line. So nothing is pulled for a batch that cannot run.
+- **The experiments run as the [batch job](#run-an-experiment-batch-as-a-job) runs them**: one at a time, in name order, each logged to its own run as it ends, an experiment that fails stopping none after it, and the closing table printed at the end. When any experiment failed, the job then ends failed.
+- **`--skip-finished` is refused** with an end-to-end run, by the submit command and by the job entry: an end-to-end run always pulls, so it runs every experiment of its folder on the rows it pulled.
+
+Given one file, an end-to-end run runs that one experiment, as in step 6.
 
 ## Run the demo project's tuned experiment as a job
 

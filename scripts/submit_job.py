@@ -4,14 +4,16 @@
     uv run python scripts/submit_job.py projects/customer_churn experiment experiments/base.yaml
     uv run python scripts/submit_job.py projects/customer_churn experiment experiments --skip-finished
     uv run python scripts/submit_job.py projects/customer_churn end_to_end pull.yaml features.yaml experiments/base.yaml
+    uv run python scripts/submit_job.py projects/customer_churn end_to_end pull.yaml features.yaml experiments
 
 Run from the repo root. ``SETTINGS`` is the path of
 the settings file in the project folder; an end-to-end run is given three,
-the pull's, the features stage's and the experiment's. The experiment stage
-may be given a folder of experiment settings files instead, which runs as an
-experiment batch in one job; ``--skip-finished``, given only with such a
-folder, skips each settings file that already has a finished run with the
-same resolved settings. The project settings file,
+the pull's, the features stage's and the experiment's. The experiment stage,
+and an end-to-end run's third, may be given a folder of experiment settings
+files instead, which runs as an experiment batch in one job;
+``--skip-finished``, given only to the experiment stage with such a folder,
+skips each settings file that already has a finished run with the same
+resolved settings. The project settings file,
 ``project.yaml`` in the project folder, names the database and schema, the
 compute pool, the Snowflake stage the job's code is uploaded to, and the
 runtime. The connection comes from the owner's own Snowflake connection
@@ -35,7 +37,9 @@ before a job that writes a kept table, only under ``keep_rows: tables``, or regi
 user to type a name (``approval_name``, ``ask_for_name``): any other
 answer, or no terminal on standard input, stops it before anything is
 uploaded, and no argument skips it. It builds the job's directory: the job
-entry, scripts/job_entry.py, beside a copy of the project folder. It
+entry, scripts/job_entry.py, beside the project folder's ``.sql``, ``.py``,
+``.yaml`` and ``.yml`` files, in their folders, and prints each other file
+of the project folder it left out, such as a csv or a notebook. It
 submits that directory, with the toolkit as an import, passing the job
 entry the stage, the settings path, the role it found and the git commit;
 then it waits for the job, prints its log, and ends with its status. The
@@ -58,6 +62,7 @@ from at_ds_toolkit.pipeline.job_rules import (
     check_project,
     check_stage_allowed,
     settings_count_fault,
+    skip_finished_fault,
     table_writes,
 )
 from at_ds_toolkit.pipeline.settings import read_project_settings
@@ -65,8 +70,8 @@ from at_ds_toolkit.pipeline.settings import read_project_settings
 # The job entry, copied into the job's directory under this name, beside the project folder copied into PROJECT_DIR.
 JOB_ENTRY = Path(__file__).parent / "job_entry.py"
 ENTRYPOINT = "job_entry.py"
-# What of the project folder is not copied: Python's caches, and hidden files and folders such as .git.
-NOT_COPIED = shutil.ignore_patterns("__pycache__", ".*")
+# The only files of the project folder the job's directory holds: the job reads SQL, Python and settings files only.
+UPLOADED_EXTENSIONS = (".sql", ".py", ".yaml", ".yml")
 
 
 def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
@@ -74,8 +79,11 @@ def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
 
     An end-to-end run takes three settings files, the pull's, the features
     stage's and the experiment's: the first is ``settings`` and the other
-    two ``more_settings``. Any other stage takes one. The wrong number
-    stops with one line (``settings_count_fault``), as in the job entry.
+    two ``more_settings``; the experiment's may be a folder. Any other stage
+    takes one. The wrong number stops with one line
+    (``settings_count_fault``), as in the job entry, and so does
+    ``--skip-finished`` given to any stage but the experiment, an
+    end-to-end run among them (``skip_finished_fault``).
     """
     parser = argparse.ArgumentParser(description="Submit a stage of a project to Snowflake as a job.")
     parser.add_argument("project", help="the project folder")
@@ -90,8 +98,9 @@ def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
     fault = settings_count_fault(arguments.stage, arguments.more_settings)
     if fault is not None:
         parser.error(fault)
-    if arguments.skip_finished and arguments.stage != "experiment":
-        parser.error("--skip-finished is for the experiment stage, given a folder of settings files")
+    fault = skip_finished_fault(arguments.stage, arguments.skip_finished)
+    if fault is not None:
+        parser.error(fault)
     return arguments
 
 
@@ -194,13 +203,26 @@ def ask_for_name(name: str) -> None:
 
 
 def job_directory(project_folder: str | Path, directory: str | Path) -> None:
-    """Build the job's directory in ``directory``: the job entry, beside a copy of the project folder as ``project``.
+    """Build the job's directory in ``directory``: the job entry, beside the project folder's ``.sql``, ``.py``,
+    ``.yaml`` and ``.yml`` files, in their folders, under ``project``; print each other file of the project folder.
 
-    Python's caches and hidden files and folders, such as ``.git``, are
-    not copied.
+    Any other file, such as a csv or a notebook, is left out, so a data file
+    left in the project folder never reaches the Snowflake stage, and one
+    line names it, by its path in the project folder. Python's caches and
+    hidden files and folders, such as ``.git``, are left out and not named.
     """
     shutil.copyfile(JOB_ENTRY, Path(directory) / ENTRYPOINT)
-    shutil.copytree(project_folder, Path(directory) / PROJECT_DIR, ignore=NOT_COPIED)
+    project_folder = Path(project_folder)
+    for path in sorted(project_folder.rglob("*"), key=lambda path: path.relative_to(project_folder).as_posix()):
+        relative = path.relative_to(project_folder)
+        if path.is_dir() or any(part == "__pycache__" or part.startswith(".") for part in relative.parts):
+            continue
+        if path.suffix.lower() not in UPLOADED_EXTENSIONS:
+            print(f"Left out of the upload, as not a .sql, .py, .yaml or .yml file: {relative.as_posix()}")
+            continue
+        copy = Path(directory) / PROJECT_DIR / relative
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(path, copy)
 
 
 def main(argv: list[str] | None = None) -> None:
