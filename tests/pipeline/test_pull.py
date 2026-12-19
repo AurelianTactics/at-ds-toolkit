@@ -93,6 +93,89 @@ def test_run_pull_checks_its_settings_before_applying_any_function(tmp_path, cap
     assert capsys.readouterr().out == ""
 
 
+# --- PII columns ---------------------------------------------------------------
+
+
+def test_run_pull_drops_each_pii_column_and_keeps_the_others(tmp_path):
+    rows = pd.DataFrame({"id": [1, 3], "amount": [5.0, 2.0], "email": ["a@b.org", "c@d.org"], "full_name": ["A", "B"]})
+    settings = pull_changed(treatment_functions=[], pii_columns=["email", "full_name"])
+
+    treated = pipeline.run_pull(settings, rows, write_project(tmp_path))
+
+    pd.testing.assert_frame_equal(treated, pd.DataFrame({"id": [1, 3], "amount": [5.0, 2.0]}))
+
+
+def test_run_pull_drops_the_pii_columns_after_the_treatment_functions_so_one_can_read_them(tmp_path):
+    rows = pd.DataFrame({"id": [1, 3], "email": ["a@b.org", "c@d.org"]})
+    settings = pull_changed(treatment_functions=["add_email_domain"], pii_columns=["email"], not_pii=["email_domain"])
+
+    treated = pipeline.run_pull(settings, rows, write_project(tmp_path))
+
+    pd.testing.assert_frame_equal(treated, pd.DataFrame({"id": [1, 3], "email_domain": ["b.org", "d.org"]}))
+
+
+# Rows with two columns that look like PII: contact by its values, emails, and home_phone by its name.
+LOOK_LIKE_PII = pd.DataFrame(
+    {"id": [1, 3], "contact": ["ember399@example.com", "maple558@example.net"], "home_phone": [0, 1]}
+)
+
+
+def test_run_pull_stops_naming_each_column_that_looks_like_pii_and_is_in_neither_list(tmp_path):
+    settings = pull_changed(treatment_functions=[])
+
+    with pytest.raises(ValueError) as raised:
+        pipeline.run_pull(settings, LOOK_LIKE_PII, write_project(tmp_path))
+
+    assert str(raised.value) == (
+        "These columns look like PII and are in neither pii_columns nor not_pii: "
+        "contact (values look like emails), home_phone (name contains 'phone'). "
+        "Add each to pii_columns, to drop it, or to not_pii."
+    )
+
+
+def test_run_pull_quotes_no_value_when_it_stops_on_a_column_that_looks_like_pii(tmp_path):
+    with pytest.raises(ValueError) as raised:
+        pipeline.run_pull(pull_changed(treatment_functions=[]), LOOK_LIKE_PII, write_project(tmp_path))
+
+    assert "ember399" not in str(raised.value)
+    assert "example" not in str(raised.value)
+
+
+def test_run_pull_keeps_a_column_that_looks_like_pii_when_not_pii_names_it(tmp_path):
+    settings = pull_changed(treatment_functions=[], pii_columns=["contact"], not_pii=["home_phone"])
+
+    treated = pipeline.run_pull(settings, LOOK_LIKE_PII, write_project(tmp_path))
+
+    assert list(treated.columns) == ["id", "home_phone"]
+
+
+@pytest.mark.parametrize(
+    ("pii_columns", "not_pii", "message"),
+    [
+        (
+            ["contact", "emial"],
+            ["home_phone"],
+            r"^Setting 'pii_columns' names a column the rows do not have: 'emial'\.$",
+        ),
+        (["contact"], ["home_phone", "phone"], r"^Setting 'not_pii' names a column the rows do not have: 'phone'\.$"),
+    ],
+)
+def test_run_pull_refuses_a_name_in_either_list_that_the_rows_do_not_have(tmp_path, pii_columns, not_pii, message):
+    settings = pull_changed(treatment_functions=[], pii_columns=pii_columns, not_pii=not_pii)
+
+    with pytest.raises(ValueError, match=message):
+        pipeline.run_pull(settings, LOOK_LIKE_PII, write_project(tmp_path))
+
+
+def test_run_pull_names_every_name_of_a_list_that_the_rows_do_not_have(tmp_path):
+    settings = pull_changed(treatment_functions=[], pii_columns=["contact", "emial", "nmae"], not_pii=["home_phone"])
+
+    with pytest.raises(
+        ValueError, match=r"^Setting 'pii_columns' names columns the rows do not have: 'emial', 'nmae'\.$"
+    ):
+        pipeline.run_pull(settings, LOOK_LIKE_PII, write_project(tmp_path))
+
+
 # --- check_pull_settings -----------------------------------------------------
 
 
@@ -105,7 +188,9 @@ def test_check_pull_settings_names_an_unknown_setting():
         pipeline.check_pull_settings(pull_changed(tabel="CHURN"))
 
 
-@pytest.mark.parametrize("name", ["sql", "treatment_functions", "write_table", "overwrite"])
+@pytest.mark.parametrize(
+    "name", ["sql", "treatment_functions", "write_table", "overwrite", "max_rows", "pii_columns", "not_pii"]
+)
 def test_check_pull_settings_names_a_missing_setting(name):
     settings = copy.deepcopy(PULL)
     del settings[name]
@@ -133,6 +218,15 @@ def test_check_pull_settings_names_a_missing_setting(name):
         ("write_table", "", r"^Setting 'write_table' must be a table name, not ''\.$"),
         ("overwrite", "no", r"^Setting 'overwrite' must be true or false, not 'no'\.$"),
         ("overwrite", 0, r"^Setting 'overwrite' must be true or false, not 0\.$"),
+        ("max_rows", 1_000.0, r"^Setting 'max_rows' must be a whole number, not 1000\.0\.$"),
+        ("max_rows", "1000", r"^Setting 'max_rows' must be a whole number, not '1000'\.$"),
+        ("max_rows", None, r"^Setting 'max_rows' must be a whole number, not None\.$"),
+        ("max_rows", True, r"^Setting 'max_rows' must be a whole number, not True\.$"),
+        ("limit_rows", 10.5, r"^Setting 'limit_rows' must be a whole number, not 10\.5\.$"),
+        ("limit_rows", "10", r"^Setting 'limit_rows' must be a whole number, not '10'\.$"),
+        ("pii_columns", "email", r"^Setting 'pii_columns' must be a list of column names, not 'email'\.$"),
+        ("pii_columns", None, r"^Setting 'pii_columns' must be a list of column names, not None\.$"),
+        ("not_pii", ["contact", 3], r"^Setting 'not_pii' must be a list of column names, not \['contact', 3\]\.$"),
     ],
 )
 def test_check_pull_settings_names_a_setting_of_the_wrong_type(name, value, message):
@@ -149,3 +243,21 @@ def test_check_pull_settings_refuses_a_write_table_that_is_not_upper_case_in_one
 @pytest.mark.parametrize("table", UPPER_CASE_TABLES)
 def test_check_pull_settings_accepts_an_upper_case_write_table(table):
     pipeline.check_pull_settings(pull_changed(write_table=table))
+
+
+@pytest.mark.parametrize(("name", "value"), [("max_rows", 0), ("max_rows", -5), ("limit_rows", 0), ("limit_rows", -1)])
+def test_check_pull_settings_refuses_a_row_limit_below_1(name, value):
+    with pytest.raises(ValueError, match=rf"^Setting {name!r} must be 1 or more, not {value}\.$"):
+        pipeline.check_pull_settings(pull_changed(**{name: value}))
+
+
+def test_check_pull_settings_accepts_a_limit_rows_up_to_max_rows():
+    pipeline.check_pull_settings(pull_changed(max_rows=1_000, limit_rows=10))
+    pipeline.check_pull_settings(pull_changed(max_rows=1_000, limit_rows=1_000))
+
+
+def test_check_pull_settings_refuses_a_limit_rows_above_max_rows_naming_both():
+    with pytest.raises(
+        ValueError, match=r"^Setting 'limit_rows' must not be above 'max_rows', 1000, and it is 1001\.$"
+    ):
+        pipeline.check_pull_settings(pull_changed(max_rows=1_000, limit_rows=1_001))

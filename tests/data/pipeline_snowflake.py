@@ -22,7 +22,8 @@ what these tests check:
 - a table is kept by its database, schema and name: ``write_pandas`` and
   ``table`` with no database or schema work in the session's own;
 - ``write_pandas`` with ``overwrite`` makes the table anew, with no
-  comment, and without it adds its rows to a table that exists;
+  comment and with the ``table_type`` it is given, such as ``transient``
+  or ``temporary``, and without it adds its rows to a table that exists;
 - ``ALTER TABLE ... SET COMMENT = '...'`` sets a table's comment, its text
   written with two quotes for a quote and two backslashes for a backslash,
   and the query of ``information_schema.tables`` for a table's comment
@@ -30,7 +31,13 @@ what these tests check:
   proven in the account, docs/pipeline/jobs.md);
 - the query of ``information_schema.tables`` for a table's ``row_count``
   gives its rows, with no row for a table that does not exist (not yet
-  proven in the account).
+  proven in the account);
+- the query of ``information_schema.tables`` for every table of a schema
+  gives each one's name, comment, creation time (``CREATED`` for every
+  table) and rows; ``SHOW EXPERIMENTS LIKE`` gives each Snowflake experiment
+  of that name that exists, and ``SHOW RUN PARAMETERS IN EXPERIMENT`` each
+  setting of each run, as its ``run_name``, ``name`` and ``value``, and
+  fails on one that does not exist (not yet proven in the account).
 
 Every statement sent with ``sql``, and each ``use schema``, is kept in
 ``statements``, in order.
@@ -38,6 +45,7 @@ Every statement sent with ``sql``, and each ``use schema``, is kept in
 
 import json
 import re
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pandas as pd
@@ -56,6 +64,14 @@ SET_COMMENT = re.compile(r"ALTER TABLE (\w+)\.(\w+)\.(\w+) SET COMMENT = '(.*)'"
 COMMENT_QUERY = "select comment from "
 # The start of the query that reads a table's rows from its database's information_schema.tables.
 ROW_COUNT_QUERY = "select row_count from "
+# The start of the query that reads every table of a schema from its database's information_schema.tables.
+SCHEMA_TABLES_QUERY = "select table_name, comment, created, row_count from "
+# The time every table of the stand-in session was created, as the query of a schema's tables gives it.
+CREATED = datetime(2026, 12, 1, 9, 30, 0, tzinfo=UTC)
+# The statement that shows the Snowflake experiments of a name in a schema, and the one that shows the settings of the
+# runs of a Snowflake experiment named in full.
+SHOW_EXPERIMENTS = re.compile(r"SHOW EXPERIMENTS LIKE '(\w+)' IN SCHEMA (\w+)\.(\w+)")
+SHOW_RUN_PARAMETERS = re.compile(r"SHOW RUN PARAMETERS IN EXPERIMENT (\w+)\.(\w+)\.(\w+)")
 
 
 class StandInSession:
@@ -66,8 +82,9 @@ class StandInSession:
     empty text for none: a user's are active until switched off, so the
     default has one. With ``keeps_secondary_roles``, ``USE SECONDARY ROLES
     NONE`` leaves them active. ``tables`` maps each table's database,
-    schema and name to its rows, and ``comments`` maps it to its comment,
-    or None when it has none. ``runs`` maps each Snowflake experiment
+    schema and name to its rows, ``comments`` maps it to its comment,
+    or None when it has none, and ``table_types`` to the ``table_type``
+    ``write_pandas`` made it with, empty text for a permanent table. ``runs`` maps each Snowflake experiment
     that exists to its runs, each run's name to its status, such as
     ``FINISHED``. ``params`` maps a Snowflake experiment to the settings
     of its runs, each run's name to its settings by dotted name, as a test
@@ -94,6 +111,7 @@ class StandInSession:
         self.statements = []
         self.tables = {}
         self.comments = {}
+        self.table_types = {}
         self.runs = {}
         self.params = {}
         self.active = None
@@ -122,6 +140,25 @@ class StandInSession:
         elif query.startswith(ROW_COUNT_QUERY):
             key = (TABLES_COUNT.search(query).group(1), *params)
             rows = [(len(self.tables[key]),)] if key in self.tables else []
+        elif query.startswith(SCHEMA_TABLES_QUERY):
+            schema_key = (TABLES_COUNT.search(query).group(1), *params)
+            in_schema = [key for key in self.tables if key[:2] == schema_key]
+            rows = [(key[2], self.comments.get(key), CREATED, len(self.tables[key])) for key in in_schema]
+        elif SHOW_EXPERIMENTS.fullmatch(query):
+            name = SHOW_EXPERIMENTS.fullmatch(query).group(1)
+            rows = [{"name": name}] if name in self.runs else []
+        elif SHOW_RUN_PARAMETERS.fullmatch(query):
+            experiment = SHOW_RUN_PARAMETERS.fullmatch(query).group(3)
+            if experiment not in self.runs:
+                raise RuntimeError(
+                    f"SQL compilation error: Experiment '{experiment}' does not exist or not authorized."
+                )
+            params_of = self.params.get(experiment, {})
+            rows = [
+                {"run_name": run, "name": name, "value": value}
+                for run, settings in params_of.items()
+                for name, value in settings.items()
+            ]
         elif TABLES_COUNT.search(query):
             schema, name = params
             rows = [(int((TABLES_COUNT.search(query).group(1), schema, name) in self.tables),)]
@@ -150,17 +187,20 @@ class StandInSession:
         database: str | None = None,
         schema: str | None = None,
         overwrite: bool = False,
+        table_type: str = "",
         **options,
     ):
         """Keep ``df`` as the table ``table_name``, in ``database`` and ``schema``, or the session's own when None.
 
         With ``overwrite``, or when the table does not exist, the table is
-        made anew, with no comment; otherwise the rows are added to it.
+        made anew, with no comment and of the type ``table_type``; otherwise
+        the rows are added to it.
         """
         key = (database or self.database, schema or self.schema, table_name)
         if overwrite or key not in self.tables:
             self.tables[key] = df.copy()
             self.comments[key] = None
+            self.table_types[key] = table_type
         else:
             self.tables[key] = pd.concat([self.tables[key], df], ignore_index=True)
 

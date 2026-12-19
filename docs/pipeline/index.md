@@ -12,7 +12,7 @@ The whole design is spec #133 (a GitHub issue), with its decisions in ADRs [0004
 - [The experiment batch](batch.md): every experiment settings file of a folder run one after another, a failure stopping none, ending with one table.
 - [The register stage](register.md): one finished run's exact fitted model registered in the Snowflake Model Registry, with no refit, as a job of its own; the steps to register the demo project's model.
 - [Settings](settings.md): every setting of a settings file, what it does and the values it allows, the project settings among them.
-- [Running a stage as a Snowflake job](jobs.md): the Snowflake module, the job entry and the submit command; the job rules, and `check_project`, which runs them on a project folder with no connection; the approval prompt, where the user types a name before a job that writes a kept table or registers a model; the steps to load the demo csv once and to run the demo project's pull, features stage, experiment and end-to-end run as jobs; an experiment batch as one job, run again with `--skip-finished`; the tuned experiment with Snowflake's tuner; a refresh; and what to look for in Snowsight.
+- [Running a stage as a Snowflake job](jobs.md): the Snowflake module, the job entry and the submit command; the job rules, and `check_project`, which runs them on a project folder with no connection; `keep_rows`, which keeps the pull's and the features stage's tables as transient tables, writes them as temporary tables, gone when the job ends, or writes none and passes the rows between stages in the job's memory; the approval prompt, where the user types a name before a job that writes a kept table or registers a model; the steps to load the demo csv once and to run the demo project's pull, features stage, experiment and end-to-end run as jobs; an experiment batch as one job, run again with `--skip-finished`; the tuned experiment with Snowflake's tuner; a refresh; and what to look for in Snowsight.
 - [The metrics, and where to find them](metrics.md): each metric and each file of the record that holds metrics, what a good or bad value looks like and where it is found; the one command that runs an experiment as a job, and how to read the results back.
 - [The comparison table](comparison.md): every run of a project's Snowflake experiment in one table, best first, read from a notebook; how to call it and how to read it.
 - [The toolkit as a copy in another repo](copy-in-another-repo.md): what to do after dragging the toolkit's zip into another repo, which may have no hook and no CI: the files written by hand, the connection file among them, the job-rule tests to run after each copy and after any edit to a rule file, and the pre-commit hook; what holds whatever the agent does; the steps, not yet tried, that make GitHub Copilot ask before a submit command and before an edit to a rule file, and its instructions file.
@@ -112,7 +112,8 @@ src/at_ds_toolkit/pipeline/             training pipeline package, pandas only
     experiment.py                       the experiment stage function, run_experiment
     batch.py                            the experiment batch, run_batch: every settings file of a folder, one at a time
     comparison.py                       the comparison table, comparison_table: a row per run of a Snowflake experiment, best first
-    register.py                         the register stage's plain parts: the stops, reading a model back, the sample rows, the code saved
+    table_list.py                       the lines of the list_tables command, from the schema's tables and the runs' settings
+    register.py                         the register stage's plain parts: the stops, reading a model back, the model's signature, the code saved
     job_rules.py                        the plain rules of a job the job entry and the submit command share: the stages, the settings files each takes, the table stamp and whether a table may be written, the end-to-end check, the SQL rule, and project_faults, every job rule on a project folder
     snowflake.py                        the Snowflake module, the only one that imports Snowflake: connect, check a session, run SQL, read, write and check a table, tune with Snowflake's tuner, log a record to a run, read the runs and a run's files back, submit a job, register a model
 
@@ -120,6 +121,8 @@ scripts/job_entry.py                    the job entry: the one script a job runs
 scripts/submit_job.py                   the submit command, run on the owner's machine: submits a stage of a project as a job
 scripts/check_project.py                the check_project command: runs every job rule on a project folder, with no
                                           connection, and prints each fault the user must fix
+scripts/list_tables.py                  the list_tables command: lists the tables of a project's schema the pipeline
+                                          wrote, and prints the statements that would drop them; changes nothing
 scripts/setup_snowflake.sh              the setup wizard: walks the owner through the Snowflake objects the jobs need
 scripts/snowflake_role_grants.sql       the grants of the role the pipeline runs as, for a tech team to run: read only on
                                           the named source tables, writes in one schema of the data science database
@@ -177,6 +180,8 @@ tests/test_pipeline_table_jobs.py       the pull, features and end-to-end jobs: 
 tests/test_check_project.py             the check_project command's lines; a faulty project stops the submit command and
                                           the job entry before the Snowflake module's stand-ins are called
 tests/test_pipeline_register_job.py     the register stage as the job entry runs it, with stand-ins for the Snowflake module
+tests/test_list_tables.py               the list_tables command against the stand-in session: its lines, and that it
+                                          sends only statements that read
 tests/test_proving_job.py               the proving job and its submit command, with no connection
 tests/data/pipeline_<module>.py         hand-built test data with hand-worked expectations
 tests/data/pipeline_runs.py             the tests' shared helpers: run an experiment, read a record's JSON and model back, load a script from its file

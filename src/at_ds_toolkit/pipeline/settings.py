@@ -717,6 +717,10 @@ PULL_SETTINGS = {
     "treatment_functions": True,
     "write_table": True,
     "overwrite": True,
+    "max_rows": True,
+    "limit_rows": False,
+    "pii_columns": True,
+    "not_pii": True,
 }
 
 
@@ -726,14 +730,29 @@ def check_pull_settings(settings: dict) -> None:
     The error is one line that names the setting: a ValueError for an
     unknown or a missing setting, a TypeError for a value of the wrong
     type, and a ValueError for a table name that is not upper case
-    (``_check_table_name``). Whether the treatment functions are in the
-    project's Python file is checked when the pull runs.
+    (``_check_table_name``). ``max_rows`` is a whole number, 1 or more,
+    with no default; ``limit_rows`` may be left out, and when given is a
+    whole number, 1 or more, not above ``max_rows``. ``pii_columns`` and
+    ``not_pii`` are lists of column names. Whether the treatment functions
+    are in the project's Python file, and whether the rows have the
+    columns ``pii_columns`` and ``not_pii`` name, are checked when the pull
+    runs.
     """
     _check_names(settings, PULL_SETTINGS, "", "pull")
     _check_name(settings["sql"], "sql", "a file name")
     _check_list_of_names(settings["treatment_functions"], "treatment_functions", "function")
     _check_table_name(settings["write_table"], "write_table")
     _check_true_or_false(settings["overwrite"], "overwrite")
+    _check_count(settings["max_rows"], "max_rows")
+    if "limit_rows" in settings:
+        _check_count(settings["limit_rows"], "limit_rows")
+        if settings["limit_rows"] > settings["max_rows"]:
+            raise ValueError(
+                f"Setting 'limit_rows' must not be above 'max_rows', {settings['max_rows']}, "
+                f"and it is {settings['limit_rows']}."
+            )
+    _check_list_of_names(settings["pii_columns"], "pii_columns", "column")
+    _check_list_of_names(settings["not_pii"], "not_pii", "column")
 
 
 # The features settings, each with whether it must be given.
@@ -805,9 +824,9 @@ def _check_true_or_false(value, name: str) -> None:
 # The project settings file, in the project folder: what every stage of the project shares on Snowflake.
 PROJECT_SETTINGS_FILE = "project.yaml"
 
-# The project settings, every one of which must be given, each with what it names, for the message of a fault. There
-# is no setting for an account, a user or a credential: the connection comes from the owner's own connection file.
-PROJECT_SETTINGS = {
+# The project settings given as text, each with what it names, for the message of a fault. There is no setting for an
+# account, a user or a credential: the connection comes from the owner's own connection file.
+PROJECT_TEXT_SETTINGS = {
     "database": "a database name",
     "schema": "a schema name",
     "source_database": "a database name",
@@ -816,6 +835,13 @@ PROJECT_SETTINGS = {
     "runtime": 'a runtime version as text, such as "3.1"',
     "snowflake_experiment": "a Snowflake experiment name",
 }
+# Every project setting, every one of which must be given: the text ones, and keep_rows, one of KEEP_ROWS_VALUES.
+PROJECT_SETTINGS = [*PROJECT_TEXT_SETTINGS, "keep_rows"]
+
+# The values of keep_rows: tables keeps the pull's and the features stage's tables, as transient tables;
+# temporary_tables writes them as temporary tables, which Snowflake removes when the job's session ends; none writes no
+# table, and passes the rows between stages in the job's memory (ADR 0009).
+KEEP_ROWS_VALUES = ["tables", "temporary_tables", "none"]
 
 # The project settings that name a Snowflake object, each held to a plain upper-case name, so that none can carry SQL
 # into a statement. The runtime is a version, with its own check.
@@ -834,12 +860,20 @@ def check_project_settings(settings: dict) -> None:
     name (``_check_upper_case_name``). A runtime written ``3.1`` without
     quotes is read by PyYAML as a number, and so is refused. No setting may
     give an account, a user or a credential, so any such setting is unknown.
+    ``keep_rows`` must be one of ``KEEP_ROWS_VALUES`` (``_check_keep_rows``).
     """
     _check_names(settings, dict.fromkeys(PROJECT_SETTINGS, True), "", "project")
-    for name, what in PROJECT_SETTINGS.items():
+    for name, what in PROJECT_TEXT_SETTINGS.items():
         _check_name(settings[name], name, what)
     for name in PROJECT_SNOWFLAKE_NAMES:
         _check_upper_case_name(settings[name], name)
+    _check_keep_rows(settings["keep_rows"])
+
+
+def _check_keep_rows(value) -> None:
+    """Raise a ValueError, naming the three values allowed, unless ``keep_rows`` is one of ``KEEP_ROWS_VALUES``:
+    ``tables``, ``temporary_tables`` or ``none``."""
+    _check_one_of(value, KEEP_ROWS_VALUES, "keep_rows")
 
 
 def _check_upper_case_name(value: str, name: str) -> None:

@@ -11,3 +11,8 @@ compute_pool: AT_DS_TOOLKIT_POOL
 snowflake_stage: CUSTOMER_CHURN_JOBS
 runtime: "3.1"   # in quotes, so it is read as text
 snowflake_experiment: CUSTOMER_CHURN
+# Whether the rows rest in tables (ADR 0009): tables keeps the pull's and the features stage's tables, as transient
+# tables, so the stages can run as jobs of their own; temporary_tables writes them as temporary tables, gone when the
+# job ends, and none writes no table, passing the rows between stages in the job's memory: both allow only an
+# end-to-end run.
+keep_rows: tables

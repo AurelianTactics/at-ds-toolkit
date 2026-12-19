@@ -105,6 +105,21 @@ def test_the_demo_pull_drops_the_duplicate_rows_and_reused_ids_and_treats_the_se
     ]
 
 
+def test_the_demo_pull_drops_its_pii_columns_and_keeps_every_other_column(churn_pd):
+    pulled = pipeline.run_pull(pipeline.read_settings(PULL_SETTINGS), churn_pd, DEMO_PROJECT)
+
+    pii = ["full_name", "email", "phone", "dob", "contact"]
+    assert list(pulled.columns) == [name for name in churn_pd.columns if name not in pii]
+
+
+def test_the_demo_pull_stops_on_a_pii_column_its_settings_leave_out(churn_pd):
+    settings = pipeline.read_settings(PULL_SETTINGS)
+    settings["pii_columns"].remove("contact")
+
+    with pytest.raises(ValueError, match=r"^These columns look like PII .*: contact \(values look like emails\)\. "):
+        pipeline.run_pull(settings, churn_pd, DEMO_PROJECT)
+
+
 def test_each_demo_feature_of_a_row_depends_on_that_row_only_so_nothing_is_fitted(churn_pd):
     settings = pipeline.read_settings(FEATURES_SETTINGS)
 
@@ -261,6 +276,24 @@ def test_the_demo_run_facts_hold_the_features_the_model_was_fitted_on(demo_recor
 
     assert run_facts(demo_record)["features"] == features
     assert model.feature_name_ == features
+
+
+def test_the_demo_run_facts_hold_the_dtype_of_each_treated_column_the_model_was_fitted_on(demo_record):
+    # The categories step makes each text and true/false column a category; the numbers keep their dtypes.
+    category = "category"
+    assert run_facts(demo_record)["feature_dtypes"] == {
+        "plan": category,
+        "autopay": category,
+        "tenure_months": "int64",
+        "income": "float64",
+        "referral_source": category,
+        "device_os": category,
+        "app_version": category,
+        "channel": category,
+        "offer": category,
+        "channel_and_offer": category,
+        "days_to_last_update": "float64",
+    }
 
 
 def test_the_demo_run_facts_hold_the_row_count_and_the_target_rate_of_each_row_set(demo_record):

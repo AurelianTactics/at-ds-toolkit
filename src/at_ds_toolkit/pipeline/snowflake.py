@@ -9,8 +9,7 @@ nothing here is run by the tests; the owner proves it by running a job
 (docs/pipeline/jobs.md).
 
 Two callers use it: the submit command, on the user's machine, connects,
-decides each table a job writes and reads a register run's settings for
-its approval prompt, and submits a job; the job entry, inside the job, runs the pull's SQL,
+decides each table a job writes, and submits a job; the job entry, inside the job, runs the pull's SQL,
 checks that a table exists, reads and writes tables, tunes with Snowflake's
 tuner, logs a record to a run, and reads the runs' statuses and settings
 back for ``--skip-finished``. The owner also calls it from a notebook to
@@ -18,7 +17,9 @@ read the runs back into the comparison table; the proving job did not
 prove reading a run's settings, metrics and status back
 (docs/pipeline/comparison.md). For the register stage, the job entry reads
 a run's file back and registers a model; registering was not proved either
-(docs/pipeline/register.md).
+(docs/pipeline/register.md). The list_tables command reads the schema's
+tables and the runs' settings with statements that read and create nothing
+(docs/pipeline/jobs.md, "List the tables the pipeline wrote").
 
 Every session is checked as it starts (``check_session``, called by
 ``connect`` and ``job_session``), and every read, write and check that a
@@ -40,6 +41,7 @@ from pathlib import Path
 import pandas as pd
 from snowflake.ml import jobs
 from snowflake.ml.experiment import ExperimentTracking
+from snowflake.ml.model.model_signature import DataType, FeatureSpec, ModelSignature
 from snowflake.ml.registry import Registry
 from snowflake.snowpark import Session
 
@@ -160,23 +162,38 @@ def run_sql(session: Session, sql: str) -> pd.DataFrame:
 
 
 def write_table(
-    session: Session, df: pd.DataFrame, database: str, schema: str, name: str, stamp: dict, overwrite: bool
+    session: Session,
+    df: pd.DataFrame,
+    database: str,
+    schema: str,
+    name: str,
+    stamp: dict,
+    overwrite: bool,
+    table_type: str,
 ) -> None:
-    """Write ``df`` as the table ``name``, in the database ``database`` and schema ``schema``, and set its table stamp.
+    """Write ``df`` as the table ``name``, in the database ``database`` and schema ``schema``, of the type
+    ``table_type``, and set its table stamp unless it is temporary.
 
     Whether the table may be written is decided first, here, so no caller
     can forget it (``table_write_decision``): a table that exists is replaced
     only when its table stamp names the same project, stage and settings
     file as ``stamp`` (``table_stamp``) and ``overwrite`` is true; any
     other raises a ValueError, one line naming the table and the reason,
-    and the table is left as it was. The database and schema are passed
+    and the table is left as it was; a temporary table is refused when any
+    table of its name exists. The database and schema are passed
     with the write, so it never relies on the session's current ones.
+    ``table_type`` is passed to ``write_pandas``: ``transient`` for a kept
+    table, under ``keep_rows: tables``, or ``temporary`` under
+    ``temporary_tables``, a table Snowflake removes when the job's session
+    ends (``table_type_for`` of the job rules). Not yet proven in the account.
     Written as the proving job's fact 2 wrote its table, so the column
     names keep their case and a date column stays a date. Then ``stamp``,
     with the time written, is set as the table's comment in a second
     statement (``set_table_stamp``), as ``write_pandas`` takes no comment.
+    A temporary table gets no table stamp, as it is never listed nor
+    replaced.
     """
-    decision = table_write_decision(session, database, schema, name, stamp, overwrite)
+    decision = table_write_decision(session, database, schema, name, stamp, overwrite, table_type)
     session.write_pandas(
         df,
         name,
@@ -184,14 +201,18 @@ def write_table(
         schema=schema,
         auto_create_table=True,
         overwrite=decision == "replace",
+        table_type=table_type,
         use_logical_type=True,
     )
-    set_table_stamp(session, database, schema, name, stamp_text(stamp, datetime.now(UTC)))
+    if table_type != "temporary":
+        set_table_stamp(session, database, schema, name, stamp_text(stamp, datetime.now(UTC)))
 
 
-def table_write_decision(session: Session, database: str, schema: str, name: str, stamp: dict, overwrite: bool) -> str:
-    """Return the decision for writing the table ``name`` with the table stamp ``stamp``: ``write`` or ``replace``,
-    or raise.
+def table_write_decision(
+    session: Session, database: str, schema: str, name: str, stamp: dict, overwrite: bool, table_type: str
+) -> str:
+    """Return the decision for writing the table ``name`` with the table stamp ``stamp``, of the type ``table_type``:
+    ``write`` or ``replace``, or raise.
 
     Whether the table exists (``table_exists``) and its table stamp
     (``read_table_stamp``) are read, and the job rules decide
@@ -202,7 +223,7 @@ def table_write_decision(session: Session, database: str, schema: str, name: str
     """
     exists = table_exists(session, database, schema, name)
     existing_stamp = read_table_stamp(session, database, schema, name) if exists else None
-    return write_decision(name, exists, existing_stamp, stamp, overwrite)
+    return write_decision(name, exists, existing_stamp, stamp, overwrite, table_type)
 
 
 def read_table_stamp(session: Session, database: str, schema: str, name: str) -> dict | None:
@@ -259,6 +280,53 @@ def table_row_count(session: Session, database: str, schema: str, name: str) -> 
     """
     query = f"select row_count from {database}.information_schema.tables where table_schema = ? and table_name = ?"
     return session.sql(query, params=[schema, name]).collect()[0][0]
+
+
+def read_schema_tables(session: Session, database: str, schema: str) -> pd.DataFrame:
+    """Return every table of the schema ``schema``, in the database ``database``: a row per table, with its
+    ``table_name``, ``comment``, ``created`` and ``row_count``.
+
+    One query of ``database``'s own ``information_schema.tables``, with the
+    schema bound as a parameter, as ``table_exists`` counts a table; only its
+    base tables, the type a transient table is too, so no view. No row of a
+    table is read. The list_tables command calls it. Not yet proven in the
+    account.
+    """
+    query = (
+        f"select table_name, comment, created, row_count from {database}.information_schema.tables "
+        "where table_schema = ? and table_type = 'BASE TABLE'"
+    )
+    rows = session.sql(query, params=[schema]).collect()
+    return pd.DataFrame([tuple(row) for row in rows], columns=["table_name", "comment", "created", "row_count"])
+
+
+def show_run_settings(session: Session, database: str, schema: str, snowflake_experiment: str) -> pd.DataFrame:
+    """Return the settings logged to each run of the Snowflake experiment ``snowflake_experiment``, as
+    ``read_run_settings`` does, creating nothing.
+
+    A row per run that logged a setting: its ``run_name``, then one column
+    per setting by its dotted name, each as text. ``read_run_settings``
+    creates the Snowflake experiment when it is missing; this sends only
+    ``SHOW`` statements, for the list_tables command, which changes nothing:
+    ``SHOW EXPERIMENTS`` first, and a Snowflake experiment that does not
+    exist gives no run; then ``SHOW RUN PARAMETERS``, as snowflake-ml-python
+    reads them, whose rows give each setting's run, name and value. Not yet
+    proven in the account.
+    """
+    experiments = session.sql(f"SHOW EXPERIMENTS LIKE '{snowflake_experiment}' IN SCHEMA {database}.{schema}").collect()
+    if not any(row["name"] == snowflake_experiment for row in experiments):
+        return pd.DataFrame(columns=["run_name"], dtype=object)
+    query = f"SHOW RUN PARAMETERS IN EXPERIMENT {database}.{schema}.{snowflake_experiment}"
+    rows = [(row["run_name"], row["name"], row["value"]) for row in session.sql(query).collect()]
+    if not rows:
+        return pd.DataFrame(columns=["run_name"], dtype=object)
+    # A setting a run gives twice keeps its last value, as snowflake-ml-python keeps it.
+    settings = pd.DataFrame(rows, columns=["run_name", "name", "value"]).drop_duplicates(
+        ["run_name", "name"], keep="last"
+    )
+    table = settings.pivot(index="run_name", columns="name", values="value").reset_index()
+    table.columns.name = None
+    return table
 
 
 def experiment_tracking(session: Session, snowflake_experiment: str) -> ExperimentTracking:
@@ -533,12 +601,36 @@ def download_run_file(
     return found[0]
 
 
+def function_signatures(inputs: list[tuple[str, str]]) -> dict[str, ModelSignature]:
+    """Return a dict of a snowflake-ml-python ``ModelSignature`` for each function a model is registered with, by the
+    function's name, ``predict`` and ``predict_proba``.
+
+    ``inputs`` is each feature's name with its type, such as
+    ``("tenure_months", "int64")``, as the register stage builds it
+    (``register.signature_inputs``); each type is the name of a
+    snowflake-ml-python ``DataType``, in lower case. The outputs are those
+    snowflake-ml-python infers from a classifier's predictions: the class
+    for ``predict``, and the chance of each of the two classes, decimals,
+    for ``predict_proba``. The class is always an INT64, 0 or 1: the
+    target check lets a target hold only 0/1 or True/False
+    (``checks.check_table``), and the experiment fits the model
+    on the target as 0/1 integers.
+    """
+    features = [FeatureSpec(name=name, dtype=DataType[dtype.upper()]) for name, dtype in inputs]
+    chances = [FeatureSpec(name=f"output_feature_{index}", dtype=DataType.DOUBLE) for index in range(2)]
+    classes = [FeatureSpec(name="output_feature_0", dtype=DataType.INT64)]
+    return {
+        "predict": ModelSignature(inputs=features, outputs=classes),
+        "predict_proba": ModelSignature(inputs=features, outputs=chances),
+    }
+
+
 def register_model(
     session: Session,
     model,
     model_name: str,
     version_name: str,
-    sample_rows: pd.DataFrame,
+    inputs: list[tuple[str, str]],
     files: list[str | Path],
     code_folder: str | Path,
     comment: str,
@@ -546,11 +638,12 @@ def register_model(
     """Register ``model`` in the Snowflake Model Registry as the version ``version_name`` of the model ``model_name``.
 
     The Model Registry is the one in the session's database and schema.
-    ``sample_rows``, a few rows as the model sees them, show it the columns
-    and dtypes the model takes. Each of ``files``, such as the learned
-    treatment values (``treatment.json``), is saved with the model under
-    ``record``, and ``code_folder``, the pipeline's code, is saved with it
-    as code. The proving job did not prove this call.
+    ``inputs``, each feature's name with its type, tells it the columns
+    the model takes (``function_signatures``); it is given no row, so the
+    registered model holds none (ADR 0009). Each of ``files``, such as the
+    learned treatment values (``treatment.json``), is saved with the model
+    under ``record``, and ``code_folder``, the pipeline's code, is saved
+    with it as code. The proving job did not prove this call.
     """
     registry = Registry(session)
     registry.log_model(
@@ -558,7 +651,7 @@ def register_model(
         model_name=model_name,
         version_name=version_name,
         comment=comment,
-        sample_input_data=sample_rows,
+        signatures=function_signatures(inputs),
         user_files={RECORD_ARTIFACT_PATH: [str(file) for file in files]},
         code_paths=[str(code_folder)],
     )

@@ -571,6 +571,73 @@ def test_the_jobs_directory_holds_the_job_entry_and_the_project_folder_without_i
     assert (submit.ENTRYPOINT, job.PROJECT_DIR) == ("job_entry.py", "project")
 
 
+def test_the_jobs_directory_holds_only_the_sql_python_and_yaml_files_in_their_folders_and_names_the_rest(
+    tmp_path, capsys
+):
+    project = tmp_path / "my_project"
+    (project / "experiments").mkdir(parents=True)
+    (project / "data").mkdir()
+    for name in [
+        "project.yaml",
+        "functions.py",
+        "pull.sql",
+        "experiments/base.yaml",
+        "experiments/other.yml",
+        "rows.csv",
+        "explore.ipynb",
+        "data/rows.parquet",
+        "notes.txt",
+    ]:
+        (project / name).write_text("x", encoding="utf-8")
+    directory = tmp_path / "job"
+    directory.mkdir()
+
+    submit.job_directory(project, directory)
+
+    files = sorted(path.relative_to(directory).as_posix() for path in directory.rglob("*") if path.is_file())
+    assert files == [
+        "job_entry.py",
+        "project/experiments/base.yaml",
+        "project/experiments/other.yml",
+        "project/functions.py",
+        "project/project.yaml",
+        "project/pull.sql",
+    ]
+    assert capsys.readouterr().out.splitlines() == [
+        "Left out of the upload, as not a .sql, .py, .yaml or .yml file: data/rows.parquet",
+        "Left out of the upload, as not a .sql, .py, .yaml or .yml file: explore.ipynb",
+        "Left out of the upload, as not a .sql, .py, .yaml or .yml file: notes.txt",
+        "Left out of the upload, as not a .sql, .py, .yaml or .yml file: rows.csv",
+    ]
+
+
+def test_a_project_folder_with_a_csv_and_a_notebook_is_submitted_without_them_and_the_output_names_both(
+    monkeypatch, capsys, tmp_path
+):
+    project = tmp_path / "customer_churn"
+    shutil.copytree(DEMO_PROJECT, project, ignore=shutil.ignore_patterns("__pycache__"))
+    (project / "rows.csv").write_text("customer_id\n1\n", encoding="utf-8")
+    (project / "explore.ipynb").write_text("{}", encoding="utf-8")
+    uploaded = []
+
+    def submit_job(session, directory, entrypoint, args, project, name):
+        uploaded.extend(path.relative_to(directory).as_posix() for path in Path(directory).rglob("*") if path.is_file())
+        return SimpleNamespace(id="JOB_1", wait=lambda: "DONE", get_logs=lambda: "")
+
+    monkeypatch.setattr(submit.snowflake, "submit_job", submit_job)
+    session = StandInSession(role="DS_ROLE", database="AT_DS_TOOLKIT", schema="PIPELINE")
+    monkeypatch.setattr(submit.snowflake, "Session", stand_in_session_class(session))
+
+    submit.main([str(project), "experiment", "experiments/base.yaml"])
+
+    assert "project/pull.sql" in uploaded
+    assert "project/experiments/base.yaml" in uploaded
+    assert not [path for path in uploaded if path.endswith((".csv", ".ipynb"))]
+    out = capsys.readouterr().out
+    assert "Left out of the upload, as not a .sql, .py, .yaml or .yml file: rows.csv" in out
+    assert "Left out of the upload, as not a .sql, .py, .yaml or .yml file: explore.ipynb" in out
+
+
 # --- the session check, through the submit command and the job entry --------------
 
 
@@ -612,6 +679,20 @@ def test_the_submit_command_passes_the_role_it_found_to_the_job(monkeypatch, sub
         "Schema: PUBLIC",
         "Secondary roles: none",
     ]
+
+
+def test_the_submit_command_submits_an_end_to_end_run_given_a_folder_of_experiments(monkeypatch, submitted, capsys):
+    session = StandInSession(database="AT_DS_TOOLKIT")
+    monkeypatch.setattr(submit.snowflake, "Session", stand_in_session_class(session))
+    monkeypatch.setattr("sys.stdin", Terminal("CUSTOMER_CHURN\n"))
+
+    submit.main(["projects/customer_churn", "end_to_end", "pull.yaml", "features.yaml", "experiments"])
+
+    [args] = submitted
+    assert args[:4] == ["end_to_end", "pull.yaml", "features.yaml", "experiments"]
+    out = capsys.readouterr().out
+    # Every experiment of the demo folder reads the features stage's table, so it is named once.
+    assert out.count("It reads AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN_FEATURES_V1.\n") == 1
 
 
 @pytest.mark.parametrize(
@@ -676,8 +757,10 @@ def test_before_a_pull_the_submit_command_prints_what_it_will_do_and_submits_whe
     out = capsys.readouterr().out
     assert (
         "The job runs as the role AT_DS_TOOLKIT_ROLE.\n"
+        "It runs with keep_rows: tables.\n"
         "It reads AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN_RAW.\n"
         "It writes AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN, a new table.\n"
+        "The tables that remain after the job: AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN, a transient table.\n"
         "Type CUSTOMER_CHURN to submit the job, or anything else to stop: "
     ) in out
 
@@ -794,24 +877,18 @@ def test_the_register_stage_is_submitted_when_the_models_name_is_typed(monkeypat
     )
 
 
-def test_the_register_prompt_names_in_full_the_table_the_run_read_from_the_runs_settings(
-    monkeypatch, submitted, capsys
-):
+def test_the_register_prompt_names_the_run_and_no_table_and_reads_no_run_before_the_job(monkeypatch, submitted, capsys):
     session = StandInSession(database="AT_DS_TOOLKIT")
-    session.runs["CUSTOMER_CHURN"] = {"BASE_20261216_120000": "FINISHED", "TUNED_20261216_185125": "FINISHED"}
-    session.params["CUSTOMER_CHURN"] = {
-        "BASE_20261216_120000": {"table": "CUSTOMER_CHURN_FEATURES_V0"},
-        "TUNED_20261216_185125": {"table": "CUSTOMER_CHURN_FEATURES_V1", "split.seed": "7"},
-    }
     monkeypatch.setattr(submit.snowflake, "Session", stand_in_session_class(session))
-    monkeypatch.setattr(submit.snowflake, "ExperimentTracking", StandInTracking)
+    # The register stage reads no table, so the submit command has no run's settings to read for its lines.
+    monkeypatch.setattr(submit.snowflake, "ExperimentTracking", None)
     monkeypatch.setattr("sys.stdin", Terminal("CUSTOMER_CHURN\n"))
 
     submit.main(["projects/customer_churn", "register", "register.yaml"])
 
+    assert len(submitted) == 1
     assert (
-        "It reads AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN_FEATURES_V1, the table the run TUNED_20261216_185125 "
-        "of the Snowflake experiment CUSTOMER_CHURN read.\n"
+        "It reads the run TUNED_20261216_185125 of the Snowflake experiment CUSTOMER_CHURN, and no table.\n"
     ) in capsys.readouterr().out
 
 
@@ -827,10 +904,125 @@ def test_an_experiment_prints_the_same_lines_and_asks_nothing(monkeypatch, submi
     out = capsys.readouterr().out
     assert (
         "The job runs as the role AT_DS_TOOLKIT_ROLE.\n"
+        "It runs with keep_rows: tables.\n"
         "It reads AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN_FEATURES_V1.\n"
         "It writes no table.\n"
     ) in out
     assert "Type " not in out
+
+
+# --- keep_rows: temporary_tables and none, through the submit command ----------------------
+
+
+def project_with_temporary_tables(tmp_path: Path, keep_rows: str = "temporary_tables") -> Path:
+    """A copy of the demo project in tmp_path whose project.yaml says keep_rows: temporary_tables, or ``keep_rows``."""
+    project = tmp_path / "customer_churn"
+    shutil.copytree(DEMO_PROJECT, project)
+    text = (project / "project.yaml").read_text(encoding="utf-8")
+    (project / "project.yaml").write_text(
+        text.replace("keep_rows: tables", f"keep_rows: {keep_rows}"), encoding="utf-8"
+    )
+    return project
+
+
+@pytest.mark.parametrize("keep_rows", ["temporary_tables", "none"])
+@pytest.mark.parametrize(
+    ("stage", "settings"),
+    [("pull", "pull.yaml"), ("features", "features.yaml"), ("experiment", "experiments/base.yaml"),
+     ("experiment", "experiments")],
+)  # fmt: skip
+def test_under_keep_rows_temporary_tables_or_none_a_stage_alone_is_refused_before_the_submit_command_connects(
+    monkeypatch, submitted, tmp_path, stage, settings, keep_rows
+):
+    project = project_with_temporary_tables(tmp_path, keep_rows)
+    session = StandInSession(database="AT_DS_TOOLKIT")
+    monkeypatch.setattr(submit.snowflake, "Session", stand_in_session_class(session))
+
+    with pytest.raises(ValueError) as refused:
+        submit.main([str(project), stage, settings])
+
+    assert str(refused.value) == (
+        f"Under keep_rows: {keep_rows} no table outlives the job, so the {stage} stage cannot run alone: "
+        "submit an end-to-end run."
+    )
+    assert session.statements == []
+    assert submitted == []
+
+
+def test_under_keep_rows_none_an_end_to_end_run_says_it_writes_no_table_and_none_remains_and_asks_nothing(
+    monkeypatch, submitted, capsys, tmp_path
+):
+    project = project_with_temporary_tables(tmp_path, "none")
+    # A kept table of the pull's name stops nothing: under none no table is written.
+    monkeypatch.setattr(submit.snowflake, "Session", stand_in_session_class(session_with_the_pulls_table(PULL_STAMP)))
+    # Standard input is pytest's, not a terminal: a job that asked would be refused.
+
+    submit.main([str(project), "end_to_end", "pull.yaml", "features.yaml", "experiments"])
+
+    assert len(submitted) == 1
+    out = capsys.readouterr().out
+    assert (
+        "The job runs as the role AT_DS_TOOLKIT_ROLE.\n"
+        "It runs with keep_rows: none.\n"
+        "It reads AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN_RAW.\n"
+        "It writes no table.\n"
+        "No table remains after the job: under keep_rows: none the rows pass from stage to stage in the job's memory.\n"
+    ) in out
+    assert "Type " not in out
+
+
+def test_under_keep_rows_temporary_tables_an_end_to_end_run_says_no_table_remains_and_asks_nothing(
+    monkeypatch, submitted, capsys, tmp_path
+):
+    project = project_with_temporary_tables(tmp_path)
+    session = StandInSession(database="AT_DS_TOOLKIT")
+    monkeypatch.setattr(submit.snowflake, "Session", stand_in_session_class(session))
+    # Standard input is pytest's, not a terminal: a job that asked would be refused.
+
+    submit.main([str(project), "end_to_end", "pull.yaml", "features.yaml", "experiments/base.yaml"])
+
+    assert len(submitted) == 1
+    out = capsys.readouterr().out
+    assert (
+        "The job runs as the role AT_DS_TOOLKIT_ROLE.\n"
+        "It runs with keep_rows: temporary_tables.\n"
+        "It reads AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN_RAW.\n"
+        "It reads AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN.\n"
+        "It reads AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN_FEATURES_V1.\n"
+        "It writes AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN, a temporary table.\n"
+        "It writes AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN_FEATURES_V1, a temporary table.\n"
+        "No table remains after the job: Snowflake removes its temporary tables when the job's session ends.\n"
+    ) in out
+    assert "Type " not in out
+
+
+def test_under_keep_rows_temporary_tables_a_name_a_kept_table_has_stops_the_submit_command_before_it_prompts(
+    monkeypatch, submitted, tmp_path
+):
+    project = project_with_temporary_tables(tmp_path)
+    monkeypatch.setattr(submit.snowflake, "Session", stand_in_session_class(session_with_the_pulls_table(PULL_STAMP)))
+
+    with pytest.raises(ValueError, match=r"^The table CUSTOMER_CHURN already exists, and under keep_rows: temporary"):
+        submit.main([str(project), "end_to_end", "pull.yaml", "features.yaml", "experiments/base.yaml"])
+
+    assert submitted == []
+
+
+def test_under_keep_rows_temporary_tables_the_register_stage_is_allowed_and_asks_for_the_models_name(
+    monkeypatch, submitted, capsys, tmp_path
+):
+    project = project_with_temporary_tables(tmp_path)
+    session = StandInSession(database="AT_DS_TOOLKIT")
+    monkeypatch.setattr(submit.snowflake, "Session", stand_in_session_class(session))
+    monkeypatch.setattr(submit.snowflake, "ExperimentTracking", StandInTracking)
+    monkeypatch.setattr("sys.stdin", Terminal("CUSTOMER_CHURN\n"))
+
+    submit.main([str(project), "register", "register.yaml"])
+
+    assert len(submitted) == 1
+    out = capsys.readouterr().out
+    assert "It runs with keep_rows: temporary_tables.\n" in out
+    assert "Type CUSTOMER_CHURN to submit the job" in out
 
 
 def test_the_submit_command_has_no_option_but_the_connection_and_skip_finished(capsys):

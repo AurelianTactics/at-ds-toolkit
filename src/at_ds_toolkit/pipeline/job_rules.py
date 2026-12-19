@@ -8,8 +8,9 @@ does by itself. The table stamp is made and read here too, and whether a
 table may be written is decided from it (``write_decision``), which the
 Snowflake module's ``write_table`` applies before every write. The job
 entry also checks an end-to-end run's three settings files before its pull
-runs. The submit command's approval prompt is built here too: the lines
-that say what a job reads and writes (``approval_lines``) and the name the
+runs, and holds a pull to its ``max_rows`` and ``limit_rows``
+(``limited_sql``, ``check_row_count``, ``row_count_line``). The submit
+command's approval prompt is built here too: the lines that say what a job reads and writes (``approval_lines``) and the name the
 user types to approve it (``approval_name``). Nothing here imports Snowflake, so CI tests it with no connection
 (docs/pipeline/jobs.md).
 """
@@ -24,6 +25,7 @@ import sqlparse
 from sqlparse import tokens
 from sqlparse.sql import Comment, Function, Identifier, IdentifierList, Parenthesis, Token, TokenList, Where
 
+from .batch import find_settings_files
 from .settings import (
     PROJECT_SETTINGS_FILE,
     check_features_settings,
@@ -80,6 +82,18 @@ PLAIN_SQL_NAME = r"[A-Za-z_][A-Za-z0-9_$]*"
 STAMP_KEYS = ["project", "stage", "settings_file", "git_commit", "written"]
 STAMP_OWNER = ["project", "stage", "settings_file"]
 
+# The table type the pull's and the features stage's tables are written as under each value of keep_rows, as
+# write_pandas takes it: a kept table is transient, and under temporary_tables a table is temporary, gone when the
+# job's session ends (ADR 0009).
+TABLE_TYPES = {"tables": "transient", "temporary_tables": "temporary"}
+# The stages a job may run when keep_rows is not tables, so that no table outlives the job: an end-to-end run, and the
+# register stage, which reads a run and no table.
+STAGES_WITHOUT_KEPT_TABLES = ["end_to_end", "register"]
+# The approval prompt's last line under keep_rows: none, which writes no table at all.
+NO_TABLE_IN_MEMORY = (
+    "No table remains after the job: under keep_rows: none the rows pass from stage to stage in the job's memory."
+)
+
 
 def settings_count_fault(stage: str, more_settings: list[str]) -> str | None:
     """Return the one line that says ``stage`` was given the wrong number of settings files, or None when it was not.
@@ -95,21 +109,44 @@ def settings_count_fault(stage: str, more_settings: list[str]) -> str | None:
     return None
 
 
-def table_stamp(project: str, stage: str, settings_file: str, git_commit: str | None) -> dict:
+def skip_finished_fault(stage: str, skip_finished: bool) -> str | None:
+    """Return the one line that says ``--skip-finished`` was given to a stage that skips nothing, or None when it was
+    not.
+
+    Only the experiment stage, given a folder, skips a settings file. An
+    end-to-end run, a try among them, always pulls, and so runs every
+    experiment of its folder on the rows it pulled.
+    """
+    if not skip_finished or stage == "experiment":
+        return None
+    line = "--skip-finished is for the experiment stage, given a folder of settings files"
+    if stage == "end_to_end":
+        line += ": an end-to-end run always pulls, and runs every experiment of its folder"
+    return line
+
+
+def table_stamp(
+    project: str, stage: str, settings_file: str, git_commit: str | None, limit_rows: int | None = None
+) -> dict:
     """Return the table stamp a stage gives the table it writes: its ``project``, ``stage``, ``settings_file`` and
-    ``git_commit``.
+    ``git_commit``, and ``limit_rows`` when the table is a subset.
 
     ``project`` is the project's Snowflake experiment's name, and
     ``settings_file`` the settings file's path in the project folder,
-    written with ``/``, so ``./pull.yaml`` is ``pull.yaml``. The time
-    written is added when the table is written (``stamp_text``).
+    written with ``/``, so ``./pull.yaml`` is ``pull.yaml``. ``limit_rows``
+    is the pull's setting when it took a subset; a stamp with no
+    ``limit_rows`` is not a subset. The time written is added when the
+    table is written (``stamp_text``).
     """
-    return {
+    stamp = {
         "project": project,
         "stage": stage,
         "settings_file": PurePosixPath(settings_file.replace("\\", "/")).as_posix(),
         "git_commit": git_commit,
     }
+    if limit_rows is not None:
+        stamp["limit_rows"] = limit_rows
+    return stamp
 
 
 def stamp_text(stamp: dict, written: datetime) -> str:
@@ -137,13 +174,54 @@ def read_stamp(comment: str | None) -> dict | None:
     return stamp
 
 
-def write_decision(table: str, exists: bool, existing_stamp: dict | None, stamp: dict, overwrite: bool) -> str:
+def table_type_for(keep_rows: str) -> str:
+    """Return the table type the pull's and the features stage's tables are written as under ``keep_rows``:
+    ``transient`` under ``tables``, ``temporary`` under ``temporary_tables`` (``TABLE_TYPES``)."""
+    return TABLE_TYPES[keep_rows]
+
+
+def writes_tables(keep_rows: str) -> bool:
+    """Return whether the pull and the features stage write their tables under ``keep_rows``: true under ``tables``
+    and ``temporary_tables`` (``TABLE_TYPES``), false under ``none``, which passes the rows on in the job's memory."""
+    return keep_rows in TABLE_TYPES
+
+
+def keeps_tables(keep_rows: str) -> bool:
+    """Return whether the tables the job writes are kept tables, which outlive the job, under ``keep_rows``: true
+    only under ``tables``."""
+    return keep_rows == "tables"
+
+
+def check_stage_allowed(keep_rows: str, stage: str) -> None:
+    """Raise a ValueError, one line that says to submit an end-to-end run, when ``keep_rows`` does not allow ``stage``.
+
+    Under ``tables`` every stage is allowed. Under any other value no table
+    outlives the job, so a pull, a features stage, an experiment or an
+    experiment batch alone would write a table no later job can read, or
+    look for one that is gone: only an end-to-end run and the register
+    stage are allowed (``STAGES_WITHOUT_KEPT_TABLES``). The submit command
+    calls it before it connects, and the job entry again.
+    """
+    if not keeps_tables(keep_rows) and stage not in STAGES_WITHOUT_KEPT_TABLES:
+        raise ValueError(
+            f"Under keep_rows: {keep_rows} no table outlives the job, so the {stage} stage cannot run alone: "
+            "submit an end-to-end run."
+        )
+
+
+def write_decision(
+    table: str, exists: bool, existing_stamp: dict | None, stamp: dict, overwrite: bool, table_type: str
+) -> str:
     """Decide whether a stage may write the table ``table``: return ``write`` or ``replace``, or raise a ValueError.
 
     ``exists`` says whether the table exists, ``existing_stamp`` is the
     table stamp it carries, None when it has none (``read_stamp``),
-    ``stamp`` the stamp the stage would give it (``table_stamp``), and
-    ``overwrite`` the stage's setting. A table that does not exist is
+    ``stamp`` the stamp the stage would give it (``table_stamp``),
+    ``overwrite`` the stage's setting, and ``table_type`` the type it would
+    be written as (``table_type_for``). A temporary table is written only when
+    no table of its name exists: one that exists, kept or not, would be
+    hidden behind it for the job's session, so it raises, whatever its
+    stamp and ``overwrite``. A table that does not exist is
     written. One that exists is replaced only when its stamp names the same
     project, stage and settings file (``STAMP_OWNER``) and ``overwrite`` is
     true, whatever its git commit and time. Otherwise the ValueError is one
@@ -153,6 +231,11 @@ def write_decision(table: str, exists: bool, existing_stamp: dict | None, stamp:
     """
     if not exists:
         return "write"
+    if table_type == "temporary":
+        raise ValueError(
+            f"The table {table} already exists, and under keep_rows: temporary_tables a temporary table of "
+            "that name would hide it for the job's session: give the table a new name."
+        )
     if existing_stamp is None:
         raise ValueError(
             f"The table {table} has no table stamp, so the pipeline did not write it, and it is never replaced: "
@@ -346,6 +429,47 @@ def check_sql_in_project(project_folder: Path, sql: str) -> None:
     """
     if not (project_folder / sql).resolve().is_relative_to(project_folder.resolve()):
         raise ValueError(f"Setting 'sql' must name a file in the project folder {project_folder}, not {sql!r}.")
+
+
+def limited_sql(sql: str, max_rows: int, limit_rows: int | None) -> str:
+    """Return the pull's SQL wrapped as a subquery with a limit, the SQL the job runs.
+
+    The limit is ``max_rows + 1`` when ``limit_rows`` is None, so that a
+    result of more than ``max_rows`` rows shows by its extra row
+    (``check_row_count``), and ``limit_rows`` when it is given. ``sql``
+    ends on its own line, so a ``--`` comment on its last line does not
+    hide the limit. The SQL rule is applied to ``sql`` as written, before
+    it is wrapped (``check_sql``).
+    """
+    limit = max_rows + 1 if limit_rows is None else limit_rows
+    return f"select * from (\n{sql}\n) limit {limit}"
+
+
+def check_row_count(rows: int, max_rows: int) -> None:
+    """Raise a ValueError, one line giving the limit, when the pull's SQL returned more than ``max_rows`` rows.
+
+    ``rows`` is the number of rows the wrapped SQL returned
+    (``limited_sql``), so at most ``max_rows + 1``. The pull stops, and
+    does not cut the rows: it is never trained on an arbitrary part of what
+    the SQL returns.
+    """
+    if rows > max_rows:
+        raise ValueError(
+            f"The pull's SQL returned more than its max_rows, {max_rows:,} rows, so the pull stopped and wrote "
+            "nothing: narrow the SQL, or raise max_rows."
+        )
+
+
+def row_count_line(rows: int, max_rows: int, limit_rows: int | None) -> str:
+    """Return the line every pull prints: the rows its SQL returned against ``max_rows``, and, when ``limit_rows``
+    is given, that the rows are a subset of whichever rows Snowflake returned first, not a random sample."""
+    line = f"The pull's SQL returned {rows:,} rows, of its max_rows {max_rows:,}"
+    if limit_rows is None:
+        return line + "."
+    return (
+        line + f": a subset, by its limit_rows {limit_rows:,}, of whichever rows Snowflake returned first, "
+        "not a random sample."
+    )
 
 
 def check_sql(sql: str, source_database: str, database: str) -> None:
@@ -696,32 +820,55 @@ def sql_code_tokens(sql: str) -> list[Token]:
 
 
 def check_end_to_end_settings(project_folder: str | Path, settings_paths: list[str]) -> None:
-    """Check the three settings files of an end-to-end run, and that each stage reads the table the one before writes.
+    """Check the settings files of an end-to-end run, and that each stage reads the table the one before writes.
 
     ``settings_paths`` is the pull's, the features stage's and the
     experiment's settings file, in that order, each a path in
-    ``project_folder``. Each is read and checked as its stage checks it:
-    the experiment's by resolving it (``resolve_experiment_settings``).
-    A features stage that reads another table than the pull writes, or an
-    experiment that reads another table than the features stage writes,
-    raises a ValueError naming both tables, so a refresh never trains on an
-    old table. Returns nothing.
+    ``project_folder``; the experiment's may be a folder of experiment
+    settings files, run as an experiment batch, and then each of its
+    ``.yaml`` files is checked (``find_settings_files``). Each is read and
+    checked as its stage checks it: an experiment's by resolving it
+    (``resolved_naming_file``), so one that fails its check stops the run
+    before the pull, naming the file. A features stage that reads another table than
+    the pull writes, or an experiment that reads another table than the
+    features stage writes, raises a ValueError naming both tables, and the
+    settings file too when the experiments are a folder, so a refresh never
+    trains on an old table. Returns nothing.
     """
     pull_path, features_path, experiment_path = settings_paths
     pull = read_settings(Path(project_folder) / pull_path)
     check_pull_settings(pull)
     features = read_settings(Path(project_folder) / features_path)
     check_features_settings(features)
-    experiment = resolve_experiment_settings(Path(project_folder) / experiment_path)
+    experiment_files = find_settings_files(Path(project_folder) / experiment_path)
+    experiments = {path: resolved_naming_file(Path(project_folder), path) for path in experiment_files}
     if features["read_table"] != pull["write_table"]:
         raise ValueError(
             f"The features stage reads {features['read_table']}, not {pull['write_table']}, the table the pull writes."
         )
-    if experiment["table"] != features["write_table"]:
-        raise ValueError(
-            f"The experiment reads {experiment['table']}, not {features['write_table']}, "
-            "the table the features stage writes."
-        )
+    is_folder = (Path(project_folder) / experiment_path).is_dir()
+    for path, experiment in experiments.items():
+        if experiment["table"] != features["write_table"]:
+            named = f" {path.relative_to(Path(project_folder)).as_posix()}" if is_folder else ""
+            raise ValueError(
+                f"The experiment{named} reads {experiment['table']}, not {features['write_table']}, "
+                "the table the features stage writes."
+            )
+
+
+def resolved_naming_file(project_folder: Path, path: Path) -> dict:
+    """Return the resolved settings of the experiment settings file at ``path`` (``resolve_experiment_settings``).
+
+    When the file fails its check, raise a ValueError that names it, by its
+    path in ``project_folder``, then gives the error of the check, so an
+    end-to-end run given a folder says which of its files is at fault.
+    """
+    try:
+        return resolve_experiment_settings(path)
+    # Any error of the check is a fault of this file: it is raised again, naming the file.
+    except Exception as error:
+        name = path.relative_to(project_folder).as_posix()
+        raise ValueError(f"The experiment settings file {name} fails its check: {error}") from error
 
 
 def approval_lines(
@@ -731,9 +878,9 @@ def approval_lines(
     settings_paths: list[str],
     role: str,
     replaced: dict,
-    run_table: str | None = None,
 ) -> list[str]:
-    """Return the lines the submit command prints before every job: the role, each table read and each table written.
+    """Return the lines the submit command prints before every job: the role, the value of ``keep_rows``, each table
+    read, each table written and the tables that remain after the job.
 
     ``project`` is the project settings, ``stage`` the stage, and
     ``settings_paths`` its settings files, each a path in
@@ -743,41 +890,63 @@ def approval_lines(
     ``write_decision`` decided it, named in full, to its ``written``, the
     time its table stamp gives, and its ``rows``; a table written that is
     not in it is new. A table the job may not write never reaches these
-    lines: the submit command stops first. ``run_table``, for the register
-    stage only, is the table its run read, by its name in the run's
-    settings, or None when they name none (``register_lines``).
+    lines: the submit command stops first. Under ``temporary_tables`` each
+    table written is said to be temporary (``written_line``). A job that
+    writes a table ends with the line of the tables that remain after it
+    (``remaining_line``). Under ``none`` the job reads only the tables of
+    its pull's SQL and writes none, and its last line says that no table
+    remains (``NO_TABLE_IN_MEMORY``). The register stage's lines are its own
+    (``register_lines``).
     """
-    lines = [f"The job runs as the role {role}."]
+    lines = [f"The job runs as the role {role}.", f"It runs with keep_rows: {project['keep_rows']}."]
     if stage == "register":
-        return lines + register_lines(Path(project_folder), project, settings_paths[0], run_table)
+        return lines + register_lines(Path(project_folder), project, settings_paths[0])
     read = tables_read(project_folder, project, stage, settings_paths)
-    written = tables_written(project_folder, project, stage, settings_paths)
     lines += [f"It reads {table}." for table in read] or ["It reads no table."]
-    lines += [written_line(table, replaced.get(table)) for table in written] or ["It writes no table."]
+    if not writes_tables(project["keep_rows"]):
+        return lines + ["It writes no table.", NO_TABLE_IN_MEMORY]
+    table_type = table_type_for(project["keep_rows"])
+    written = tables_written(project_folder, project, stage, settings_paths)
+    lines += [written_line(table, replaced.get(table), table_type) for table in written] or ["It writes no table."]
+    if written:
+        lines.append(remaining_line(written, table_type))
     return lines
 
 
-def register_lines(project_folder: Path, project: dict, settings_path: str, run_table: str | None) -> list[str]:
-    """Return the register stage's lines but the role's: the table its run read, and the model it registers.
+def remaining_line(written: list[str], table_type: str) -> str:
+    """Return the line of the tables that remain after a job that writes the tables ``written``, of ``table_type``.
 
-    ``run_table`` is the table the run read, by its name in the run's
-    settings, which only Snowflake holds; it is named in full, in the
-    project's database and schema. When it is None, as when the run's
-    settings were not found, the line names the run instead.
+    A transient table remains, until it is dropped; a temporary table is
+    removed by Snowflake when the job's session ends, so none remains.
+    """
+    if table_type == "temporary":
+        return "No table remains after the job: Snowflake removes its temporary tables when the job's session ends."
+    if len(written) == 1:
+        return f"The tables that remain after the job: {written[0]}, a transient table."
+    return f"The tables that remain after the job: {', '.join(written[:-1])} and {written[-1]}, transient tables."
+
+
+def register_lines(project_folder: Path, project: dict, settings_path: str) -> list[str]:
+    """Return the register stage's lines but the role's: the run it reads, no table, and the model it registers.
+
+    The register stage reads the run's files back and no table: the
+    model's signature is built from the run's run facts (ADR 0009).
     """
     settings = read_settings(project_folder / settings_path)
     run, model, version = settings["run"], settings["model_name"], settings["version_name"]
-    of_run = f"the run {run} of the Snowflake experiment {project['snowflake_experiment']}"
-    if run_table is None:
-        read = f"It reads the table {of_run} read: no settings of that run name one."
-    else:
-        read = f"It reads {project['database']}.{project['schema']}.{run_table}, the table {of_run} read."
-    return [read, "It writes no table.", f"It registers the model {model}, version {version}, from the run {run}."]
+    return [
+        f"It reads the run {run} of the Snowflake experiment {project['snowflake_experiment']}, and no table.",
+        "It writes no table.",
+        f"It registers the model {model}, version {version}, from the run {run}.",
+    ]
 
 
-def written_line(table: str, replaced: dict | None) -> str:
-    """Return the line of a table the job writes: a new table, or, when ``replaced`` is given, one it replaces, with
-    the time its table stamp says it was written and its rows."""
+def written_line(table: str, replaced: dict | None, table_type: str) -> str:
+    """Return the line of a table the job writes: a temporary table, when ``table_type`` is ``temporary``; else a new
+    table, or, when ``replaced`` is given, one it replaces, with the time its table stamp says it was written and its
+    rows."""
+    if table_type == "temporary":
+        return f"It writes {table}, a temporary table."
     if replaced is None:
         return f"It writes {table}, a new table."
     return f"It replaces {table}, a table that exists: written {replaced['written']}, {replaced['rows']:,} rows."
@@ -795,8 +964,9 @@ def tables_read(project_folder: str | Path, project: dict, stage: str, settings_
 
     A pull reads the tables of its SQL (``sql_tables``), the features
     stage its ``read_table``, and an experiment its ``table``, or each
-    experiment of a batch its own. The register stage reads the table its
-    run read, which only the run knows, so none is returned for it.
+    experiment of a batch its own. The register stage reads no table.
+    Under ``keep_rows: none`` the features stage and the experiments are
+    handed the rows in the job's memory, so only the pull reads a table.
     """
     found = []
     for one_stage, settings_path in job_stages(stage, settings_paths):
@@ -813,6 +983,8 @@ def tables_a_stage_reads(project_folder: Path, project: dict, stage: str, settin
         settings = read_settings(project_folder / settings_path)
         sql = (project_folder / settings["sql"]).read_text(encoding="utf-8")
         return [table.upper() for table in sql_tables(sql)]
+    if not writes_tables(project["keep_rows"]):
+        return []
     if stage == "features":
         return [in_schema + read_settings(project_folder / settings_path)["read_table"]]
     if stage == "experiment":
@@ -840,19 +1012,35 @@ def table_writes(
 
     Each is a dict of the ``table``, named in full, as ``tables_written``
     names it; the ``stamp`` its stage gives it (``table_stamp``), with the
-    project's Snowflake experiment and ``git_commit``; and the stage's
-    ``overwrite``. The submit command decides each, as ``write_table``
-    will (``write_decision``), before it prompts.
+    project's Snowflake experiment and ``git_commit``; the stage's
+    ``overwrite``; and the ``table_type`` ``keep_rows`` gives it
+    (``table_type_for``). The submit command decides each, as ``write_table``
+    will (``write_decision``), before it prompts. Under ``keep_rows: none``
+    the job writes no table, so the list is empty.
+
+    A stamp records ``limit_rows`` as the job's will: the pull's from its
+    settings, and the features stage's of an end-to-end run from the
+    pull's settings too. A features stage alone takes ``limit_rows`` from
+    the table stamp of the table it reads, which only the job reads, so its
+    stamp here has none; the decision does not depend on it, only on the
+    project, stage and settings file (``STAMP_OWNER``).
     """
+    if not writes_tables(project["keep_rows"]):
+        return []
     writes = []
+    limit_rows = None
     for one_stage, settings_path in job_stages(stage, settings_paths):
         if one_stage in ["pull", "features"]:
             settings = read_settings(Path(project_folder) / settings_path)
+            if one_stage == "pull":
+                limit_rows = settings.get("limit_rows")
+            stamp = table_stamp(project["snowflake_experiment"], one_stage, settings_path, git_commit, limit_rows)
             writes.append(
                 {
                     "table": f"{project['database']}.{project['schema']}.{settings['write_table']}",
-                    "stamp": table_stamp(project["snowflake_experiment"], one_stage, settings_path, git_commit),
+                    "stamp": stamp,
                     "overwrite": settings["overwrite"],
+                    "table_type": table_type_for(project["keep_rows"]),
                 }
             )
     return writes
@@ -863,11 +1051,14 @@ def approval_name(project_folder: str | Path, project: dict, stage: str, setting
 
     It is the model's name, ``model_name``, for the register stage, and
     otherwise the first kept table the job writes, by its name in its
-    settings file, as ``CUSTOMER_CHURN``. Until ``keep_rows`` exists
-    (#207), every table a job writes is kept. A job that writes no table
-    and registers nothing, an experiment alone among them, needs none.
+    settings file, as ``CUSTOMER_CHURN``. A table is kept only under
+    ``keep_rows: tables``, so under ``temporary_tables`` and ``none`` only
+    the register stage asks. A job that writes no kept table and registers nothing, an
+    experiment alone among them, needs none.
     """
     if stage == "register":
         return read_settings(Path(project_folder) / settings_paths[0])["model_name"]
+    if not keeps_tables(project["keep_rows"]):
+        return None
     written = tables_written(project_folder, project, stage, settings_paths)
     return written[0].split(".")[-1] if written else None

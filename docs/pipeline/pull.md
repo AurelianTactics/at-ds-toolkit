@@ -1,21 +1,76 @@
 # The pull stage
 
-The pull stage takes a project's data from where it lives into one table, with its basic treatment done: it runs the project's SQL, applies the treatment functions its settings file lists, in order, and writes the result as a table under the name the settings give. It is the first stage of a project and of a refresh.
+The pull stage takes a project's data from where it lives into one table, with its basic treatment done: it runs the project's SQL, applies the treatment functions its settings file lists, in order, drops the PII columns its settings name, and writes the result as a table under the name the settings give. It is the first stage of a project and of a refresh.
 
 ```python
 settings = pipeline.read_settings("projects/customer_churn/pull.yaml")
 pulled_df = pipeline.run_pull(settings, data_df, "projects/customer_churn")
 ```
 
-`run_pull(settings, df, project_folder)` takes the pull's settings (a plain dict), the rows the pull's SQL returned as a pandas DataFrame, and the project folder, and returns the treated rows. It imports no Snowflake. Running the SQL and writing the table belong to the Snowflake module and the job entry, which run the pull as a Snowflake job (see [Running a stage as a Snowflake job](jobs.md)); in a notebook, hand `run_pull` the rows yourself, as the tests hand it the demo csv. Every setting it reads is on [the settings page](settings.md#pull-settings).
+`run_pull(settings, df, project_folder)` takes the pull's settings (a plain dict), the rows the pull's SQL returned as a pandas DataFrame, and the project folder, and returns the treated rows, without their PII columns. It imports no Snowflake. Running the SQL and writing the table belong to the Snowflake module and the job entry, which run the pull as a Snowflake job (see [Running a stage as a Snowflake job](jobs.md)); in a notebook, hand `run_pull` the rows yourself, as the tests hand it the demo csv. Every setting it reads is on [the settings page](settings.md#pull-settings).
 
 ## What it does, in order
 
 1. **Checks the settings** with `check_pull_settings`. An unknown setting or a missing setting stops the pull with one line that names it, before any function is applied: a ValueError, or a TypeError for a value of the wrong type, such as `overwrite: "no"`.
 2. **Looks up each treatment function by name** in the project's one Python file, `functions.py` in the project folder. Every name is looked up before the first function is applied, so a name that is not a function of the file stops the pull with one line that names it, and nothing is applied.
 3. **Applies the functions in the order the settings list them**, each to what the one before it returned, and prints a line for each with the rows and columns it was given and returned. A function that returns something other than a DataFrame stops the pull with one line that names it.
+4. **Drops the PII columns** that `pii_columns` names, after checking that the treated rows have every column `pii_columns` and `not_pii` name.
+5. **Stops on any other column that looks like PII** and that `not_pii` does not name (see [PII columns](#pii-columns)).
 
 As a job, the pull writes its table with a **table stamp**, a note that says which project, stage and settings file wrote it, and a table that exists is replaced only when its table stamp names this pull's settings file and the settings say `overwrite: true` (see [The table stamp](jobs.md#the-table-stamp)). Otherwise the pull stops with one line naming the table and the reason, so data that other experiments ran on is never silently replaced, a table another settings file wrote is never replaced, and a table with no stamp, such as a source table, never is ([ADR 0008](../adr/0008-grants-are-the-barrier-job-rules-the-second-line.md)). It checks this before it runs its SQL, so no time is spent on a pull that cannot be written.
+
+What kind of table it writes is the project's `keep_rows` ([ADR 0009](../adr/0009-rows-rest-only-in-tables-a-settings-file-names.md), see [`keep_rows`](jobs.md#keep_rows-whether-the-tables-remain)). Under `tables` the table is kept, as a **transient table**: it lasts until it is dropped, as any table does, and once it is dropped or replaced its rows are gone within a day and cannot be brought back, only pulled again. Under `temporary_tables` it is a temporary table, with no table stamp, which Snowflake removes when the job's session ends; the pull then runs only as the first stage of an end-to-end run, and a pull submitted alone is refused with one line that says to submit an end-to-end run. A `write_table` that names a table that already exists is refused under `temporary_tables`, as the temporary table would hide it for the job's session. Under `none` the pull writes no table: it runs only as the first stage of an end-to-end run and hands its rows to the features stage in the job's memory; its `write_table` stays in its settings, checked against the features stage's `read_table`.
+
+## Row limits
+
+Every pull has a required `max_rows` and may have a `limit_rows` (see [Pull settings](settings.md#max_rows)), so a pull never brings back more rows than you chose. As a job, the pull holds its SQL to the SQL rule as written, then wraps it as a subquery with a limit (`limited_sql` in `job_rules.py`) and runs that:
+
+```sql
+select * from (
+select *
+from AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN_RAW
+) limit 10001
+```
+
+- **Without `limit_rows`**, the limit is `max_rows + 1`. When the extra row comes back, the SQL returned more than `max_rows`, and the pull stops with one line giving the limit, before any treatment function runs and before anything is written (`check_row_count`). It stops rather than cut the rows, so a model is never trained on an arbitrary part of what the SQL returns without your knowing:
+
+  ```text
+  The pull's SQL returned more than its max_rows, 10,000 rows, so the pull stopped and wrote nothing: narrow the SQL, or raise max_rows.
+  ```
+
+- **With `limit_rows`**, the limit is `limit_rows`, which is never above `max_rows`. The rows are a subset for a try with the same SQL file: whichever rows Snowflake returned first, not a random sample, so they need not be like the whole. The table's table stamp records `limit_rows`, so a run trained on a subset can be told from one trained on the full pull (see [The table stamp](jobs.md#the-table-stamp)).
+
+Every pull prints its row count against `max_rows`, and a subset says it is one (`row_count_line`):
+
+```text
+The pull's SQL returned 5,000 rows, of its max_rows 10,000.
+The pull's SQL returned 100 rows, of its max_rows 10,000: a subset, by its limit_rows 100, of whichever rows Snowflake returned first, not a random sample.
+```
+
+`run_pull` itself applies no limit: in a notebook, you hand it the rows.
+
+## PII columns
+
+A **PII column** is a column whose values could identify a person, such as a name, an email, a phone number or a date of birth. Only the user decides that a column is one, so a pull's settings name two lists, both required and both lists of column names that may be empty (see [the settings page](settings.md#pii_columns)):
+
+- **`pii_columns`**, the pull's PII columns. Each is dropped after the treatment functions, so a treatment function can still read one, such as an age from a date of birth, and before the rows are written or handed to the features stage, so it never reaches a table.
+- **`not_pii`**, the columns that look like PII and are not.
+
+After dropping `pii_columns`, the pull runs the pandas EDA package's test of names and values on every column left, the test `screen_pii` uses to suggest columns: a column looks like PII when its name contains a word such as `name`, `email`, `phone`, `dob` or `address`, or has `ip` as a whole word, or, for a text column, when more than half of its first 1,000 values are emails, SSNs or phone numbers. Any such column that `not_pii` does not name stops the pull, before anything is written, with one line that names each column and what made it look like PII, and quotes no value:
+
+```text
+These columns look like PII and are in neither pii_columns nor not_pii: contact (values look like emails). Add each to pii_columns, to drop it, or to not_pii.
+```
+
+A name in either list that the treated rows do not have stops the pull too, with one line that names it, so a misspelt name never leaves a PII column in:
+
+```text
+Setting 'pii_columns' names a column the rows do not have: 'emial'.
+```
+
+Both lists are checked against the rows after the treatment functions, not the rows the SQL returned. So a column that a treatment function drops itself is not listed in either: naming it stops the pull, as the treated rows do not have it.
+
+The pipeline masks nothing and makes no stand-in for a PII value: a PII column is dropped, or the pull stops ([ADR 0009](../adr/0009-rows-rest-only-in-tables-a-settings-file-names.md)). The test is a guide, not a guarantee: a PII column whose name and values it does not recognise, such as free text holding a name, passes it, so read the columns of a new pull yourself.
 
 ## The SQL rule
 
@@ -76,4 +131,4 @@ The demo project's pull, `projects/customer_churn/pull.yaml`, names `pull.sql`, 
 - `mark_sentinels_missing`: makes an `income` of -999 and a `plan` of `""` missing.
 - `tidy_referral_source`: writes each referral source one way, so its 21 spellings become 5 levels.
 
-On the demo csv it leaves 4,978 of the 5,000 rows, and writes `CUSTOMER_CHURN`, the table [the features stage](features.md) reads.
+Its `pii_columns` are `full_name`, `email`, `phone`, `dob` and `contact`, which holds emails; its `not_pii` is empty, as no other column of the demo data looks like PII. On the demo csv it leaves 4,978 of the 5,000 rows and 21 of the 26 columns, and writes `CUSTOMER_CHURN`, the table [the features stage](features.md) reads.

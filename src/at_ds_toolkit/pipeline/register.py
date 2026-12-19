@@ -5,9 +5,10 @@ the Snowflake Model Registry, with no refit, so the registered model is the
 one that was evaluated. The job entry, scripts/job_entry.py, reads the
 run's files back and registers the model through the Snowflake module;
 nothing here imports Snowflake, so it runs and is tested with no connection.
+The Model Registry is given the model's signature, built from the dtypes the
+run's run facts recorded, and no row (ADR 0009), so the stage reads no table.
 """
 
-import json
 import pickle
 import zipfile
 from pathlib import Path
@@ -17,10 +18,12 @@ import pandas as pd
 import at_ds_toolkit
 
 from .record import FAILED_STATUS, FINISHED_STATUS
-from .treatment import apply_treatment
 
-# The number of the table's rows, treated, handed to the Model Registry with the model to show it what a row is.
-SAMPLE_ROWS = 100
+# The Model Registry's types a feature is given in a model's signature: a category as text, an integer as an integer,
+# any other number as a decimal. Each is the name of one of snowflake-ml-python's DataType values, in lower case.
+TEXT_TYPE = "string"
+INTEGER_TYPE = "int64"
+DECIMAL_TYPE = "double"
 
 # The algorithms whose model cannot be registered in this version, each with how a line names its model.
 NOT_REGISTRABLE = {"woe": "a WoE model", "iv": "an IV model"}
@@ -77,19 +80,47 @@ def read_model(path: str | Path):
         return pickle.load(file)
 
 
-def read_treatment(path: str | Path) -> list[dict]:
-    """Return the learned values of the treatment steps, in order, read back from a record's ``treatment.json``."""
-    return json.loads(Path(path).read_text(encoding="utf-8"))
+def feature_dtypes(run: str, run_facts: dict) -> dict[str, str]:
+    """Return the dtype of each treated column the run ``run`` fitted its model on, by its name, from its run facts.
 
-
-def sample_rows(df: pd.DataFrame, run_settings: dict, learned_steps: list[dict]) -> pd.DataFrame:
-    """Return the first ``SAMPLE_ROWS`` rows of ``df`` as the run's model sees a row: its features, treated.
-
-    ``df`` is the table the run's resolved settings, ``run_settings``, name,
-    and ``learned_steps`` the run's learned treatment values. The Model
-    Registry reads from these rows the columns and dtypes the model takes.
+    ``run_facts`` is the run's ``run_facts.yaml``, read back. A run recorded
+    before the run facts held the dtypes, ``feature_dtypes``, raises a
+    ValueError with one line that says to run its experiment again.
     """
-    return apply_treatment(df[run_settings["features"]].head(SAMPLE_ROWS), learned_steps)
+    if "feature_dtypes" not in run_facts:
+        raise ValueError(
+            f"The run {run} recorded no dtypes of its features, which its model's signature is built from: "
+            "run its experiment again, and register the new run."
+        )
+    return run_facts["feature_dtypes"]
+
+
+def signature_type(dtype: str) -> str:
+    """Return the Model Registry's type for a treated column of the pandas dtype named ``dtype``, such as ``int64``.
+
+    A category, which the ``categories`` step makes of text, is text; an
+    integer dtype of any width is an integer; any other dtype, a number,
+    is a decimal.
+    """
+    if dtype == "category":
+        return TEXT_TYPE
+    if pd.api.types.is_integer_dtype(pd.api.types.pandas_dtype(dtype)):
+        return INTEGER_TYPE
+    return DECIMAL_TYPE
+
+
+def signature_inputs(dtypes: dict[str, str]) -> list[tuple[str, str]]:
+    """Return the inputs of the model's signature, as a list of pairs: each feature's name, in the order fitted, with
+    the Model Registry's type for it, such as ``("tenure_months", "int64")``.
+
+    ``dtypes`` is the dtype of each treated column, by its name, as the
+    run's run facts recorded it (``feature_dtypes``). It is plain data, no
+    snowflake-ml-python object: the Snowflake module makes of it the
+    signature of each function the model is registered with
+    (``snowflake.function_signatures``), and the Model Registry is given
+    that, and no row, to learn the columns the model takes.
+    """
+    return [(name, signature_type(dtype)) for name, dtype in dtypes.items()]
 
 
 def code_folder(folder: str | Path) -> Path:

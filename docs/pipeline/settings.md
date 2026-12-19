@@ -80,7 +80,7 @@ Required. The column that holds the binary target: 0/1 integers or True/False, t
 
 ### `key`
 
-Required. The column that identifies a row. Without `split.by`, it is the column the split hashes.
+Required. The column that identifies a row. Without `split.by`, it is the column the split hashes. It is never a feature or a segment: a [check before fitting](experiment.md#checks-before-fitting) stops an experiment that lists it among either.
 
 ### `date`
 
@@ -311,13 +311,16 @@ The settings laid over the base, with no `base`, `drop_features` or `add_feature
 
 ## Pull settings
 
-`check_pull_settings(settings)` checks a pull's settings; [the pull stage](pull.md) runs it first. Every setting below must be given. A value of the wrong type, or empty text, raises a TypeError; an unknown or a missing setting, or a table name that is not upper case, a ValueError. The demo project's `projects/customer_churn/pull.yaml` gives them all.
+`check_pull_settings(settings)` checks a pull's settings; [the pull stage](pull.md) runs it first. Every setting below must be given but `limit_rows`. A value of the wrong type, or empty text, raises a TypeError; an unknown or a missing setting, a table name that is not upper case, a row limit below 1 or a `limit_rows` above `max_rows`, a ValueError. The demo project's `projects/customer_churn/pull.yaml` gives every required one.
 
 ```yaml
 sql: pull.sql
 treatment_functions: [drop_duplicate_rows, drop_reused_customer_ids, mark_sentinels_missing, tidy_referral_source]
 write_table: CUSTOMER_CHURN
 overwrite: false
+max_rows: 10000
+pii_columns: [full_name, email, phone, dob, contact]
+not_pii: []
 ```
 
 ### `sql`
@@ -335,6 +338,22 @@ Required. The name of the table the pull writes its treated rows to. It must be 
 ### `overwrite`
 
 Required, with no default, so that replacing a table is always written down: `true` or `false`. With `false`, the pull stops when `write_table` already exists, so data other experiments ran on is never silently replaced ([ADR 0005](../adr/0005-every-snowflake-call-sits-in-one-module.md)); with `true`, it replaces the table, but only when the table's table stamp names this pull's settings file: a table another settings file wrote, or one with no table stamp, is never replaced (see [The table stamp](jobs.md#the-table-stamp)). The job checks the rule before it runs the SQL (see [Running a stage as a Snowflake job](jobs.md#what-a-job-does)).
+
+### `max_rows`
+
+Required, with no default, so that every pull has a size you chose: a whole number, 1 or more. A pull whose SQL returns more rows than this stops with one line giving the limit, before any treatment function runs and before anything is written; it never cuts the rows to fit. Every pull prints its row count against it, so you see a pull nearing its limit (see [Row limits](pull.md#row-limits)).
+
+### `limit_rows`
+
+Optional: when not given, the pull takes every row its SQL returns, up to `max_rows`. A whole number, 1 or more, and not above `max_rows`. When given, the pull takes only that many rows, for a try with the same SQL file: whichever rows Snowflake returned first, not a random sample. The pull prints that its rows are a subset, and its table's table stamp records `limit_rows` (see [Row limits](pull.md#row-limits)).
+
+### `pii_columns`
+
+Required, with no default: the pull's PII columns, by name, a list, which may be empty. Each is dropped after the treatment functions, so a treatment function can still read one, and before the rows are written or handed on, so it never reaches a table (see [PII columns](pull.md#pii-columns)). A name the treated rows do not have stops the pull with one line that names it, so a misspelt name never leaves a PII column in.
+
+### `not_pii`
+
+Required, with no default: the columns that look like PII and are not, by name, a list, which may be empty. The pull stops on any column left after `pii_columns` is dropped that looks like PII and is not in this list (see [PII columns](pull.md#pii-columns)). A name the treated rows do not have stops the pull with one line that names it.
 
 ## Features settings
 
@@ -365,7 +384,7 @@ Required, with no default, as for the pull: `true` or `false`. With `false`, the
 
 ## Project settings
 
-A project's settings file, `project.yaml` in the project folder, holds what every stage of the project shares on Snowflake, so it is written once. `check_project_settings(settings)` checks it; [the submit command and the job entry](jobs.md) read it with `read_project_settings(project_folder)`, which runs the check. Every setting below must be given, as text; an unknown or a missing setting raises a ValueError, and a value that is not text, or is empty, a TypeError. Each setting that names a Snowflake object, `database`, `schema`, `source_database`, `compute_pool`, `snowflake_stage` and `snowflake_experiment`, must be a plain upper-case Snowflake name, as a table name must (see [Table names](#table-names)), so that no setting can carry SQL into a statement; any other text, such as `at_ds_toolkit` or `DB.PIPELINE`, raises a ValueError that names the setting. `runtime` keeps its own check. The demo project's `projects/customer_churn/project.yaml` gives them all, with the names the Snowflake setup wizard (`scripts/setup_snowflake.sh`) offers.
+A project's settings file, `project.yaml` in the project folder, holds what every stage of the project shares on Snowflake, so it is written once. `check_project_settings(settings)` checks it; [the submit command and the job entry](jobs.md) read it with `read_project_settings(project_folder)`, which runs the check. Every setting below must be given, as text; an unknown or a missing setting raises a ValueError, and a value that is not text, or is empty, a TypeError. Each setting that names a Snowflake object, `database`, `schema`, `source_database`, `compute_pool`, `snowflake_stage` and `snowflake_experiment`, must be a plain upper-case Snowflake name, as a table name must (see [Table names](#table-names)), so that no setting can carry SQL into a statement; any other text, such as `at_ds_toolkit` or `DB.PIPELINE`, raises a ValueError that names the setting. `runtime` keeps its own check, and `keep_rows` must be one of the values its entry gives. The demo project's `projects/customer_churn/project.yaml` gives them all, with the names the Snowflake setup wizard (`scripts/setup_snowflake.sh`) offers.
 
 ```yaml
 database: AT_DS_TOOLKIT
@@ -375,6 +394,7 @@ compute_pool: AT_DS_TOOLKIT_POOL
 snowflake_stage: CUSTOMER_CHURN_JOBS
 runtime: "3.1"
 snowflake_experiment: CUSTOMER_CHURN
+keep_rows: tables
 ```
 
 No setting gives an account, a user, a password or a key: the connection comes from the owner's own Snowflake connection file (`~/.snowflake/connections.toml`), so a project can be committed safely. A setting such as `password` stops the job as any unknown setting does.
@@ -406,6 +426,16 @@ Required. The runtime each job of the project names, such as `"3.1"` for Snowfla
 ### `snowflake_experiment`
 
 Required. The Snowflake experiment, in `database` and `schema`, that holds the project: each experiment of the project is logged to it as a run. It is created when it is missing.
+
+### `keep_rows`
+
+Required, with no default, so whether rows of real data rest in a table is always a choice the user made ([ADR 0009](../adr/0009-rows-rest-only-in-tables-a-settings-file-names.md)). One of:
+
+- `tables`: the pull's and the features stage's tables are kept, as transient tables. Each stage can then run as a job of its own and read the table the stage before wrote, and the tables can be read later. A transient table lasts until it is dropped, as any table does; once it is dropped or replaced, its rows are gone within a day and cannot be brought back, only pulled again. The demo project has `tables`.
+- `temporary_tables`: the pull's and the features stage's tables are written as temporary tables, which Snowflake removes when the job's session ends, so no script has to drop anything. Only an end-to-end run, and the register stage, which reads a run and no table, may be submitted: a pull, a features stage, an experiment or an experiment batch submitted alone is refused, before the submit command connects and again in the job, with one line that says to submit an end-to-end run. A temporary table gets no table stamp, and a name any table of the schema already has, kept or not, is refused, as a temporary table of that name would hide it for the job's session.
+- `none`: no table is written at all. In an end-to-end run the pull hands its rows to the features stage, and the features stage its rows to the experiment, or to each experiment of a folder, in the job's memory, and no table is read but the pull's source. Only an end-to-end run and the register stage may be submitted, as under `temporary_tables`. The table names stay in the settings files and are still checked to match from stage to stage, so the same settings files run under every value. The rows an experiment sees keep pandas' dtypes, which may differ from those Snowflake gives back from a table (see [`keep_rows`](jobs.md#keep_rows-whether-the-tables-remain)).
+
+Any other value raises a ValueError naming the three. The submit command prints the value a job runs with and which tables will remain after it, and asks for the typed name only under `tables`, or before the register stage (see [The approval prompt](jobs.md#the-approval-prompt)).
 
 ## Register settings
 

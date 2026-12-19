@@ -50,7 +50,8 @@ def run_experiment(
     ``check_experiment_settings``, then given the default of each setting
     they leave out that has one (``fill_experiment_defaults``), which
     changes nothing in resolved settings, and the table is checked next by
-    ``check_table`` (the target, the key, the listed features); a fault
+    ``check_table`` (the target, the key, the key among the features or
+    the segments, the listed features); a fault
     stops the experiment before any file is written. Then, in order:
 
     1. the record folder is made and the settings, their defaults filled,
@@ -104,7 +105,7 @@ def run_experiment(
     lines are printed as they are written, ``run_facts.yaml``: what is needed to repeat the
     experiment (both seeds, the git commit, the versions of Python and of the
     pinned runtime packages, the table and its row count, the features the
-    model was fitted on, each row set's row count and target rate, and the
+    model was fitted on and the dtype of each, each row set's row count and target rate, and the
     start time, end time and run time), and with a ``tune`` section the
     table of trials, ``trials.csv``. ``git_commit`` is passed in, because a
     job has no git repository; when it is None, the run facts say so.
@@ -128,12 +129,13 @@ def run_experiment(
     write_model(folder, model)
     predictions = pd.Series(predict(settings["algorithm"], model, x), index=df.index)
     metrics = write_evaluation(folder, settings, df, row_sets, y, predictions, model, fitted_model, learned_steps)
-    write_run_facts(folder, _run_facts(settings, git_commit, table_rows, list(x.columns), row_sets, y, started))
+    write_run_facts(folder, _run_facts(settings, git_commit, table_rows, x.dtypes, row_sets, y, started))
     return metrics
 
 
 def _check_table(settings: dict, df: pd.DataFrame) -> None:
-    """Check the table (the target, the key, the listed features), then that each segment is in it."""
+    """Check the table (the target, the key, the key among the features or segments, the listed features), then
+    that each segment is in it."""
     check_table(df, settings)
     _check_columns_exist(df, settings["segments"])
 
@@ -309,13 +311,17 @@ def _run_facts(
     settings: dict,
     git_commit: str | None,
     table_rows: int,
-    fitted_features: list[str],
+    fitted_dtypes: pd.Series,
     row_sets: pd.Series,
     y: pd.Series,
     started: datetime,
 ) -> dict:
     """The run facts of the record: what is needed to repeat the experiment and to know what it ran on.
 
+    ``fitted_dtypes`` is the dtype of each treated column the model was
+    fitted on, by its name: the run facts give the names, and each name
+    with its dtype's name, such as ``category`` or ``int64``, which the
+    register stage builds the model's signature from.
     ``row_sets`` holds the rows of the row sets only, so the rows a split by
     dates left out are the table's other rows. A split by dates with a
     validation range has no split seed: it is None. The experiment ends now:
@@ -331,7 +337,8 @@ def _run_facts(
         "packages": package_versions(),
         "table": settings["table"],
         "table_rows": table_rows,
-        "features": fitted_features,
+        "features": list(fitted_dtypes.index),
+        "feature_dtypes": {name: str(dtype) for name, dtype in fitted_dtypes.items()},
         "row_sets": {
             row_set: {"rows": int((row_sets == row_set).sum()), "target_rate": float(y[row_sets == row_set].mean())}
             for row_set in ROW_SETS
