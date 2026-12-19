@@ -45,6 +45,8 @@ PROJECT = {
 }
 # The same project with keep_rows: temporary_tables, whose tables Snowflake removes when the job's session ends.
 TEMPORARY = PROJECT | {"keep_rows": "temporary_tables"}
+# The same project with keep_rows: none, which writes no table and hands the rows on in the job's memory.
+NONE = PROJECT | {"keep_rows": "none"}
 # The git commit the submit command passes to the job.
 GIT_COMMIT = "abc123"
 
@@ -132,13 +134,14 @@ def demo_project_with(tmp_path: Path, settings_file: str, changed: dict) -> Path
 
 
 def test_the_pull_job_runs_its_sql_applies_its_treatment_functions_and_writes_its_table_with_its_stamp(schema):
-    written = job.run_pull_job(schema["session"], PROJECT, DEMO_PROJECT, "pull.yaml", GIT_COMMIT)
+    pulled = job.run_pull_job(schema["session"], PROJECT, DEMO_PROJECT, "pull.yaml", GIT_COMMIT)
 
     sql = (DEMO_PROJECT / "pull.sql").read_text(encoding="utf-8")
-    assert written == "CUSTOMER_CHURN"
     # The demo pull's max_rows is 10,000, so its SQL is run with a limit of one row more.
     assert schema["calls"] == [("run_sql", f"select * from (\n{sql}\n) limit 10001"), ("write_table", "CUSTOMER_CHURN")]
     assert len(table(schema, "CUSTOMER_CHURN")) == 4_978
+    # It returns the rows it wrote.
+    assert pulled.equals(table(schema, "CUSTOMER_CHURN"))
     stamp = stamp_of(schema, "CUSTOMER_CHURN")
     assert {key: stamp[key] for key in PULL_STAMP} == {
         "project": "CUSTOMER_CHURN",
@@ -273,11 +276,11 @@ def test_the_table_of_a_full_pull_has_no_limit_rows_in_its_stamp(schema):
 def test_the_features_job_reads_its_table_applies_its_feature_functions_and_writes_its_table_with_its_stamp(schema):
     put_table(schema, "CUSTOMER_CHURN", demo_rows().head(100), PULL_STAMP)
 
-    written = job.run_features_job(schema["session"], PROJECT, DEMO_PROJECT, "features.yaml", GIT_COMMIT)
+    returned = job.run_features_job(schema["session"], PROJECT, DEMO_PROJECT, "features.yaml", GIT_COMMIT)
 
-    assert written == "CUSTOMER_CHURN_FEATURES_V1"
     assert schema["calls"] == [("read_table", "CUSTOMER_CHURN"), ("write_table", "CUSTOMER_CHURN_FEATURES_V1")]
     featured = table(schema, "CUSTOMER_CHURN_FEATURES_V1")
+    assert returned.equals(featured)
     assert len(featured) == 100
     assert {"channel_and_offer", "days_to_last_update"} <= set(featured.columns)
     assert stamp_of(schema, "CUSTOMER_CHURN_FEATURES_V1")["settings_file"] == "features.yaml"
@@ -360,6 +363,23 @@ def test_under_keep_rows_temporary_tables_an_end_to_end_run_writes_both_tables_a
         ("read_table", "CUSTOMER_CHURN_FEATURES_V1"),
         ("log_record", "finished"),
     ]
+
+
+def test_under_keep_rows_none_an_end_to_end_run_writes_and_reads_no_table_and_the_experiment_finishes(
+    schema, tmp_path, capsys
+):
+    metrics = job.run_end_to_end_job(schema["session"], NONE, DEMO_PROJECT, END_TO_END, None, tmp_path / "record")
+
+    assert [call[0] for call in schema["calls"]] == ["run_sql", "log_record"]
+    assert schema["calls"][-1] == ("log_record", "finished")
+    assert schema["session"].tables == {}
+    assert metrics is not None
+    # The table name stays in the settings, and is recorded, though no table of that name was read.
+    settings = yaml.safe_load((tmp_path / "record" / "settings.yaml").read_text(encoding="utf-8"))
+    assert settings["table"] == "CUSTOMER_CHURN_FEATURES_V1"
+    out = capsys.readouterr().out.splitlines()
+    assert "The pull handed on 4,978 rows and 21 columns to the features stage, writing no table." in out
+    assert "The features stage handed on 4,978 rows and 23 columns to the experiments, writing no table." in out
 
 
 @pytest.mark.parametrize("stamp", [PULL_STAMP, None])
@@ -550,6 +570,21 @@ def test_under_keep_rows_temporary_tables_every_experiment_of_the_folder_reads_t
         ("log_record", "finished"),
     ]
     assert closing["status"].tolist() == ["finished", "finished"]
+
+
+def test_under_keep_rows_none_every_experiment_of_the_folder_runs_on_the_rows_handed_on_and_no_table_is_written(
+    schema, tmp_path
+):
+    folder = demo_project_with_experiments(tmp_path, {"a_missing_column.yaml": MISSING_COLUMN_YAML})
+
+    with pytest.raises(RuntimeError, match=r"^1 of the 2 experiments of the batch failed"):
+        job.run_end_to_end_job(schema["session"], NONE, folder, END_TO_END_FOLDER, None, tmp_path / "records")
+
+    # One pull, no table written or read, and each experiment's record logged as it ended, a failure stopping none.
+    assert schema["calls"][1:] == [("log_record", "failed"), ("log_record", "finished")]
+    assert [call[0] for call in schema["calls"]].count("run_sql") == 1
+    assert schema["session"].tables == {}
+    assert (tmp_path / "records" / "base" / "settings.yaml").exists()
 
 
 def test_every_experiment_of_the_demo_projects_folder_reads_the_table_its_features_stage_writes():

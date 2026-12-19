@@ -899,8 +899,8 @@ def test_check_project_settings_accepts_a_whole_project():
     pipeline.check_project_settings(dict(PROJECT))
 
 
-@pytest.mark.parametrize("value", ["tables", "temporary_tables"])
-def test_keep_rows_may_be_tables_or_temporary_tables(value):
+@pytest.mark.parametrize("value", ["tables", "temporary_tables", "none"])
+def test_keep_rows_may_be_tables_temporary_tables_or_none(value):
     pipeline.check_project_settings(PROJECT | {"keep_rows": value})
 
 
@@ -910,15 +910,6 @@ def test_keep_rows_of_any_other_value_is_refused_with_the_three_it_allows(value)
 
     with pytest.raises(ValueError, match="^" + re.escape(message) + "$"):
         pipeline.check_project_settings(PROJECT | {"keep_rows": value})
-
-
-def test_keep_rows_none_is_refused_with_one_line_until_it_is_built():
-    with pytest.raises(ValueError) as refused:
-        pipeline.check_project_settings(PROJECT | {"keep_rows": "none"})
-
-    assert str(refused.value) == (
-        "Setting 'keep_rows' cannot be 'none' yet: writing no table is not built, so give 'tables' or 'temporary_tables'."
-    )
 
 
 @pytest.mark.parametrize("name", ["password", "account", "databse"])

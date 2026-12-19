@@ -132,6 +132,7 @@ def run_experiment_job(
     git_commit: str | None,
     record_folder: str | Path,
     started: datetime | None = None,
+    rows: pd.DataFrame | None = None,
 ) -> pd.DataFrame | None:
     """Run the experiment of one settings file, log its record to a run, and return its metrics table.
 
@@ -145,7 +146,10 @@ def run_experiment_job(
     given, as a batch job gives it, or else now. The settings are
     resolved (``resolve_experiment_settings``: laid over their base file,
     checked and given every default), the table they name is read
-    (``snowflake.read_table``), and the experiment runs (``run_experiment``)
+    (``snowflake.read_table``), or, given ``rows``, as an end-to-end run
+    under ``keep_rows: none`` hands them on, a copy of those rows is used
+    and no table is read, so an experiment of a batch cannot change the rows
+    the next one sees. Then the experiment runs (``run_experiment``)
     into ``record_folder``, a new or empty folder on the job's disk, tuned by
     Snowflake's tuner (``snowflake.tuner``) when it has a ``tune`` section. The record is then logged
     to the run in the project's Snowflake experiment
@@ -167,7 +171,10 @@ def run_experiment_job(
     settings = None
     try:
         settings = resolve_experiment_settings(Path(project_folder) / settings_path)
-        df = snowflake.read_table(session, project["database"], project["schema"], settings["table"])
+        if rows is None:
+            df = snowflake.read_table(session, project["database"], project["schema"], settings["table"])
+        else:
+            df = rows.copy()
         metrics = run_experiment(settings, df, record_folder, git_commit, snowflake.tuner)
     # Any error fails the experiment: its record is logged, then the error raised again.
     except Exception as error:
@@ -260,6 +267,7 @@ def run_batch_job(
     git_commit: str | None,
     records_folder: str | Path,
     skip_finished: bool,
+    rows: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
     """Run an experiment batch in one job, logging each experiment to its own run as it ends; return the closing table.
 
@@ -267,7 +275,9 @@ def run_batch_job(
     ``project_folder``; its ``.yaml`` files, a base file among them, run one
     at a time, in name order (``find_settings_files``), each with
     ``run_batch_experiment`` into its own record folder in
-    ``records_folder``, named for its settings file without ``.yaml``. Each
+    ``records_folder``, named for its settings file without ``.yaml``.
+    Given ``rows``, as an end-to-end run under ``keep_rows: none`` hands
+    them on, each experiment runs on them and reads no table. Each
     experiment's record is logged to its run when it ends, so the runs that
     finished survive a job that is killed later. An experiment that fails
     stops none after it.
@@ -292,17 +302,17 @@ def run_batch_job(
     if skip_finished:
         run_settings = snowflake.read_run_settings(session, project["snowflake_experiment"])
         statuses = snowflake.read_run_statuses(session, project["snowflake_experiment"])
-    rows = []
+    closing_rows = []
     for number, settings_file in enumerate(settings_files, start=1):
         print(f"Experiment {number} of {len(settings_files)}: {settings_file.name}")
         settings_path = settings_file.relative_to(project_folder).as_posix()
         record_folder = Path(records_folder) / settings_file.stem
-        rows.append(
+        closing_rows.append(
             run_batch_experiment(
-                session, project, project_folder, settings_path, git_commit, record_folder, statuses, run_settings
+                session, project, project_folder, settings_path, git_commit, record_folder, statuses, run_settings, rows
             )
         )
-    table = pd.DataFrame(rows)
+    table = pd.DataFrame(closing_rows)
     print(table.to_string(index=False))
     return table
 
@@ -316,6 +326,7 @@ def run_batch_experiment(
     record_folder: Path,
     statuses: pd.DataFrame | None,
     run_settings: pd.DataFrame | None,
+    rows: pd.DataFrame | None = None,
 ) -> dict:
     """Run, or skip, the experiment of one settings file of a batch job, and return its row of the closing table.
 
@@ -326,7 +337,7 @@ def run_batch_experiment(
     (``skipped_row``). A settings file that cannot be resolved, one that
     fails its check among them, is never skipped: it runs, and fails.
     Otherwise its experiment runs and is logged to its own run
-    (``batch_experiment_row``).
+    (``batch_experiment_row``), on ``rows`` when given.
     """
     settings = resolved_settings_or_none(project_folder / settings_path)
     earlier = None
@@ -334,7 +345,9 @@ def run_batch_experiment(
         earlier = finished_run(statuses, run_settings, settings_path, settings_hash(settings))
     if earlier is not None:
         return skipped_row(settings_path, earlier)
-    return batch_experiment_row(session, project, project_folder, settings_path, git_commit, record_folder, settings)
+    return batch_experiment_row(
+        session, project, project_folder, settings_path, git_commit, record_folder, settings, rows
+    )
 
 
 def skipped_row(settings_path: str, earlier: str) -> dict:
@@ -355,11 +368,13 @@ def batch_experiment_row(
     git_commit: str | None,
     record_folder: Path,
     settings: dict | None,
+    rows: pd.DataFrame | None = None,
 ) -> dict:
     """Run the experiment of one settings file of a batch job, log it to its own run, and return its closing row.
 
     The experiment runs and is logged as one settings file runs alone
-    (``run_experiment_job``). ``settings`` is its resolved settings, or None
+    (``run_experiment_job``), on ``rows`` when given, as an end-to-end run
+    under ``keep_rows: none`` hands them on. ``settings`` is its resolved settings, or None
     when they could not be resolved, as then the experiment fails. The row
     gives the main metric on all the test rows and on all the validation
     rows, read from the metrics table the experiment returns
@@ -373,7 +388,7 @@ def batch_experiment_row(
     main_metric, test_value, validation_value, error = None, float("nan"), float("nan"), None
     try:
         metrics = run_experiment_job(
-            session, project, project_folder, settings_path, git_commit, record_folder, started
+            session, project, project_folder, settings_path, git_commit, record_folder, started, rows
         )
         main_metric = settings["main_metric"]
         test_value, validation_value = main_metric_values(metrics, main_metric)
@@ -403,8 +418,10 @@ def fail_when_any_failed(table: pd.DataFrame) -> None:
         raise RuntimeError(f"{failed} of the {len(table)} experiments of the batch failed: see the closing table.")
 
 
-def run_pull_job(session, project: dict, project_folder: str | Path, settings_path: str, git_commit: str | None) -> str:
-    """Run the pull of one settings file and return the name of the table it wrote.
+def run_pull_job(
+    session, project: dict, project_folder: str | Path, settings_path: str, git_commit: str | None
+) -> pd.DataFrame:
+    """Run the pull of one settings file, write its table, unless ``keep_rows`` is ``none``, and return its rows.
 
     ``project`` is the project settings, whose ``database`` and ``schema``
     every table call names. ``settings_path`` is the pull settings file's
@@ -412,7 +429,8 @@ def run_pull_job(session, project: dict, project_folder: str | Path, settings_pa
     whether the table ``write_table`` names may be written, with the table
     stamp the pull gives it (``table_stamp``: the project's Snowflake
     experiment, ``pull``, the settings file and ``git_commit``), is checked
-    (``snowflake.table_write_decision``) before the SQL runs. The SQL file they
+    (``snowflake.table_write_decision``) before the SQL runs; under
+    ``keep_rows: none`` nothing is written, so nothing is checked. The SQL file they
     name is read and held to the SQL rule again (``check_sql``), every table
     it reads named in full in the project's ``source_database`` or
     ``database``. Only then is it wrapped with a limit (``limited_sql``):
@@ -426,29 +444,45 @@ def run_pull_job(session, project: dict, project_folder: str | Path, settings_pa
     ``limit_rows`` for a subset (``snowflake.write_table``, which checks
     again). The table is transient under ``keep_rows: tables`` and
     temporary, with no stamp, under ``temporary_tables`` (``table_type``).
+    Under ``none`` no table is written: the rows are only returned, for an
+    end-to-end run to hand on to the features stage.
     """
     settings = read_settings(Path(project_folder) / settings_path)
     check_pull_settings(settings)
     database, schema, table = project["database"], project["schema"], settings["write_table"]
     max_rows, limit_rows = settings["max_rows"], settings.get("limit_rows")
     stamp = table_stamp(project["snowflake_experiment"], "pull", settings_path, git_commit, limit_rows)
-    kind = table_type(project["keep_rows"])
-    snowflake.table_write_decision(session, database, schema, table, stamp, settings["overwrite"], kind)
+    writes = project["keep_rows"] != "none"
+    if writes:
+        kind = table_type(project["keep_rows"])
+        snowflake.table_write_decision(session, database, schema, table, stamp, settings["overwrite"], kind)
     sql = (Path(project_folder) / settings["sql"]).read_text(encoding="utf-8")
     check_sql(sql, project["source_database"], database)
     df = snowflake.run_sql(session, limited_sql(sql, max_rows, limit_rows))
     check_row_count(len(df), max_rows)
     print(row_count_line(len(df), max_rows, limit_rows))
     pulled = run_pull(settings, df, project_folder)
-    snowflake.write_table(session, pulled, database, schema, table, stamp, settings["overwrite"], kind)
-    print(f"The pull wrote the table {table}: {len(pulled):,} rows and {pulled.shape[1]} columns.")
-    return table
+    if writes:
+        snowflake.write_table(session, pulled, database, schema, table, stamp, settings["overwrite"], kind)
+        print(f"The pull wrote the table {table}: {len(pulled):,} rows and {pulled.shape[1]} columns.")
+    else:
+        print(
+            f"The pull handed on {len(pulled):,} rows and {pulled.shape[1]} columns to the features stage, "
+            "writing no table."
+        )
+    return pulled
 
 
 def run_features_job(
-    session, project: dict, project_folder: str | Path, settings_path: str, git_commit: str | None
-) -> str:
-    """Run the features stage of one settings file and return the name of the table it wrote.
+    session,
+    project: dict,
+    project_folder: str | Path,
+    settings_path: str,
+    git_commit: str | None,
+    rows: pd.DataFrame | None = None,
+) -> pd.DataFrame:
+    """Run the features stage of one settings file, write its table, unless ``keep_rows`` is ``none``, and return its
+    rows.
 
     ``project`` is the project settings, whose ``database`` and ``schema``
     every table call names. ``settings_path`` is the features settings
@@ -462,9 +496,21 @@ def run_features_job(
     (``run_features``), and the result is written as that table, with that
     stamp (``snowflake.write_table``, which checks again), of the type
     ``keep_rows`` gives it, as the pull's is (``table_type``).
+
+    Under ``keep_rows: none`` the stage is given ``rows``, the rows the
+    pull handed on in an end-to-end run, in place of its ``read_table``:
+    no table is read or written, so nothing is checked, and the featured
+    rows are only returned, for the experiments.
     """
     settings = read_settings(Path(project_folder) / settings_path)
     check_features_settings(settings)
+    if project["keep_rows"] == "none":
+        featured = run_features(settings, rows, project_folder)
+        print(
+            f"The features stage handed on {len(featured):,} rows and {featured.shape[1]} columns to the experiments, "
+            "writing no table."
+        )
+        return featured
     database, schema, table = project["database"], project["schema"], settings["write_table"]
     stamp = table_stamp(project["snowflake_experiment"], "features", settings_path, git_commit)
     kind = table_type(project["keep_rows"])
@@ -473,7 +519,7 @@ def run_features_job(
     featured = run_features(settings, df, project_folder)
     snowflake.write_table(session, featured, database, schema, table, stamp, settings["overwrite"], kind)
     print(f"The features stage wrote the table {table}: {len(featured):,} rows and {featured.shape[1]} columns.")
-    return table
+    return featured
 
 
 def run_end_to_end_job(
@@ -509,15 +555,19 @@ def run_end_to_end_job(
     """
     check_end_to_end_settings(project_folder, settings_paths)
     pull_path, features_path, experiment_path = settings_paths
-    run_pull_job(session, project, project_folder, pull_path, git_commit)
-    run_features_job(session, project, project_folder, features_path, git_commit)
+    in_memory = project["keep_rows"] == "none"
+    pulled = run_pull_job(session, project, project_folder, pull_path, git_commit)
+    featured = run_features_job(
+        session, project, project_folder, features_path, git_commit, rows=pulled if in_memory else None
+    )
+    rows = featured if in_memory else None
     if (Path(project_folder) / experiment_path).is_dir():
         table = run_batch_job(
-            session, project, project_folder, experiment_path, git_commit, record_folder, skip_finished=False
+            session, project, project_folder, experiment_path, git_commit, record_folder, skip_finished=False, rows=rows
         )
         fail_when_any_failed(table)
         return table
-    return run_experiment_job(session, project, project_folder, experiment_path, git_commit, record_folder)
+    return run_experiment_job(session, project, project_folder, experiment_path, git_commit, record_folder, rows=rows)
 
 
 def main(argv: list[str] | None = None) -> None:

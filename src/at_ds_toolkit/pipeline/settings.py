@@ -839,7 +839,7 @@ PROJECT_SETTINGS = {
 
 # The values of keep_rows: tables keeps the pull's and the features stage's tables, as transient tables;
 # temporary_tables writes them as temporary tables, which Snowflake removes when the job's session ends; none writes no
-# table (ADR 0009). None is refused until it is built.
+# table, and passes the rows between stages in the job's memory (ADR 0009).
 KEEP_ROWS_VALUES = ["tables", "temporary_tables", "none"]
 
 # The project settings that name a Snowflake object, each held to a plain upper-case name, so that none can carry SQL
@@ -871,17 +871,9 @@ def check_project_settings(settings: dict) -> None:
 
 
 def _check_keep_rows(value) -> None:
-    """Raise a ValueError unless ``keep_rows`` is ``tables`` or ``temporary_tables``.
-
-    Any value not of ``KEEP_ROWS_VALUES`` is refused naming the three, and
-    ``none``, which is not built yet, with one line of its own.
-    """
+    """Raise a ValueError, naming the three values allowed, unless ``keep_rows`` is one of ``KEEP_ROWS_VALUES``:
+    ``tables``, ``temporary_tables`` or ``none``."""
     _check_one_of(value, KEEP_ROWS_VALUES, "keep_rows")
-    if value == "none":
-        raise ValueError(
-            "Setting 'keep_rows' cannot be 'none' yet: writing no table is not built, "
-            "so give 'tables' or 'temporary_tables'."
-        )
 
 
 def _check_upper_case_name(value: str, name: str) -> None:
