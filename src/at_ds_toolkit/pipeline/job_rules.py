@@ -9,8 +9,8 @@ table may be written is decided from it (``write_decision``), which the
 Snowflake module's ``write_table`` applies before every write. The job
 entry also checks an end-to-end run's three settings files before its pull
 runs, and holds a pull to its ``max_rows`` and ``limit_rows``
-(``limited_sql``, ``check_row_count``, ``row_count_line``). The submit command's approval prompt is built here too: the lines
-that say what a job reads and writes (``approval_lines``) and the name the
+(``limited_sql``, ``check_row_count``, ``row_count_line``). The submit
+command's approval prompt is built here too: the lines that say what a job reads and writes (``approval_lines``) and the name the
 user types to approve it (``approval_name``). Nothing here imports Snowflake, so CI tests it with no connection
 (docs/pipeline/jobs.md).
 """
