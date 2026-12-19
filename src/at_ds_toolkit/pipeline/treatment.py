@@ -154,8 +154,8 @@ def learn_woe(training: pd.DataFrame, target: pd.Series, n_buckets: int, top_n: 
     learned ones, which may be empty. A feature named in ``edges`` that is
     not a numeric feature raises a ValueError. So do two levels of a feature
     whose text is the same, such as the number 1 and the text "1", naming
-    the feature and the text: each level's WoE is kept by its text, so they
-    would share one.
+    the feature and not the text: each level's WoE is kept by its text, so
+    they would share one.
 
     The WoE and the IV are worked out as ``woe_table`` works them out, the
     half-row rule included. Returns ``{feature: {"levels": ..., "woe":
@@ -227,13 +227,15 @@ def _check_woe_edges(training: pd.DataFrame, edges: dict) -> None:
 
 
 def _check_level_texts(name: str, levels: list, step: str) -> None:
-    """Raise a ValueError naming the feature and the text when two of its levels have the same text.
+    """Raise a ValueError naming the feature, and not the text, when two of its levels have the same text.
 
     ``step`` is the step that learned the levels, ``"categories"`` or
     ``"woe"``, and says in the message what the two levels would break. The
     categories step makes each level's text a category, and the woe step
     keeps each level's WoE by its text, so two such levels, such as the
-    number 1 and the text "1", would be one category or share one WoE.
+    number 1 and the text "1", would be one category or share one WoE. The
+    message quotes no level, as no error of the toolkit quotes a value of
+    the data (ADR 0009).
     """
     cannot = {"categories": "make a category of each", "woe": "give each its own WoE"}[step]
     seen = set()
@@ -241,7 +243,7 @@ def _check_level_texts(name: str, levels: list, step: str) -> None:
         text = str(level)
         if text in seen:
             raise ValueError(
-                f"Feature {name!r} has two levels whose text is {text!r}, so the {step} step cannot {cannot}."
+                f"Feature {name!r} has two levels whose text is the same, so the {step} step cannot {cannot}."
             )
         seen.add(text)
 
@@ -385,7 +387,7 @@ def one_hot_step_columns(learned: dict) -> list[str]:
 
 
 def check_one_hot_columns(columns, learned: dict) -> None:
-    """Raise a ValueError naming the first column name the one_hot step would give twice, with case ignored.
+    """Raise a ValueError naming the first two columns the one_hot step would give the same name, with case ignored.
 
     ``columns`` are the columns of the rows, and ``learned`` what
     ``learn_one_hot`` learned. The columns after the step are each
@@ -395,6 +397,9 @@ def check_one_hot_columns(columns, learned: dict) -> None:
     case, since Snowflake reads a plain name in upper case; a level's
     column and another column of that name; or the columns of two
     features, as the level ``c`` of ``a_b`` and the level ``b_c`` of ``a``.
+    The message names a level's column by its feature, as ``a level of
+    'plan'``, and quotes neither the level nor the name made from it, as no
+    error of the toolkit quotes a value of the data (ADR 0009).
     """
     seen = {}
     for name in columns:
@@ -404,13 +409,16 @@ def check_one_hot_columns(columns, learned: dict) -> None:
                 if level in [OTHER, MISSING]:
                     columns_after.append((column, f"the label {level} of {name!r}"))
                 else:
-                    columns_after.append((column, f"the level {level!r} of {name!r}"))
+                    columns_after.append((column, f"a level of {name!r}"))
         else:
             columns_after = [(name, f"the column {name!r}")]
         for column, description in columns_after:
             key = column.upper()
             if key in seen:
-                raise ValueError(f"The one_hot step would name two columns {column!r}: {seen[key]} and {description}.")
+                raise ValueError(
+                    "The one_hot step would give two columns the same name, with case ignored: "
+                    f"{seen[key]} and {description}."
+                )
             seen[key] = description
 
 

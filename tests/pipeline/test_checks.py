@@ -57,7 +57,7 @@ def test_run_experiment_stops_when_the_key_has_duplicate_keys(tmp_path):
     df.loc[[5, 9], "customer_id"] = "C00001"
     df.loc[12, "customer_id"] = "C00002"
 
-    with pytest.raises(ValueError, match=r"^Key 'customer_id' has 2 duplicate keys, such as 'C00001'\.$"):
+    with pytest.raises(ValueError, match=r"^Key 'customer_id' has 2 duplicate keys\.$"):
         run(tmp_path, df=df)
 
 
