@@ -1045,6 +1045,19 @@ def test_each_table_written_comes_with_its_stamp_and_its_overwrite_for_the_write
     ]
 
 
+def test_with_limit_rows_the_stamps_of_an_end_to_end_runs_two_tables_record_it_as_the_job_will(tmp_path):
+    folder = project_copy(tmp_path)
+    write_settings(folder / "pull.yaml", read_settings(folder / "pull.yaml") | {"limit_rows": 100})
+
+    writes = table_writes(folder, PROJECT, "end_to_end", ["pull.yaml", "features.yaml", "base.yaml"], "abc123")
+
+    assert [write["stamp"] for write in writes] == [
+        table_stamp("CUSTOMER_CHURN", "pull", "pull.yaml", "abc123", limit_rows=100),
+        table_stamp("CUSTOMER_CHURN", "features", "features.yaml", "abc123", limit_rows=100),
+    ]
+    assert "limit_rows" not in table_writes(folder, PROJECT, "features", ["features.yaml"], "abc123")[0]["stamp"]
+
+
 def test_the_lines_of_the_register_stage_name_the_run_it_reads_no_table_and_the_model_it_registers():
     lines = approval_lines(DEMO_PROJECT, PROJECT, "register", ["register.yaml"], ROLE, {})
 

@@ -490,8 +490,11 @@ def run_features_job(
     and whether the table ``write_table`` names may be written, with the
     table stamp the stage gives it (``table_stamp``: the project's
     Snowflake experiment, ``features``, the settings file and
-    ``git_commit``), is checked (``snowflake.table_write_decision``) before the
-    table is read. Then the table ``read_table`` names is read
+    ``git_commit``, and the ``limit_rows`` the table stamp of its
+    ``read_table`` records, so a table made from a subset pull says it is
+    one), is checked (``snowflake.table_write_decision``) before the
+    table is read. A pull's temporary table has no stamp, and neither has
+    the features stage's, so only a kept table carries ``limit_rows`` on. Then the table ``read_table`` names is read
     (``snowflake.read_table``), the feature functions are applied to it
     (``run_features``), and the result is written as that table, with that
     stamp (``snowflake.write_table``, which checks again), of the type
@@ -512,7 +515,9 @@ def run_features_job(
         )
         return featured
     database, schema, table = project["database"], project["schema"], settings["write_table"]
-    stamp = table_stamp(project["snowflake_experiment"], "features", settings_path, git_commit)
+    pull_stamp = snowflake.read_table_stamp(session, database, schema, settings["read_table"])
+    limit_rows = None if pull_stamp is None else pull_stamp.get("limit_rows")
+    stamp = table_stamp(project["snowflake_experiment"], "features", settings_path, git_commit, limit_rows)
     kind = table_type(project["keep_rows"])
     snowflake.table_write_decision(session, database, schema, table, stamp, settings["overwrite"], kind)
     df = snowflake.read_table(session, database, schema, settings["read_table"])

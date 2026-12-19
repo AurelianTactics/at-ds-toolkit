@@ -287,6 +287,22 @@ def test_the_features_job_reads_its_table_applies_its_feature_functions_and_writ
     assert stamp_of(schema, "CUSTOMER_CHURN_FEATURES_V1")["stage"] == "features"
 
 
+def test_the_features_table_made_from_a_subset_pull_records_the_pulls_limit_rows_in_its_stamp(schema):
+    put_table(schema, "CUSTOMER_CHURN", demo_rows().head(100), PULL_STAMP | {"limit_rows": 100})
+
+    job.run_features_job(schema["session"], PROJECT, DEMO_PROJECT, "features.yaml", GIT_COMMIT)
+
+    assert stamp_of(schema, "CUSTOMER_CHURN_FEATURES_V1")["limit_rows"] == 100
+
+
+def test_the_features_table_made_from_a_full_pull_has_no_limit_rows_in_its_stamp(schema):
+    put_table(schema, "CUSTOMER_CHURN", demo_rows().head(100), PULL_STAMP)
+
+    job.run_features_job(schema["session"], PROJECT, DEMO_PROJECT, "features.yaml", GIT_COMMIT)
+
+    assert "limit_rows" not in stamp_of(schema, "CUSTOMER_CHURN_FEATURES_V1")
+
+
 @pytest.mark.parametrize(
     ("stamp", "overwrite", "message"),
     [
@@ -344,6 +360,15 @@ def test_under_keep_rows_tables_an_end_to_end_run_writes_both_tables_as_transien
     assert table_type_of(schema, "CUSTOMER_CHURN_FEATURES_V1") == "transient"
     assert stamp_of(schema, "CUSTOMER_CHURN")["stage"] == "pull"
     assert stamp_of(schema, "CUSTOMER_CHURN_FEATURES_V1")["stage"] == "features"
+
+
+def test_an_end_to_end_run_with_limit_rows_stamps_both_its_tables_as_a_subset(schema, tmp_path):
+    folder = demo_project_with(tmp_path, "pull.yaml", {"limit_rows": 1_000})
+
+    job.run_end_to_end_job(schema["session"], PROJECT, folder, END_TO_END, None, tmp_path / "record")
+
+    assert stamp_of(schema, "CUSTOMER_CHURN")["limit_rows"] == 1_000
+    assert stamp_of(schema, "CUSTOMER_CHURN_FEATURES_V1")["limit_rows"] == 1_000
 
 
 def test_under_keep_rows_temporary_tables_an_end_to_end_run_writes_both_tables_as_temporary_tables_with_no_stamp(

@@ -990,17 +990,28 @@ def table_writes(
     (``table_type``). The submit command decides each, as ``write_table``
     will (``write_decision``), before it prompts. Under ``keep_rows: none``
     the job writes no table, so the list is empty.
+
+    A stamp records ``limit_rows`` as the job's will: the pull's from its
+    settings, and the features stage's of an end-to-end run from the
+    pull's settings too. A features stage alone takes ``limit_rows`` from
+    the table stamp of the table it reads, which only the job reads, so its
+    stamp here has none; the decision does not depend on it, only on the
+    project, stage and settings file (``STAMP_OWNER``).
     """
     if project["keep_rows"] == "none":
         return []
     writes = []
+    limit_rows = None
     for one_stage, settings_path in job_stages(stage, settings_paths):
         if one_stage in ["pull", "features"]:
             settings = read_settings(Path(project_folder) / settings_path)
+            if one_stage == "pull":
+                limit_rows = settings.get("limit_rows")
+            stamp = table_stamp(project["snowflake_experiment"], one_stage, settings_path, git_commit, limit_rows)
             writes.append(
                 {
                     "table": f"{project['database']}.{project['schema']}.{settings['write_table']}",
-                    "stamp": table_stamp(project["snowflake_experiment"], one_stage, settings_path, git_commit),
+                    "stamp": stamp,
                     "overwrite": settings["overwrite"],
                     "table_type": table_type(project["keep_rows"]),
                 }
