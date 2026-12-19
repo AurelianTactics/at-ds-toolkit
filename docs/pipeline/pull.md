@@ -17,6 +17,34 @@ pulled_df = pipeline.run_pull(settings, data_df, "projects/customer_churn")
 
 As a job, the pull writes its table with a **table stamp**, a note that says which project, stage and settings file wrote it, and a table that exists is replaced only when its table stamp names this pull's settings file and the settings say `overwrite: true` (see [The table stamp](jobs.md#the-table-stamp)). Otherwise the pull stops with one line naming the table and the reason, so data that other experiments ran on is never silently replaced, a table another settings file wrote is never replaced, and a table with no stamp, such as a source table, never is ([ADR 0008](../adr/0008-grants-are-the-barrier-job-rules-the-second-line.md)). It checks this before it runs its SQL, so no time is spent on a pull that cannot be written.
 
+## Row limits
+
+Every pull has a required `max_rows` and may have a `limit_rows` (see [Pull settings](settings.md#max_rows)), so a pull never brings back more rows than you chose. As a job, the pull holds its SQL to the SQL rule as written, then wraps it as a subquery with a limit (`limited_sql` in `job_rules.py`) and runs that:
+
+```sql
+select * from (
+select *
+from AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN_RAW
+) limit 10001
+```
+
+- **Without `limit_rows`**, the limit is `max_rows + 1`. When the extra row comes back, the SQL returned more than `max_rows`, and the pull stops with one line giving the limit, before any treatment function runs and before anything is written (`check_row_count`). It stops rather than cut the rows, so a model is never trained on an arbitrary part of what the SQL returns without your knowing:
+
+  ```text
+  The pull's SQL returned more than its max_rows, 10,000 rows, so the pull stopped and wrote nothing: narrow the SQL, or raise max_rows.
+  ```
+
+- **With `limit_rows`**, the limit is `limit_rows`, which is never above `max_rows`. The rows are a subset for a try with the same SQL file: whichever rows Snowflake returned first, not a random sample, so they need not be like the whole. The table's table stamp records `limit_rows`, so a run trained on a subset can be told from one trained on the full pull (see [The table stamp](jobs.md#the-table-stamp)).
+
+Every pull prints its row count against `max_rows`, and a subset says it is one (`row_count_line`):
+
+```text
+The pull's SQL returned 5,000 rows, of its max_rows 10,000.
+The pull's SQL returned 100 rows, of its max_rows 10,000: a subset, by its limit_rows 100, of whichever rows Snowflake returned first, not a random sample.
+```
+
+`run_pull` itself applies no limit: in a notebook, you hand it the rows.
+
 ## The SQL rule
 
 A pull is one select. Its SQL file must pass the SQL rule, a job rule (see [Job rules](jobs.md#job-rules)) read with sqlparse, in `check_sql` of `src/at_ds_toolkit/pipeline/job_rules.py`. The rule is a list of what is allowed:
