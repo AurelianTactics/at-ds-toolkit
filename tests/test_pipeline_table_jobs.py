@@ -449,6 +449,36 @@ def test_a_failed_experiment_of_the_folder_stops_none_after_it_and_fails_the_run
     assert (tmp_path / "records" / "a_missing_column" / "traceback.txt").exists()
 
 
+def test_an_experiment_of_the_folder_that_reads_another_table_stops_the_run_before_the_pull_naming_both(
+    schema, tmp_path
+):
+    old_table = "base: base.yaml\nhypothesis: The old features.\ntable: CUSTOMER_CHURN_FEATURES_V0\n"
+    folder = demo_project_with_experiments(tmp_path, {"old_table.yaml": old_table})
+
+    with pytest.raises(ValueError) as stopped:
+        job.run_end_to_end_job(schema["session"], PROJECT, folder, END_TO_END_FOLDER, None, tmp_path / "records")
+
+    assert str(stopped.value) == (
+        "The experiment experiments/old_table.yaml reads CUSTOMER_CHURN_FEATURES_V0, not CUSTOMER_CHURN_FEATURES_V1, "
+        "the table the features stage writes."
+    )
+    assert schema["calls"] == []
+    assert not (tmp_path / "records").exists()
+
+
+def test_an_experiment_of_the_folder_that_fails_its_check_stops_the_run_before_the_pull(schema, tmp_path):
+    folder = demo_project_with_experiments(tmp_path, {"bad_seed.yaml": 'base: base.yaml\nseed: "7"\n'})
+
+    with pytest.raises(TypeError, match=r"^Setting 'seed' must be a whole number"):
+        job.run_end_to_end_job(schema["session"], PROJECT, folder, END_TO_END_FOLDER, None, tmp_path / "records")
+
+    assert schema["calls"] == []
+
+
+def test_every_experiment_of_the_demo_projects_folder_reads_the_table_its_features_stage_writes():
+    job.check_end_to_end_settings(DEMO_PROJECT, END_TO_END_FOLDER)
+
+
 # --- the command lines ------------------------------------------------------
 
 
