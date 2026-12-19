@@ -20,6 +20,13 @@ BASE_SETTINGS = REPO / "projects" / "customer_churn" / "experiments" / "base.yam
 
 # A text no message of the toolkit holds by chance, looked for with case ignored.
 MARKER = "Zq7Marker"
+# A number whose text no message of the toolkit holds by chance, for the errors about a number and its text.
+MARKER_NUMBER = 7_319_043
+
+
+def message_holds_a_marker(message: str) -> bool:
+    """Whether the message holds MARKER, with case ignored, or the text of MARKER_NUMBER."""
+    return MARKER.lower() in message.lower() or str(MARKER_NUMBER) in message
 
 
 def duplicate_key(tmp_path):
@@ -29,8 +36,21 @@ def duplicate_key(tmp_path):
     run(tmp_path, df=df)
 
 
+def two_levels_with_the_same_text_for_categories(tmp_path):
+    """Learn the categories of a feature that holds the marker number and the marker number's text."""
+    pipeline.learn_categories(pd.DataFrame({"plan": [MARKER_NUMBER, str(MARKER_NUMBER), "basic"]}))
+
+
+def two_levels_with_the_same_text_for_woe(tmp_path):
+    """Learn the woe of a feature that holds the marker number and the marker number's text."""
+    training = pd.DataFrame({"plan": [MARKER_NUMBER, str(MARKER_NUMBER), MARKER_NUMBER, "basic"]})
+    pipeline.learn_woe(training, pd.Series([1, 0, 0, 1]), n_buckets=10, top_n=10, edges={})
+
+
 DATA_ERRORS = {
     "duplicate key": duplicate_key,
+    "two levels with the same text, categories": two_levels_with_the_same_text_for_categories,
+    "two levels with the same text, woe": two_levels_with_the_same_text_for_woe,
 }
 
 
@@ -39,7 +59,7 @@ def test_a_data_error_does_not_quote_the_marker_value(tmp_path, raise_error):
     with pytest.raises(ValueError) as raised:
         raise_error(tmp_path)
 
-    assert MARKER.lower() not in str(raised.value).lower()
+    assert not message_holds_a_marker(str(raised.value))
 
 
 def test_the_duplicate_key_error_on_the_demo_csv_gives_the_count_of_duplicate_keys(tmp_path):

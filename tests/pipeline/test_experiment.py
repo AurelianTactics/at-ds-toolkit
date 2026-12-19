@@ -426,9 +426,7 @@ def test_run_experiment_stops_the_woe_step_on_two_levels_of_a_feature_with_the_s
     # Every row set holds both the number 1 and the text "1" as contract types.
     df["contract_type"] = [1 if number % 2 else "1" for number in range(len(df))]
 
-    message = (
-        r"^Feature 'contract_type' has two levels whose text is '1', so the woe step cannot give each its own WoE\.$"
-    )
+    message = r"^Feature 'contract_type' has two levels whose text is the same, so the woe step cannot give each its own WoE\.$"
     with pytest.raises(ValueError, match=message):
         run(tmp_path, woe_settings(), df)
 
