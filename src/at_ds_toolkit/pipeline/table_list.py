@@ -25,8 +25,14 @@ def table_list_lines(tables: pd.DataFrame, run_settings: pd.DataFrame, project: 
     ``tables`` has a row per table of the schema: ``table_name``,
     ``comment``, ``created`` and ``row_count``. ``run_settings`` has a row
     per run of the project's Snowflake experiment, its ``run_name`` and a
-    column per setting by its dotted name, as ``read_run_settings`` gives
-    them. ``project`` is the project settings.
+    column per setting by its dotted name, as ``read_run_settings`` and
+    ``show_run_settings`` give them. ``project`` is the project settings.
+
+    The lines are, in table name order: a heading, then a line per table
+    whose table stamp names the project's Snowflake experiment; a heading,
+    then a line per table with another project's stamp; a heading, then a
+    line per table with no stamp; then a ``DROP TABLE`` statement, named in
+    full, for each table of the first group, or one line that there is none.
     """
     database, schema, experiment = project["database"], project["schema"], project["snowflake_experiment"]
     stamped, other_projects, unstamped, drops = [], [], [], []
