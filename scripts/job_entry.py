@@ -470,23 +470,39 @@ def run_end_to_end_job(
     git_commit: str | None,
     record_folder: str | Path,
 ) -> pd.DataFrame | None:
-    """Run the pull, the features stage and an experiment, in that order, and return the experiment's metrics table.
+    """Run the pull, the features stage and an experiment or an experiment batch, in that order; return the
+    experiment's metrics table, or the batch's closing table.
 
     The metrics table is the one ``run_experiment_job`` returns, at full
     precision; it is None when the metrics table failed.
 
     ``settings_paths`` is the pull's, the features stage's and the
     experiment's settings file, in that order, each a path in
-    ``project_folder``. All three are checked before the pull runs
+    ``project_folder``. The third may be a folder of experiment settings
+    files, so that a whole experiment batch shares one pull. Every settings
+    file is checked before the pull runs, each experiment's resolved and
+    held to read the table the features stage writes
     (``check_end_to_end_settings``). Then each stage runs as it does alone
     (``run_pull_job``, ``run_features_job``, ``run_experiment_job``), and
     the first that fails stops the run: its error is raised, and no stage
-    after it runs. The register stage is never part of an end-to-end run.
+    after it runs. A folder runs as the experiment batch job runs it
+    (``run_batch_job``), into ``record_folder``, a record folder for each
+    experiment, never skipping one, as a try always pulls: one at a time,
+    in name order, a failure stopping none, each record logged as its
+    experiment ends, and the closing table printed at the end; then the run
+    fails when any experiment failed (``fail_when_any_failed``). The
+    register stage is never part of an end-to-end run.
     """
     check_end_to_end_settings(project_folder, settings_paths)
     pull_path, features_path, experiment_path = settings_paths
     run_pull_job(session, project, project_folder, pull_path, git_commit)
     run_features_job(session, project, project_folder, features_path, git_commit)
+    if (Path(project_folder) / experiment_path).is_dir():
+        table = run_batch_job(
+            session, project, project_folder, experiment_path, git_commit, record_folder, skip_finished=False
+        )
+        fail_when_any_failed(table)
+        return table
     return run_experiment_job(session, project, project_folder, experiment_path, git_commit, record_folder)
 
 

@@ -25,6 +25,7 @@ import sqlparse
 from sqlparse import tokens
 from sqlparse.sql import Comment, Function, Identifier, IdentifierList, Parenthesis, Token, TokenList, Where
 
+from .batch import find_settings_files
 from .settings import (
     PROJECT_SETTINGS_FILE,
     check_features_settings,
@@ -745,32 +746,40 @@ def sql_code_tokens(sql: str) -> list[Token]:
 
 
 def check_end_to_end_settings(project_folder: str | Path, settings_paths: list[str]) -> None:
-    """Check the three settings files of an end-to-end run, and that each stage reads the table the one before writes.
+    """Check the settings files of an end-to-end run, and that each stage reads the table the one before writes.
 
     ``settings_paths`` is the pull's, the features stage's and the
     experiment's settings file, in that order, each a path in
-    ``project_folder``. Each is read and checked as its stage checks it:
-    the experiment's by resolving it (``resolve_experiment_settings``).
-    A features stage that reads another table than the pull writes, or an
-    experiment that reads another table than the features stage writes,
-    raises a ValueError naming both tables, so a refresh never trains on an
-    old table. Returns nothing.
+    ``project_folder``; the experiment's may be a folder of experiment
+    settings files, run as an experiment batch, and then each of its
+    ``.yaml`` files is checked (``find_settings_files``). Each is read and
+    checked as its stage checks it: an experiment's by resolving it
+    (``resolve_experiment_settings``), so one that fails its check stops
+    the run before the pull. A features stage that reads another table than
+    the pull writes, or an experiment that reads another table than the
+    features stage writes, raises a ValueError naming both tables, and the
+    settings file too when the experiments are a folder, so a refresh never
+    trains on an old table. Returns nothing.
     """
     pull_path, features_path, experiment_path = settings_paths
     pull = read_settings(Path(project_folder) / pull_path)
     check_pull_settings(pull)
     features = read_settings(Path(project_folder) / features_path)
     check_features_settings(features)
-    experiment = resolve_experiment_settings(Path(project_folder) / experiment_path)
+    experiment_files = find_settings_files(Path(project_folder) / experiment_path)
+    experiments = {path: resolve_experiment_settings(path) for path in experiment_files}
     if features["read_table"] != pull["write_table"]:
         raise ValueError(
             f"The features stage reads {features['read_table']}, not {pull['write_table']}, the table the pull writes."
         )
-    if experiment["table"] != features["write_table"]:
-        raise ValueError(
-            f"The experiment reads {experiment['table']}, not {features['write_table']}, "
-            "the table the features stage writes."
-        )
+    is_folder = (Path(project_folder) / experiment_path).is_dir()
+    for path, experiment in experiments.items():
+        if experiment["table"] != features["write_table"]:
+            named = f" {path.relative_to(Path(project_folder)).as_posix()}" if is_folder else ""
+            raise ValueError(
+                f"The experiment{named} reads {experiment['table']}, not {features['write_table']}, "
+                "the table the features stage writes."
+            )
 
 
 def approval_lines(
