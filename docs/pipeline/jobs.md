@@ -66,13 +66,13 @@ The job entry, for the pull:
 1. reads the pull settings and checks them;
 2. checks whether the table `write_table` names may be written, from its table stamp and `overwrite` (see [The table stamp](#the-table-stamp)), before its SQL runs: a table that exists and may not be replaced stops the pull with one line, such as `The table CUSTOMER_CHURN already exists: give the table a new name, or set overwrite: true to replace it.`;
 3. reads the SQL file `sql` names and holds it to the SQL rule again (see [The SQL rule](pull.md#the-sql-rule)), then wraps it with a limit, `max_rows + 1` rows or `limit_rows`, runs it and reads its rows into a DataFrame; more than `max_rows` rows stop the pull with one line before any treatment function runs, and the row count is printed against `max_rows`, with a subset said to be one (see [Row limits](pull.md#row-limits));
-4. applies the treatment functions ([`run_pull`](pull.md)) and writes the result as the table `write_table` names, with the pull's table stamp, and prints a line with its rows and columns. `write_table` checks again before it writes. The table is a transient table under `keep_rows: tables` and a temporary table, with no stamp, under `temporary_tables` (see [`keep_rows`](#keep_rows-whether-the-tables-remain)).
+4. applies the treatment functions ([`run_pull`](pull.md)) and writes the result as the table `write_table` names, with the pull's table stamp, and prints a line with its rows and columns. `write_table` checks again before it writes. The table is a transient table under `keep_rows: tables` and a temporary table, with no stamp, under `temporary_tables` (see [`keep_rows`](#keep_rows-whether-the-tables-remain)). Under `none` the pull writes no table and checks none: it hands its rows on to the features stage, and prints `The pull handed on 4,978 rows and 21 columns to the features stage, writing no table.`
 
 For the features stage it does the same, but reads the table `read_table` names in place of running SQL, and applies the feature functions ([`run_features`](features.md)). Whether its table may be written is checked before the table is read. Its settings check refuses a `write_table` that is its own `read_table`, as the stage would replace the table it reads.
 
 Every table name in a settings file must be a plain upper-case Snowflake name, as `CUSTOMER_CHURN`, or the settings check stops the job (see [Table names](settings.md#table-names)). Every read, write and check that a table exists names the project's `database` and `schema` with the table, so none relies on the session's current database or schema.
 
-**An end-to-end run** is one job given three settings files: the pull's, the features stage's and an experiment's. Before anything runs it reads and checks all three, and checks that the features stage reads the table the pull writes and the experiment reads the table the features stage writes; a mismatch stops it with one line naming both tables, so a refresh never trains on an old table. Then it runs the pull, the features stage and the experiment, in that order, each as it runs alone; under `keep_rows: temporary_tables`, each still reads the table the stage before wrote, a temporary table of the job's own session. The first stage that fails stops the run, and no stage after it runs: a pull whose table already exists leaves the features stage and the experiment unrun. A failed experiment is logged failed as above. The register stage is never part of an end-to-end run: registering is always a job of its own.
+**An end-to-end run** is one job given three settings files: the pull's, the features stage's and an experiment's. Before anything runs it reads and checks all three, and checks that the features stage reads the table the pull writes and the experiment reads the table the features stage writes; a mismatch stops it with one line naming both tables, so a refresh never trains on an old table. Then it runs the pull, the features stage and the experiment, in that order, each as it runs alone; under `keep_rows: temporary_tables`, each still reads the table the stage before wrote, a temporary table of the job's own session. Under `none` no table is written or read: the pull hands its rows to the features stage, and the features stage its rows to the experiment, or to each experiment of a folder, in the job's memory (see [`keep_rows`](#keep_rows-whether-the-tables-remain)). The first stage that fails stops the run, and no stage after it runs: a pull whose table already exists leaves the features stage and the experiment unrun. A failed experiment is logged failed as above. The register stage is never part of an end-to-end run: registering is always a job of its own.
 
 ## `keep_rows`: whether the tables remain
 
@@ -82,15 +82,17 @@ The project setting `keep_rows`, in `project.yaml`, says whether the rows of the
 | --- | --- | --- |
 | `tables` | kept, as transient tables, each with its table stamp | every stage |
 | `temporary_tables` | temporary tables, with no table stamp, which Snowflake removes when the job's session ends | an end-to-end run, and the register stage |
-| `none` | none written: not built yet, and refused by the settings check | |
+| `none` | none written: the rows pass from stage to stage in the job's memory | an end-to-end run, and the register stage |
 
 `write_table` takes the table type and passes it to `write_pandas`: `transient` under `tables`, `temporary` under `temporary_tables` (`table_type` in `job_rules.py`). **A transient table lasts until it is dropped**, as any table does: the name says only that, once it is dropped or replaced, its rows are gone within a day, as Snowflake keeps no Fail-safe copy of it. It cannot be brought back once dropped, only pulled again. A table a pipeline from before `keep_rows` wrote is a permanent table, and is replaced by a transient one the next time its settings file replaces it.
 
-Under `temporary_tables` no table outlives the job, so a pull, a features stage, an experiment or an experiment batch submitted alone would write a table no later job can read, or look for one that is gone. Each is refused, by the submit command before it connects and again by the job entry before its session starts, with one line (`check_stage_allowed`):
+Under `temporary_tables` and `none` no table outlives the job, so a pull, a features stage, an experiment or an experiment batch submitted alone would write a table no later job can read, or look for one that is gone. Each is refused, by the submit command before it connects and again by the job entry before its session starts, with one line (`check_stage_allowed`):
 
 ```text
 Under keep_rows: temporary_tables no table outlives the job, so the pull stage cannot run alone: submit an end-to-end run.
 ```
+
+**Under `none`** an end-to-end run writes no table and reads none of its own: the pull and the features stage return their rows as well as writing them, and under `none` the job entry hands them on in its memory in place of writing them. The pull hands its rows to the features stage, and the features stage hands its rows to the experiment, or to each experiment of a folder, in turn. Only the pull's SQL reads a table, its source. The table names stay in the settings files, `write_table`, `read_table` and `table`, and are still checked to match from stage to stage before the pull runs, so the same settings files run under every value of `keep_rows`, and a project switches from tries to a kept run by changing `keep_rows` alone. An experiment's record still names its `table`, though no table of that name was read. **The rows an experiment sees under `none` keep pandas' dtypes**, those the pull's SQL result, the treatment functions and the feature functions gave them, which may differ from the dtypes Snowflake gives back when a table is read, as under `tables` and `temporary_tables`: a column may come back from a table as another integer or decimal type, or a date as another type. So a try under `none` and a kept run of the same settings files may differ in a column's dtype, and through it in what the experiment does with that column.
 
 The register stage is allowed under every value, as it reads a run and no table. A temporary table gets no table stamp, as it is never replaced nor listed. A name that a table already has is refused under `temporary_tables`, kept or not, whatever its stamp and `overwrite`, as a temporary table of that name would hide it for the job's session: `The table CUSTOMER_CHURN already exists, and under keep_rows: temporary_tables a temporary table of that name would hide it for the job's session: give the table a new name.` So a project that switches from `tables` to `temporary_tables` gives its tables new names, or drops the kept ones by hand first.
 
@@ -182,6 +184,16 @@ It writes AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN_FEATURES_V1, a temporary table.
 No table remains after the job: Snowflake removes its temporary tables when the job's session ends.
 ```
 
+Under `keep_rows: none`, it says the job reads only the pull's source and writes no table, decides no table, and asks nothing:
+
+```text
+The job runs as the role AT_DS_TOOLKIT_ROLE.
+It runs with keep_rows: none.
+It reads AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN_RAW.
+It writes no table.
+No table remains after the job: under keep_rows: none the rows pass from stage to stage in the job's memory.
+```
+
 The tables read come from the settings: a pull's from its SQL (the tables after each `from` and `join`), the features stage's `read_table` and an experiment's `table`, or each experiment's of a batch. An end-to-end run lists the three stages' tables, in order. The register stage reads its run, named with the project's Snowflake experiment, and no table (see [The signature](register.md#the-signature)); it writes no table, and a last line names the model, the version and the run. A table that exists is replaced only when its table stamp and `overwrite` allow (see [The table stamp](#the-table-stamp)), and the job decides it again before it reads and before it writes.
 
 Then, before a job that writes or replaces a kept table, or registers a model, it waits for the user to type a name:
@@ -190,6 +202,7 @@ Then, before a job that writes or replaces a kept table, or registers a model, i
 | --- | --- |
 | a pull, a features stage or an end-to-end run, under `keep_rows: tables` | the first table it writes, as its settings file names it, such as `CUSTOMER_CHURN` |
 | an end-to-end run under `keep_rows: temporary_tables` | none: no table it writes is kept |
+| an end-to-end run under `keep_rows: none` | none: it writes no table |
 | the register stage, under every value of `keep_rows` | the model's name, `model_name` |
 | an experiment, alone or a batch | none: it prints the same lines and asks nothing |
 
@@ -407,6 +420,7 @@ The proving job proved each kind of call. These were not proved by it, and the s
   - that `write_pandas` with `table_type="transient"` writes a transient table, which Snowsight and `SHOW TABLES` show as `TRANSIENT`, and that the table stamp is set on it as on a permanent table;
   - that `write_pandas` with `table_type="temporary"` writes a temporary table that the next stage of the same job reads, and that the experiment, and Snowflake's tuner, read it too;
   - that the temporary tables are gone once the job has ended, with no script dropping them;
+  - that an end-to-end run under `keep_rows: none` leaves no table in the project's schema, and its experiments' runs are logged;
   - that `information_schema.tables` counts a temporary table of the job's session, so the features stage's check of its own table finds the pull's temporary table as Snowflake does.
 - The approval prompt (see [The approval prompt](#the-approval-prompt)), from step 3 on. Not yet proven in the account: that `select row_count from AT_DS_TOOLKIT.information_schema.tables`, with the schema and the name bound as parameters, gives a table's rows as `write_table` left them: submit the pull of step 3 again and check that the prompt gives the rows its first job's log gave.
 - The session check, in the submit command and in a job: step 3 and every job after it. Not yet proven in the account:
