@@ -47,10 +47,23 @@ def two_levels_with_the_same_text_for_woe(tmp_path):
     pipeline.learn_woe(training, pd.Series([1, 0, 0, 1]), n_buckets=10, top_n=10, edges={})
 
 
+def two_one_hot_columns_from_levels_that_differ_in_case(tmp_path):
+    """Learn the one_hot step of a feature whose two levels are the marker in two cases."""
+    pipeline.learn_one_hot(pd.DataFrame({"plan": [MARKER, MARKER.lower(), "basic"]}), top_n=10)
+
+
+def two_one_hot_columns_from_the_levels_of_two_features(tmp_path):
+    """Learn the one_hot step of two features whose levels, with the marker in them, give one column name."""
+    training = pd.DataFrame({"a_b": [MARKER, "c"], "a": [f"b_{MARKER}", "d"]})
+    pipeline.learn_one_hot(training, top_n=10)
+
+
 DATA_ERRORS = {
     "duplicate key": duplicate_key,
     "two levels with the same text, categories": two_levels_with_the_same_text_for_categories,
     "two levels with the same text, woe": two_levels_with_the_same_text_for_woe,
+    "two one_hot columns from levels that differ in case": two_one_hot_columns_from_levels_that_differ_in_case,
+    "two one_hot columns from the levels of two features": two_one_hot_columns_from_the_levels_of_two_features,
 }
 
 

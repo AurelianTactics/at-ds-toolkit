@@ -387,7 +387,7 @@ def one_hot_step_columns(learned: dict) -> list[str]:
 
 
 def check_one_hot_columns(columns, learned: dict) -> None:
-    """Raise a ValueError naming the first column name the one_hot step would give twice, with case ignored.
+    """Raise a ValueError naming the first two columns the one_hot step would give the same name, with case ignored.
 
     ``columns`` are the columns of the rows, and ``learned`` what
     ``learn_one_hot`` learned. The columns after the step are each
@@ -397,6 +397,9 @@ def check_one_hot_columns(columns, learned: dict) -> None:
     case, since Snowflake reads a plain name in upper case; a level's
     column and another column of that name; or the columns of two
     features, as the level ``c`` of ``a_b`` and the level ``b_c`` of ``a``.
+    The message names a level's column by its feature, as ``a level of
+    'plan'``, and quotes neither the level nor the name made from it, as no
+    error of the toolkit quotes a value of the data (ADR 0009).
     """
     seen = {}
     for name in columns:
@@ -406,13 +409,16 @@ def check_one_hot_columns(columns, learned: dict) -> None:
                 if level in [OTHER, MISSING]:
                     columns_after.append((column, f"the label {level} of {name!r}"))
                 else:
-                    columns_after.append((column, f"the level {level!r} of {name!r}"))
+                    columns_after.append((column, f"a level of {name!r}"))
         else:
             columns_after = [(name, f"the column {name!r}")]
         for column, description in columns_after:
             key = column.upper()
             if key in seen:
-                raise ValueError(f"The one_hot step would name two columns {column!r}: {seen[key]} and {description}.")
+                raise ValueError(
+                    "The one_hot step would give two columns the same name, with case ignored: "
+                    f"{seen[key]} and {description}."
+                )
             seen[key] = description
 
 
