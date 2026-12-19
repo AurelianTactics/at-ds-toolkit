@@ -775,7 +775,8 @@ def approval_lines(
     replaced: dict,
     run_table: str | None = None,
 ) -> list[str]:
-    """Return the lines the submit command prints before every job: the role, each table read and each table written.
+    """Return the lines the submit command prints before every job: the role, the value of ``keep_rows``, each table
+    read, each table written and the tables that remain after the job.
 
     ``project`` is the project settings, ``stage`` the stage, and
     ``settings_paths`` its settings files, each a path in
@@ -785,18 +786,37 @@ def approval_lines(
     ``write_decision`` decided it, named in full, to its ``written``, the
     time its table stamp gives, and its ``rows``; a table written that is
     not in it is new. A table the job may not write never reaches these
-    lines: the submit command stops first. ``run_table``, for the register
+    lines: the submit command stops first. Under ``temporary_tables`` each
+    table written is said to be temporary (``written_line``). A job that
+    writes a table ends with the line of the tables that remain after it
+    (``remaining_line``). ``run_table``, for the register
     stage only, is the table its run read, by its name in the run's
     settings, or None when they name none (``register_lines``).
     """
-    lines = [f"The job runs as the role {role}."]
+    lines = [f"The job runs as the role {role}.", f"It runs with keep_rows: {project['keep_rows']}."]
     if stage == "register":
         return lines + register_lines(Path(project_folder), project, settings_paths[0], run_table)
+    kind = table_type(project["keep_rows"])
     read = tables_read(project_folder, project, stage, settings_paths)
     written = tables_written(project_folder, project, stage, settings_paths)
     lines += [f"It reads {table}." for table in read] or ["It reads no table."]
-    lines += [written_line(table, replaced.get(table)) for table in written] or ["It writes no table."]
+    lines += [written_line(table, replaced.get(table), kind) for table in written] or ["It writes no table."]
+    if written:
+        lines.append(remaining_line(written, kind))
     return lines
+
+
+def remaining_line(written: list[str], table_type: str) -> str:
+    """Return the line of the tables that remain after a job that writes the tables ``written``, of ``table_type``.
+
+    A transient table remains, until it is dropped; a temporary table is
+    removed by Snowflake when the job's session ends, so none remains.
+    """
+    if table_type == "temporary":
+        return "No table remains after the job: Snowflake removes its temporary tables when the job's session ends."
+    if len(written) == 1:
+        return f"The tables that remain after the job: {written[0]}, a transient table."
+    return f"The tables that remain after the job: {', '.join(written[:-1])} and {written[-1]}, transient tables."
 
 
 def register_lines(project_folder: Path, project: dict, settings_path: str, run_table: str | None) -> list[str]:
@@ -817,9 +837,12 @@ def register_lines(project_folder: Path, project: dict, settings_path: str, run_
     return [read, "It writes no table.", f"It registers the model {model}, version {version}, from the run {run}."]
 
 
-def written_line(table: str, replaced: dict | None) -> str:
-    """Return the line of a table the job writes: a new table, or, when ``replaced`` is given, one it replaces, with
-    the time its table stamp says it was written and its rows."""
+def written_line(table: str, replaced: dict | None, table_type: str) -> str:
+    """Return the line of a table the job writes: a temporary table, when ``table_type`` is ``temporary``; else a new
+    table, or, when ``replaced`` is given, one it replaces, with the time its table stamp says it was written and its
+    rows."""
+    if table_type == "temporary":
+        return f"It writes {table}, a temporary table."
     if replaced is None:
         return f"It writes {table}, a new table."
     return f"It replaces {table}, a table that exists: written {replaced['written']}, {replaced['rows']:,} rows."
@@ -882,8 +905,9 @@ def table_writes(
 
     Each is a dict of the ``table``, named in full, as ``tables_written``
     names it; the ``stamp`` its stage gives it (``table_stamp``), with the
-    project's Snowflake experiment and ``git_commit``; and the stage's
-    ``overwrite``. The submit command decides each, as ``write_table``
+    project's Snowflake experiment and ``git_commit``; the stage's
+    ``overwrite``; and the ``table_type`` ``keep_rows`` gives it
+    (``table_type``). The submit command decides each, as ``write_table``
     will (``write_decision``), before it prompts.
     """
     writes = []
@@ -895,6 +919,7 @@ def table_writes(
                     "table": f"{project['database']}.{project['schema']}.{settings['write_table']}",
                     "stamp": table_stamp(project["snowflake_experiment"], one_stage, settings_path, git_commit),
                     "overwrite": settings["overwrite"],
+                    "table_type": table_type(project["keep_rows"]),
                 }
             )
     return writes
@@ -905,11 +930,14 @@ def approval_name(project_folder: str | Path, project: dict, stage: str, setting
 
     It is the model's name, ``model_name``, for the register stage, and
     otherwise the first kept table the job writes, by its name in its
-    settings file, as ``CUSTOMER_CHURN``. Until ``keep_rows`` exists
-    (#207), every table a job writes is kept. A job that writes no table
-    and registers nothing, an experiment alone among them, needs none.
+    settings file, as ``CUSTOMER_CHURN``. A table is kept only under
+    ``keep_rows: tables``, so under ``temporary_tables`` only the register
+    stage asks. A job that writes no kept table and registers nothing, an
+    experiment alone among them, needs none.
     """
     if stage == "register":
         return read_settings(Path(project_folder) / settings_paths[0])["model_name"]
+    if project["keep_rows"] != "tables":
+        return None
     written = tables_written(project_folder, project, stage, settings_paths)
     return written[0].split(".")[-1] if written else None
