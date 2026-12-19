@@ -19,7 +19,9 @@ prove reading a run's settings, metrics and status back
 a run's file back and registers a model; registering was not proved either
 (docs/pipeline/register.md). The list_tables command reads the schema's
 tables and the runs' settings with statements that read and create nothing
-(docs/pipeline/jobs.md, "List the tables the pipeline wrote").
+(docs/pipeline/jobs.md, "List the tables the pipeline wrote"). The
+check_grants command reads the session's warehouse and the grants of its
+role, and creates nothing either.
 
 Every session is checked as it starts (``check_session``, called by
 ``connect`` and ``job_session``), and every read, write and check that a
@@ -123,6 +125,25 @@ def connect(connection: str | None, database: str, schema: str) -> Session:
 def current_role(session: Session) -> str:
     """Return the session's role, as the session check reads it, for the submit command to pass to the job."""
     return session.sql(SESSION_QUERY).collect()[0][0]
+
+
+def role_grants(session: Session) -> list[dict]:
+    """Return the grants of the session's role, each a row of ``SHOW GRANTS TO ROLE`` as a dict of its columns.
+
+    The role is the session's current one (``current_role``). Each dict has
+    Snowflake's columns, such as ``privilege``, ``granted_on`` and ``name``,
+    which the grant check reads (``job_rules.grant_lines``). It sends only
+    statements that read. The check_grants command calls it. Not yet proven
+    in the account: the shape of a row for a compute pool, a Snowflake
+    experiment and a model.
+    """
+    rows = session.sql(f"SHOW GRANTS TO ROLE {current_role(session)}").collect()
+    return [row.as_dict() for row in rows]
+
+
+def current_warehouse(session: Session) -> str | None:
+    """Return the session's warehouse, the one a pull's SQL runs on, or None when it has none."""
+    return session.sql("select current_warehouse()").collect()[0][0]
 
 
 def job_session(database: str, schema: str, role: str) -> Session:

@@ -11,7 +11,9 @@ entry also checks an end-to-end run's three settings files before its pull
 runs, and holds a pull to its ``max_rows`` and ``limit_rows``
 (``limited_sql``, ``check_row_count``, ``row_count_line``). The submit
 command's approval prompt is built here too: the lines that say what a job reads and writes (``approval_lines``) and the name the
-user types to approve it (``approval_name``). Nothing here imports Snowflake, so CI tests it with no connection
+user types to approve it (``approval_name``). The check_grants command,
+scripts/check_grants.py, reads a role's grants against what a project
+needs (``project_needs``, ``grant_lines``). Nothing here imports Snowflake, so CI tests it with no connection
 (docs/pipeline/jobs.md).
 """
 
@@ -1062,3 +1064,168 @@ def approval_name(project_folder: str | Path, project: dict, stage: str, setting
         return None
     written = tables_written(project_folder, project, stage, settings_paths)
     return written[0].split(".")[-1] if written else None
+
+
+# The privileges the role holds on the data science schema: USAGE, and the five it makes a job's objects with
+# (scripts/snowflake_role_grants.sql).
+SCHEMA_PRIVILEGES = ["USAGE", "CREATE TABLE", "CREATE STAGE", "CREATE SERVICE", "CREATE EXPERIMENT", "CREATE MODEL"]
+# The kinds of object the role makes in the data science schema, so owns: a table, a Snowflake stage, a job (a
+# service), a Snowflake experiment and a model. OWNERSHIP of one of them there is not beyond the list.
+OWNED_KINDS = ["TABLE", "STAGE", "SERVICE", "EXPERIMENT", "MODEL"]
+# The privileges the role holds on the source database and anything in it, and on what a pull's SQL reads.
+READ_PRIVILEGES = ["USAGE", "SELECT"]
+# The privileges the role holds on the compute pool.
+POOL_PRIVILEGES = ["USAGE", "MONITOR"]
+
+
+def project_needs(project_folder: str | Path, warehouse: str | None) -> dict:
+    """Return what the project needs of its role, from its settings, the session's warehouse and its pull's SQL.
+
+    A dict of the project settings' ``source_database``, ``database``,
+    ``schema`` and ``compute_pool``, the session's ``warehouse``, and the
+    ``tables`` the SQL of every pull of the project reads (``sql_tables``),
+    named as written, in upper case, once each. ``grant_lines`` reads a
+    role's grants against it. Raise a ValueError when the session has no
+    warehouse, as a pull's SQL runs on the session's warehouse.
+    """
+    if not warehouse:
+        raise ValueError("The session has no warehouse: the connection file must name the warehouse a pull runs on.")
+    folder = Path(project_folder)
+    project = read_project_settings(folder)
+    tables = []
+    for path in settings_files(folder):
+        settings = read_settings(path)
+        if "sql" in settings:
+            for table in sql_tables((folder / settings["sql"]).read_text(encoding="utf-8")):
+                if table.upper() not in tables:
+                    tables.append(table.upper())
+    return {
+        "source_database": project["source_database"],
+        "database": project["database"],
+        "schema": project["schema"],
+        "warehouse": warehouse,
+        "compute_pool": project["compute_pool"],
+        "tables": tables,
+    }
+
+
+def grant_lines(grants: list[dict], needs: dict) -> tuple[list[str], list[str]]:
+    """Return the grants the role lacks and the grants it holds beyond the list, one line each, as two lists.
+
+    ``grants`` is the rows of ``SHOW GRANTS TO ROLE``, as dicts, and
+    ``needs`` what the project needs (``project_needs``). A grant is read as
+    its privilege, the kind of object it is on and the object's name, each in
+    upper case, a name with no double quotes (``grant_key``). The first list
+    has a line for each grant of ``needed_grants`` the role lacks, in that
+    order; the second a line for each row that is beyond the list
+    (``beyond_reason``), in the order of the rows. Both are empty when the
+    role holds what the project needs and nothing more.
+    """
+    held = [grant_key(row) for row in grants]
+    missing = []
+    for privilege, kind, name in needed_grants(needs):
+        if kind == "TABLE OR VIEW":
+            # A table or view the pull reads is read with SELECT, or as the role's own when it made it.
+            found = any(p in ["SELECT", "OWNERSHIP"] and n == name for p, _, n in held)
+        else:
+            found = (privilege, kind, name) in held
+        if not found:
+            missing.append(f"Missing grant: {privilege} on {kind.lower()} {name}.")
+    beyond = []
+    for privilege, kind, name in held:
+        reason = beyond_reason(privilege, kind, name, needs)
+        if reason is not None:
+            beyond.append(f"Beyond the list: {privilege} on {kind.lower()} {name}: {reason}.")
+    return missing, beyond
+
+
+def grant_key(row: dict) -> tuple[str, str, str]:
+    """Return a row of ``SHOW GRANTS TO ROLE`` as its privilege, the kind of object and its name, in upper case.
+
+    The kind is written with spaces, as ``COMPUTE POOL`` for Snowflake's
+    ``COMPUTE_POOL``, and the name with no double quotes, as the grant check
+    of scripts/setup_snowflake.sh reads them.
+    """
+    kind = str(row["granted_on"]).replace("_", " ").upper()
+    return str(row["privilege"]).upper(), kind, str(row["name"]).replace('"', "").upper()
+
+
+def needed_grants(needs: dict) -> list[tuple[str, str, str]]:
+    """Return each grant the project needs, as its privilege, the kind of object and its name, once each, in order.
+
+    USAGE on the source database; for each table the pull reads, USAGE on
+    its database and its schema and SELECT on it, as a ``TABLE OR VIEW``;
+    USAGE on the data science database, and each of ``SCHEMA_PRIVILEGES`` on
+    its schema; USAGE on the warehouse, and each of ``POOL_PRIVILEGES`` on
+    the compute pool. These are the grants of
+    scripts/snowflake_role_grants.sql.
+    """
+    source, database = needs["source_database"].upper(), needs["database"].upper()
+    schema = f"{database}.{needs['schema'].upper()}"
+    needed = [("USAGE", "DATABASE", source)]
+    for table in needs["tables"]:
+        table_database, table_schema = table.upper().split(".")[:2]
+        needed.append(("USAGE", "DATABASE", table_database))
+        needed.append(("USAGE", "SCHEMA", f"{table_database}.{table_schema}"))
+        needed.append(("SELECT", "TABLE OR VIEW", table.upper()))
+    needed.append(("USAGE", "DATABASE", database))
+    needed += [(privilege, "SCHEMA", schema) for privilege in SCHEMA_PRIVILEGES]
+    needed.append(("USAGE", "WAREHOUSE", needs["warehouse"].upper()))
+    needed += [(privilege, "COMPUTE POOL", needs["compute_pool"].upper()) for privilege in POOL_PRIVILEGES]
+    return list(dict.fromkeys(needed))
+
+
+def in_database(kind: str, name: str, database: str) -> bool:
+    """Return whether the object is the database ``database`` or anything in it, by its kind and name."""
+    return (kind == "DATABASE" and name == database) or name.startswith(database + ".")
+
+
+def beyond_reason(privilege: str, kind: str, name: str, needs: dict) -> str | None:
+    """Return why a grant the role holds is beyond the list, or None when it is on the list.
+
+    On the list: USAGE and SELECT on the source database and anything in
+    it, and on what the pull reads with its schema and database; USAGE on
+    the data science database; each of ``SCHEMA_PRIVILEGES`` on its schema;
+    OWNERSHIP of an object of ``OWNED_KINDS`` in that schema, which the role
+    has made; USAGE on the warehouse; and each of ``POOL_PRIVILEGES`` on the
+    compute pool. Any other grant is beyond it, and the reason names the
+    first that fits: a role granted to this one; OWNERSHIP of a schema or a
+    database; on the data science schema; on the source database; in the
+    data science database; on the warehouse or the compute pool; or on an
+    object outside all four.
+    """
+    source, database = needs["source_database"].upper(), needs["database"].upper()
+    schema = f"{database}.{needs['schema'].upper()}"
+    warehouse, pool = needs["warehouse"].upper(), needs["compute_pool"].upper()
+    read = set()
+    for table in needs["tables"]:
+        parts = table.upper().split(".")
+        read.update([parts[0], ".".join(parts[:2]), table.upper()])
+    on_list = [
+        privilege in READ_PRIVILEGES and (in_database(kind, name, source) or name in read),
+        kind == "DATABASE" and name == database and privilege == "USAGE",
+        kind == "SCHEMA" and name == schema and privilege in SCHEMA_PRIVILEGES,
+        privilege == "OWNERSHIP" and kind in OWNED_KINDS and name.startswith(schema + "."),
+        kind == "WAREHOUSE" and name == warehouse and privilege == "USAGE",
+        kind == "COMPUTE POOL" and name == pool and privilege in POOL_PRIVILEGES,
+    ]
+    if any(on_list):
+        return None
+    if kind == "ROLE":
+        return "a role granted to this one, and the role must be given no other role"
+    if privilege == "OWNERSHIP" and kind in ["SCHEMA", "DATABASE"]:
+        return "the role must own no schema and no database"
+    if name == schema or name.startswith(schema + "."):
+        return (
+            "on the data science schema the role holds only " + ", ".join(SCHEMA_PRIVILEGES) + ", and owns only "
+            "the tables, Snowflake stages, jobs, Snowflake experiments and models it makes"
+        )
+    if in_database(kind, name, source):
+        return "on the source database and anything in it the role holds only USAGE and SELECT"
+    if in_database(kind, name, database):
+        return f"in the data science database the role holds only USAGE on it and the agreed grants on {schema}"
+    if kind == "WAREHOUSE" and name == warehouse:
+        return "on the warehouse the role holds only USAGE"
+    if kind == "COMPUTE POOL" and name == pool:
+        return "on the compute pool the role holds only USAGE and MONITOR"
+    return "an object outside the source database, the data science database, the warehouse and the compute pool"
