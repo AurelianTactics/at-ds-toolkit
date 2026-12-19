@@ -65,7 +65,7 @@ The job entry, for the pull:
 
 1. reads the pull settings and checks them;
 2. checks whether the table `write_table` names may be written, from its table stamp and `overwrite` (see [The table stamp](#the-table-stamp)), before its SQL runs: a table that exists and may not be replaced stops the pull with one line, such as `The table CUSTOMER_CHURN already exists: give the table a new name, or set overwrite: true to replace it.`;
-3. reads the SQL file `sql` names and holds it to the SQL rule again (see [The SQL rule](pull.md#the-sql-rule)), then runs it and reads its rows into a DataFrame;
+3. reads the SQL file `sql` names and holds it to the SQL rule again (see [The SQL rule](pull.md#the-sql-rule)), then wraps it with a limit, `max_rows + 1` rows or `limit_rows`, runs it and reads its rows into a DataFrame; more than `max_rows` rows stop the pull with one line before any treatment function runs, and the row count is printed against `max_rows`, with a subset said to be one (see [Row limits](pull.md#row-limits));
 4. applies the treatment functions ([`run_pull`](pull.md)) and writes the result as the table `write_table` names, with the pull's table stamp, and prints a line with its rows and columns. `write_table` checks again before it writes.
 
 For the features stage it does the same, but reads the table `read_table` names in place of running SQL, and applies the feature functions ([`run_features`](features.md)). Whether its table may be written is checked before the table is read. Its settings check refuses a `write_table` that is its own `read_table`, as the stage would replace the table it reads.
@@ -82,7 +82,7 @@ Every table the pipeline writes carries a **table stamp**: the note that says wh
 {"project": "CUSTOMER_CHURN", "stage": "pull", "settings_file": "pull.yaml", "git_commit": "3eabaf9...", "written": "2026-12-18T14:05:09+00:00"}
 ```
 
-The project is the project's Snowflake experiment, `snowflake_experiment` in `project.yaml`; the stage is `pull` or `features`; the settings file is its path in the project folder, with `/`; the git commit is the one the submit command passed, or `null` when it found none; and the time written is in UTC, to the second. Snowsight shows the stamp as the table's comment, and `SHOW TABLES LIKE 'CUSTOMER_CHURN'` gives it in its `comment` column.
+The project is the project's Snowflake experiment, `snowflake_experiment` in `project.yaml`; the stage is `pull` or `features`; the settings file is its path in the project folder, with `/`; the git commit is the one the submit command passed, or `null` when it found none; and the time written is in UTC, to the second. The table of a pull with `limit_rows` has one more key, `"limit_rows": 100`, the subset's size (see [Row limits](pull.md#row-limits)); a stamp with no `limit_rows` is not a subset. The features stage's stamp never has it, even when the table it read was a subset. Snowsight shows the stamp as the table's comment, and `SHOW TABLES LIKE 'CUSTOMER_CHURN'` gives it in its `comment` column.
 
 `write_table` itself decides whether a table may be written, before every write, so no caller can forget. A table is replaced only by the settings file its table stamp names, and only when that settings file says `overwrite: true`:
 

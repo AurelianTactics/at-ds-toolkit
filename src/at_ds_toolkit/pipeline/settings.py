@@ -717,6 +717,8 @@ PULL_SETTINGS = {
     "treatment_functions": True,
     "write_table": True,
     "overwrite": True,
+    "max_rows": True,
+    "limit_rows": False,
     "pii_columns": True,
     "not_pii": True,
 }
@@ -728,15 +730,27 @@ def check_pull_settings(settings: dict) -> None:
     The error is one line that names the setting: a ValueError for an
     unknown or a missing setting, a TypeError for a value of the wrong
     type, and a ValueError for a table name that is not upper case
-    (``_check_table_name``). Whether the treatment functions are in the
-    project's Python file, and whether the rows have the columns
-    ``pii_columns`` and ``not_pii`` name, are checked when the pull runs.
+    (``_check_table_name``). ``max_rows`` is a whole number, 1 or more,
+    with no default; ``limit_rows`` may be left out, and when given is a
+    whole number, 1 or more, not above ``max_rows``. ``pii_columns`` and
+    ``not_pii`` are lists of column names. Whether the treatment functions
+    are in the project's Python file, and whether the rows have the
+    columns ``pii_columns`` and ``not_pii`` name, are checked when the pull
+    runs.
     """
     _check_names(settings, PULL_SETTINGS, "", "pull")
     _check_name(settings["sql"], "sql", "a file name")
     _check_list_of_names(settings["treatment_functions"], "treatment_functions", "function")
     _check_table_name(settings["write_table"], "write_table")
     _check_true_or_false(settings["overwrite"], "overwrite")
+    _check_count(settings["max_rows"], "max_rows")
+    if "limit_rows" in settings:
+        _check_count(settings["limit_rows"], "limit_rows")
+        if settings["limit_rows"] > settings["max_rows"]:
+            raise ValueError(
+                f"Setting 'limit_rows' must not be above 'max_rows', {settings['max_rows']}, "
+                f"and it is {settings['limit_rows']}."
+            )
     _check_list_of_names(settings["pii_columns"], "pii_columns", "column")
     _check_list_of_names(settings["not_pii"], "not_pii", "column")
 

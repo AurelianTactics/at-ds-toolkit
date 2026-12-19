@@ -188,7 +188,9 @@ def test_check_pull_settings_names_an_unknown_setting():
         pipeline.check_pull_settings(pull_changed(tabel="CHURN"))
 
 
-@pytest.mark.parametrize("name", ["sql", "treatment_functions", "write_table", "overwrite", "pii_columns", "not_pii"])
+@pytest.mark.parametrize(
+    "name", ["sql", "treatment_functions", "write_table", "overwrite", "max_rows", "pii_columns", "not_pii"]
+)
 def test_check_pull_settings_names_a_missing_setting(name):
     settings = copy.deepcopy(PULL)
     del settings[name]
@@ -216,6 +218,12 @@ def test_check_pull_settings_names_a_missing_setting(name):
         ("write_table", "", r"^Setting 'write_table' must be a table name, not ''\.$"),
         ("overwrite", "no", r"^Setting 'overwrite' must be true or false, not 'no'\.$"),
         ("overwrite", 0, r"^Setting 'overwrite' must be true or false, not 0\.$"),
+        ("max_rows", 1_000.0, r"^Setting 'max_rows' must be a whole number, not 1000\.0\.$"),
+        ("max_rows", "1000", r"^Setting 'max_rows' must be a whole number, not '1000'\.$"),
+        ("max_rows", None, r"^Setting 'max_rows' must be a whole number, not None\.$"),
+        ("max_rows", True, r"^Setting 'max_rows' must be a whole number, not True\.$"),
+        ("limit_rows", 10.5, r"^Setting 'limit_rows' must be a whole number, not 10\.5\.$"),
+        ("limit_rows", "10", r"^Setting 'limit_rows' must be a whole number, not '10'\.$"),
         ("pii_columns", "email", r"^Setting 'pii_columns' must be a list of column names, not 'email'\.$"),
         ("pii_columns", None, r"^Setting 'pii_columns' must be a list of column names, not None\.$"),
         ("not_pii", ["contact", 3], r"^Setting 'not_pii' must be a list of column names, not \['contact', 3\]\.$"),
@@ -235,3 +243,21 @@ def test_check_pull_settings_refuses_a_write_table_that_is_not_upper_case_in_one
 @pytest.mark.parametrize("table", UPPER_CASE_TABLES)
 def test_check_pull_settings_accepts_an_upper_case_write_table(table):
     pipeline.check_pull_settings(pull_changed(write_table=table))
+
+
+@pytest.mark.parametrize(("name", "value"), [("max_rows", 0), ("max_rows", -5), ("limit_rows", 0), ("limit_rows", -1)])
+def test_check_pull_settings_refuses_a_row_limit_below_1(name, value):
+    with pytest.raises(ValueError, match=rf"^Setting {name!r} must be 1 or more, not {value}\.$"):
+        pipeline.check_pull_settings(pull_changed(**{name: value}))
+
+
+def test_check_pull_settings_accepts_a_limit_rows_up_to_max_rows():
+    pipeline.check_pull_settings(pull_changed(max_rows=1_000, limit_rows=10))
+    pipeline.check_pull_settings(pull_changed(max_rows=1_000, limit_rows=1_000))
+
+
+def test_check_pull_settings_refuses_a_limit_rows_above_max_rows_naming_both():
+    with pytest.raises(
+        ValueError, match=r"^Setting 'limit_rows' must not be above 'max_rows', 1000, and it is 1001\.$"
+    ):
+        pipeline.check_pull_settings(pull_changed(max_rows=1_000, limit_rows=1_001))

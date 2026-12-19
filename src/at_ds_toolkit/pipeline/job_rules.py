@@ -8,8 +8,9 @@ does by itself. The table stamp is made and read here too, and whether a
 table may be written is decided from it (``write_decision``), which the
 Snowflake module's ``write_table`` applies before every write. The job
 entry also checks an end-to-end run's three settings files before its pull
-runs. The submit command's approval prompt is built here too: the lines
-that say what a job reads and writes (``approval_lines``) and the name the
+runs, and holds a pull to its ``max_rows`` and ``limit_rows``
+(``limited_sql``, ``check_row_count``, ``row_count_line``). The submit
+command's approval prompt is built here too: the lines that say what a job reads and writes (``approval_lines``) and the name the
 user types to approve it (``approval_name``). Nothing here imports Snowflake, so CI tests it with no connection
 (docs/pipeline/jobs.md).
 """
@@ -95,21 +96,28 @@ def settings_count_fault(stage: str, more_settings: list[str]) -> str | None:
     return None
 
 
-def table_stamp(project: str, stage: str, settings_file: str, git_commit: str | None) -> dict:
+def table_stamp(
+    project: str, stage: str, settings_file: str, git_commit: str | None, limit_rows: int | None = None
+) -> dict:
     """Return the table stamp a stage gives the table it writes: its ``project``, ``stage``, ``settings_file`` and
-    ``git_commit``.
+    ``git_commit``, and ``limit_rows`` when the table is a subset.
 
     ``project`` is the project's Snowflake experiment's name, and
     ``settings_file`` the settings file's path in the project folder,
-    written with ``/``, so ``./pull.yaml`` is ``pull.yaml``. The time
-    written is added when the table is written (``stamp_text``).
+    written with ``/``, so ``./pull.yaml`` is ``pull.yaml``. ``limit_rows``
+    is the pull's setting when it took a subset; a stamp with no
+    ``limit_rows`` is not a subset. The time written is added when the
+    table is written (``stamp_text``).
     """
-    return {
+    stamp = {
         "project": project,
         "stage": stage,
         "settings_file": PurePosixPath(settings_file.replace("\\", "/")).as_posix(),
         "git_commit": git_commit,
     }
+    if limit_rows is not None:
+        stamp["limit_rows"] = limit_rows
+    return stamp
 
 
 def stamp_text(stamp: dict, written: datetime) -> str:
@@ -346,6 +354,47 @@ def check_sql_in_project(project_folder: Path, sql: str) -> None:
     """
     if not (project_folder / sql).resolve().is_relative_to(project_folder.resolve()):
         raise ValueError(f"Setting 'sql' must name a file in the project folder {project_folder}, not {sql!r}.")
+
+
+def limited_sql(sql: str, max_rows: int, limit_rows: int | None) -> str:
+    """Return the pull's SQL wrapped as a subquery with a limit, the SQL the job runs.
+
+    The limit is ``max_rows + 1`` when ``limit_rows`` is None, so that a
+    result of more than ``max_rows`` rows shows by its extra row
+    (``check_row_count``), and ``limit_rows`` when it is given. ``sql``
+    ends on its own line, so a ``--`` comment on its last line does not
+    hide the limit. The SQL rule is applied to ``sql`` as written, before
+    it is wrapped (``check_sql``).
+    """
+    limit = max_rows + 1 if limit_rows is None else limit_rows
+    return f"select * from (\n{sql}\n) limit {limit}"
+
+
+def check_row_count(rows: int, max_rows: int) -> None:
+    """Raise a ValueError, one line giving the limit, when the pull's SQL returned more than ``max_rows`` rows.
+
+    ``rows`` is the number of rows the wrapped SQL returned
+    (``limited_sql``), so at most ``max_rows + 1``. The pull stops, and
+    does not cut the rows: it is never trained on an arbitrary part of what
+    the SQL returns.
+    """
+    if rows > max_rows:
+        raise ValueError(
+            f"The pull's SQL returned more than its max_rows, {max_rows:,} rows, so the pull stopped and wrote "
+            "nothing: narrow the SQL, or raise max_rows."
+        )
+
+
+def row_count_line(rows: int, max_rows: int, limit_rows: int | None) -> str:
+    """Return the line every pull prints: the rows its SQL returned against ``max_rows``, and, when ``limit_rows``
+    is given, that the rows are a subset of whichever rows Snowflake returned first, not a random sample."""
+    line = f"The pull's SQL returned {rows:,} rows, of its max_rows {max_rows:,}"
+    if limit_rows is None:
+        return line + "."
+    return (
+        line + f": a subset, by its limit_rows {limit_rows:,}, of whichever rows Snowflake returned first, "
+        "not a random sample."
+    )
 
 
 def check_sql(sql: str, source_database: str, database: str) -> None:

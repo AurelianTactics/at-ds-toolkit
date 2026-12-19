@@ -57,6 +57,7 @@ PULL = {
     "treatment_functions": ["drop_negative_amounts", "double_amount", "add_one"],
     "write_table": "CHURN",
     "overwrite": False,
+    "max_rows": 1_000,
     "pii_columns": [],
     "not_pii": [],
 }
