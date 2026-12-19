@@ -68,6 +68,8 @@ A name in either list that the treated rows do not have stops the pull too, with
 Setting 'pii_columns' names a column the rows do not have: 'emial'.
 ```
 
+Both lists are checked against the rows after the treatment functions, not the rows the SQL returned. So a column that a treatment function drops itself is not listed in either: naming it stops the pull, as the treated rows do not have it.
+
 The pipeline masks nothing and makes no stand-in for a PII value: a PII column is dropped, or the pull stops ([ADR 0009](../adr/0009-rows-rest-only-in-tables-a-settings-file-names.md)). The test is a guide, not a guarantee: a PII column whose name and values it does not recognise, such as free text holding a name, passes it, so read the columns of a new pull yourself.
 
 ## The SQL rule
