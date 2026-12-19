@@ -34,12 +34,14 @@ The full suite takes about 2.5 minutes when nothing else runs, on the owner's 12
 
 ## Notebooks are committed without outputs
 
-The four EDA notebooks in `notebooks/eda/` are committed with code and notes only: every code cell's outputs are empty and its execution count is unset. A commit that changes a notebook then shows only the code and notes that changed. A test in [`tests/test_notebooks.py`](../tests/test_notebooks.py) fails when any notebook under `notebooks/` holds an output or an execution count, and the pre-commit hook refuses the commit.
+Every notebook of the repo, the four EDA notebooks in `notebooks/eda/` and any other wherever it is, is committed with code and notes only: every code cell's outputs are empty and its execution count is unset. A commit that changes a notebook then shows only the code and notes that changed, and no output, which may show rows of data, is committed. A test in [`tests/test_notebooks.py`](../tests/test_notebooks.py) fails when any notebook of the repo holds an output or an execution count, and the pre-commit hook refuses the commit. Both find the notebooks as git lists them, committed or not: a notebook in a folder git ignores, such as the HTML folder below, is not checked.
+
+A notebook on the user's machine may read a kept table into memory, under the same role the jobs run as; it never saves the rows to a file, and it is never committed with outputs ([ADR 0009](adr/0009-rows-rest-only-in-tables-a-settings-file-names.md)). That is the one place outside a table that rows of real data may be.
 
 After running a notebook by hand, clear it before committing:
 
 ```bash
-uv run python scripts/nb.py clear                                  # clear the four EDA notebooks
+uv run python scripts/nb.py clear                                  # clear every notebook of the repo
 uv run python scripts/nb.py clear notebooks/eda/pandas_demo.ipynb  # clear only the notebooks named
 uv run python scripts/nb.py clear --check                          # change nothing, name each notebook that holds an output
 ```
@@ -48,16 +50,19 @@ uv run python scripts/nb.py clear --check                          # change noth
 
 ## The pre-commit hook
 
-The pre-commit hook, [`.githooks/pre-commit`](../.githooks/pre-commit), runs these before each commit: the linter and the formatter in check mode, on the whole repo, `clear --check`, on the four EDA notebooks, and `check_project`, which runs every job rule on the demo project with no connection (see the [jobs page](pipeline/jobs.md)).
+The pre-commit hook, [`.githooks/pre-commit`](../.githooks/pre-commit), runs these before each commit: the linter and the formatter in check mode, on the whole repo, `clear --check`, on every notebook of the repo, the data file check, on the files the commit adds, and `check_project`, which runs every job rule on the demo project with no connection (see the [jobs page](pipeline/jobs.md)).
 
 ```bash
 uv run ruff check
 uv run ruff format --check
 uv run python scripts/nb.py clear --check
+uv run python scripts/check_data_files.py
 uv run python scripts/check_project.py projects/customer_churn
 ```
 
-It refuses the commit when any of them fails, and names the command that clears the notebooks. It changes no file and does not run the tests. `check_project` checks only the demo project: the submit command and the job entry run the same rules on any project, always, so the hook is an extra that catches a fault at the commit.
+It refuses the commit when any of them fails, and names the command that clears the notebooks.
+
+The data file check, [`scripts/check_data_files.py`](../scripts/check_data_files.py), refuses a commit that adds a data file anywhere in the repo: a `.csv`, `.parquet`, `.xlsx`, `.pkl` or `.feather` file, in any case, staged as added, copied, renamed or changed. The demo csv, `data/customer_churn.csv`, is excepted by its path, so a csv of the same name in another folder is refused. It prints one line for each, such as `rows.csv is a data file: data files hold rows and are not committed.`, and the hook says to unstage it with `git restore --staged <file>`. A data file left in a project folder is also left out of a job's upload (see [What is uploaded](pipeline/jobs.md#what-is-uploaded)). The check is a plain function over a list of paths, `data_files`, tested in [`tests/test_check_data_files.py`](../tests/test_check_data_files.py). It changes no file and does not run the tests. `check_project` checks only the demo project: the submit command and the job entry run the same rules on any project, always, so the hook is an extra that catches a fault at the commit.
 
 Switch it on once after cloning, from the repo root:
 

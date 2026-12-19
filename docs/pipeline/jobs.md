@@ -46,7 +46,7 @@ The submit command:
 4. reads the git commit the project folder is at (`git rev-parse HEAD`), because a job has no git repository; a folder outside git gives none, and a line says so;
 5. connects with the user's own Snowflake connection file and checks the session (see [The session check](#the-session-check)): it prints the role, database, schema and secondary roles, and stops when a secondary role is still active or when the connection's own database is not the project's `database`; then it works in the project's schema;
 6. prints the role, the value of `keep_rows`, each table the job reads and writes and the tables that remain after it, and, before a job that writes a kept table or registers a model, waits for the user to type a name, and stops at any other answer (see [The approval prompt](#the-approval-prompt));
-7. builds the job's directory: the job entry, beside a copy of the project folder as `project/`, without Python's caches or hidden files such as `.git`;
+7. builds the job's directory: the job entry, beside the project folder's `.sql`, `.py`, `.yaml` and `.yml` files, in their folders, under `project/`, and prints one line for each other file of the project folder it left out (see [What is uploaded](#what-is-uploaded)); Python's caches and hidden files such as `.git` are left out and not named;
 8. submits it on the project's compute pool, with its runtime named and the toolkit uploaded as an import, uploading it to the project's Snowflake stage, and passes the job entry the stage, the settings files, the role it found (`--role`) and the git commit; the job is named by its stage, such as `PIPELINE_EXPERIMENT` or `PIPELINE_END_TO_END`, to which Snowflake adds a unique suffix;
 9. waits for the job to end, prints its log, and ends with its status.
 
@@ -95,6 +95,19 @@ Under keep_rows: temporary_tables no table outlives the job, so the pull stage c
 The register stage is allowed under every value, as it reads a run and no table. A temporary table gets no table stamp, as it is never replaced nor listed. A name that a table already has is refused under `temporary_tables`, kept or not, whatever its stamp and `overwrite`, as a temporary table of that name would hide it for the job's session: `The table CUSTOMER_CHURN already exists, and under keep_rows: temporary_tables a temporary table of that name would hide it for the job's session: give the table a new name.` So a project that switches from `tables` to `temporary_tables` gives its tables new names, or drops the kept ones by hand first.
 
 Not yet proven in the account: that a temporary table is gone when a job's session ends, that an experiment, and Snowflake's tuner, can read a temporary table written earlier in the same job, and that a kept table shows as transient (see [What the user proves by running it](#what-the-owner-proves-by-running-it)).
+
+## What is uploaded
+
+Rows of real data rest only in tables of the data science database that a settings file names ([ADR 0009](../adr/0009-rows-rest-only-in-tables-a-settings-file-names.md)). The job's directory, which the submit command uploads to the project's Snowflake stage, holds only the job entry and the project folder's `.sql`, `.py`, `.yaml` and `.yml` files, in their folders: the pull's SQL, `functions.py` and the settings files are all a job reads. Any other file of the project folder, such as a csv or a notebook left there, is left out, so it never reaches the Snowflake stage, and the submit command names it, before it submits, by its path in the project folder:
+
+```text
+Left out of the upload, as not a .sql, .py, .yaml or .yml file: explore.ipynb
+Left out of the upload, as not a .sql, .py, .yaml or .yml file: rows.csv
+```
+
+A file you expected the job to use and see named here is one the job cannot read: give it one of the four extensions, or move what it holds into one of the files the job reads. On the demo project the command names no file. Python's caches and hidden files and folders, such as `.git`, are left out too and not named. The test is in `tests/test_pipeline_job.py`: a project folder with a csv and a notebook gives a job's directory without them, and the command's output names both.
+
+The one place on the user's machine rows may be: a notebook may read a kept table into memory, under the same role the jobs run as. It never saves the rows to a file, and it is never committed with outputs: the pre-commit hook refuses a data file and a notebook with outputs anywhere in the repo (see [the guardrails page](../guardrails.md#the-pre-commit-hook)).
 
 ## The table stamp
 

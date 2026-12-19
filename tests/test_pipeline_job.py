@@ -571,6 +571,73 @@ def test_the_jobs_directory_holds_the_job_entry_and_the_project_folder_without_i
     assert (submit.ENTRYPOINT, job.PROJECT_DIR) == ("job_entry.py", "project")
 
 
+def test_the_jobs_directory_holds_only_the_sql_python_and_yaml_files_in_their_folders_and_names_the_rest(
+    tmp_path, capsys
+):
+    project = tmp_path / "my_project"
+    (project / "experiments").mkdir(parents=True)
+    (project / "data").mkdir()
+    for name in [
+        "project.yaml",
+        "functions.py",
+        "pull.sql",
+        "experiments/base.yaml",
+        "experiments/other.yml",
+        "rows.csv",
+        "explore.ipynb",
+        "data/rows.parquet",
+        "notes.txt",
+    ]:
+        (project / name).write_text("x", encoding="utf-8")
+    directory = tmp_path / "job"
+    directory.mkdir()
+
+    submit.job_directory(project, directory)
+
+    files = sorted(path.relative_to(directory).as_posix() for path in directory.rglob("*") if path.is_file())
+    assert files == [
+        "job_entry.py",
+        "project/experiments/base.yaml",
+        "project/experiments/other.yml",
+        "project/functions.py",
+        "project/project.yaml",
+        "project/pull.sql",
+    ]
+    assert capsys.readouterr().out.splitlines() == [
+        "Left out of the upload, as not a .sql, .py, .yaml or .yml file: data/rows.parquet",
+        "Left out of the upload, as not a .sql, .py, .yaml or .yml file: explore.ipynb",
+        "Left out of the upload, as not a .sql, .py, .yaml or .yml file: notes.txt",
+        "Left out of the upload, as not a .sql, .py, .yaml or .yml file: rows.csv",
+    ]
+
+
+def test_a_project_folder_with_a_csv_and_a_notebook_is_submitted_without_them_and_the_output_names_both(
+    monkeypatch, capsys, tmp_path
+):
+    project = tmp_path / "customer_churn"
+    shutil.copytree(DEMO_PROJECT, project, ignore=shutil.ignore_patterns("__pycache__"))
+    (project / "rows.csv").write_text("customer_id\n1\n", encoding="utf-8")
+    (project / "explore.ipynb").write_text("{}", encoding="utf-8")
+    uploaded = []
+
+    def submit_job(session, directory, entrypoint, args, project, name):
+        uploaded.extend(path.relative_to(directory).as_posix() for path in Path(directory).rglob("*") if path.is_file())
+        return SimpleNamespace(id="JOB_1", wait=lambda: "DONE", get_logs=lambda: "")
+
+    monkeypatch.setattr(submit.snowflake, "submit_job", submit_job)
+    session = StandInSession(role="DS_ROLE", database="AT_DS_TOOLKIT", schema="PIPELINE")
+    monkeypatch.setattr(submit.snowflake, "Session", stand_in_session_class(session))
+
+    submit.main([str(project), "experiment", "experiments/base.yaml"])
+
+    assert "project/pull.sql" in uploaded
+    assert "project/experiments/base.yaml" in uploaded
+    assert not [path for path in uploaded if path.endswith((".csv", ".ipynb"))]
+    out = capsys.readouterr().out
+    assert "Left out of the upload, as not a .sql, .py, .yaml or .yml file: rows.csv" in out
+    assert "Left out of the upload, as not a .sql, .py, .yaml or .yml file: explore.ipynb" in out
+
+
 # --- the session check, through the submit command and the job entry --------------
 
 
