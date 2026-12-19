@@ -115,8 +115,8 @@ src/at_ds_toolkit/pipeline/             training pipeline package, pandas only
     comparison.py                       the comparison table, comparison_table: a row per run of a Snowflake experiment, best first
     table_list.py                       the lines of the list_tables command, from the schema's tables and the runs' settings
     register.py                         the register stage's plain parts: the stops, reading a model back, the model's signature, the code saved
-    job_rules.py                        the plain rules of a job the job entry and the submit command share: the stages, the settings files each takes, the table stamp and whether a table may be written, the end-to-end check, the SQL rule, and project_faults, every job rule on a project folder
-    snowflake.py                        the Snowflake module, the only one that imports Snowflake: connect, check a session, run SQL, read, write and check a table, tune with Snowflake's tuner, log a record to a run, read the runs and a run's files back, submit a job, register a model
+    job_rules.py                        the plain rules of a job the job entry and the submit command share: the stages, the settings files each takes, the table stamp and whether a table may be written, the end-to-end check, the SQL rule, project_faults, every job rule on a project folder, and the grant check, a role's grants read against what a project needs
+    snowflake.py                        the Snowflake module, the only one that imports Snowflake: connect, check a session, run SQL, read, write and check a table, tune with Snowflake's tuner, log a record to a run, read the runs and a run's files back, read the role's grants, submit a job, register a model
 
 scripts/job_entry.py                    the job entry: the one script a job runs, inside Snowflake
 scripts/submit_job.py                   the submit command, run on the owner's machine: submits a stage of a project as a job
@@ -124,6 +124,8 @@ scripts/check_project.py                the check_project command: runs every jo
                                           connection, and prints each fault the user must fix
 scripts/list_tables.py                  the list_tables command: lists the tables of a project's schema the pipeline
                                           wrote, and prints the statements that would drop them; changes nothing
+scripts/check_grants.py                 the check_grants command: prints each grant the project needs that the role
+                                          lacks and each grant beyond the list; changes nothing
 scripts/setup_snowflake.sh              the setup wizard: walks the owner through the Snowflake objects the jobs need,
                                           for a personal account and the demo
 scripts/snowflake_role_grants.sql       the grants of the role the pipeline runs as, for a tech team to run: read only on
@@ -185,6 +187,10 @@ tests/test_check_project.py             the check_project command's lines; a fau
 tests/test_pipeline_register_job.py     the register stage as the job entry runs it, with stand-ins for the Snowflake module
 tests/test_list_tables.py               the list_tables command against the stand-in session: its lines, and that it
                                           sends only statements that read
+tests/pipeline/test_grant_check.py      the grant check on hand-built grant rows: each grant missing and each kind of
+                                          grant beyond the list gives its line; what the demo project needs
+tests/test_check_grants.py              the check_grants command against the stand-in session: its lines, how it ends,
+                                          and that it sends only statements that read
 tests/test_proving_job.py               the proving job and its submit command, with no connection
 tests/data/pipeline_<module>.py         hand-built test data with hand-worked expectations
 tests/data/pipeline_runs.py             the tests' shared helpers: run an experiment, read a record's JSON and model back, load a script from its file

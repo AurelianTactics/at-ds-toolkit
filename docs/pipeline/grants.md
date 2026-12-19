@@ -56,7 +56,24 @@ The tech team runs it once, in a Snowsight worksheet, as a role that may create 
 
 The user then names the role in the connection of their connection file, with the warehouse and the data science database (see [The session check](jobs.md#the-session-check)), and names the data science database, its schema, the source database and the compute pool in the project settings (see [Project settings](settings.md#project-settings)).
 
-After the run, the user checks that the role holds what the project needs and nothing more with the `check_grants` command.
+After the run, the user checks that the role holds what the project needs and nothing more with the `check_grants` command (see [Check the grants](#check-the-grants)).
+
+## Check the grants
+
+The user runs one command from the repo root, with a project folder and, when it is not the default one, the connection of their connection file:
+
+```bash
+uv run python scripts/check_grants.py projects/customer_churn --connection at_ds_toolkit
+```
+
+It runs every job rule on the project folder first, as `check_project` does, then connects, which checks the session (see [The session check](jobs.md#the-session-check)). It works out what the project needs from the project settings, the session's warehouse and the tables of the pull's SQL, reads the rows of `SHOW GRANTS TO ROLE` for the session's role, and prints:
+
+- one line for each grant the project needs that the role lacks, such as `Missing grant: SELECT on table or view DEVELOP.SALES.CUSTOMERS.`: the grants of [What the role is given](#what-the-role-is-given), with USAGE on the database and schema of each table the pull's SQL reads and SELECT on the table. A table the role made itself, and so owns, needs no SELECT;
+- one line for each grant the role holds beyond the list, with why, such as `Beyond the list: USAGE on role ANALYST: a role granted to this one, and the role must be given no other role.` Beyond the list: any privilege but USAGE and SELECT on the source database or anything in it; any privilege on the data science schema beyond USAGE and the five CREATE privileges; OWNERSHIP of a schema or a database; any role granted to this one; anything else in the data science database but USAGE on it; any privilege on the warehouse but USAGE, or on the compute pool but USAGE and MONITOR; and any grant on an object outside the two databases, the warehouse and the compute pool. OWNERSHIP of a table, Snowflake stage, job, Snowflake experiment or model in the data science schema is not reported: the role owns what it makes there.
+
+It ends with one line: that the role holds what the project needs, and nothing more, or the counts of grants missing and beyond the list, and then it fails. It refuses a session with no warehouse, as a pull's SQL runs on the session's warehouse. It changes nothing in Snowflake: past the session check's own statements, it sends only a `select` and a `SHOW`. The user sends each line to the tech team.
+
+The check is two plain functions of the job rules module, `project_needs` and `grant_lines`, tested on hand-built grant rows and the demo project in `tests/pipeline/test_grant_check.py`, with no connection; the command is tested in `tests/test_check_grants.py` against the stand-in session. Not yet proven in the account: the shape of a row of `SHOW GRANTS TO ROLE` for a compute pool, a Snowflake experiment and a model, which the check reads as `COMPUTE_POOL`, `EXPERIMENT` and `MODEL` in its `granted_on` column, and a job as `SERVICE`.
 
 ## Adding a source table later
 
