@@ -160,23 +160,38 @@ def run_sql(session: Session, sql: str) -> pd.DataFrame:
 
 
 def write_table(
-    session: Session, df: pd.DataFrame, database: str, schema: str, name: str, stamp: dict, overwrite: bool
+    session: Session,
+    df: pd.DataFrame,
+    database: str,
+    schema: str,
+    name: str,
+    stamp: dict,
+    overwrite: bool,
+    table_type: str,
 ) -> None:
-    """Write ``df`` as the table ``name``, in the database ``database`` and schema ``schema``, and set its table stamp.
+    """Write ``df`` as the table ``name``, in the database ``database`` and schema ``schema``, of the type
+    ``table_type``, and set its table stamp unless it is temporary.
 
     Whether the table may be written is decided first, here, so no caller
     can forget it (``table_write_decision``): a table that exists is replaced
     only when its table stamp names the same project, stage and settings
     file as ``stamp`` (``table_stamp``) and ``overwrite`` is true; any
     other raises a ValueError, one line naming the table and the reason,
-    and the table is left as it was. The database and schema are passed
+    and the table is left as it was; a temporary table is refused when any
+    table of its name exists. The database and schema are passed
     with the write, so it never relies on the session's current ones.
+    ``table_type`` is passed to ``write_pandas``: ``transient`` for a kept
+    table, under ``keep_rows: tables``, or ``temporary`` under
+    ``temporary_tables``, a table Snowflake removes when the job's session
+    ends (``table_type`` of the job rules). Not yet proven in the account.
     Written as the proving job's fact 2 wrote its table, so the column
     names keep their case and a date column stays a date. Then ``stamp``,
     with the time written, is set as the table's comment in a second
     statement (``set_table_stamp``), as ``write_pandas`` takes no comment.
+    A temporary table gets no table stamp, as it is never listed nor
+    replaced.
     """
-    decision = table_write_decision(session, database, schema, name, stamp, overwrite)
+    decision = table_write_decision(session, database, schema, name, stamp, overwrite, table_type)
     session.write_pandas(
         df,
         name,
@@ -184,14 +199,18 @@ def write_table(
         schema=schema,
         auto_create_table=True,
         overwrite=decision == "replace",
+        table_type=table_type,
         use_logical_type=True,
     )
-    set_table_stamp(session, database, schema, name, stamp_text(stamp, datetime.now(UTC)))
+    if table_type != "temporary":
+        set_table_stamp(session, database, schema, name, stamp_text(stamp, datetime.now(UTC)))
 
 
-def table_write_decision(session: Session, database: str, schema: str, name: str, stamp: dict, overwrite: bool) -> str:
-    """Return the decision for writing the table ``name`` with the table stamp ``stamp``: ``write`` or ``replace``,
-    or raise.
+def table_write_decision(
+    session: Session, database: str, schema: str, name: str, stamp: dict, overwrite: bool, table_type: str
+) -> str:
+    """Return the decision for writing the table ``name`` with the table stamp ``stamp``, of the type ``table_type``:
+    ``write`` or ``replace``, or raise.
 
     Whether the table exists (``table_exists``) and its table stamp
     (``read_table_stamp``) are read, and the job rules decide
@@ -202,7 +221,7 @@ def table_write_decision(session: Session, database: str, schema: str, name: str
     """
     exists = table_exists(session, database, schema, name)
     existing_stamp = read_table_stamp(session, database, schema, name) if exists else None
-    return write_decision(name, exists, existing_stamp, stamp, overwrite)
+    return write_decision(name, exists, existing_stamp, stamp, overwrite, table_type)
 
 
 def read_table_stamp(session: Session, database: str, schema: str, name: str) -> dict | None:

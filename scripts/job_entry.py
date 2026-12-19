@@ -60,8 +60,10 @@ from at_ds_toolkit.pipeline.job_rules import (
     check_end_to_end_settings,
     check_project,
     check_sql,
+    check_stage_allowed,
     settings_count_fault,
     table_stamp,
+    table_type,
 )
 from at_ds_toolkit.pipeline.record import (
     MODEL_FILE,
@@ -400,18 +402,21 @@ def run_pull_job(session, project: dict, project_folder: str | Path, settings_pa
     ``database``, just before it is run (``snowflake.run_sql``). Then the
     treatment functions are applied to its rows (``run_pull``), and the
     result is written as that table, with that stamp
-    (``snowflake.write_table``, which checks again).
+    (``snowflake.write_table``, which checks again). The table is
+    transient under ``keep_rows: tables`` and temporary, with no stamp,
+    under ``temporary_tables`` (``table_type``).
     """
     settings = read_settings(Path(project_folder) / settings_path)
     check_pull_settings(settings)
     database, schema, table = project["database"], project["schema"], settings["write_table"]
     stamp = table_stamp(project["snowflake_experiment"], "pull", settings_path, git_commit)
-    snowflake.table_write_decision(session, database, schema, table, stamp, settings["overwrite"])
+    kind = table_type(project["keep_rows"])
+    snowflake.table_write_decision(session, database, schema, table, stamp, settings["overwrite"], kind)
     sql = (Path(project_folder) / settings["sql"]).read_text(encoding="utf-8")
     check_sql(sql, project["source_database"], database)
     df = snowflake.run_sql(session, sql)
     pulled = run_pull(settings, df, project_folder)
-    snowflake.write_table(session, pulled, database, schema, table, stamp, settings["overwrite"])
+    snowflake.write_table(session, pulled, database, schema, table, stamp, settings["overwrite"], kind)
     print(f"The pull wrote the table {table}: {len(pulled):,} rows and {pulled.shape[1]} columns.")
     return table
 
@@ -431,16 +436,18 @@ def run_features_job(
     table is read. Then the table ``read_table`` names is read
     (``snowflake.read_table``), the feature functions are applied to it
     (``run_features``), and the result is written as that table, with that
-    stamp (``snowflake.write_table``, which checks again).
+    stamp (``snowflake.write_table``, which checks again), of the type
+    ``keep_rows`` gives it, as the pull's is (``table_type``).
     """
     settings = read_settings(Path(project_folder) / settings_path)
     check_features_settings(settings)
     database, schema, table = project["database"], project["schema"], settings["write_table"]
     stamp = table_stamp(project["snowflake_experiment"], "features", settings_path, git_commit)
-    snowflake.table_write_decision(session, database, schema, table, stamp, settings["overwrite"])
+    kind = table_type(project["keep_rows"])
+    snowflake.table_write_decision(session, database, schema, table, stamp, settings["overwrite"], kind)
     df = snowflake.read_table(session, database, schema, settings["read_table"])
     featured = run_features(settings, df, project_folder)
-    snowflake.write_table(session, featured, database, schema, table, stamp, settings["overwrite"])
+    snowflake.write_table(session, featured, database, schema, table, stamp, settings["overwrite"], kind)
     print(f"The features stage wrote the table {table}: {len(featured):,} rows and {featured.shape[1]} columns.")
     return table
 
@@ -477,7 +484,10 @@ def main(argv: list[str] | None = None) -> None:
     """Run the stage the command line names on the settings file or folder it names, in the project beside this script.
 
     Every job rule is run on the project folder first (``check_project``),
-    before anything is read or written, and a fault stops the job. A folder
+    before anything is read or written, and a fault stops the job. Then a
+    stage ``keep_rows`` does not allow stops it, before its session starts
+    (``check_stage_allowed``): under ``temporary_tables`` only an
+    end-to-end run and the register stage run. A folder
     of experiment settings files runs as an experiment batch, and the job
     then fails when any experiment of it failed, after the closing table.
     """
@@ -485,6 +495,7 @@ def main(argv: list[str] | None = None) -> None:
     project_folder = Path(__file__).parent / PROJECT_DIR
     check_project(project_folder)
     project = read_project_settings(project_folder)
+    check_stage_allowed(project["keep_rows"], arguments.stage)
     session = snowflake.job_session(project["database"], project["schema"], arguments.role)
     is_batch = (project_folder / arguments.settings).is_dir()
     if arguments.stage == "experiment" and is_batch:

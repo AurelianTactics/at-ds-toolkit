@@ -80,6 +80,14 @@ PLAIN_SQL_NAME = r"[A-Za-z_][A-Za-z0-9_$]*"
 STAMP_KEYS = ["project", "stage", "settings_file", "git_commit", "written"]
 STAMP_OWNER = ["project", "stage", "settings_file"]
 
+# The table type the pull's and the features stage's tables are written as under each value of keep_rows, as
+# write_pandas takes it: a kept table is transient, and under temporary_tables a table is temporary, gone when the
+# job's session ends (ADR 0009).
+TABLE_TYPES = {"tables": "transient", "temporary_tables": "temporary"}
+# The stages a job may run when keep_rows is not tables, so that no table outlives the job: an end-to-end run, and the
+# register stage, which reads a run and no table.
+STAGES_WITHOUT_KEPT_TABLES = ["end_to_end", "register"]
+
 
 def settings_count_fault(stage: str, more_settings: list[str]) -> str | None:
     """Return the one line that says ``stage`` was given the wrong number of settings files, or None when it was not.
@@ -137,13 +145,42 @@ def read_stamp(comment: str | None) -> dict | None:
     return stamp
 
 
-def write_decision(table: str, exists: bool, existing_stamp: dict | None, stamp: dict, overwrite: bool) -> str:
+def table_type(keep_rows: str) -> str:
+    """Return the table type the pull's and the features stage's tables are written as under ``keep_rows``:
+    ``transient`` under ``tables``, ``temporary`` under ``temporary_tables`` (``TABLE_TYPES``)."""
+    return TABLE_TYPES[keep_rows]
+
+
+def check_stage_allowed(keep_rows: str, stage: str) -> None:
+    """Raise a ValueError, one line that says to submit an end-to-end run, when ``keep_rows`` does not allow ``stage``.
+
+    Under ``tables`` every stage is allowed. Under any other value no table
+    outlives the job, so a pull, a features stage, an experiment or an
+    experiment batch alone would write a table no later job can read, or
+    look for one that is gone: only an end-to-end run and the register
+    stage are allowed (``STAGES_WITHOUT_KEPT_TABLES``). The submit command
+    calls it before it connects, and the job entry again.
+    """
+    if keep_rows != "tables" and stage not in STAGES_WITHOUT_KEPT_TABLES:
+        raise ValueError(
+            f"Under keep_rows: {keep_rows} no table outlives the job, so the {stage} stage cannot run alone: "
+            "submit an end-to-end run."
+        )
+
+
+def write_decision(
+    table: str, exists: bool, existing_stamp: dict | None, stamp: dict, overwrite: bool, table_type: str
+) -> str:
     """Decide whether a stage may write the table ``table``: return ``write`` or ``replace``, or raise a ValueError.
 
     ``exists`` says whether the table exists, ``existing_stamp`` is the
     table stamp it carries, None when it has none (``read_stamp``),
-    ``stamp`` the stamp the stage would give it (``table_stamp``), and
-    ``overwrite`` the stage's setting. A table that does not exist is
+    ``stamp`` the stamp the stage would give it (``table_stamp``),
+    ``overwrite`` the stage's setting, and ``table_type`` the type it would
+    be written as (``table_type``). A temporary table is written only when
+    no table of its name exists: one that exists, kept or not, would be
+    hidden behind it for the job's session, so it raises, whatever its
+    stamp and ``overwrite``. A table that does not exist is
     written. One that exists is replaced only when its stamp names the same
     project, stage and settings file (``STAMP_OWNER``) and ``overwrite`` is
     true, whatever its git commit and time. Otherwise the ValueError is one
@@ -153,6 +190,11 @@ def write_decision(table: str, exists: bool, existing_stamp: dict | None, stamp:
     """
     if not exists:
         return "write"
+    if table_type == "temporary":
+        raise ValueError(
+            f"The table {table} already exists, and under keep_rows: temporary_tables a temporary table of "
+            "that name would hide it for the job's session: give the table a new name."
+        )
     if existing_stamp is None:
         raise ValueError(
             f"The table {table} has no table stamp, so the pipeline did not write it, and it is never replaced: "

@@ -67,18 +67,18 @@ def test_a_comment_that_is_not_a_whole_table_stamp_reads_as_no_stamp(comment):
 
 
 def test_a_table_that_does_not_exist_is_written():
-    assert write_decision("CUSTOMER_CHURN", False, None, STAMP, overwrite=False) == "write"
-    assert write_decision("CUSTOMER_CHURN", False, None, STAMP, overwrite=True) == "write"
+    assert write_decision("CUSTOMER_CHURN", False, None, STAMP, overwrite=False, table_type="transient") == "write"
+    assert write_decision("CUSTOMER_CHURN", False, None, STAMP, overwrite=True, table_type="transient") == "write"
 
 
 def test_a_table_its_own_settings_file_wrote_is_replaced_when_that_file_says_overwrite_true():
     # The git commit and the time written may differ: the project, the stage and the settings file are what count.
-    assert write_decision("CUSTOMER_CHURN", True, EARLIER, STAMP, overwrite=True) == "replace"
+    assert write_decision("CUSTOMER_CHURN", True, EARLIER, STAMP, overwrite=True, table_type="transient") == "replace"
 
 
 def test_a_table_its_own_settings_file_wrote_is_refused_without_overwrite_true():
     with pytest.raises(ValueError) as refused:
-        write_decision("CUSTOMER_CHURN", True, EARLIER, STAMP, overwrite=False)
+        write_decision("CUSTOMER_CHURN", True, EARLIER, STAMP, overwrite=False, table_type="transient")
 
     assert str(refused.value) == (
         "The table CUSTOMER_CHURN already exists: give the table a new name, or set overwrite: true to replace it."
@@ -91,7 +91,7 @@ def test_a_table_its_own_settings_file_wrote_is_refused_without_overwrite_true()
 )
 def test_a_table_another_settings_file_wrote_is_refused_even_with_overwrite_true(other):
     with pytest.raises(ValueError) as refused:
-        write_decision("CUSTOMER_CHURN", True, EARLIER | other, STAMP, overwrite=True)
+        write_decision("CUSTOMER_CHURN", True, EARLIER | other, STAMP, overwrite=True, table_type="transient")
 
     message = str(refused.value)
     assert "\n" not in message
@@ -99,9 +99,21 @@ def test_a_table_another_settings_file_wrote_is_refused_even_with_overwrite_true
     assert "only the settings file its table stamp names may replace it" in message
 
 
+@pytest.mark.parametrize("existing_stamp", [EARLIER, None])
+def test_a_temporary_table_is_refused_when_any_table_of_its_name_exists_even_with_overwrite_true(existing_stamp):
+    with pytest.raises(ValueError) as refused:
+        write_decision("CUSTOMER_CHURN", True, existing_stamp, STAMP, overwrite=True, table_type="temporary")
+
+    assert str(refused.value) == (
+        "The table CUSTOMER_CHURN already exists, and under keep_rows: temporary_tables a temporary table of "
+        "that name would hide it for the job's session: give the table a new name."
+    )
+    assert write_decision("CUSTOMER_CHURN", False, None, STAMP, overwrite=False, table_type="temporary") == "write"
+
+
 def test_a_table_with_no_table_stamp_is_refused_even_with_overwrite_true():
     with pytest.raises(ValueError) as refused:
-        write_decision("CUSTOMER_CHURN", True, None, STAMP, overwrite=True)
+        write_decision("CUSTOMER_CHURN", True, None, STAMP, overwrite=True, table_type="transient")
 
     assert str(refused.value) == (
         "The table CUSTOMER_CHURN has no table stamp, so the pipeline did not write it, and it is never replaced: "
