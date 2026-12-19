@@ -308,6 +308,32 @@ def test_clear_check_on_a_notebook_with_only_an_execution_count_fails(tmp_path):
     assert result.stdout == f"{notebook} holds outputs or execution counts\n"
 
 
+def test_clear_check_with_no_notebook_named_checks_every_notebook_of_the_repo_git_does_not_ignore(tmp_path):
+    repo = tmp_path / "repo"
+    (repo / "scripts").mkdir(parents=True)
+    script = repo / "scripts" / "nb.py"
+    script.write_bytes(SCRIPT.read_bytes())
+    for folder in ["notebooks/eda", "projects/churn", "scratch"]:
+        (repo / folder).mkdir(parents=True)
+    write_notebook(repo / "notebooks" / "eda" / "clean.ipynb", CLEARED_CELLS)
+    write_notebook(repo / "projects" / "churn" / "explore.ipynb")
+    write_notebook(repo / "scratch" / "ignored.ipynb")
+    write_notebook(repo / "top.ipynb")
+    (repo / ".gitignore").write_text("scratch/\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(repo), "init", "--quiet"], check=True)
+    subprocess.run(["git", "-C", str(repo), "add", "top.ipynb", "notebooks"], check=True)
+
+    result = subprocess.run(
+        [sys.executable, str(script), "clear", "--check"], check=False, capture_output=True, text=True, encoding="utf-8"
+    )
+
+    assert result.returncode != 0
+    assert result.stdout == (
+        f"{repo / 'projects' / 'churn' / 'explore.ipynb'} holds outputs or execution counts\n"
+        f"{repo / 'top.ipynb'} holds outputs or execution counts\n"
+    )
+
+
 def test_run_has_no_check_option_and_fails_before_running_a_notebook():
     result = run_script("run", "--check")
 

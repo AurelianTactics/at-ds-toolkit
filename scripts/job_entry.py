@@ -8,10 +8,12 @@ steps are in docs/pipeline/jobs.md.
     python job_entry.py experiment experiments/base.yaml --role ROLE [--git-commit SHA]
     python job_entry.py experiment experiments --role ROLE [--git-commit SHA] [--skip-finished]
     python job_entry.py end_to_end pull.yaml features.yaml experiments/base.yaml --role ROLE [--git-commit SHA]
+    python job_entry.py end_to_end pull.yaml features.yaml experiments --role ROLE [--git-commit SHA]
 
 It takes the stage to run and the path of a settings file, relative to the
 project folder; an end-to-end run takes three, the pull's, the features
-stage's and the experiment's. It reads the project settings
+stage's and the experiment's, or a folder of experiment settings files,
+run as an experiment batch on the one pull. It reads the project settings
 (``project.yaml``) for the database, schema and Snowflake experiment, calls
 the Snowflake module to run SQL, read, write and log, and calls the stage
 function between. A job has no git repository, so the git commit is passed
@@ -65,6 +67,7 @@ from at_ds_toolkit.pipeline.job_rules import (
     limited_sql,
     row_count_line,
     settings_count_fault,
+    skip_finished_fault,
     table_stamp,
     table_type,
 )
@@ -97,8 +100,11 @@ def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
 
     An end-to-end run takes three settings files, the pull's, the features
     stage's and the experiment's: the first is ``settings`` and the other
-    two ``more_settings``. Any other stage takes one. The wrong number
-    stops with one line (``settings_count_fault``).
+    two ``more_settings``; the experiment's may be a folder. Any other stage
+    takes one. The wrong number stops with one line
+    (``settings_count_fault``), and so does ``--skip-finished`` given to any
+    stage but the experiment, an end-to-end run among them
+    (``skip_finished_fault``).
     """
     parser = argparse.ArgumentParser(description="The job entry of the training pipeline, run inside a job.")
     parser.add_argument("stage", choices=STAGES, help="the stage to run")
@@ -110,7 +116,9 @@ def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
         "--skip-finished", action="store_true", help="in a batch, skip a settings file whose settings already finished"
     )
     arguments = parser.parse_args(argv)
-    fault = settings_count_fault(arguments.stage, arguments.more_settings)
+    fault = settings_count_fault(arguments.stage, arguments.more_settings) or skip_finished_fault(
+        arguments.stage, arguments.skip_finished
+    )
     if fault is not None:
         parser.error(fault)
     return arguments
@@ -476,23 +484,39 @@ def run_end_to_end_job(
     git_commit: str | None,
     record_folder: str | Path,
 ) -> pd.DataFrame | None:
-    """Run the pull, the features stage and an experiment, in that order, and return the experiment's metrics table.
+    """Run the pull, the features stage and an experiment or an experiment batch, in that order; return the
+    experiment's metrics table, or the batch's closing table.
 
     The metrics table is the one ``run_experiment_job`` returns, at full
     precision; it is None when the metrics table failed.
 
     ``settings_paths`` is the pull's, the features stage's and the
     experiment's settings file, in that order, each a path in
-    ``project_folder``. All three are checked before the pull runs
+    ``project_folder``. The third may be a folder of experiment settings
+    files, so that a whole experiment batch shares one pull. Every settings
+    file is checked before the pull runs, each experiment's resolved and
+    held to read the table the features stage writes
     (``check_end_to_end_settings``). Then each stage runs as it does alone
     (``run_pull_job``, ``run_features_job``, ``run_experiment_job``), and
     the first that fails stops the run: its error is raised, and no stage
-    after it runs. The register stage is never part of an end-to-end run.
+    after it runs. A folder runs as the experiment batch job runs it
+    (``run_batch_job``), into ``record_folder``, a record folder for each
+    experiment, never skipping one, as a try always pulls: one at a time,
+    in name order, a failure stopping none, each record logged as its
+    experiment ends, and the closing table printed at the end; then the run
+    fails when any experiment failed (``fail_when_any_failed``). The
+    register stage is never part of an end-to-end run.
     """
     check_end_to_end_settings(project_folder, settings_paths)
     pull_path, features_path, experiment_path = settings_paths
     run_pull_job(session, project, project_folder, pull_path, git_commit)
     run_features_job(session, project, project_folder, features_path, git_commit)
+    if (Path(project_folder) / experiment_path).is_dir():
+        table = run_batch_job(
+            session, project, project_folder, experiment_path, git_commit, record_folder, skip_finished=False
+        )
+        fail_when_any_failed(table)
+        return table
     return run_experiment_job(session, project, project_folder, experiment_path, git_commit, record_folder)
 
 
