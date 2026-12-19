@@ -109,12 +109,16 @@ def signature_type(dtype: str) -> str:
     return DECIMAL_TYPE
 
 
-def model_signature(dtypes: dict[str, str]) -> list[tuple[str, str]]:
-    """Return the model's signature: each feature's name, in the order fitted, with the Model Registry's type for it.
+def signature_inputs(dtypes: dict[str, str]) -> list[tuple[str, str]]:
+    """Return the inputs of the model's signature, as a list of pairs: each feature's name, in the order fitted, with
+    the Model Registry's type for it, such as ``("tenure_months", "int64")``.
 
     ``dtypes`` is the dtype of each treated column, by its name, as the
-    run's run facts recorded it (``feature_dtypes``). The Model Registry is
-    given this, and no row, to learn the columns the model takes.
+    run's run facts recorded it (``feature_dtypes``). It is plain data, no
+    snowflake-ml-python object: the Snowflake module makes of it the
+    signature of each function the model is registered with
+    (``snowflake.function_signatures``), and the Model Registry is given
+    that, and no row, to learn the columns the model takes.
     """
     return [(name, signature_type(dtype)) for name, dtype in dtypes.items()]
 

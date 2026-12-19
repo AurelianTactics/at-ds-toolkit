@@ -88,10 +88,10 @@ from at_ds_toolkit.pipeline.register import (
     check_run_finished,
     code_folder,
     feature_dtypes,
-    model_signature,
     read_model,
     registration_comment,
     run_status,
+    signature_inputs,
 )
 from at_ds_toolkit.pipeline.settings import read_project_settings
 
@@ -194,14 +194,15 @@ def run_experiment_job(
 def read_back_run(
     session, snowflake_experiment: str, run: str, folder: Path
 ) -> tuple[list[tuple[str, str]], object, dict[str, Path]]:
-    """Read a finished run's model back, and the files saved with it, and return its signature, model and those files.
+    """Read a finished run's model back, and the files saved with it, and return its signature's inputs, model and
+    those files.
 
     The run's resolved settings (``settings.yaml``) are read back first,
     and a WoE model or an IV model stops the stage (``check_registrable``)
     before anything more is read. Then its run facts (``run_facts.yaml``):
     a run whose run facts hold no dtypes of its features stops the stage
-    (``feature_dtypes``), and the others give the model's signature
-    (``model_signature``). Then the fitted model (``model.pkl``) and the
+    (``feature_dtypes``), and the others give the inputs of the model's
+    signature (``signature_inputs``). Then the fitted model (``model.pkl``) and the
     learned treatment values (``treatment.json``) are read back; a
     calibrated run's model is its calibrated model, with no other file.
     Each file is downloaded into ``folder`` (``snowflake.download_run_file``).
@@ -212,11 +213,11 @@ def read_back_run(
     run_settings = read_settings(settings_file)
     check_registrable(run, run_settings["algorithm"])
     run_facts = read_settings(snowflake.download_run_file(session, snowflake_experiment, run, RUN_FACTS_FILE, folder))
-    signature = model_signature(feature_dtypes(run, run_facts))
+    inputs = signature_inputs(feature_dtypes(run, run_facts))
     model = read_model(snowflake.download_run_file(session, snowflake_experiment, run, MODEL_FILE, folder))
     files = {SETTINGS_FILE: settings_file}
     files[TREATMENT_FILE] = snowflake.download_run_file(session, snowflake_experiment, run, TREATMENT_FILE, folder)
-    return signature, model, files
+    return inputs, model, files
 
 
 def run_register_job(
@@ -231,7 +232,7 @@ def run_register_job(
     that is not finished or that is not there stops the stage with one line
     (``check_run_finished``), its status found (``run_status``) among those
     of every run (``snowflake.read_run_statuses``). Its model, its
-    signature and the files saved with it are read back (``read_back_run``)
+    signature's inputs and the files saved with it are read back (``read_back_run``)
     into ``folder``, a new or empty folder on the job's disk; no table is
     read. The model is registered under the settings' ``model_name`` and
     ``version_name``, given its signature and no row, with the learned
@@ -247,13 +248,13 @@ def run_register_job(
     snowflake_experiment, run = project["snowflake_experiment"], settings["run"]
     statuses = snowflake.read_run_statuses(session, snowflake_experiment)
     check_run_finished(run, run_status(statuses, run), snowflake_experiment)
-    signature, model, files = read_back_run(session, snowflake_experiment, run, Path(folder) / "run")
+    inputs, model, files = read_back_run(session, snowflake_experiment, run, Path(folder) / "run")
     snowflake.register_model(
         session,
         model,
         settings["model_name"],
         settings["version_name"],
-        signature,
+        inputs,
         list(files.values()),
         code_folder(Path(folder) / "code"),
         registration_comment(run, snowflake_experiment),

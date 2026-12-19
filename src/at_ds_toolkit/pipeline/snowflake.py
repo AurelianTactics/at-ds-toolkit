@@ -601,22 +601,27 @@ def download_run_file(
     return found[0]
 
 
-def model_signatures(signature: list[tuple[str, str]]) -> dict[str, ModelSignature]:
-    """Return the signature of each function a model is registered with, ``predict`` and ``predict_proba``.
+def function_signatures(inputs: list[tuple[str, str]]) -> dict[str, ModelSignature]:
+    """Return a dict of a snowflake-ml-python ``ModelSignature`` for each function a model is registered with, by the
+    function's name, ``predict`` and ``predict_proba``.
 
-    ``signature`` is each feature's name with its type, such as
+    ``inputs`` is each feature's name with its type, such as
     ``("tenure_months", "int64")``, as the register stage builds it
-    (``register.model_signature``); each type is the name of a
+    (``register.signature_inputs``); each type is the name of a
     snowflake-ml-python ``DataType``, in lower case. The outputs are those
-    snowflake-ml-python infers from a classifier's predictions: the class,
-    an integer, for ``predict``, and the chance of each of the two classes,
-    decimals, for ``predict_proba``.
+    snowflake-ml-python infers from a classifier's predictions: the class
+    for ``predict``, and the chance of each of the two classes, decimals,
+    for ``predict_proba``. The class is always an INT64, 0 or 1: the
+    target check lets a target hold only 0/1 or True/False
+    (``checks.check_table``), and the experiment fits the model
+    on the target as 0/1 integers.
     """
-    inputs = [FeatureSpec(name=name, dtype=DataType[dtype.upper()]) for name, dtype in signature]
+    features = [FeatureSpec(name=name, dtype=DataType[dtype.upper()]) for name, dtype in inputs]
     chances = [FeatureSpec(name=f"output_feature_{index}", dtype=DataType.DOUBLE) for index in range(2)]
+    classes = [FeatureSpec(name="output_feature_0", dtype=DataType.INT64)]
     return {
-        "predict": ModelSignature(inputs=inputs, outputs=[FeatureSpec(name="output_feature_0", dtype=DataType.INT64)]),
-        "predict_proba": ModelSignature(inputs=inputs, outputs=chances),
+        "predict": ModelSignature(inputs=features, outputs=classes),
+        "predict_proba": ModelSignature(inputs=features, outputs=chances),
     }
 
 
@@ -625,7 +630,7 @@ def register_model(
     model,
     model_name: str,
     version_name: str,
-    signature: list[tuple[str, str]],
+    inputs: list[tuple[str, str]],
     files: list[str | Path],
     code_folder: str | Path,
     comment: str,
@@ -633,8 +638,8 @@ def register_model(
     """Register ``model`` in the Snowflake Model Registry as the version ``version_name`` of the model ``model_name``.
 
     The Model Registry is the one in the session's database and schema.
-    ``signature``, each feature's name with its type, tells it the columns
-    the model takes (``model_signatures``); it is given no row, so the
+    ``inputs``, each feature's name with its type, tells it the columns
+    the model takes (``function_signatures``); it is given no row, so the
     registered model holds none (ADR 0009). Each of ``files``, such as the
     learned treatment values (``treatment.json``), is saved with the model
     under ``record``, and ``code_folder``, the pipeline's code, is saved
@@ -646,7 +651,7 @@ def register_model(
         model_name=model_name,
         version_name=version_name,
         comment=comment,
-        signatures=model_signatures(signature),
+        signatures=function_signatures(inputs),
         user_files={RECORD_ARTIFACT_PATH: [str(file) for file in files]},
         code_paths=[str(code_folder)],
     )

@@ -319,7 +319,7 @@ def test_register_model_gives_the_registry_the_signature_it_would_infer_from_tre
     run(tmp_path, copy.deepcopy(settings), name="record")
     record = tmp_path / "record"
     facts = yaml.safe_load((record / "run_facts.yaml").read_text(encoding="utf-8"))
-    signature = job.model_signature(facts["feature_dtypes"])
+    signature = job.signature_inputs(facts["feature_dtypes"])
     logged_calls = []
     monkeypatch.setattr(job.snowflake, "Registry", stand_in_registry(logged_calls))
 
