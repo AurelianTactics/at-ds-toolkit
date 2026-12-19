@@ -5,13 +5,14 @@ session of ``tests/data/pipeline_snowflake.py``, and the Snowflake module's
 own table calls run on it as written: writing a table keeps it, with its
 table stamp as its comment, where reading, checking that it exists and
 reading its stamp find it. Only running the pull's SQL, which hands back the
-demo csv as the demo project's tests do, and logging a record are stood in
-for. What these tests check is plain: whether a table may be written given
+demo csv as the demo project's tests do, as many rows as the SQL's closing
+limit allows, and logging a record are stood in for. What these tests check is plain: whether a table may be written given
 its table stamp and ``overwrite``, and that a stage stops before it reads
 when it may not; the order of the stages of an end-to-end run; and the stop
 at the first failure.
 """
 
+import re
 import shutil
 from datetime import UTC, datetime
 from pathlib import Path
@@ -67,7 +68,8 @@ def schema(monkeypatch):
 
     def run_sql(session, sql):
         kept["calls"].append(("run_sql", sql))
-        return demo_rows()
+        limit = re.search(r"\) limit (\d+)$", sql)
+        return demo_rows() if limit is None else demo_rows().head(int(limit.group(1)))
 
     def recorded_write_table(session, df, database, schema, name, stamp, overwrite, table_type):
         write_table(session, df, database, schema, name, stamp, overwrite, table_type)
@@ -134,7 +136,8 @@ def test_the_pull_job_runs_its_sql_applies_its_treatment_functions_and_writes_it
 
     sql = (DEMO_PROJECT / "pull.sql").read_text(encoding="utf-8")
     assert written == "CUSTOMER_CHURN"
-    assert schema["calls"] == [("run_sql", sql), ("write_table", "CUSTOMER_CHURN")]
+    # The demo pull's max_rows is 10,000, so its SQL is run with a limit of one row more.
+    assert schema["calls"] == [("run_sql", f"select * from (\n{sql}\n) limit 10001"), ("write_table", "CUSTOMER_CHURN")]
     assert len(table(schema, "CUSTOMER_CHURN")) == 4_978
     stamp = stamp_of(schema, "CUSTOMER_CHURN")
     assert {key: stamp[key] for key in PULL_STAMP} == {
@@ -208,7 +211,60 @@ def test_the_pull_reads_a_table_of_the_source_database(schema, tmp_path):
 
     job.run_pull_job(schema["session"], PROJECT, folder, "pull.yaml", GIT_COMMIT)
 
-    assert schema["calls"][0] == ("run_sql", "select * from SOURCE.SALES.CUSTOMERS")
+    assert schema["calls"][0] == ("run_sql", "select * from (\nselect * from SOURCE.SALES.CUSTOMERS\n) limit 10001")
+
+
+def test_the_pull_prints_its_row_count_against_max_rows(schema, capsys):
+    job.run_pull_job(schema["session"], PROJECT, DEMO_PROJECT, "pull.yaml", GIT_COMMIT)
+
+    assert "The pull's SQL returned 5,000 rows, of its max_rows 10,000." in capsys.readouterr().out.splitlines()
+
+
+def test_a_pull_whose_sql_returns_more_than_max_rows_stops_before_any_treatment_function_and_writes_nothing(
+    schema, tmp_path, capsys
+):
+    folder = demo_project_with(tmp_path, "pull.yaml", {"max_rows": 4_999})
+
+    with pytest.raises(ValueError) as stopped:
+        job.run_pull_job(schema["session"], PROJECT, folder, "pull.yaml", GIT_COMMIT)
+
+    assert str(stopped.value) == (
+        "The pull's SQL returned more than its max_rows, 4,999 rows, so the pull stopped and wrote nothing: "
+        "narrow the SQL, or raise max_rows."
+    )
+    assert [name for name, _ in schema["calls"]] == ["run_sql"]
+    assert "Applied" not in capsys.readouterr().out
+    assert (PROJECT["database"], PROJECT["schema"], "CUSTOMER_CHURN") not in schema["session"].tables
+
+
+def test_a_pull_whose_sql_returns_exactly_max_rows_runs(schema, tmp_path):
+    folder = demo_project_with(tmp_path, "pull.yaml", {"max_rows": 5_000})
+
+    job.run_pull_job(schema["session"], PROJECT, folder, "pull.yaml", GIT_COMMIT)
+
+    assert len(table(schema, "CUSTOMER_CHURN")) == 4_978
+
+
+def test_a_pull_with_limit_rows_takes_that_many_rows_says_they_are_a_subset_and_stamps_its_table_so(
+    schema, tmp_path, capsys
+):
+    folder = demo_project_with(tmp_path, "pull.yaml", {"limit_rows": 100})
+
+    job.run_pull_job(schema["session"], PROJECT, folder, "pull.yaml", GIT_COMMIT)
+
+    assert schema["calls"][0][1].endswith("\n) limit 100")
+    assert (
+        "The pull's SQL returned 100 rows, of its max_rows 10,000: a subset, by its limit_rows 100, "
+        "of whichever rows Snowflake returned first, not a random sample."
+    ) in capsys.readouterr().out.splitlines()
+    assert len(table(schema, "CUSTOMER_CHURN")) <= 100
+    assert stamp_of(schema, "CUSTOMER_CHURN")["limit_rows"] == 100
+
+
+def test_the_table_of_a_full_pull_has_no_limit_rows_in_its_stamp(schema):
+    job.run_pull_job(schema["session"], PROJECT, DEMO_PROJECT, "pull.yaml", GIT_COMMIT)
+
+    assert "limit_rows" not in stamp_of(schema, "CUSTOMER_CHURN")
 
 
 # --- the features stage -----------------------------------------------------

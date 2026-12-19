@@ -80,7 +80,7 @@ Required. The column that holds the binary target: 0/1 integers or True/False, t
 
 ### `key`
 
-Required. The column that identifies a row. Without `split.by`, it is the column the split hashes.
+Required. The column that identifies a row. Without `split.by`, it is the column the split hashes. It is never a feature or a segment: a [check before fitting](experiment.md#checks-before-fitting) stops an experiment that lists it among either.
 
 ### `date`
 
@@ -311,13 +311,14 @@ The settings laid over the base, with no `base`, `drop_features` or `add_feature
 
 ## Pull settings
 
-`check_pull_settings(settings)` checks a pull's settings; [the pull stage](pull.md) runs it first. Every setting below must be given. A value of the wrong type, or empty text, raises a TypeError; an unknown or a missing setting, or a table name that is not upper case, a ValueError. The demo project's `projects/customer_churn/pull.yaml` gives them all.
+`check_pull_settings(settings)` checks a pull's settings; [the pull stage](pull.md) runs it first. Every setting below must be given but `limit_rows`. A value of the wrong type, or empty text, raises a TypeError; an unknown or a missing setting, a table name that is not upper case, a row limit below 1 or a `limit_rows` above `max_rows`, a ValueError. The demo project's `projects/customer_churn/pull.yaml` gives every required one.
 
 ```yaml
 sql: pull.sql
 treatment_functions: [drop_duplicate_rows, drop_reused_customer_ids, mark_sentinels_missing, tidy_referral_source]
 write_table: CUSTOMER_CHURN
 overwrite: false
+max_rows: 10000
 ```
 
 ### `sql`
@@ -335,6 +336,14 @@ Required. The name of the table the pull writes its treated rows to. It must be 
 ### `overwrite`
 
 Required, with no default, so that replacing a table is always written down: `true` or `false`. With `false`, the pull stops when `write_table` already exists, so data other experiments ran on is never silently replaced ([ADR 0005](../adr/0005-every-snowflake-call-sits-in-one-module.md)); with `true`, it replaces the table, but only when the table's table stamp names this pull's settings file: a table another settings file wrote, or one with no table stamp, is never replaced (see [The table stamp](jobs.md#the-table-stamp)). The job checks the rule before it runs the SQL (see [Running a stage as a Snowflake job](jobs.md#what-a-job-does)).
+
+### `max_rows`
+
+Required, with no default, so that every pull has a size you chose: a whole number, 1 or more. A pull whose SQL returns more rows than this stops with one line giving the limit, before any treatment function runs and before anything is written; it never cuts the rows to fit. Every pull prints its row count against it, so you see a pull nearing its limit (see [Row limits](pull.md#row-limits)).
+
+### `limit_rows`
+
+Optional: when not given, the pull takes every row its SQL returns, up to `max_rows`. A whole number, 1 or more, and not above `max_rows`. When given, the pull takes only that many rows, for a try with the same SQL file: whichever rows Snowflake returned first, not a random sample. The pull prints that its rows are a subset, and its table's table stamp records `limit_rows` (see [Row limits](pull.md#row-limits)).
 
 ## Features settings
 

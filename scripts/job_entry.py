@@ -59,8 +59,11 @@ from at_ds_toolkit.pipeline.job_rules import (
     STAGES,
     check_end_to_end_settings,
     check_project,
+    check_row_count,
     check_sql,
     check_stage_allowed,
+    limited_sql,
+    row_count_line,
     settings_count_fault,
     table_stamp,
     table_type,
@@ -399,22 +402,30 @@ def run_pull_job(session, project: dict, project_folder: str | Path, settings_pa
     (``snowflake.table_write_decision``) before the SQL runs. The SQL file they
     name is read and held to the SQL rule again (``check_sql``), every table
     it reads named in full in the project's ``source_database`` or
-    ``database``, just before it is run (``snowflake.run_sql``). Then the
-    treatment functions are applied to its rows (``run_pull``), and the
-    result is written as that table, with that stamp
-    (``snowflake.write_table``, which checks again). The table is
-    transient under ``keep_rows: tables`` and temporary, with no stamp,
-    under ``temporary_tables`` (``table_type``).
+    ``database``. Only then is it wrapped with a limit (``limited_sql``):
+    ``max_rows + 1`` rows, or ``limit_rows`` when the settings give it, and
+    run (``snowflake.run_sql``). A result of more than ``max_rows`` rows
+    stops the pull before any treatment function runs
+    (``check_row_count``), and the row count is printed against
+    ``max_rows``, with a subset said to be one (``row_count_line``). Then
+    the treatment functions are applied to its rows (``run_pull``), and the
+    result is written as that table, with that stamp, which records
+    ``limit_rows`` for a subset (``snowflake.write_table``, which checks
+    again). The table is transient under ``keep_rows: tables`` and
+    temporary, with no stamp, under ``temporary_tables`` (``table_type``).
     """
     settings = read_settings(Path(project_folder) / settings_path)
     check_pull_settings(settings)
     database, schema, table = project["database"], project["schema"], settings["write_table"]
-    stamp = table_stamp(project["snowflake_experiment"], "pull", settings_path, git_commit)
+    max_rows, limit_rows = settings["max_rows"], settings.get("limit_rows")
+    stamp = table_stamp(project["snowflake_experiment"], "pull", settings_path, git_commit, limit_rows)
     kind = table_type(project["keep_rows"])
     snowflake.table_write_decision(session, database, schema, table, stamp, settings["overwrite"], kind)
     sql = (Path(project_folder) / settings["sql"]).read_text(encoding="utf-8")
     check_sql(sql, project["source_database"], database)
-    df = snowflake.run_sql(session, sql)
+    df = snowflake.run_sql(session, limited_sql(sql, max_rows, limit_rows))
+    check_row_count(len(df), max_rows)
+    print(row_count_line(len(df), max_rows, limit_rows))
     pulled = run_pull(settings, df, project_folder)
     snowflake.write_table(session, pulled, database, schema, table, stamp, settings["overwrite"], kind)
     print(f"The pull wrote the table {table}: {len(pulled):,} rows and {pulled.shape[1]} columns.")

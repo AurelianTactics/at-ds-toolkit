@@ -23,11 +23,14 @@ from at_ds_toolkit.pipeline.job_rules import (
     approval_lines,
     approval_name,
     check_end_to_end_settings,
+    check_row_count,
     check_sql,
     check_stage_allowed,
     functions_faults,
+    limited_sql,
     project_faults,
     read_stamp,
+    row_count_line,
     settings_count_fault,
     sql_tables,
     stamp_text,
@@ -58,6 +61,14 @@ def test_a_table_stamp_is_written_as_one_line_of_json_with_the_time_written_and_
     assert "\n" not in text
     assert json.loads(text) == STAMP | {"written": "2026-12-18T14:05:09+00:00"}
     assert read_stamp(text) == STAMP | {"written": "2026-12-18T14:05:09+00:00"}
+
+
+def test_the_table_stamp_of_a_subset_records_its_limit_rows_and_one_of_a_full_pull_has_none():
+    subset = table_stamp("CUSTOMER_CHURN", "pull", "pull.yaml", "abc123", limit_rows=100)
+
+    assert subset == STAMP | {"limit_rows": 100}
+    assert read_stamp(stamp_text(subset, datetime(2026, 12, 18, tzinfo=UTC)))["limit_rows"] == 100
+    assert "limit_rows" not in table_stamp("CUSTOMER_CHURN", "pull", "pull.yaml", "abc123", limit_rows=None)
 
 
 @pytest.mark.parametrize(
@@ -672,6 +683,57 @@ def test_the_sql_rule_refuses_a_join_that_could_multiply_rows(sql, fault):
         check_sql(sql, SOURCE, DATABASE)
 
     assert str(raised.value) == fault
+
+
+# --- the row limits: max_rows and limit_rows ----------------------------------------
+
+SQL = "select *\nfrom AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN_RAW"
+
+
+def test_without_limit_rows_the_sql_is_wrapped_as_a_subquery_with_a_limit_of_one_row_more_than_max_rows():
+    assert limited_sql(SQL, max_rows=10_000, limit_rows=None) == (
+        "select * from (\nselect *\nfrom AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN_RAW\n) limit 10001"
+    )
+
+
+def test_with_limit_rows_the_sql_is_wrapped_as_a_subquery_with_a_limit_of_limit_rows():
+    assert limited_sql(SQL, max_rows=10_000, limit_rows=100) == (
+        "select * from (\nselect *\nfrom AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN_RAW\n) limit 100"
+    )
+
+
+def test_the_wrapped_sql_ends_the_pulls_sql_on_its_own_line_so_a_closing_comment_does_not_hide_the_limit():
+    wrapped = limited_sql(SQL + "  -- every row", max_rows=10, limit_rows=None)
+
+    assert wrapped.endswith("-- every row\n) limit 11")
+
+
+def test_a_result_of_max_rows_rows_passes():
+    check_row_count(10_000, max_rows=10_000)
+    check_row_count(0, max_rows=10_000)
+
+
+def test_a_result_of_one_row_more_than_max_rows_stops_the_pull_with_one_line_giving_the_limit():
+    with pytest.raises(ValueError) as stopped:
+        check_row_count(10_001, max_rows=10_000)
+
+    assert str(stopped.value) == (
+        "The pull's SQL returned more than its max_rows, 10,000 rows, so the pull stopped and wrote nothing: "
+        "narrow the SQL, or raise max_rows."
+    )
+
+
+def test_a_pull_prints_its_row_count_against_max_rows():
+    assert row_count_line(4_978, max_rows=10_000, limit_rows=None) == (
+        "The pull's SQL returned 4,978 rows, of its max_rows 10,000."
+    )
+
+
+def test_a_pull_with_limit_rows_prints_that_its_rows_are_a_subset_and_not_a_random_sample():
+    assert row_count_line(100, max_rows=10_000, limit_rows=100) == (
+        "The pull's SQL returned 100 rows, of its max_rows 10,000: a subset, by its limit_rows 100, "
+        "of whichever rows Snowflake returned first, not a random sample."
+    )
 
 
 # --- the tables a pull's SQL reads ------------------------------------------------

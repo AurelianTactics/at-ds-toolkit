@@ -9,3 +9,5 @@ treatment_functions:
   - tidy_referral_source
 write_table: CUSTOMER_CHURN
 overwrite: false
+# The pull stops, before anything is written, when its SQL returns more rows than this. The demo data has 5,000.
+max_rows: 10000
