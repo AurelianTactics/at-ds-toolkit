@@ -64,6 +64,7 @@ from at_ds_toolkit.pipeline.job_rules import (
     limited_sql,
     row_count_line,
     settings_count_fault,
+    skip_finished_fault,
     table_stamp,
 )
 from at_ds_toolkit.pipeline.record import (
@@ -95,8 +96,11 @@ def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
 
     An end-to-end run takes three settings files, the pull's, the features
     stage's and the experiment's: the first is ``settings`` and the other
-    two ``more_settings``. Any other stage takes one. The wrong number
-    stops with one line (``settings_count_fault``).
+    two ``more_settings``; the experiment's may be a folder. Any other stage
+    takes one. The wrong number stops with one line
+    (``settings_count_fault``), and so does ``--skip-finished`` given to any
+    stage but the experiment, an end-to-end run among them
+    (``skip_finished_fault``).
     """
     parser = argparse.ArgumentParser(description="The job entry of the training pipeline, run inside a job.")
     parser.add_argument("stage", choices=STAGES, help="the stage to run")
@@ -108,7 +112,9 @@ def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
         "--skip-finished", action="store_true", help="in a batch, skip a settings file whose settings already finished"
     )
     arguments = parser.parse_args(argv)
-    fault = settings_count_fault(arguments.stage, arguments.more_settings)
+    fault = settings_count_fault(arguments.stage, arguments.more_settings) or skip_finished_fault(
+        arguments.stage, arguments.skip_finished
+    )
     if fault is not None:
         parser.error(fault)
     return arguments

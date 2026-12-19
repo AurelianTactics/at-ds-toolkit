@@ -54,6 +54,7 @@ from at_ds_toolkit.pipeline.job_rules import (
     approval_name,
     check_project,
     settings_count_fault,
+    skip_finished_fault,
     table_writes,
 )
 from at_ds_toolkit.pipeline.settings import read_project_settings
@@ -70,8 +71,11 @@ def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
 
     An end-to-end run takes three settings files, the pull's, the features
     stage's and the experiment's: the first is ``settings`` and the other
-    two ``more_settings``. Any other stage takes one. The wrong number
-    stops with one line (``settings_count_fault``), as in the job entry.
+    two ``more_settings``; the experiment's may be a folder. Any other stage
+    takes one. The wrong number stops with one line
+    (``settings_count_fault``), as in the job entry, and so does
+    ``--skip-finished`` given to any stage but the experiment, an
+    end-to-end run among them (``skip_finished_fault``).
     """
     parser = argparse.ArgumentParser(description="Submit a stage of a project to Snowflake as a job.")
     parser.add_argument("project", help="the project folder")
@@ -86,8 +90,9 @@ def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
     fault = settings_count_fault(arguments.stage, arguments.more_settings)
     if fault is not None:
         parser.error(fault)
-    if arguments.skip_finished and arguments.stage != "experiment":
-        parser.error("--skip-finished is for the experiment stage, given a folder of settings files")
+    fault = skip_finished_fault(arguments.stage, arguments.skip_finished)
+    if fault is not None:
+        parser.error(fault)
     return arguments
 
 

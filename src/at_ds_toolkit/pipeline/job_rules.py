@@ -97,6 +97,22 @@ def settings_count_fault(stage: str, more_settings: list[str]) -> str | None:
     return None
 
 
+def skip_finished_fault(stage: str, skip_finished: bool) -> str | None:
+    """Return the one line that says ``--skip-finished`` was given to a stage that skips nothing, or None when it was
+    not.
+
+    Only the experiment stage, given a folder, skips a settings file. An
+    end-to-end run, a try among them, always pulls, and so runs every
+    experiment of its folder on the rows it pulled.
+    """
+    if not skip_finished or stage == "experiment":
+        return None
+    line = "--skip-finished is for the experiment stage, given a folder of settings files"
+    if stage == "end_to_end":
+        line += ": an end-to-end run always pulls, and runs every experiment of its folder"
+    return line
+
+
 def table_stamp(
     project: str, stage: str, settings_file: str, git_commit: str | None, limit_rows: int | None = None
 ) -> dict:

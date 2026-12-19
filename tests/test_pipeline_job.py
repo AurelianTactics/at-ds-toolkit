@@ -614,6 +614,20 @@ def test_the_submit_command_passes_the_role_it_found_to_the_job(monkeypatch, sub
     ]
 
 
+def test_the_submit_command_submits_an_end_to_end_run_given_a_folder_of_experiments(monkeypatch, submitted, capsys):
+    session = StandInSession(database="AT_DS_TOOLKIT")
+    monkeypatch.setattr(submit.snowflake, "Session", stand_in_session_class(session))
+    monkeypatch.setattr("sys.stdin", Terminal("CUSTOMER_CHURN\n"))
+
+    submit.main(["projects/customer_churn", "end_to_end", "pull.yaml", "features.yaml", "experiments"])
+
+    [args] = submitted
+    assert args[:4] == ["end_to_end", "pull.yaml", "features.yaml", "experiments"]
+    out = capsys.readouterr().out
+    # Every experiment of the demo folder reads the features stage's table, so it is named once.
+    assert out.count("It reads AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN_FEATURES_V1.\n") == 1
+
+
 @pytest.mark.parametrize(
     ("found", "message"),
     [

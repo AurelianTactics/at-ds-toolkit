@@ -514,6 +514,28 @@ def test_an_end_to_end_run_is_given_three_settings_files_through_both_scripts():
     assert submit.parse_arguments(given).more_settings == ["features.yaml", "experiments/base.yaml"]
 
 
+def test_an_end_to_end_run_given_a_folder_passes_it_through_both_scripts():
+    passed = submit.job_arguments("end_to_end", "pull.yaml", "DS_ROLE", None, ["features.yaml", "experiments"])
+
+    assert job.parse_arguments(passed).more_settings == ["features.yaml", "experiments"]
+
+
+def test_both_scripts_refuse_skip_finished_with_an_end_to_end_run_as_a_try_always_pulls(capsys):
+    argv = ["end_to_end", "pull.yaml", "features.yaml", "experiments", "--skip-finished"]
+    refused = (
+        "--skip-finished is for the experiment stage, given a folder of settings files: "
+        "an end-to-end run always pulls, and runs every experiment of its folder"
+    )
+
+    with pytest.raises(SystemExit):
+        job.parse_arguments([*argv, "--role", "DS_ROLE"])
+    assert refused in capsys.readouterr().err
+
+    with pytest.raises(SystemExit):
+        submit.parse_arguments(["projects/customer_churn", *argv])
+    assert refused in capsys.readouterr().err
+
+
 @pytest.mark.parametrize(
     "argv",
     [
