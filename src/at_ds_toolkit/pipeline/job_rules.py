@@ -731,7 +731,6 @@ def approval_lines(
     settings_paths: list[str],
     role: str,
     replaced: dict,
-    run_table: str | None = None,
 ) -> list[str]:
     """Return the lines the submit command prints before every job: the role, each table read and each table written.
 
@@ -743,13 +742,12 @@ def approval_lines(
     ``write_decision`` decided it, named in full, to its ``written``, the
     time its table stamp gives, and its ``rows``; a table written that is
     not in it is new. A table the job may not write never reaches these
-    lines: the submit command stops first. ``run_table``, for the register
-    stage only, is the table its run read, by its name in the run's
-    settings, or None when they name none (``register_lines``).
+    lines: the submit command stops first. The register stage's lines are
+    its own (``register_lines``).
     """
     lines = [f"The job runs as the role {role}."]
     if stage == "register":
-        return lines + register_lines(Path(project_folder), project, settings_paths[0], run_table)
+        return lines + register_lines(Path(project_folder), project, settings_paths[0])
     read = tables_read(project_folder, project, stage, settings_paths)
     written = tables_written(project_folder, project, stage, settings_paths)
     lines += [f"It reads {table}." for table in read] or ["It reads no table."]
@@ -757,22 +755,19 @@ def approval_lines(
     return lines
 
 
-def register_lines(project_folder: Path, project: dict, settings_path: str, run_table: str | None) -> list[str]:
-    """Return the register stage's lines but the role's: the table its run read, and the model it registers.
+def register_lines(project_folder: Path, project: dict, settings_path: str) -> list[str]:
+    """Return the register stage's lines but the role's: the run it reads, no table, and the model it registers.
 
-    ``run_table`` is the table the run read, by its name in the run's
-    settings, which only Snowflake holds; it is named in full, in the
-    project's database and schema. When it is None, as when the run's
-    settings were not found, the line names the run instead.
+    The register stage reads the run's files back and no table: the
+    model's signature is built from the run's run facts (ADR 0009).
     """
     settings = read_settings(project_folder / settings_path)
     run, model, version = settings["run"], settings["model_name"], settings["version_name"]
-    of_run = f"the run {run} of the Snowflake experiment {project['snowflake_experiment']}"
-    if run_table is None:
-        read = f"It reads the table {of_run} read: no settings of that run name one."
-    else:
-        read = f"It reads {project['database']}.{project['schema']}.{run_table}, the table {of_run} read."
-    return [read, "It writes no table.", f"It registers the model {model}, version {version}, from the run {run}."]
+    return [
+        f"It reads the run {run} of the Snowflake experiment {project['snowflake_experiment']}, and no table.",
+        "It writes no table.",
+        f"It registers the model {model}, version {version}, from the run {run}.",
+    ]
 
 
 def written_line(table: str, replaced: dict | None) -> str:
@@ -795,8 +790,7 @@ def tables_read(project_folder: str | Path, project: dict, stage: str, settings_
 
     A pull reads the tables of its SQL (``sql_tables``), the features
     stage its ``read_table``, and an experiment its ``table``, or each
-    experiment of a batch its own. The register stage reads the table its
-    run read, which only the run knows, so none is returned for it.
+    experiment of a batch its own. The register stage reads no table.
     """
     found = []
     for one_stage, settings_path in job_stages(stage, settings_paths):

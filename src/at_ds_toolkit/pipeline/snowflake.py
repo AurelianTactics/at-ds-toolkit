@@ -9,8 +9,7 @@ nothing here is run by the tests; the owner proves it by running a job
 (docs/pipeline/jobs.md).
 
 Two callers use it: the submit command, on the user's machine, connects,
-decides each table a job writes and reads a register run's settings for
-its approval prompt, and submits a job; the job entry, inside the job, runs the pull's SQL,
+decides each table a job writes, and submits a job; the job entry, inside the job, runs the pull's SQL,
 checks that a table exists, reads and writes tables, tunes with Snowflake's
 tuner, logs a record to a run, and reads the runs' statuses and settings
 back for ``--skip-finished``. The owner also calls it from a notebook to

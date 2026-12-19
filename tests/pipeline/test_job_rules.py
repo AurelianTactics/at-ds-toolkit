@@ -920,27 +920,15 @@ def test_each_table_written_comes_with_its_stamp_and_its_overwrite_for_the_write
     ]
 
 
-def test_the_lines_of_the_register_stage_name_the_table_its_run_read_in_full_and_the_model_it_registers():
-    lines = approval_lines(DEMO_PROJECT, PROJECT, "register", ["register.yaml"], ROLE, {}, "CUSTOMER_CHURN_FEATURES_V1")
+def test_the_lines_of_the_register_stage_name_the_run_it_reads_no_table_and_the_model_it_registers():
+    lines = approval_lines(DEMO_PROJECT, PROJECT, "register", ["register.yaml"], ROLE, {})
 
     assert lines == [
         "The job runs as the role AT_DS_TOOLKIT_ROLE.",
-        (
-            "It reads AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN_FEATURES_V1, the table the run TUNED_20261216_185125 "
-            "of the Snowflake experiment CUSTOMER_CHURN read."
-        ),
+        "It reads the run TUNED_20261216_185125 of the Snowflake experiment CUSTOMER_CHURN, and no table.",
         "It writes no table.",
         "It registers the model CUSTOMER_CHURN, version V1, from the run TUNED_20261216_185125.",
     ]
-
-
-def test_the_lines_of_the_register_stage_name_the_run_when_its_settings_name_no_table():
-    lines = approval_lines(DEMO_PROJECT, PROJECT, "register", ["register.yaml"], ROLE, {}, None)
-
-    assert lines[1] == (
-        "It reads the table the run TUNED_20261216_185125 of the Snowflake experiment CUSTOMER_CHURN read: "
-        "no settings of that run name one."
-    )
 
 
 @pytest.mark.parametrize(
