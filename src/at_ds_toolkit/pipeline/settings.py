@@ -824,9 +824,9 @@ def _check_true_or_false(value, name: str) -> None:
 # The project settings file, in the project folder: what every stage of the project shares on Snowflake.
 PROJECT_SETTINGS_FILE = "project.yaml"
 
-# The project settings, every one of which must be given, each with what it names, for the message of a fault. There
-# is no setting for an account, a user or a credential: the connection comes from the owner's own connection file.
-PROJECT_SETTINGS = {
+# The project settings given as text, each with what it names, for the message of a fault. There is no setting for an
+# account, a user or a credential: the connection comes from the owner's own connection file.
+PROJECT_TEXT_SETTINGS = {
     "database": "a database name",
     "schema": "a schema name",
     "source_database": "a database name",
@@ -834,8 +834,9 @@ PROJECT_SETTINGS = {
     "snowflake_stage": "a Snowflake stage name",
     "runtime": 'a runtime version as text, such as "3.1"',
     "snowflake_experiment": "a Snowflake experiment name",
-    "keep_rows": "whether the rows rest in tables",
 }
+# Every project setting, every one of which must be given: the text ones, and keep_rows, one of KEEP_ROWS_VALUES.
+PROJECT_SETTINGS = [*PROJECT_TEXT_SETTINGS, "keep_rows"]
 
 # The values of keep_rows: tables keeps the pull's and the features stage's tables, as transient tables;
 # temporary_tables writes them as temporary tables, which Snowflake removes when the job's session ends; none writes no
@@ -862,9 +863,8 @@ def check_project_settings(settings: dict) -> None:
     ``keep_rows`` must be one of ``KEEP_ROWS_VALUES`` (``_check_keep_rows``).
     """
     _check_names(settings, dict.fromkeys(PROJECT_SETTINGS, True), "", "project")
-    for name, what in PROJECT_SETTINGS.items():
-        if name != "keep_rows":
-            _check_name(settings[name], name, what)
+    for name, what in PROJECT_TEXT_SETTINGS.items():
+        _check_name(settings[name], name, what)
     for name in PROJECT_SNOWFLAKE_NAMES:
         _check_upper_case_name(settings[name], name)
     _check_keep_rows(settings["keep_rows"])
