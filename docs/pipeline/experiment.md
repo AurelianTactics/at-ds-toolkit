@@ -58,7 +58,7 @@ Before the record folder is made, on the whole table (`check_table`):
 | The target holds only 0/1 integers or True/False, the toolkit's target rules. | `Target 'churned' must hold only 0/1 integers or True/False.` |
 | The target has no missing values. | `Target 'churned' has 2 missing values.` |
 | The key is a column of the table. | `Column 'customer_id' is not in the DataFrame.` |
-| The key has no duplicate key, a value that more than one row has. Missing values of the key are left out; when the key is the column the split hashes, a missing value stops the split. | `Key 'customer_id' has 16 duplicate keys, such as 'C01487'.` |
+| The key has no duplicate key, a value that more than one row has. Missing values of the key are left out; when the key is the column the split hashes, a missing value stops the split. | `Key 'customer_id' has 16 duplicate keys.` |
 | The key is not among the features, nor among the segments, so that its values are never written into the record as levels ([ADR 0009](../adr/0009-rows-rest-only-in-tables-a-settings-file-names.md)). | `Key 'customer_id' is among the features: the key is never a feature.` or `Key 'customer_id' is among the segments: the key is never a segment.` |
 | Every listed feature is a column of the table. The line names every one that is not. | `Features not in the DataFrame: 'plan', 'income'.` |
 | Every column the `segments` setting names is a column of the table (checked just after `check_table`). | `Column 'region' is not in the DataFrame.` |

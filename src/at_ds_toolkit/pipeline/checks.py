@@ -15,7 +15,7 @@ def check_table(df: pd.DataFrame, settings: dict) -> None:
     - the target is not in ``df``, holds anything but 0/1 integers or
       True/False (the toolkit's target rules), or has a missing value;
     - the key is not in ``df``, or has a duplicate key (a value that more
-      than one row has; missing values are left out);
+      than one row has; missing values are left out), giving their count;
     - the key is among the features or the segments, so that its values are
       never written into the record as levels;
     - a listed feature is not in ``df``, naming every such feature.
@@ -35,12 +35,12 @@ def _check_binary_target(df: pd.DataFrame, target: str) -> None:
 
 
 def _check_unique_key(df: pd.DataFrame, key: str) -> None:
-    """Raise a ValueError naming the key, its count of duplicate keys and the one whose second row comes first."""
+    """Raise a ValueError naming the key and its count of duplicate keys, and quoting none of them (ADR 0009)."""
     _check_columns_exist(df, [key])
     values = df[key].dropna()
     duplicate_keys = values[values.duplicated()].unique()
     if len(duplicate_keys) > 0:
-        raise ValueError(f"Key {key!r} has {len(duplicate_keys):,} duplicate keys, such as {duplicate_keys[0]!r}.")
+        raise ValueError(f"Key {key!r} has {len(duplicate_keys):,} duplicate keys.")
 
 
 def _check_key_is_not_a_feature_or_segment(key: str, features: list[str], segments: list[str]) -> None:
