@@ -48,7 +48,7 @@ USE ROLE ACCOUNTADMIN;
 GRANT CREATE MODEL ON SCHEMA AT_DS_TOOLKIT.PIPELINE TO ROLE AT_DS_TOOLKIT_ROLE;
 ```
 
-Give your own database, schema and role if you named them otherwise.
+Give your own database, schema and role if you named them otherwise. In an enterprise account, where a tech team sets up the role, CREATE MODEL is among the grants on [the grants handover](grants.md).
 
 1. **Run an experiment as a job**, such as the base file, as [the experiment job's steps](jobs.md#run-the-demo-project-as-jobs) say:
 

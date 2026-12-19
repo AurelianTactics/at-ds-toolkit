@@ -14,7 +14,7 @@ The plain rules the two scripts share sit in the package, in `src/at_ds_toolkit/
 
 ## Job rules
 
-A job rule is a fixed rule a job must pass before it reads or writes on Snowflake. The role's grants are the barrier; the job rules are a second line, which stops a mistake early with one line that names it ([ADR 0008](../adr/0008-grants-are-the-barrier-job-rules-the-second-line.md)). One function, `project_faults(project_folder)` in `job_rules.py`, runs every job rule on a project folder, with no connection, and returns the faults it finds, one line each, starting with the file at fault:
+A job rule is a fixed rule a job must pass before it reads or writes on Snowflake. The role's grants are the barrier, and they are listed on [the grants handover](grants.md); the job rules are a second line, which stops a mistake early with one line that names it ([ADR 0008](../adr/0008-grants-are-the-barrier-job-rules-the-second-line.md)). One function, `project_faults(project_folder)` in `job_rules.py`, runs every job rule on a project folder, with no connection, and returns the faults it finds, one line each, starting with the file at fault:
 
 - the project settings, `project.yaml`, are checked (see [Project settings](settings.md#project-settings)): each setting that names a Snowflake object must be a plain upper-case name;
 - every other settings file of the project folder, every `.yaml` or `.yml` file in its folders too, is checked as its stage checks it. Hidden files and folders and Python's caches are left out, as the submit command leaves them out of a job. A settings file is told by the setting only its stage has: a pull's has `sql`, the features stage's `feature_functions` and the register stage's `model_name`. Any other is an experiment's, wherever it is, and is resolved over its base file, so a fault of a base file is a fault of each ablation of it;
@@ -216,7 +216,7 @@ The lines and the name are plain functions of the job rules, `approval_lines` an
 
 ## Run the demo project as jobs
 
-Set up once, as for the proving job (see [What to set up](proving-job.md#what-to-set-up)): the setup wizard, `bash scripts/setup_snowflake.sh`, makes the connection, the database and schema, the compute pool and the grants. The role needs CREATE SERVICE, CREATE STAGE, CREATE TABLE and CREATE EXPERIMENT on the schema, which the wizard grants.
+Set up once, as for the proving job (see [What to set up](proving-job.md#what-to-set-up)): the setup wizard, `bash scripts/setup_snowflake.sh`, makes the connection, the database and schema, the compute pool and the grants. The role needs CREATE SERVICE, CREATE STAGE, CREATE TABLE and CREATE EXPERIMENT on the schema, which the wizard grants. In an enterprise account, where a tech team sets up the role, the grants are on [the grants handover](grants.md), and the wizard is not run.
 
 1. **Name your Snowflake objects in the project settings.** `projects/customer_churn/project.yaml` holds the names the wizard offers: database `AT_DS_TOOLKIT`, schema `PIPELINE`, compute pool `AT_DS_TOOLKIT_POOL`. Change any you named otherwise; the demo's source database, `source_database`, is the same `AT_DS_TOOLKIT`, as the demo csv is loaded into it in step 2. If you change `database` or `schema`, change them in `pull.sql` too, which names its table in full. The Snowflake stage `CUSTOMER_CHURN_JOBS` and the Snowflake experiment `CUSTOMER_CHURN` are created when they are missing.
 

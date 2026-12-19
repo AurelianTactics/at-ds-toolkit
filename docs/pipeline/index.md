@@ -16,6 +16,7 @@ The whole design is spec #133 (a GitHub issue), with its decisions in ADRs [0004
 - [The metrics, and where to find them](metrics.md): each metric and each file of the record that holds metrics, what a good or bad value looks like and where it is found; the one command that runs an experiment as a job, and how to read the results back.
 - [The comparison table](comparison.md): every run of a project's Snowflake experiment in one table, best first, read from a notebook; how to call it and how to read it.
 - [The toolkit as a copy in another repo](copy-in-another-repo.md): what to do after dragging the toolkit's zip into another repo, which may have no hook and no CI: the files written by hand, the connection file among them, the job-rule tests to run after each copy and after any edit to a rule file, and the pre-commit hook; what holds whatever the agent does; the steps, not yet tried, that make GitHub Copilot ask before a submit command and before an edit to a rule file, and its instructions file.
+- [The role's grants: the handover to the tech team](grants.md): the SQL script a tech team runs to create the role the pipeline runs as, read only on the named source tables and creating in one schema of the data science database; what the role is for and why its grants are the barrier, what it must never be given, how to add a source table or a second source environment, the extras the user may ask for, and the audit query of what the role read and wrote.
 - [The proving job](proving-job.md): the job that settled, in the owner's Snowflake account, the five facts about Snowflake ML Jobs the pipeline is built on; the setup wizard, what to set up, the one command that submits it, and how to read its result.
 
 ## Stages
@@ -123,9 +124,11 @@ scripts/check_project.py                the check_project command: runs every jo
                                           connection, and prints each fault the user must fix
 scripts/list_tables.py                  the list_tables command: lists the tables of a project's schema the pipeline
                                           wrote, and prints the statements that would drop them; changes nothing
-scripts/setup_snowflake.sh              the setup wizard: walks the owner through the Snowflake objects the jobs need
+scripts/setup_snowflake.sh              the setup wizard: walks the owner through the Snowflake objects the jobs need,
+                                          for a personal account and the demo
 scripts/snowflake_role_grants.sql       the grants of the role the pipeline runs as, for a tech team to run: read only on
-                                          the named source tables, writes in one schema of the data science database
+                                          the named source tables, writes in one schema of the data science database;
+                                          its page is grants.md
 scripts/submit_proving_job.py           submits the proving job
 scripts/proving_job/proving_job.py      the proving job, which settles five facts about Snowflake ML Jobs
 scripts/proving_job/stub_project/       the stub project the proving job imports: functions.py and pull.sql
@@ -189,6 +192,9 @@ tests/data/pipeline_snowflake.py        stand-ins for a session, which records e
 tests/test_docs.py                      the settings page has an entry for every setting each check accepts, each
                                           starting with whether it is required, and its default when it is not;
                                           every pipeline page's links lead to files
+tests/test_grants_page.py               the grants handover: the index and the jobs, register and proving-job pages
+                                          point to it, its links lead to files, its list of what the role must never be
+                                          given is the script's; the script sets each name once and creates only the role
 tests/test_copy_page.py                 the page for the toolkit as a copy in another repo: the index lists it, its links
                                           lead to files, and it and the Copilot instructions file name the rule files
                                           and the test files they should
@@ -206,5 +212,6 @@ docs/pipeline/jobs.md                   running a stage as a Snowflake job, and 
 docs/pipeline/metrics.md                the metrics and the files that hold them: what each is, good or bad, and where
 docs/pipeline/comparison.md             the comparison table: how to call it from a notebook and how to read it
 docs/pipeline/proving-job.md            the proving job, which settles five facts about Snowflake ML Jobs
+docs/pipeline/grants.md                 the role's grants: the handover to the tech team, its extras and the audit query
 docs/pipeline/copy-in-another-repo.md   the toolkit as a copy in another repo, and the steps for GitHub Copilot
 ```

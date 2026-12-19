@@ -27,7 +27,7 @@ The submit command submits `scripts/proving_job/` twice, as two jobs one after t
 
 ## What to set up
 
-The wizard `scripts/setup_snowflake.sh` walks through all four, from a bash shell at the repo root (Git Bash on Windows): `bash scripts/setup_snowflake.sh`.
+The wizard `scripts/setup_snowflake.sh` walks through all four, from a bash shell at the repo root (Git Bash on Windows): `bash scripts/setup_snowflake.sh`. It is written for a personal account and the demo: it makes the database, the warehouse and the compute pool itself, as ACCOUNTADMIN. In an enterprise account, where a tech team sets up the pipeline's role, use [the grants handover](grants.md) in its place: one script that creates the role and grants it read-only access to the source tables and the right to create in one schema of the data science database.
 - **What it makes on your machine:** a key-pair sign-in, with the private key kept in `~/.snowflake/keys/`.
 - **What it makes in Snowflake:** one SQL script, which you run in Snowsight as ACCOUNTADMIN. It creates a dedicated role, an XSMALL warehouse, the database and schema, and a one-node `CPU_X64_S` compute pool, and grants the role the privileges below.
 - **The connection:** it writes the connection into `~/.snowflake/connections.toml`, then signs in with it and checks every grant.
