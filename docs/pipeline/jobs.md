@@ -41,16 +41,16 @@ Each call in the Snowflake module is made as [the proving job](proving-job.md) m
 The submit command:
 
 1. runs every job rule on the project folder (see [Job rules](#job-rules)), and stops at a fault;
-2. reads the project settings, `project.yaml` in the project folder (see [Project settings](settings.md#project-settings)), and checks them;
+2. reads the project settings, `project.yaml` in the project folder (see [Project settings](settings.md#project-settings)), and checks them, and stops at a stage `keep_rows` does not allow (see [`keep_rows`](#keep_rows-whether-the-tables-remain));
 3. checks that the settings file is in the project folder, or each of the three for an end-to-end run;
 4. reads the git commit the project folder is at (`git rev-parse HEAD`), because a job has no git repository; a folder outside git gives none, and a line says so;
 5. connects with the user's own Snowflake connection file and checks the session (see [The session check](#the-session-check)): it prints the role, database, schema and secondary roles, and stops when a secondary role is still active or when the connection's own database is not the project's `database`; then it works in the project's schema;
-6. prints the role and each table the job reads and writes, and, before a job that writes a kept table or registers a model, waits for the user to type a name, and stops at any other answer (see [The approval prompt](#the-approval-prompt));
+6. prints the role, the value of `keep_rows`, each table the job reads and writes and the tables that remain after it, and, before a job that writes a kept table or registers a model, waits for the user to type a name, and stops at any other answer (see [The approval prompt](#the-approval-prompt));
 7. builds the job's directory: the job entry, beside a copy of the project folder as `project/`, without Python's caches or hidden files such as `.git`;
 8. submits it on the project's compute pool, with its runtime named and the toolkit uploaded as an import, uploading it to the project's Snowflake stage, and passes the job entry the stage, the settings files, the role it found (`--role`) and the git commit; the job is named by its stage, such as `PIPELINE_EXPERIMENT` or `PIPELINE_END_TO_END`, to which Snowflake adds a unique suffix;
 9. waits for the job to end, prints its log, and ends with its status.
 
-The job entry, inside the job, first runs every job rule on the project folder copied into the job (see [Job rules](#job-rules)), and stops at a fault, before it starts its session. Then it checks its own session, before it reads or writes anything (see [The session check](#the-session-check)). Then, for the experiment stage, it:
+The job entry, inside the job, first runs every job rule on the project folder copied into the job (see [Job rules](#job-rules)), and stops at a fault, and at a stage `keep_rows` does not allow, before it starts its session. Then it checks its own session, before it reads or writes anything (see [The session check](#the-session-check)). Then, for the experiment stage, it:
 
 1. names the run by the settings file and the start time, in UTC, as `DROP_INCOME_20261215_150427` for `experiments/drop_income.yaml`, so running a settings file again never collides with an earlier run;
 2. resolves the settings (`resolve_experiment_settings`: laid over the base file, checked, and given every default, see [Resolving, checking and filling](settings.md#resolving-checking-and-filling)), reads the table they name into a DataFrame, and runs the experiment ([`run_experiment`](experiment.md)) into a record folder on the job's disk;
@@ -66,17 +66,39 @@ The job entry, for the pull:
 1. reads the pull settings and checks them;
 2. checks whether the table `write_table` names may be written, from its table stamp and `overwrite` (see [The table stamp](#the-table-stamp)), before its SQL runs: a table that exists and may not be replaced stops the pull with one line, such as `The table CUSTOMER_CHURN already exists: give the table a new name, or set overwrite: true to replace it.`;
 3. reads the SQL file `sql` names and holds it to the SQL rule again (see [The SQL rule](pull.md#the-sql-rule)), then runs it and reads its rows into a DataFrame;
-4. applies the treatment functions ([`run_pull`](pull.md)) and writes the result as the table `write_table` names, with the pull's table stamp, and prints a line with its rows and columns. `write_table` checks again before it writes.
+4. applies the treatment functions ([`run_pull`](pull.md)) and writes the result as the table `write_table` names, with the pull's table stamp, and prints a line with its rows and columns. `write_table` checks again before it writes. The table is a transient table under `keep_rows: tables` and a temporary table, with no stamp, under `temporary_tables` (see [`keep_rows`](#keep_rows-whether-the-tables-remain)).
 
 For the features stage it does the same, but reads the table `read_table` names in place of running SQL, and applies the feature functions ([`run_features`](features.md)). Whether its table may be written is checked before the table is read. Its settings check refuses a `write_table` that is its own `read_table`, as the stage would replace the table it reads.
 
 Every table name in a settings file must be a plain upper-case Snowflake name, as `CUSTOMER_CHURN`, or the settings check stops the job (see [Table names](settings.md#table-names)). Every read, write and check that a table exists names the project's `database` and `schema` with the table, so none relies on the session's current database or schema.
 
-**An end-to-end run** is one job given three settings files: the pull's, the features stage's and an experiment's. Before anything runs it reads and checks all three, and checks that the features stage reads the table the pull writes and the experiment reads the table the features stage writes; a mismatch stops it with one line naming both tables, so a refresh never trains on an old table. Then it runs the pull, the features stage and the experiment, in that order, each as it runs alone. The first stage that fails stops the run, and no stage after it runs: a pull whose table already exists leaves the features stage and the experiment unrun. A failed experiment is logged failed as above. The register stage is never part of an end-to-end run: registering is always a job of its own.
+**An end-to-end run** is one job given three settings files: the pull's, the features stage's and an experiment's. Before anything runs it reads and checks all three, and checks that the features stage reads the table the pull writes and the experiment reads the table the features stage writes; a mismatch stops it with one line naming both tables, so a refresh never trains on an old table. Then it runs the pull, the features stage and the experiment, in that order, each as it runs alone; under `keep_rows: temporary_tables`, each still reads the table the stage before wrote, a temporary table of the job's own session. The first stage that fails stops the run, and no stage after it runs: a pull whose table already exists leaves the features stage and the experiment unrun. A failed experiment is logged failed as above. The register stage is never part of an end-to-end run: registering is always a job of its own.
+
+## `keep_rows`: whether the tables remain
+
+The project setting `keep_rows`, in `project.yaml`, says whether the rows of the pull's and the features stage's tables rest in Snowflake after the job ([ADR 0009](../adr/0009-rows-rest-only-in-tables-a-settings-file-names.md)). It is required, with no default (see [its entry on the settings page](settings.md#keep_rows)):
+
+| `keep_rows` | The tables | The stages a job may run |
+| --- | --- | --- |
+| `tables` | kept, as transient tables, each with its table stamp | every stage |
+| `temporary_tables` | temporary tables, with no table stamp, which Snowflake removes when the job's session ends | an end-to-end run, and the register stage |
+| `none` | none written: not built yet, and refused by the settings check | |
+
+`write_table` takes the table type and passes it to `write_pandas`: `transient` under `tables`, `temporary` under `temporary_tables` (`table_type` in `job_rules.py`). **A transient table lasts until it is dropped**, as any table does: the name says only that, once it is dropped or replaced, its rows are gone within a day, as Snowflake keeps no Fail-safe copy of it. It cannot be brought back once dropped, only pulled again. A table a pipeline from before `keep_rows` wrote is a permanent table, and is replaced by a transient one the next time its settings file replaces it.
+
+Under `temporary_tables` no table outlives the job, so a pull, a features stage, an experiment or an experiment batch submitted alone would write a table no later job can read, or look for one that is gone. Each is refused, by the submit command before it connects and again by the job entry before its session starts, with one line (`check_stage_allowed`):
+
+```text
+Under keep_rows: temporary_tables no table outlives the job, so the pull stage cannot run alone: submit an end-to-end run.
+```
+
+The register stage is allowed under every value, as it reads a run and no table. A temporary table gets no table stamp, as it is never replaced nor listed. A name that a table already has is refused under `temporary_tables`, kept or not, whatever its stamp and `overwrite`, as a temporary table of that name would hide it for the job's session: `The table CUSTOMER_CHURN already exists, and under keep_rows: temporary_tables a temporary table of that name would hide it for the job's session: give the table a new name.` So a project that switches from `tables` to `temporary_tables` gives its tables new names, or drops the kept ones by hand first.
+
+Not yet proven in the account: that a temporary table is gone when a job's session ends, that an experiment, and Snowflake's tuner, can read a temporary table written earlier in the same job, and that a kept table shows as transient (see [What the user proves by running it](#what-the-owner-proves-by-running-it)).
 
 ## The table stamp
 
-Every table the pipeline writes carries a **table stamp**: the note that says which project, stage and settings file wrote it. It is one line of JSON, which `write_table` sets as the table's comment in a second statement, after the write, as `write_pandas` takes no comment:
+Every kept table the pipeline writes carries a **table stamp**: the note that says which project, stage and settings file wrote it. A temporary table, under `keep_rows: temporary_tables`, carries none. It is one line of JSON, which `write_table` sets as the table's comment in a second statement, after the write, as `write_pandas` takes no comment:
 
 ```json
 {"project": "CUSTOMER_CHURN", "stage": "pull", "settings_file": "pull.yaml", "git_commit": "3eabaf9...", "written": "2026-12-18T14:05:09+00:00"}
@@ -123,13 +145,28 @@ So the connection file must name the data science database (`database = "AT_DS_T
 
 ## The approval prompt
 
-Before every job, once its session is checked and before anything is uploaded, the submit command prints what the job will do: the role it runs as, each table it reads and each table it writes, all named in full. First it decides each table the job writes, with the same decision `write_table` makes (`write_decision`, through `snowflake.table_write_decision`): a table the job may not write stops the command there, before any line of the prompt, with the one line that says why, such as `The table CUSTOMER_CHURN already exists: give the table a new name, or set overwrite: true to replace it.` A table the decision replaces is said to be replaced, with the time its table stamp says it was written and its rows, as Snowflake counts them; any other table it writes is said to be new. For the demo project's pull, when the pull has run once before and `pull.yaml` says `overwrite: true`:
+Before every job, once its session is checked and before anything is uploaded, the submit command prints what the job will do: the role it runs as, the value of `keep_rows`, each table it reads and each table it writes, all named in full, and, when it writes a table, the tables that remain after it. First it decides each table the job writes, with the same decision `write_table` makes (`write_decision`, through `snowflake.table_write_decision`): a table the job may not write stops the command there, before any line of the prompt, with the one line that says why, such as `The table CUSTOMER_CHURN already exists: give the table a new name, or set overwrite: true to replace it.` A table the decision replaces is said to be replaced, with the time its table stamp says it was written and its rows, as Snowflake counts them; any other table it writes is said to be new. For the demo project's pull, when the pull has run once before and `pull.yaml` says `overwrite: true`:
 
 ```text
 The job runs as the role AT_DS_TOOLKIT_ROLE.
+It runs with keep_rows: tables.
 It reads AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN_RAW.
 It replaces AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN, a table that exists: written 2026-12-01T09:30:00+00:00, 4,978 rows.
+The tables that remain after the job: AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN, a transient table.
 Type CUSTOMER_CHURN to submit the job, or anything else to stop:
+```
+
+Under `keep_rows: temporary_tables`, an end-to-end run of the demo project says each table is temporary and that none remains, and asks nothing:
+
+```text
+The job runs as the role AT_DS_TOOLKIT_ROLE.
+It runs with keep_rows: temporary_tables.
+It reads AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN_RAW.
+It reads AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN.
+It reads AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN_FEATURES_V1.
+It writes AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN, a temporary table.
+It writes AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN_FEATURES_V1, a temporary table.
+No table remains after the job: Snowflake removes its temporary tables when the job's session ends.
 ```
 
 The tables read come from the settings: a pull's from its SQL (the tables after each `from` and `join`), the features stage's `read_table` and an experiment's `table`, or each experiment's of a batch. An end-to-end run lists the three stages' tables, in order. The register stage reads the table its run read, which only the run's settings in Snowflake name: the submit command reads them back (`snowflake.read_run_settings`, which creates the Snowflake experiment when it is missing, with no run) and names that table in full, in the project's database and schema, or names the run when no settings of that run name a table; it writes no table, and a last line names the model, the version and the run. Reading a run's settings back is not yet proven in the account (see [the comparison table's list](comparison.md#what-the-owner-proves-by-running-it)). A table that exists is replaced only when its table stamp and `overwrite` allow (see [The table stamp](#the-table-stamp)), and the job decides it again before it reads and before it writes.
@@ -138,11 +175,12 @@ Then, before a job that writes or replaces a kept table, or registers a model, i
 
 | The job | The name to type |
 | --- | --- |
-| a pull, a features stage or an end-to-end run | the first table it writes, as its settings file names it, such as `CUSTOMER_CHURN` |
-| the register stage | the model's name, `model_name` |
+| a pull, a features stage or an end-to-end run, under `keep_rows: tables` | the first table it writes, as its settings file names it, such as `CUSTOMER_CHURN` |
+| an end-to-end run under `keep_rows: temporary_tables` | none: no table it writes is kept |
+| the register stage, under every value of `keep_rows` | the model's name, `model_name` |
 | an experiment, alone or a batch | none: it prints the same lines and asks nothing |
 
-Until `keep_rows` exists, every table a pull, a features stage or an end-to-end run writes is kept. A job that keeps no table asks nothing, so that the prompt is read when it matters.
+A job that keeps no table and registers nothing asks nothing, so that the prompt is read when it matters.
 
 The answer is compared exactly: any other answer, `customer_churn` or the name with a space after it among them, stops the command before anything is uploaded, with `The answer was 'customer_churn', not CUSTOMER_CHURN: the job is not submitted.` With no terminal on standard input, as when an answer is piped in, a job that needs the name is refused before anything is read: `The job waits for CUSTOMER_CHURN to be typed, and standard input is not a terminal: ...`. The submit command has no argument, and the settings no setting, that skips the prompt.
 
@@ -338,6 +376,11 @@ The proving job proved each kind of call. These were not proved by it, and the s
   - that the role may set a comment on a table it wrote, with `ALTER TABLE AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN SET COMMENT = '...'`, its quotes doubled and its backslashes doubled: check the comment in Snowsight after step 3;
   - that `select comment from AT_DS_TOOLKIT.information_schema.tables`, with the schema and the name bound as parameters, gives the comment back as it was set, so a second pull with `overwrite: true` replaces its own table, and a pull that names another settings file's table is refused;
   - that `write_pandas` with `overwrite=True` replaces a table that exists; the stamp is set again after every write, whether or not the old comment survives it.
+- `keep_rows` (see [`keep_rows`](#keep_rows-whether-the-tables-remain)). Not yet proven in the account:
+  - that `write_pandas` with `table_type="transient"` writes a transient table, which Snowsight and `SHOW TABLES` show as `TRANSIENT`, and that the table stamp is set on it as on a permanent table;
+  - that `write_pandas` with `table_type="temporary"` writes a temporary table that the next stage of the same job reads, and that the experiment, and Snowflake's tuner, read it too;
+  - that the temporary tables are gone once the job has ended, with no script dropping them;
+  - that `information_schema.tables` counts a temporary table of the job's session, so the features stage's check of its own table finds the pull's temporary table as Snowflake does.
 - The approval prompt (see [The approval prompt](#the-approval-prompt)), from step 3 on. Not yet proven in the account: that `select row_count from AT_DS_TOOLKIT.information_schema.tables`, with the schema and the name bound as parameters, gives a table's rows as `write_table` left them: submit the pull of step 3 again and check that the prompt gives the rows its first job's log gave.
 - The session check, in the submit command and in a job: step 3 and every job after it. Not yet proven in the account:
   - which role a job's session has: the check expects the role the submit command's session has, as the job is submitted with that session;
