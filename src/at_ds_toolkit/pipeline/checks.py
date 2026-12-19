@@ -9,17 +9,20 @@ from .row_sets import ROW_SETS
 def check_table(df: pd.DataFrame, settings: dict) -> None:
     """Stop the experiment when the table ``df`` cannot be fitted on as ``settings`` describe it; return nothing.
 
-    ``settings`` is the experiment's checked settings. Raises a ValueError
-    with one line, in this order, when:
+    ``settings`` is the experiment's checked settings, their defaults filled.
+    Raises a ValueError with one line, in this order, when:
 
     - the target is not in ``df``, holds anything but 0/1 integers or
       True/False (the toolkit's target rules), or has a missing value;
     - the key is not in ``df``, or has a duplicate key (a value that more
       than one row has; missing values are left out);
+    - the key is among the features or the segments, so that its values are
+      never written into the record as levels;
     - a listed feature is not in ``df``, naming every such feature.
     """
     _check_binary_target(df, settings["target"])
     _check_unique_key(df, settings["key"])
+    _check_key_is_not_a_feature_or_segment(settings["key"], settings["features"], settings["segments"])
     _check_features_in_table(df, settings["features"])
 
 
@@ -38,6 +41,14 @@ def _check_unique_key(df: pd.DataFrame, key: str) -> None:
     duplicate_keys = values[values.duplicated()].unique()
     if len(duplicate_keys) > 0:
         raise ValueError(f"Key {key!r} has {len(duplicate_keys):,} duplicate keys, such as {duplicate_keys[0]!r}.")
+
+
+def _check_key_is_not_a_feature_or_segment(key: str, features: list[str], segments: list[str]) -> None:
+    """Raise a ValueError naming the key when it is among the features, or else among the segments."""
+    if key in features:
+        raise ValueError(f"Key {key!r} is among the features: the key is never a feature.")
+    if key in segments:
+        raise ValueError(f"Key {key!r} is among the segments: the key is never a segment.")
 
 
 def _check_features_in_table(df: pd.DataFrame, features: list[str]) -> None:

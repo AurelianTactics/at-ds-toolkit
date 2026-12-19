@@ -80,7 +80,7 @@ Required. The column that holds the binary target: 0/1 integers or True/False, t
 
 ### `key`
 
-Required. The column that identifies a row. Without `split.by`, it is the column the split hashes.
+Required. The column that identifies a row. Without `split.by`, it is the column the split hashes. It is never a feature or a segment: a [check before fitting](experiment.md#checks-before-fitting) stops an experiment that lists it among either.
 
 ### `date`
 

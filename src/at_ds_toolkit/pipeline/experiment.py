@@ -50,7 +50,8 @@ def run_experiment(
     ``check_experiment_settings``, then given the default of each setting
     they leave out that has one (``fill_experiment_defaults``), which
     changes nothing in resolved settings, and the table is checked next by
-    ``check_table`` (the target, the key, the listed features); a fault
+    ``check_table`` (the target, the key, the key among the features or
+    the segments, the listed features); a fault
     stops the experiment before any file is written. Then, in order:
 
     1. the record folder is made and the settings, their defaults filled,
@@ -133,7 +134,8 @@ def run_experiment(
 
 
 def _check_table(settings: dict, df: pd.DataFrame) -> None:
-    """Check the table (the target, the key, the listed features), then that each segment is in it."""
+    """Check the table (the target, the key, the key among the features or segments, the listed features), then
+    that each segment is in it."""
     check_table(df, settings)
     _check_columns_exist(df, settings["segments"])
 
