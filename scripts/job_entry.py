@@ -8,10 +8,12 @@ steps are in docs/pipeline/jobs.md.
     python job_entry.py experiment experiments/base.yaml --role ROLE [--git-commit SHA]
     python job_entry.py experiment experiments --role ROLE [--git-commit SHA] [--skip-finished]
     python job_entry.py end_to_end pull.yaml features.yaml experiments/base.yaml --role ROLE [--git-commit SHA]
+    python job_entry.py end_to_end pull.yaml features.yaml experiments --role ROLE [--git-commit SHA]
 
 It takes the stage to run and the path of a settings file, relative to the
 project folder; an end-to-end run takes three, the pull's, the features
-stage's and the experiment's. It reads the project settings
+stage's and the experiment's, or a folder of experiment settings files,
+run as an experiment batch on the one pull. It reads the project settings
 (``project.yaml``) for the database, schema and Snowflake experiment, calls
 the Snowflake module to run SQL, read, write and log, and calls the stage
 function between. A job has no git repository, so the git commit is passed

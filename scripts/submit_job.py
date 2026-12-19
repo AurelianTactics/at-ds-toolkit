@@ -4,13 +4,14 @@
     uv run python scripts/submit_job.py projects/customer_churn experiment experiments/base.yaml
     uv run python scripts/submit_job.py projects/customer_churn experiment experiments --skip-finished
     uv run python scripts/submit_job.py projects/customer_churn end_to_end pull.yaml features.yaml experiments/base.yaml
+    uv run python scripts/submit_job.py projects/customer_churn end_to_end pull.yaml features.yaml experiments
 
 Run from the repo root. ``SETTINGS`` is the path of
 the settings file in the project folder; an end-to-end run is given three,
-the pull's, the features stage's and the experiment's. The experiment stage
-may be given a folder of experiment settings files instead, which runs as an
-experiment batch in one job; ``--skip-finished``, given only with such a
-folder, skips each settings file that already has a finished run with the
+the pull's, the features stage's and the experiment's. The experiment stage,
+and an end-to-end run's third, may be given a folder of experiment settings
+files instead, which runs as an experiment batch in one job; ``--skip-finished``,
+given only to the experiment stage with such a folder, skips each settings file that already has a finished run with the
 same resolved settings. The project settings file,
 ``project.yaml`` in the project folder, names the database and schema, the
 compute pool, the Snowflake stage the job's code is uploaded to, and the
