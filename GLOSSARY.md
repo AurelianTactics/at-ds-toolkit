@@ -345,6 +345,22 @@ _Avoid_: Safety check, guard
 The note the training pipeline leaves on each table it writes, saying which project, stage and settings file wrote it. A table is only ever replaced by the settings file its table stamp names.
 _Avoid_: Tag, label, mark, table comment
 
+**Kept table**:
+A table of the pull or the features stage that outlives the job that wrote it: written under `keep_rows: tables`, as a transient table with a table stamp, it lasts until the user drops it.
+_Avoid_: Permanent table, saved table
+
+**Transient table**:
+The Snowflake table type a kept table is written as. It lasts until it is dropped, as any table does; once dropped or replaced, its rows are gone within a day and cannot be brought back, only pulled again.
+_Avoid_: Temporary table, which is another type
+
+**Temporary table**:
+The Snowflake table type the pull's and the features stage's tables are written as under `keep_rows: temporary_tables`. Snowflake removes it when the job's session ends, so no script drops it, and it has no table stamp.
+_Avoid_: Scratch table, transient table, which is another type
+
+**Try**:
+An end-to-end run made to see what a project's settings files give, under `keep_rows: temporary_tables` or `none`, so that no table outlives it, and often on a small subset that the pull's `limit_rows` takes.
+_Avoid_: Trial, which is a fit made while tuning; dry run, test run
+
 ### Privacy
 
 **PII column**:
