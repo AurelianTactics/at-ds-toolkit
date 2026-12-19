@@ -741,6 +741,75 @@ def test_the_job_entry_stops_before_reading_or_writing_when_its_session_is_not_t
     assert session.tables == {}
 
 
+# --- the grant check, through the submit command ------------------------------------------------
+
+
+def grant(privilege: str, granted_on: str, name: str) -> dict:
+    """One row of ``SHOW GRANTS TO ROLE``, as a dict, granted to the stand-in session's role."""
+    return {
+        "created_on": "2026-12-18 09:30:00.000 -0800",
+        "privilege": privilege,
+        "granted_on": granted_on,
+        "name": name,
+        "granted_to": "ROLE",
+        "grantee_name": "AT_DS_TOOLKIT_ROLE",
+        "grant_option": "false",
+        "granted_by": "SECURITYADMIN",
+    }
+
+
+def demo_grants() -> list[dict]:
+    """The grants the demo project needs, with the demo csv's table, which the role loaded, so owns."""
+    schema_privileges = ["USAGE", "CREATE TABLE", "CREATE STAGE", "CREATE SERVICE", "CREATE EXPERIMENT", "CREATE MODEL"]
+    return [
+        grant("USAGE", "DATABASE", "AT_DS_TOOLKIT"),
+        *[grant(privilege, "SCHEMA", "AT_DS_TOOLKIT.PIPELINE") for privilege in schema_privileges],
+        grant("OWNERSHIP", "TABLE", "AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN_RAW"),
+        grant("USAGE", "WAREHOUSE", "AT_DS_TOOLKIT_WH"),
+        grant("USAGE", "COMPUTE_POOL", "AT_DS_TOOLKIT_POOL"),
+        grant("MONITOR", "COMPUTE_POOL", "AT_DS_TOOLKIT_POOL"),
+    ]
+
+
+def test_a_grant_beyond_the_list_stops_the_submit_command_with_each_line_before_the_upload(
+    monkeypatch, submitted, capsys
+):
+    grants = demo_grants() + [grant("USAGE", "ROLE", "ANALYST"), grant("OWNERSHIP", "SCHEMA", "AT_DS_TOOLKIT.PIPELINE")]
+    session = StandInSession(database="AT_DS_TOOLKIT", grants=grants)
+    monkeypatch.setattr(submit.snowflake, "Session", stand_in_session_class(session))
+    monkeypatch.setattr("sys.stdin", Terminal("CUSTOMER_CHURN\n"))
+
+    with pytest.raises(ValueError) as stopped:
+        submit.main(["projects/customer_churn", "pull", "pull.yaml"])
+
+    assert str(stopped.value) == (
+        "The role AT_DS_TOOLKIT_ROLE holds 2 grants beyond the list: the job is not submitted.\n"
+        "Beyond the list: USAGE on role ANALYST: a role granted to this one, and the role must be given no other "
+        "role.\n"
+        "Beyond the list: OWNERSHIP on schema AT_DS_TOOLKIT.PIPELINE: the role must own no schema and no database."
+    )
+    assert submitted == []
+    # It stops before the approval prompt, so nothing is asked.
+    assert "Type CUSTOMER_CHURN" not in capsys.readouterr().out
+
+
+def test_a_missing_grant_is_printed_and_the_submit_command_still_submits_the_job(monkeypatch, submitted, capsys):
+    grants = [row for row in demo_grants() if row["privilege"] != "CREATE MODEL"]
+    session = StandInSession(database="AT_DS_TOOLKIT", grants=grants)
+    monkeypatch.setattr(submit.snowflake, "Session", stand_in_session_class(session))
+    monkeypatch.setattr("sys.stdin", Terminal("CUSTOMER_CHURN\n"))
+
+    submit.main(["projects/customer_churn", "pull", "pull.yaml"])
+
+    assert len(submitted) == 1
+    lines = capsys.readouterr().out.splitlines()
+    # The line follows the session check's own lines, before the approval prompt's.
+    assert lines[4:6] == [
+        "Missing grant: CREATE MODEL on schema AT_DS_TOOLKIT.PIPELINE.",
+        "The job runs as the role AT_DS_TOOLKIT_ROLE.",
+    ]
+
+
 # --- the approval prompt, through the submit command ------------------------------------------
 
 

@@ -20,8 +20,8 @@ a run's file back and registers a model; registering was not proved either
 (docs/pipeline/register.md). The list_tables command reads the schema's
 tables and the runs' settings with statements that read and create nothing
 (docs/pipeline/jobs.md, "List the tables the pipeline wrote"). The
-check_grants command reads the session's warehouse and the grants of its
-role, and creates nothing either.
+check_grants command, and the submit command before every job, read the
+session's warehouse and the grants of its role, and create nothing either.
 
 Every session is checked as it starts (``check_session``, called by
 ``connect`` and ``job_session``), and every read, write and check that a
@@ -133,7 +133,8 @@ def role_grants(session: Session) -> list[dict]:
     The role is the session's current one (``current_role``). Each dict has
     Snowflake's columns, such as ``privilege``, ``granted_on`` and ``name``,
     which the grant check reads (``job_rules.grant_lines``). It sends only
-    statements that read. The check_grants command calls it. Not yet proven
+    statements that read. The check_grants command calls it, and so does the
+    submit command, before every job. Not yet proven
     in the account: the shape of a row for a compute pool, a Snowflake
     experiment and a model.
     """

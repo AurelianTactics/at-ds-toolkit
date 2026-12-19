@@ -73,6 +73,8 @@ It runs every job rule on the project folder first, as `check_project` does, the
 
 It ends with one line: that the role holds what the project needs, and nothing more, or the counts of grants missing and beyond the list, and then it fails. It refuses a session with no warehouse, as a pull's SQL runs on the session's warehouse. It changes nothing in Snowflake: past the session check's own statements, it sends only a `select` and a `SHOW`. The user sends each line to the tech team.
 
+The submit command makes the same check before every job, right after its session check: a grant beyond the list stops it with each line, and a missing grant is only printed (see [The grant check at submit](jobs.md#the-grant-check-at-submit)).
+
 The check is two plain functions of the job rules module, `project_needs` and `grant_lines`, tested on hand-built grant rows and the demo project in `tests/pipeline/test_grant_check.py`, with no connection; the command is tested in `tests/test_check_grants.py` against the stand-in session. Not yet proven in the account: the shape of a row of `SHOW GRANTS TO ROLE` for a compute pool, a Snowflake experiment and a model, which the check reads as `COMPUTE_POOL`, `EXPERIMENT` and `MODEL` in its `granted_on` column, and a job as `SERVICE`.
 
 ## Adding a source table later
