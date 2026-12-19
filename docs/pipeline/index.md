@@ -112,7 +112,7 @@ src/at_ds_toolkit/pipeline/             training pipeline package, pandas only
     experiment.py                       the experiment stage function, run_experiment
     batch.py                            the experiment batch, run_batch: every settings file of a folder, one at a time
     comparison.py                       the comparison table, comparison_table: a row per run of a Snowflake experiment, best first
-    register.py                         the register stage's plain parts: the stops, reading a model back, the sample rows, the code saved
+    register.py                         the register stage's plain parts: the stops, reading a model back, the model's signature, the code saved
     job_rules.py                        the plain rules of a job the job entry and the submit command share: the stages, the settings files each takes, the table stamp and whether a table may be written, the end-to-end check, the SQL rule, and project_faults, every job rule on a project folder
     snowflake.py                        the Snowflake module, the only one that imports Snowflake: connect, check a session, run SQL, read, write and check a table, tune with Snowflake's tuner, log a record to a run, read the runs and a run's files back, submit a job, register a model
 
