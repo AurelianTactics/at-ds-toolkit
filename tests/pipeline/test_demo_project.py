@@ -263,6 +263,24 @@ def test_the_demo_run_facts_hold_the_features_the_model_was_fitted_on(demo_recor
     assert model.feature_name_ == features
 
 
+def test_the_demo_run_facts_hold_the_dtype_of_each_treated_column_the_model_was_fitted_on(demo_record):
+    # The categories step makes each text and true/false column a category; the numbers keep their dtypes.
+    category = "category"
+    assert run_facts(demo_record)["feature_dtypes"] == {
+        "plan": category,
+        "autopay": category,
+        "tenure_months": "int64",
+        "income": "float64",
+        "referral_source": category,
+        "device_os": category,
+        "app_version": category,
+        "channel": category,
+        "offer": category,
+        "channel_and_offer": category,
+        "days_to_last_update": "float64",
+    }
+
+
 def test_the_demo_run_facts_hold_the_row_count_and_the_target_rate_of_each_row_set(demo_record):
     metrics = pd.read_csv(demo_record / "metrics.csv")
     counts = metrics[(metrics["segment"] == "(all rows)") & (metrics["metric"] == "auc")].set_index("row_set")
