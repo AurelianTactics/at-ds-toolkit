@@ -439,6 +439,123 @@ def test_an_end_to_end_run_stops_before_the_pull_when_a_stage_does_not_read_the_
     assert schema["calls"] == []
 
 
+# --- an end-to-end run of a folder of experiment settings files -------------
+
+# The demo project's end-to-end run, given its folder of experiments in place of one experiment settings file.
+END_TO_END_FOLDER = ["pull.yaml", "features.yaml", "experiments"]
+# An ablation of base.yaml that names a column the features table lacks, so it resolves but its experiment fails.
+MISSING_COLUMN_YAML = (
+    "base: base.yaml\nhypothesis: A column that is not there.\nfeatures: [tenure_months, not_a_column]\n"
+)
+
+
+def demo_project_with_experiments(tmp_path: Path, experiments: dict[str, str]) -> Path:
+    """A copy of the demo project in tmp_path whose experiments folder holds base.yaml and the files ``experiments``,
+    each name mapped to its text, and no other, so that a batch of it runs in seconds."""
+    folder = demo_project_with(tmp_path, "pull.yaml", {})
+    for path in (folder / "experiments").glob("*.yaml"):
+        if path.name != "base.yaml":
+            path.unlink()
+    for name, text in experiments.items():
+        (folder / "experiments" / name).write_text(text, encoding="utf-8")
+    return folder
+
+
+def test_an_end_to_end_run_given_a_folder_runs_its_experiments_after_one_pull_in_name_order(schema, tmp_path, capsys):
+    drop_income = (DEMO_PROJECT / "experiments" / "drop_income.yaml").read_text(encoding="utf-8")
+    folder = demo_project_with_experiments(tmp_path, {"drop_income.yaml": drop_income, "a_ablation.yaml": drop_income})
+
+    closing = job.run_end_to_end_job(schema["session"], PROJECT, folder, END_TO_END_FOLDER, None, tmp_path / "records")
+
+    assert schema["calls"][1:] == [
+        ("write_table", "CUSTOMER_CHURN"),
+        ("read_table", "CUSTOMER_CHURN"),
+        ("write_table", "CUSTOMER_CHURN_FEATURES_V1"),
+        ("read_table", "CUSTOMER_CHURN_FEATURES_V1"),
+        ("log_record", "finished"),
+        ("read_table", "CUSTOMER_CHURN_FEATURES_V1"),
+        ("log_record", "finished"),
+        ("read_table", "CUSTOMER_CHURN_FEATURES_V1"),
+        ("log_record", "finished"),
+    ]
+    assert [call[0] for call in schema["calls"]].count("run_sql") == 1
+    assert closing["settings_file"].tolist() == ["a_ablation.yaml", "base.yaml", "drop_income.yaml"]
+    assert closing["status"].tolist() == ["finished", "finished", "finished"]
+    out = capsys.readouterr().out
+    assert "Experiment 3 of 3: drop_income.yaml" in out
+    assert out.endswith(closing.to_string(index=False) + "\n")
+
+
+def test_a_failed_experiment_of_the_folder_stops_none_after_it_and_fails_the_run_after_the_closing_table(
+    schema, tmp_path, capsys
+):
+    folder = demo_project_with_experiments(tmp_path, {"a_missing_column.yaml": MISSING_COLUMN_YAML})
+
+    with pytest.raises(RuntimeError) as failed:
+        job.run_end_to_end_job(schema["session"], PROJECT, folder, END_TO_END_FOLDER, None, tmp_path / "records")
+
+    assert str(failed.value) == "1 of the 2 experiments of the batch failed: see the closing table."
+    assert [call for call in schema["calls"] if call[0] == "log_record"] == [
+        ("log_record", "failed"),
+        ("log_record", "finished"),
+    ]
+    out = capsys.readouterr().out
+    assert "a_missing_column.yaml   failed" in out
+    assert "base.yaml finished" in out
+    assert (tmp_path / "records" / "a_missing_column" / "traceback.txt").exists()
+
+
+def test_an_experiment_of_the_folder_that_reads_another_table_stops_the_run_before_the_pull_naming_both(
+    schema, tmp_path
+):
+    old_table = "base: base.yaml\nhypothesis: The old features.\ntable: CUSTOMER_CHURN_FEATURES_V0\n"
+    folder = demo_project_with_experiments(tmp_path, {"old_table.yaml": old_table})
+
+    with pytest.raises(ValueError) as stopped:
+        job.run_end_to_end_job(schema["session"], PROJECT, folder, END_TO_END_FOLDER, None, tmp_path / "records")
+
+    assert str(stopped.value) == (
+        "The experiment experiments/old_table.yaml reads CUSTOMER_CHURN_FEATURES_V0, not CUSTOMER_CHURN_FEATURES_V1, "
+        "the table the features stage writes."
+    )
+    assert schema["calls"] == []
+    assert not (tmp_path / "records").exists()
+
+
+def test_an_experiment_of_the_folder_that_fails_its_check_stops_the_run_before_the_pull(schema, tmp_path):
+    folder = demo_project_with_experiments(tmp_path, {"bad_seed.yaml": 'base: base.yaml\nseed: "7"\n'})
+
+    with pytest.raises(TypeError, match=r"^Setting 'seed' must be a whole number"):
+        job.run_end_to_end_job(schema["session"], PROJECT, folder, END_TO_END_FOLDER, None, tmp_path / "records")
+
+    assert schema["calls"] == []
+
+
+def test_under_keep_rows_temporary_tables_every_experiment_of_the_folder_reads_the_temporary_features_table(
+    schema, tmp_path
+):
+    drop_income = (DEMO_PROJECT / "experiments" / "drop_income.yaml").read_text(encoding="utf-8")
+    folder = demo_project_with_experiments(tmp_path, {"drop_income.yaml": drop_income})
+
+    closing = job.run_end_to_end_job(
+        schema["session"], TEMPORARY, folder, END_TO_END_FOLDER, None, tmp_path / "records"
+    )
+
+    assert table_type_of(schema, "CUSTOMER_CHURN_FEATURES_V1") == "temporary"
+    assert schema["calls"][3:] == [
+        ("write_table", "CUSTOMER_CHURN_FEATURES_V1"),
+        ("read_table", "CUSTOMER_CHURN_FEATURES_V1"),
+        ("log_record", "finished"),
+        ("read_table", "CUSTOMER_CHURN_FEATURES_V1"),
+        ("log_record", "finished"),
+    ]
+    assert closing["status"].tolist() == ["finished", "finished"]
+
+
+def test_every_experiment_of_the_demo_projects_folder_reads_the_table_its_features_stage_writes():
+    job.check_end_to_end_settings(DEMO_PROJECT, END_TO_END_FOLDER)
+
+
 # --- keep_rows: temporary_tables allows only an end-to-end run --------------
 
 
@@ -501,6 +618,28 @@ def test_an_end_to_end_run_is_given_three_settings_files_through_both_scripts():
     )
     given = ["projects/customer_churn", "end_to_end", "pull.yaml", "features.yaml", "experiments/base.yaml"]
     assert submit.parse_arguments(given).more_settings == ["features.yaml", "experiments/base.yaml"]
+
+
+def test_an_end_to_end_run_given_a_folder_passes_it_through_both_scripts():
+    passed = submit.job_arguments("end_to_end", "pull.yaml", "DS_ROLE", None, ["features.yaml", "experiments"])
+
+    assert job.parse_arguments(passed).more_settings == ["features.yaml", "experiments"]
+
+
+def test_both_scripts_refuse_skip_finished_with_an_end_to_end_run_as_a_try_always_pulls(capsys):
+    argv = ["end_to_end", "pull.yaml", "features.yaml", "experiments", "--skip-finished"]
+    refused = (
+        "--skip-finished is for the experiment stage, given a folder of settings files: "
+        "an end-to-end run always pulls, and runs every experiment of its folder"
+    )
+
+    with pytest.raises(SystemExit):
+        job.parse_arguments([*argv, "--role", "DS_ROLE"])
+    assert refused in capsys.readouterr().err
+
+    with pytest.raises(SystemExit):
+        submit.parse_arguments(["projects/customer_churn", *argv])
+    assert refused in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(

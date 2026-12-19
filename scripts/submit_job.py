@@ -4,14 +4,16 @@
     uv run python scripts/submit_job.py projects/customer_churn experiment experiments/base.yaml
     uv run python scripts/submit_job.py projects/customer_churn experiment experiments --skip-finished
     uv run python scripts/submit_job.py projects/customer_churn end_to_end pull.yaml features.yaml experiments/base.yaml
+    uv run python scripts/submit_job.py projects/customer_churn end_to_end pull.yaml features.yaml experiments
 
 Run from the repo root. ``SETTINGS`` is the path of
 the settings file in the project folder; an end-to-end run is given three,
-the pull's, the features stage's and the experiment's. The experiment stage
-may be given a folder of experiment settings files instead, which runs as an
-experiment batch in one job; ``--skip-finished``, given only with such a
-folder, skips each settings file that already has a finished run with the
-same resolved settings. The project settings file,
+the pull's, the features stage's and the experiment's. The experiment stage,
+and an end-to-end run's third, may be given a folder of experiment settings
+files instead, which runs as an experiment batch in one job;
+``--skip-finished``, given only to the experiment stage with such a folder,
+skips each settings file that already has a finished run with the same
+resolved settings. The project settings file,
 ``project.yaml`` in the project folder, names the database and schema, the
 compute pool, the Snowflake stage the job's code is uploaded to, and the
 runtime. The connection comes from the owner's own Snowflake connection
@@ -60,6 +62,7 @@ from at_ds_toolkit.pipeline.job_rules import (
     check_project,
     check_stage_allowed,
     settings_count_fault,
+    skip_finished_fault,
     table_writes,
 )
 from at_ds_toolkit.pipeline.settings import read_project_settings
@@ -76,8 +79,11 @@ def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
 
     An end-to-end run takes three settings files, the pull's, the features
     stage's and the experiment's: the first is ``settings`` and the other
-    two ``more_settings``. Any other stage takes one. The wrong number
-    stops with one line (``settings_count_fault``), as in the job entry.
+    two ``more_settings``; the experiment's may be a folder. Any other stage
+    takes one. The wrong number stops with one line
+    (``settings_count_fault``), as in the job entry, and so does
+    ``--skip-finished`` given to any stage but the experiment, an
+    end-to-end run among them (``skip_finished_fault``).
     """
     parser = argparse.ArgumentParser(description="Submit a stage of a project to Snowflake as a job.")
     parser.add_argument("project", help="the project folder")
@@ -92,8 +98,9 @@ def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
     fault = settings_count_fault(arguments.stage, arguments.more_settings)
     if fault is not None:
         parser.error(fault)
-    if arguments.skip_finished and arguments.stage != "experiment":
-        parser.error("--skip-finished is for the experiment stage, given a folder of settings files")
+    fault = skip_finished_fault(arguments.stage, arguments.skip_finished)
+    if fault is not None:
+        parser.error(fault)
     return arguments
 
 

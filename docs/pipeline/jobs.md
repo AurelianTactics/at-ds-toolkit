@@ -1,13 +1,13 @@
 # Running a stage as a Snowflake job
 
-From their own machine, the owner submits one command naming a project folder, a stage and a settings file. Snowflake runs the stage as a job: the pull and the features stage write their table, and an experiment logs its record to a run of the project's Snowflake experiment, where it outlives the job and shows in Snowsight. An end-to-end run is one job given three settings files that runs the pull, the features stage and an experiment in order, and an experiment batch is one job given a folder of experiment settings files. The register stage, which registers one finished run's model, is always a job of its own, never part of an end-to-end run or a batch, and has its own page: [the register stage](register.md).
+From their own machine, the owner submits one command naming a project folder, a stage and a settings file. Snowflake runs the stage as a job: the pull and the features stage write their table, and an experiment logs its record to a run of the project's Snowflake experiment, where it outlives the job and shows in Snowsight. An end-to-end run is one job given three settings files that runs the pull, the features stage and an experiment in order, and an experiment batch is one job given a folder of experiment settings files; an end-to-end run given such a folder as its third runs the whole batch on one pull (see [Run an end-to-end run of a folder of experiments](#run-an-end-to-end-run-of-a-folder-of-experiments)). The register stage, which registers one finished run's model, is always a job of its own, never part of an end-to-end run or a batch, and has its own page: [the register stage](register.md).
 
 Three pieces make it, and every stage run as a job uses them ([ADR 0005](../adr/0005-every-snowflake-call-sits-in-one-module.md)):
 
 | Piece | Where | What it does |
 | --- | --- | --- |
 | The Snowflake module | `src/at_ds_toolkit/pipeline/snowflake.py` | Every Snowflake call of the pipeline, as plain functions: connect from the user's connection file, start a job's session, check each session (see [The session check](#the-session-check)), read a table into a pandas DataFrame, run the pull's SQL, write a DataFrame as a table with its table stamp, refusing a table it may not replace (see [The table stamp](#the-table-stamp)), check that a table exists, read a table's stamp and its rows, tune with Snowflake's tuner, log a record to a run, read the runs back into [the comparison table](comparison.md) and for `--skip-finished`, submit a job; for the register stage, read a run's file back and register a model. No other module of the pipeline imports Snowflake, and a test fails if one does. |
-| The job entry | `scripts/job_entry.py` | The one script a job runs. It takes a stage and the path of a settings file (three for an end-to-end run, or a folder of experiment settings files run as an experiment batch), calls the Snowflake module to run SQL, read, write and log, and calls the stage function between. |
+| The job entry | `scripts/job_entry.py` | The one script a job runs. It takes a stage and the path of a settings file (three for an end-to-end run, or a folder of experiment settings files run as an experiment batch, alone or as an end-to-end run's third), calls the Snowflake module to run SQL, read, write and log, and calls the stage function between. |
 | The submit command | `scripts/submit_job.py` | Run on the user's machine. It takes a project folder, a stage and a settings path, reads the git commit and passes it to the job, prints what the job will do and, before a job that writes a kept table or registers a model, waits for the user to type a name (see [The approval prompt](#the-approval-prompt)), and submits the job. |
 
 The plain rules the two scripts share sit in the package, in `src/at_ds_toolkit/pipeline/job_rules.py`, with no Snowflake: the stages a job runs, the number of settings files each takes, the table stamp and whether a table may be written, the end-to-end check, the approval prompt's lines and the name to type, and the job rules run on a whole project folder (see [Job rules](#job-rules)), tested in `tests/pipeline/test_job_rules.py`.
@@ -330,6 +330,20 @@ Before the first experiment, the job reads the runs of the project's Snowflake e
 A skipped experiment reads no table and logs no run. Its row of the closing table has the status `skipped`, and its `run_name` is the finished run that skipped it, the latest when there are several. `--skip-finished` is given only with a folder; with one settings file the submit command stops before it connects.
 
 To see it on the demo project: submit the folder, cancel the job in Snowsight once two or three runs show as finished (or wait for the job to end), then submit it again with `--skip-finished`. The experiments whose runs finished show as `skipped` in the closing table, and the rest run. Edit one finished settings file, such as `fewer_leaves.yaml`'s `num_leaves`, and submit again with `--skip-finished`: that file runs again, and the others are skipped.
+
+## Run an end-to-end run of a folder of experiments
+
+An end-to-end run's third settings path may be a folder of experiment settings files in place of one file, so that a whole experiment batch shares one pull: the job runs the pull, then the features stage, then every experiment of the folder on the table the features stage wrote. For the demo project, once its two tables are dropped as in step 6 of [Run the demo project as jobs](#run-the-demo-project-as-jobs):
+
+```bash
+uv run python scripts/submit_job.py projects/customer_churn end_to_end pull.yaml features.yaml experiments --connection at_ds_toolkit
+```
+
+- **Before the pull runs**, every `.yaml` file of the folder is resolved, and each must read the table the features stage writes. One that reads another table stops the run with one line naming the settings file and both tables, such as `The experiment experiments/old_table.yaml reads CUSTOMER_CHURN_FEATURES_V0, not CUSTOMER_CHURN_FEATURES_V1, the table the features stage writes.`; one that fails its check stops it too, with its check's line. So nothing is pulled for a batch that cannot run.
+- **The experiments run as the [batch job](#run-an-experiment-batch-as-a-job) runs them**: one at a time, in name order, each logged to its own run as it ends, an experiment that fails stopping none after it, and the closing table printed at the end. When any experiment failed, the job then ends failed.
+- **`--skip-finished` is refused** with an end-to-end run, by the submit command and by the job entry: an end-to-end run always pulls, so it runs every experiment of its folder on the rows it pulled.
+
+Given one file, an end-to-end run runs that one experiment, as in step 6.
 
 ## Run the demo project's tuned experiment as a job
 

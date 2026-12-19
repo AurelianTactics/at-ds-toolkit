@@ -265,7 +265,7 @@ Running the pull, features and experiment stages again on newer data.
 _Avoid_: Retrain
 
 **End-to-end run**:
-One job that runs the pull, features and experiment stages in order, each from its own settings file, and stops at the first failure. The register stage is never part of one.
+One job that runs the pull, features and experiment stages in order, each from its own settings file, and stops at the first failure. Given a folder of experiment settings files in place of one, it runs them as an experiment batch on the one pull. The register stage is never part of one.
 _Avoid_: Full pipeline, workflow
 
 **Snowflake module**:
