@@ -37,7 +37,11 @@ what these tests check:
   table) and rows; ``SHOW EXPERIMENTS LIKE`` gives each Snowflake experiment
   of that name that exists, and ``SHOW RUN PARAMETERS IN EXPERIMENT`` each
   setting of each run, as its ``run_name``, ``name`` and ``value``, and
-  fails on one that does not exist (not yet proven in the account).
+  fails on one that does not exist (not yet proven in the account);
+- ``SHOW GRANTS TO ROLE`` on the session's role, named as a quoted
+  identifier, gives its grants, each a row as Snowpark gives it, read with
+  ``as_dict()``, and the session query gives the session's warehouse, or
+  None when it has none (not yet proven in the account).
 
 Every statement sent with ``sql``, and each ``use schema``, is kept in
 ``statements``, in order.
@@ -49,12 +53,13 @@ from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pandas as pd
+from snowflake.snowpark import Row
 
 # The start of the query that reads a Snowflake experiment's runs and their statuses.
 SHOW_RUNS = "SHOW RUNS IN EXPERIMENT "
 # The statement that switches the session's secondary roles off.
 NO_SECONDARY_ROLES = "USE SECONDARY ROLES NONE"
-# What marks the query that reads the session's role, database, schema and secondary roles.
+# What marks the query that reads the session's role, database, schema, secondary roles and warehouse.
 SESSION_QUERY_MARK = "current_secondary_roles()"
 # The database a count of information_schema.tables is in, as in AT_DS_TOOLKIT.information_schema.tables.
 TABLES_COUNT = re.compile(r"from (\w+)\.information_schema\.tables", re.IGNORECASE)
@@ -72,6 +77,8 @@ CREATED = datetime(2026, 12, 1, 9, 30, 0, tzinfo=UTC)
 # runs of a Snowflake experiment named in full.
 SHOW_EXPERIMENTS = re.compile(r"SHOW EXPERIMENTS LIKE '(\w+)' IN SCHEMA (\w+)\.(\w+)")
 SHOW_RUN_PARAMETERS = re.compile(r"SHOW RUN PARAMETERS IN EXPERIMENT (\w+)\.(\w+)\.(\w+)")
+# The statement that shows the grants of a role, the role named as a quoted identifier.
+SHOW_GRANTS = re.compile(r'SHOW GRANTS TO ROLE "((?:[^"]|"")+)"')
 
 
 class StandInSession:
@@ -91,7 +98,9 @@ class StandInSession:
     gives them; ``log_params`` keeps none. ``active`` is the Snowflake experiment and the name of
     the active run, or None. ``raise_in`` names a log call of the tracking,
     such as ``"log_metrics"``, that raises the first time it is called, or
-    None.
+    None. ``grants`` is the rows of ``SHOW GRANTS TO ROLE`` for the
+    session's role, each a dict of its columns, and ``warehouse`` the
+    session's warehouse, or None for none.
     """
 
     def __init__(
@@ -102,6 +111,8 @@ class StandInSession:
         schema: str = "PIPELINE",
         secondary_roles: str = "ANALYST",
         keeps_secondary_roles: bool = False,
+        grants: list[dict] | None = None,
+        warehouse: str | None = "AT_DS_TOOLKIT_WH",
     ):
         self.role = role
         self.database = database
@@ -116,10 +127,12 @@ class StandInSession:
         self.params = {}
         self.active = None
         self.raise_in = raise_in
+        self.grants = grants or []
+        self.warehouse = warehouse
 
     def sql(self, query: str, params: list | None = None):
         """Keep the statement, and run it: switch secondary roles off, read the session, set or read a table's comment,
-        read a table's rows, count a table, or show runs."""
+        read a table's rows, count a table, show runs or show the role's grants."""
         self.statements.append(query)
         if query == NO_SECONDARY_ROLES:
             if not self.keeps_secondary_roles:
@@ -127,7 +140,7 @@ class StandInSession:
             rows = []
         elif SESSION_QUERY_MARK in query:
             secondary = json.dumps({"roles": self.secondary_roles, "value": ""})
-            rows = [(self.role, self.database, self.schema, secondary)]
+            rows = [(self.role, self.database, self.schema, secondary, self.warehouse)]
         elif SET_COMMENT.fullmatch(query):
             database, schema, name, text = SET_COMMENT.fullmatch(query).groups()
             if (database, schema, name) not in self.tables:
@@ -144,6 +157,11 @@ class StandInSession:
             schema_key = (TABLES_COUNT.search(query).group(1), *params)
             in_schema = [key for key in self.tables if key[:2] == schema_key]
             rows = [(key[2], self.comments.get(key), CREATED, len(self.tables[key])) for key in in_schema]
+        elif SHOW_GRANTS.fullmatch(query):
+            role = SHOW_GRANTS.fullmatch(query).group(1).replace('""', '"')
+            if role != self.role:
+                raise RuntimeError(f"SQL compilation error: Role '{role}' does not exist or not authorized.")
+            rows = [Row(**row) for row in self.grants]
         elif SHOW_EXPERIMENTS.fullmatch(query):
             name = SHOW_EXPERIMENTS.fullmatch(query).group(1)
             rows = [{"name": name}] if name in self.runs else []

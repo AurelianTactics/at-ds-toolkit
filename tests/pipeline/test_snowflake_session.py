@@ -25,7 +25,13 @@ def test_the_session_check_switches_secondary_roles_off_then_reads_the_role_data
     found = snowflake.check_session(session)
 
     assert session.statements == ["USE SECONDARY ROLES NONE", snowflake.SESSION_QUERY]
-    assert found == {"role": "DS_ROLE", "database": "AT_DS_TOOLKIT", "schema": "PIPELINE", "secondary_roles": ""}
+    assert found == {
+        "role": "DS_ROLE",
+        "database": "AT_DS_TOOLKIT",
+        "schema": "PIPELINE",
+        "secondary_roles": "",
+        "warehouse": "AT_DS_TOOLKIT_WH",
+    }
     assert capsys.readouterr().out.splitlines() == [
         "Role: DS_ROLE",
         "Database: AT_DS_TOOLKIT",
@@ -42,6 +48,28 @@ def test_the_session_check_raises_when_a_secondary_role_is_still_active(capsys):
 
     # The lines are printed before the refusal, so the log shows what the session found.
     assert "Secondary roles: ANALYST,LOADER" in capsys.readouterr().out
+
+
+# --- the session's role and warehouse, and the role's grants ------------------------
+
+
+def test_the_role_and_warehouse_are_read_in_one_statement_the_session_query():
+    session = StandInSession(role="DS_ROLE", warehouse="DS_WH")
+
+    assert snowflake.current_role_and_warehouse(session) == ("DS_ROLE", "DS_WH")
+    assert session.statements == [snowflake.SESSION_QUERY]
+
+
+def test_the_role_and_warehouse_of_a_session_with_no_warehouse():
+    assert snowflake.current_role_and_warehouse(StandInSession(warehouse=None)) == ("AT_DS_TOOLKIT_ROLE", None)
+
+
+def test_the_roles_grants_are_read_in_one_statement_with_the_role_quoted_as_an_identifier():
+    row = {"privilege": "USAGE", "granted_on": "DATABASE", "name": "AT_DS_TOOLKIT"}
+    session = StandInSession(role='DS "ROLE"', grants=[row])
+
+    assert snowflake.role_grants(session, 'DS "ROLE"') == [row]
+    assert session.statements == ['SHOW GRANTS TO ROLE "DS ""ROLE"""']
 
 
 # --- connect, on the user's machine -----------------------------------------------

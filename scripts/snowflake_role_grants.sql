@@ -12,17 +12,22 @@
 --
 -- Not yet run in any account: its first run is its test. If a statement fails, the names in step 1 are the
 -- first thing to check.
+--
+-- The page that goes with it, for the tech team and the user: docs/pipeline/grants.md.
 
 
--- 1. The names. Set each once here; nothing below this step repeats a name but step 3's table lines.
+-- 1. The names. Set each once here; nothing below this step repeats a name but step 3's lines.
 
-SET toolkit_role        = 'DS_TOOLKIT_DEVELOP_ROLE';    -- the role this script creates
-SET toolkit_user        = 'JANE_DOE';                   -- the user who runs the pipeline
-SET source_database     = 'DEVELOP';                    -- the database of the source tables
-SET data_science_schema = 'DATA_SCIENCE.DS_TOOLKIT';    -- database.schema: the one schema the pipeline writes in
-SET data_science_db     = 'DATA_SCIENCE';               -- the database of that schema
-SET toolkit_warehouse   = 'DS_TOOLKIT_WH';              -- the warehouse that runs the pull's SQL
-SET toolkit_pool        = 'DS_TOOLKIT_POOL';            -- the compute pool the jobs run on
+SET toolkit_role             = 'DS_TOOLKIT_DEVELOP_ROLE';    -- the role this script creates
+SET toolkit_user             = 'JANE_DOE';                   -- the user who runs the pipeline
+SET source_database          = 'DEVELOP';                    -- the database of the source tables
+SET data_science_db          = 'DATA_SCIENCE';               -- the data science database
+SET data_science_schema_name = 'DS_TOOLKIT';                 -- the one schema of it the pipeline writes in
+SET toolkit_warehouse        = 'DS_TOOLKIT_WH';              -- the warehouse that runs the pull's SQL
+SET toolkit_pool             = 'DS_TOOLKIT_POOL';            -- the compute pool the jobs run on
+
+-- That schema as database.schema, made from the two names above.
+SET data_science_schema      = $data_science_db || '.' || $data_science_schema_name;
 
 
 -- 2. The role, given to the one user.
@@ -34,8 +39,9 @@ GRANT ROLE IDENTIFIER($toolkit_role) TO USER IDENTIFIER($toolkit_user);
 -- 3. The source tables: read only.
 --
 -- USAGE on the database and on each schema that holds a source table, then SELECT on each source table or
--- view by name. Write one USAGE line per schema and one SELECT line per table: replace the three example
--- lines. Never a grant on ALL TABLES or on FUTURE TABLES, and never any privilege but USAGE and SELECT.
+-- view by name. Write one USAGE line per schema and one SELECT line per table, each named in full, starting
+-- with the database set as source_database in step 1: replace the three example lines. Never a grant on ALL
+-- TABLES or on FUTURE TABLES, and never any privilege but USAGE and SELECT.
 
 GRANT USAGE ON DATABASE IDENTIFIER($source_database) TO ROLE IDENTIFIER($toolkit_role);
 
@@ -70,7 +76,7 @@ SHOW GRANTS TO ROLE IDENTIFIER($toolkit_role);
 --
 -- Never grant this role:
 --   - any privilege but USAGE and SELECT on the source database, its schemas, its tables or its views;
---   - OWNERSHIP of the data science schema or database;
+--   - OWNERSHIP of any schema or database, the data science schema and database among them;
 --   - CREATE SCHEMA or CREATE DATABASE;
 --   - CREATE VIEW, CREATE PROCEDURE, CREATE FUNCTION, CREATE TASK, CREATE STREAM or CREATE PIPE;
 --   - any integration;
