@@ -816,8 +816,8 @@ def check_end_to_end_settings(project_folder: str | Path, settings_paths: list[s
     settings files, run as an experiment batch, and then each of its
     ``.yaml`` files is checked (``find_settings_files``). Each is read and
     checked as its stage checks it: an experiment's by resolving it
-    (``resolve_experiment_settings``), so one that fails its check stops
-    the run before the pull. A features stage that reads another table than
+    (``resolved_naming_file``), so one that fails its check stops the run
+    before the pull, naming the file. A features stage that reads another table than
     the pull writes, or an experiment that reads another table than the
     features stage writes, raises a ValueError naming both tables, and the
     settings file too when the experiments are a folder, so a refresh never
@@ -829,7 +829,7 @@ def check_end_to_end_settings(project_folder: str | Path, settings_paths: list[s
     features = read_settings(Path(project_folder) / features_path)
     check_features_settings(features)
     experiment_files = find_settings_files(Path(project_folder) / experiment_path)
-    experiments = {path: resolve_experiment_settings(path) for path in experiment_files}
+    experiments = {path: resolved_naming_file(Path(project_folder), path) for path in experiment_files}
     if features["read_table"] != pull["write_table"]:
         raise ValueError(
             f"The features stage reads {features['read_table']}, not {pull['write_table']}, the table the pull writes."
@@ -842,6 +842,21 @@ def check_end_to_end_settings(project_folder: str | Path, settings_paths: list[s
                 f"The experiment{named} reads {experiment['table']}, not {features['write_table']}, "
                 "the table the features stage writes."
             )
+
+
+def resolved_naming_file(project_folder: Path, path: Path) -> dict:
+    """Return the resolved settings of the experiment settings file at ``path`` (``resolve_experiment_settings``).
+
+    When the file fails its check, raise a ValueError that names it, by its
+    path in ``project_folder``, then gives the error of the check, so an
+    end-to-end run given a folder says which of its files is at fault.
+    """
+    try:
+        return resolve_experiment_settings(path)
+    # Any error of the check is a fault of this file: it is raised again, naming the file.
+    except Exception as error:
+        name = path.relative_to(project_folder).as_posix()
+        raise ValueError(f"The experiment settings file {name} fails its check: {error}") from error
 
 
 def approval_lines(

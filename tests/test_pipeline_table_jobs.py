@@ -448,8 +448,12 @@ def test_a_failed_experiment_in_an_end_to_end_run_is_logged_failed_and_fails_the
 def test_an_end_to_end_run_checks_all_three_settings_files_before_the_pull_runs(schema, tmp_path):
     folder = demo_project_with(tmp_path, "experiments/base.yaml", {"sed": 8})
 
-    with pytest.raises(ValueError, match=r"^Unknown experiment setting 'sed'\.$"):
+    with pytest.raises(ValueError) as stopped:
         job.run_end_to_end_job(schema["session"], PROJECT, folder, END_TO_END, None, tmp_path / "record")
+
+    assert str(stopped.value) == (
+        "The experiment settings file experiments/base.yaml fails its check: Unknown experiment setting 'sed'."
+    )
 
     assert schema["calls"] == []
 
@@ -567,12 +571,17 @@ def test_an_experiment_of_the_folder_that_reads_another_table_stops_the_run_befo
     assert not (tmp_path / "records").exists()
 
 
-def test_an_experiment_of_the_folder_that_fails_its_check_stops_the_run_before_the_pull(schema, tmp_path):
+def test_an_experiment_of_the_folder_that_fails_its_check_stops_the_run_before_the_pull_naming_its_file(
+    schema, tmp_path
+):
     folder = demo_project_with_experiments(tmp_path, {"bad_seed.yaml": 'base: base.yaml\nseed: "7"\n'})
 
-    with pytest.raises(TypeError, match=r"^Setting 'seed' must be a whole number"):
+    with pytest.raises(ValueError) as stopped:
         job.run_end_to_end_job(schema["session"], PROJECT, folder, END_TO_END_FOLDER, None, tmp_path / "records")
 
+    assert str(stopped.value).startswith(
+        "The experiment settings file experiments/bad_seed.yaml fails its check: Setting 'seed' must be a whole number"
+    )
     assert schema["calls"] == []
 
 
