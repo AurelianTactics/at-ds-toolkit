@@ -40,8 +40,9 @@ sections by; the first note shows where the docstrings are; no note names a docs
 page, a path or a link, or says which cells skip themselves; and each pandas
 note is in the polars notebook, but for the library's name.
 
-No notebook under the notebooks folder, the git-ignored HTML folder apart,
-holds an output or an execution count: notebooks are committed without them.
+No notebook of the repo, anywhere in it, holds an output or an execution
+count: notebooks are committed without them. Git lists the notebooks, so a
+notebook in a git-ignored folder, such as the HTML folder, is not checked.
 The HTML folder, ``notebooks/eda/html/``, is git-ignored, as git itself says.
 """
 
@@ -596,17 +597,29 @@ def test_each_note_of_the_pandas_blank_notebook_is_in_the_polars_one_but_for_the
             assert line in polars_note.splitlines(), f"polars_blank.ipynb has no line {line!r}"
 
 
-# Every notebook under the notebooks folder but those in the git-ignored folders:
-# the HTML folder, whose executed notebooks keep their outputs, and Jupyter's checkpoints.
-REPO_NOTEBOOKS = [
-    path
-    for path in sorted(NOTEBOOKS_DIR.parent.rglob("*.ipynb"))
-    if not path.is_relative_to(NOTEBOOKS_DIR / "html") and ".ipynb_checkpoints" not in path.parts
-]
+REPO_DIR = NOTEBOOKS_DIR.parent.parent
+
+
+def repo_notebooks() -> list[Path]:
+    """Every notebook of the repo that git does not ignore, committed or not, anywhere in the repo.
+
+    Git lists them, so the git-ignored folders are left out: the HTML folder,
+    whose executed notebooks keep their outputs, and Jupyter's checkpoints.
+    """
+    listed = subprocess.run(
+        ["git", "-C", str(REPO_DIR), "ls-files", "--cached", "--others", "--exclude-standard", "--", "*.ipynb"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.splitlines()
+    return [REPO_DIR / line for line in sorted(set(listed)) if (REPO_DIR / line).exists()]
+
+
+REPO_NOTEBOOKS = repo_notebooks()
 
 
 @pytest.mark.parametrize(
-    "notebook_path", REPO_NOTEBOOKS, ids=[path.relative_to(NOTEBOOKS_DIR.parent).as_posix() for path in REPO_NOTEBOOKS]
+    "notebook_path", REPO_NOTEBOOKS, ids=[path.relative_to(REPO_DIR).as_posix() for path in REPO_NOTEBOOKS]
 )
 def test_notebook_holds_no_output_and_no_execution_count(notebook_path):
     notebook = json.loads(notebook_path.read_text(encoding="utf-8"))

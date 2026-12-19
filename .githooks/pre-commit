@@ -1,7 +1,9 @@
 #!/bin/sh
 # Refuses the commit when the linter or the formatter in check mode fails,
-# when one of the four EDA notebooks holds an output or an execution count, or
-# when the demo project breaks a job rule (check_project).
+# when any notebook of the repo holds an output or an execution count, when
+# the commit adds a data file (a .csv, .parquet, .xlsx, .pkl or .feather file,
+# the demo csv excepted), or when the demo project breaks a job rule
+# (check_project).
 # Runs the linter and the formatter on the whole repo, changes no file, and
 # does not run the tests.
 # Switched on once per clone with: git config core.hooksPath .githooks
@@ -9,10 +11,12 @@
 
 ruff=0
 notebooks=0
+data=0
 project=0
 uv run ruff check || ruff=1
 uv run ruff format --check || ruff=1
 uv run python scripts/nb.py clear --check || notebooks=1
+uv run python scripts/check_data_files.py || data=1
 uv run python scripts/check_project.py projects/customer_churn || project=1
 
 if [ "$ruff" -ne 0 ]; then
@@ -21,10 +25,13 @@ fi
 if [ "$notebooks" -ne 0 ]; then
     echo "pre-commit: refused. Clear the notebooks named above with: uv run python scripts/nb.py clear"
 fi
+if [ "$data" -ne 0 ]; then
+    echo "pre-commit: refused. Unstage the data files named above with: git restore --staged <file>"
+fi
 if [ "$project" -ne 0 ]; then
     echo "pre-commit: refused. Fix the faults check_project names above in the demo project, then commit again."
 fi
-if [ "$ruff" -ne 0 ] || [ "$notebooks" -ne 0 ] || [ "$project" -ne 0 ]; then
+if [ "$ruff" -ne 0 ] || [ "$notebooks" -ne 0 ] || [ "$data" -ne 0 ] || [ "$project" -ne 0 ]; then
     exit 1
 fi
 exit 0

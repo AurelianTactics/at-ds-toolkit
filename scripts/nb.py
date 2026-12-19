@@ -12,11 +12,11 @@ source and text outputs, with an image as ``[image]``.
 notebook named. The new cell is the only change git sees in the file.
 
 ``clear`` empties each code cell's outputs and unsets its execution count, in
-each notebook named, or in the four EDA notebooks when none is named, and
-prints each file it changed. The cleared outputs and execution counts are the
-only change git sees. With ``--check`` it changes no file, prints each
-notebook that holds an output or an execution count, and fails if one does;
-the pre-commit hook runs it so.
+each notebook named, or, when none is named, in every notebook of the repo
+that git does not ignore, committed or not, and prints each file it changed.
+The cleared outputs and execution counts are the only change git sees. With
+``--check`` it changes no file, prints each notebook that holds an output or
+an execution count, and fails if one does; the pre-commit hook runs it so.
 
 ``run`` runs the two demo notebooks and saves nothing into them. With
 ``--html`` it also writes each demo in which no cell raised into the
@@ -41,6 +41,7 @@ notebook in the repo. See docs/guardrails.md.
 
 import argparse
 import json
+import subprocess
 import sys
 import time
 import warnings
@@ -52,13 +53,13 @@ from jupyter_client.manager import AsyncKernelManager
 from nbclient import NotebookClient
 from nbconvert import HTMLExporter
 
-NOTEBOOKS_DIR = Path(__file__).parent.parent / "notebooks" / "eda"
+REPO_DIR = Path(__file__).parent.parent
+NOTEBOOKS_DIR = REPO_DIR / "notebooks" / "eda"
 # Where run --html writes each demo as an HTML page and as the executed notebook; git ignores it.
 HTML_DIR = NOTEBOOKS_DIR / "html"
 DEMO_NOTEBOOKS = ["pandas_demo.ipynb", "polars_demo.ipynb"]
 # Each blank notebook, and the demo notebook whose settings cell it borrows the demo data from.
 BLANK_NOTEBOOKS = {"pandas_blank.ipynb": "pandas_demo.ipynb", "polars_blank.ipynb": "polars_demo.ipynb"}
-EDA_NOTEBOOKS = [NOTEBOOKS_DIR / name for name in [*DEMO_NOTEBOOKS, *BLANK_NOTEBOOKS]]
 
 # On Windows, zmq warns that it adds a thread to talk to the kernel; the run works the same.
 warnings.filterwarnings("ignore", message="Proactor event loop does not implement", category=RuntimeWarning)
@@ -199,6 +200,23 @@ def cleared(notebook):
         for cell in notebook["cells"]
     ]
     return {**notebook, "cells": cells}
+
+
+def repo_notebooks():
+    """The path of every notebook of the repo that git does not ignore, committed or not, in git's order.
+
+    Git lists them, so the HTML folder, Jupyter's checkpoints and any other
+    folder git ignores are left out, and so is a notebook git still tracks
+    that is no longer on disk.
+    """
+    result = subprocess.run(
+        ["git", "-C", str(REPO_DIR), "ls-files", "--cached", "--others", "--exclude-standard", "--", "*.ipynb"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    paths = [REPO_DIR / line for line in dict.fromkeys(result.stdout.splitlines())]
+    return [path for path in paths if path.exists()]
 
 
 def clear(paths, check):
@@ -373,7 +391,7 @@ def main():
     add_parser.add_argument("--kind", required=True, choices=["code", "markdown"], help="the new cell's kind")
     add_parser.add_argument("--source", required=True, help="the new cell's source")
     clear_parser = commands.add_parser("clear", help="empty the outputs and execution counts of notebooks")
-    clear_parser.add_argument("notebooks", nargs="*", help="the notebook files; the four EDA notebooks if none")
+    clear_parser.add_argument("notebooks", nargs="*", help="the notebook files; every notebook of the repo if none")
     clear_parser.add_argument("--check", action="store_true", help="change nothing; fail if a notebook holds one")
     run_parser = commands.add_parser("run", help="run the demo notebooks, or the blank ones; save nothing into them")
     run_options = run_parser.add_mutually_exclusive_group()
@@ -386,7 +404,7 @@ def main():
         elif args.command == "add-cell":
             add_cell(args.notebooks, args.after, args.id, args.kind, args.source)
         elif args.command == "clear":
-            with_outputs = clear(args.notebooks or EDA_NOTEBOOKS, args.check)
+            with_outputs = clear(args.notebooks or repo_notebooks(), args.check)
             sys.exit(1 if args.check and with_outputs else 0)
         elif args.command == "run":
             all_ran = run_blanks() if args.blank else run_demos(html=args.html)
