@@ -15,7 +15,9 @@ import pandas as pd
 from .job_rules import read_stamp
 
 # A table name a statement may give unquoted, as Snowflake reads it: a letter or an underscore, then capitals, digits,
-# underscores and dollar signs.
+# underscores and dollar signs. Not job_rules.PLAIN_SQL_NAME, which allows lower case, as Snowflake reads a pull's SQL
+# in upper case, while a name read back from the schema is the table's own and in lower case needs quotes; nor
+# settings.UPPER_CASE_NAME, which leaves out the dollar sign, as a settings file's table name may not have one.
 PLAIN_UPPER_NAME = r"[A-Z_][A-Z0-9_$]*"
 
 
