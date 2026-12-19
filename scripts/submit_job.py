@@ -32,7 +32,9 @@ before a job that writes a kept table or registers a model, waits for the
 user to type a name (``approval_name``, ``ask_for_name``): any other
 answer, or no terminal on standard input, stops it before anything is
 uploaded, and no argument skips it. It builds the job's directory: the job
-entry, scripts/job_entry.py, beside a copy of the project folder. It
+entry, scripts/job_entry.py, beside the project folder's ``.sql``, ``.py``,
+``.yaml`` and ``.yml`` files, in their folders, and prints each other file
+of the project folder it left out, such as a csv or a notebook. It
 submits that directory, with the toolkit as an import, passing the job
 entry the stage, the settings path, the role it found and the git commit;
 then it waits for the job, prints its log, and ends with its status. The
@@ -61,8 +63,8 @@ from at_ds_toolkit.pipeline.settings import read_project_settings, read_settings
 # The job entry, copied into the job's directory under this name, beside the project folder copied into PROJECT_DIR.
 JOB_ENTRY = Path(__file__).parent / "job_entry.py"
 ENTRYPOINT = "job_entry.py"
-# What of the project folder is not copied: Python's caches, and hidden files and folders such as .git.
-NOT_COPIED = shutil.ignore_patterns("__pycache__", ".*")
+# The only files of the project folder the job's directory holds: the job reads SQL, Python and settings files only.
+UPLOADED_EXTENSIONS = (".sql", ".py", ".yaml", ".yml")
 
 
 def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
@@ -205,13 +207,26 @@ def ask_for_name(name: str) -> None:
 
 
 def job_directory(project_folder: str | Path, directory: str | Path) -> None:
-    """Build the job's directory in ``directory``: the job entry, beside a copy of the project folder as ``project``.
+    """Build the job's directory in ``directory``: the job entry, beside the project folder's ``.sql``, ``.py``,
+    ``.yaml`` and ``.yml`` files, in their folders, under ``project``; print each other file of the project folder.
 
-    Python's caches and hidden files and folders, such as ``.git``, are
-    not copied.
+    Any other file, such as a csv or a notebook, is left out, so a data file
+    left in the project folder never reaches the Snowflake stage, and one
+    line names it, by its path in the project folder. Python's caches and
+    hidden files and folders, such as ``.git``, are left out and not named.
     """
     shutil.copyfile(JOB_ENTRY, Path(directory) / ENTRYPOINT)
-    shutil.copytree(project_folder, Path(directory) / PROJECT_DIR, ignore=NOT_COPIED)
+    project_folder = Path(project_folder)
+    for path in sorted(project_folder.rglob("*"), key=lambda path: path.relative_to(project_folder).as_posix()):
+        relative = path.relative_to(project_folder)
+        if path.is_dir() or any(part == "__pycache__" or part.startswith(".") for part in relative.parts):
+            continue
+        if path.suffix.lower() not in UPLOADED_EXTENSIONS:
+            print(f"Left out of the upload, as not a .sql, .py, .yaml or .yml file: {relative.as_posix()}")
+            continue
+        copy = Path(directory) / PROJECT_DIR / relative
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(path, copy)
 
 
 def main(argv: list[str] | None = None) -> None:
