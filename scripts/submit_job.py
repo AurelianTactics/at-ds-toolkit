@@ -58,7 +58,7 @@ from at_ds_toolkit.pipeline.job_rules import (
     settings_count_fault,
     table_writes,
 )
-from at_ds_toolkit.pipeline.settings import read_project_settings, read_settings
+from at_ds_toolkit.pipeline.settings import read_project_settings
 
 # The job entry, copied into the job's directory under this name, beside the project folder copied into PROJECT_DIR.
 JOB_ENTRY = Path(__file__).parent / "job_entry.py"
@@ -171,23 +171,6 @@ def replaced_tables(session, writes: list[dict]) -> dict:
     return replaced
 
 
-def run_table(session, project: dict, project_folder: str | Path, settings_path: str) -> str | None:
-    """Return the table the register settings' run read, by its name in the run's settings, or None when none is found.
-
-    The run's settings are those logged to it in the project's Snowflake
-    experiment (``snowflake.read_run_settings``), which creates the
-    Snowflake experiment when it is missing, with no run; its ``table`` is
-    the table it read. A run that is not there, or that logged no
-    ``table``, as a run whose settings failed their check, gives None.
-    """
-    run = read_settings(Path(project_folder) / settings_path)["run"]
-    settings = snowflake.read_run_settings(session, project["snowflake_experiment"])
-    if "table" not in settings.columns:
-        return None
-    tables = settings.loc[settings["run_name"] == run, "table"].dropna()
-    return str(tables.iloc[0]) if len(tables) else None
-
-
 def ask_for_name(name: str) -> None:
     """Wait for the user to type ``name``, and raise a ValueError, so nothing is uploaded, at any other answer.
 
@@ -243,10 +226,7 @@ def main(argv: list[str] | None = None) -> None:
     settings_paths = [arguments.settings, *arguments.more_settings]
     writes = table_writes(arguments.project, project, arguments.stage, settings_paths, git_commit)
     replaced = replaced_tables(session, writes)
-    read_by_run = None
-    if arguments.stage == "register":
-        read_by_run = run_table(session, project, arguments.project, arguments.settings)
-    lines = approval_lines(arguments.project, project, arguments.stage, settings_paths, role, replaced, read_by_run)
+    lines = approval_lines(arguments.project, project, arguments.stage, settings_paths, role, replaced)
     for line in lines:
         print(line)
     name = approval_name(arguments.project, project, arguments.stage, settings_paths)

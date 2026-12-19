@@ -861,24 +861,18 @@ def test_the_register_stage_is_submitted_when_the_models_name_is_typed(monkeypat
     )
 
 
-def test_the_register_prompt_names_in_full_the_table_the_run_read_from_the_runs_settings(
-    monkeypatch, submitted, capsys
-):
+def test_the_register_prompt_names_the_run_and_no_table_and_reads_no_run_before_the_job(monkeypatch, submitted, capsys):
     session = StandInSession(database="AT_DS_TOOLKIT")
-    session.runs["CUSTOMER_CHURN"] = {"BASE_20261216_120000": "FINISHED", "TUNED_20261216_185125": "FINISHED"}
-    session.params["CUSTOMER_CHURN"] = {
-        "BASE_20261216_120000": {"table": "CUSTOMER_CHURN_FEATURES_V0"},
-        "TUNED_20261216_185125": {"table": "CUSTOMER_CHURN_FEATURES_V1", "split.seed": "7"},
-    }
     monkeypatch.setattr(submit.snowflake, "Session", stand_in_session_class(session))
-    monkeypatch.setattr(submit.snowflake, "ExperimentTracking", StandInTracking)
+    # The register stage reads no table, so the submit command has no run's settings to read for its lines.
+    monkeypatch.setattr(submit.snowflake, "ExperimentTracking", None)
     monkeypatch.setattr("sys.stdin", Terminal("CUSTOMER_CHURN\n"))
 
     submit.main(["projects/customer_churn", "register", "register.yaml"])
 
+    assert len(submitted) == 1
     assert (
-        "It reads AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN_FEATURES_V1, the table the run TUNED_20261216_185125 "
-        "of the Snowflake experiment CUSTOMER_CHURN read.\n"
+        "It reads the run TUNED_20261216_185125 of the Snowflake experiment CUSTOMER_CHURN, and no table.\n"
     ) in capsys.readouterr().out
 
 

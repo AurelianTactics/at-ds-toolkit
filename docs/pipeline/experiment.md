@@ -526,6 +526,7 @@ An experiment run in an [experiment batch](batch.md) that fails keeps what it wr
 | `table` | the name of the table read, the `table` setting |
 | `table_rows` | the row count of the table read: every row of the DataFrame handed in |
 | `features` | the features the model was fitted on: the columns the treatment steps handed to the algorithm, in order |
+| `feature_dtypes` | each of those features, in order, with its treated dtype's name, such as `category`, `int64` or `float64`: the register stage builds the model's signature from them (see [The signature](register.md#the-signature)) |
 | `row_sets` | for the test, training and validation rows, in that order, their row count (`rows`) and target rate (`target_rate`) |
 | `rows_left_out` | the row count of the rows a split by dates left out, in no date range or with a missing date; 0 for a random split |
 | `started`, `ended` | the start and end times of the experiment, in UTC to the second, such as `2026-12-14T21:55:52+00:00` |

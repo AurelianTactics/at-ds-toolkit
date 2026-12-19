@@ -3,24 +3,29 @@
 CI has no Snowflake connection (ADR 0005), so the Snowflake module's
 functions are replaced by stand-ins: the run's status is handed over, a
 run's file is read back from a record folder an experiment wrote in the
-test, the table is the shared experiment rows, and what would be registered
-is kept. The job entry is loaded from its file, as the job runs it.
+test, a table read is recorded, and what would be registered is kept. The
+job entry is loaded from its file, as the job runs it.
 """
 
 import copy
 import shutil
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
 import pytest
+import yaml
+from snowflake.ml.model.model_signature import infer_signature
+
+from at_ds_toolkit import pipeline
+from at_ds_toolkit.pipeline.treatment import apply_treatment
 
 from data.pipeline_experiment import experiment_rows
-from data.pipeline_runs import load_script, run, saved_model
+from data.pipeline_runs import load_script, model_scores, read_json, run, saved_model
 from data.pipeline_settings import EXPERIMENT, LOGISTIC, SCORECARD_EXPERIMENT
 from data.pipeline_snowflake import StandInSession, StandInTracking
 
 REPO_DIR = Path(__file__).parent.parent
+DEMO_PROJECT = REPO_DIR / "projects" / "customer_churn"
 
 job = load_script(REPO_DIR / "scripts" / "job_entry.py")
 
@@ -81,13 +86,13 @@ def snowflake_calls(monkeypatch):
         calls["read_table"].append(name)
         return experiment_rows()
 
-    def register_model(session, model, model_name, version_name, sample_rows, files, code_folder, comment):
+    def register_model(session, model, model_name, version_name, signature, files, code_folder, comment):
         calls["register_model"].append(
             {
                 "model": model,
                 "model_name": model_name,
                 "version_name": version_name,
-                "sample_rows": sample_rows,
+                "signature": signature,
                 "files": [Path(file).name for file in files],
                 "code_folder": Path(code_folder),
                 "comment": comment,
@@ -116,17 +121,17 @@ def test_the_register_stage_registers_the_runs_own_fitted_model_with_its_treatme
     job.run_register_job(None, PROJECT, project_folder(tmp_path), "register.yaml", tmp_path / "register")
 
     assert snowflake_calls["run_statuses"] == ["CHURN"]
-    assert snowflake_calls["read_table"] == ["CHURN_FEATURES_V1"]
+    assert snowflake_calls["read_table"] == []
     [registered] = snowflake_calls["register_model"]
     assert (registered["model_name"], registered["version_name"]) == ("CUSTOMER_CHURN", "V1")
     assert registered["files"] == ["settings.yaml", "treatment.json"]
     assert "BASE_20261215_150427" in registered["comment"]
     assert (registered["code_folder"] / "pipeline" / "register.py").is_file()
-    # The model is the run's own, not refitted: it scores the sample rows exactly as the model the run saved.
-    sample = registered["sample_rows"]
-    assert len(sample) > 0
-    np.testing.assert_array_equal(
-        registered["model"].predict_proba(sample), saved_model(tmp_path / "record").predict_proba(sample)
+    # The model is the run's own, not refitted: it scores treated rows exactly as the model the run saved.
+    record = tmp_path / "record"
+    pd.testing.assert_series_equal(
+        model_scores(registered["model"], record, experiment_rows()),
+        model_scores(saved_model(record), record, experiment_rows()),
     )
 
 
@@ -139,13 +144,97 @@ def test_a_calibrated_runs_calibrated_model_is_registered_with_its_settings_and_
     job.run_register_job(None, PROJECT, project_folder(tmp_path), "register.yaml", tmp_path / "register")
 
     [registered] = snowflake_calls["register_model"]
-    assert snowflake_calls["downloaded"] == ["settings.yaml", "model.pkl", "treatment.json"]
+    assert snowflake_calls["downloaded"] == ["settings.yaml", "run_facts.yaml", "model.pkl", "treatment.json"]
     assert registered["files"] == ["settings.yaml", "treatment.json"]
-    # The model registered is the calibrated model the run saved: it scores the sample rows with calibrated chances.
-    sample = registered["sample_rows"]
-    np.testing.assert_array_equal(
-        registered["model"].predict_proba(sample), saved_model(tmp_path / "record").predict_proba(sample)
+    # The model registered is the calibrated model the run saved: it scores treated rows with calibrated chances.
+    record = tmp_path / "record"
+    pd.testing.assert_series_equal(
+        model_scores(registered["model"], record, experiment_rows()),
+        model_scores(saved_model(record), record, experiment_rows()),
     )
+
+
+@pytest.fixture(scope="module")
+def demo_table() -> pd.DataFrame:
+    """The table the demo project's experiments read: the demo csv after the pull's treatment and the features stage."""
+    df = pd.read_csv(
+        REPO_DIR / "data" / "customer_churn.csv",
+        converters={"plan": str},
+        parse_dates=["dob", "signup_date", "last_updated"],
+    )
+    pulled = pipeline.run_pull(pipeline.read_settings(DEMO_PROJECT / "pull.yaml"), df, DEMO_PROJECT)
+    return pipeline.run_features(pipeline.read_settings(DEMO_PROJECT / "features.yaml"), pulled, DEMO_PROJECT)
+
+
+def registered_demo_experiment(tmp_path: Path, snowflake_calls: dict, demo_table: pd.DataFrame, name: str) -> dict:
+    """Run the demo project's experiment ``experiments/<name>.yaml`` on demo_table, register its run, and return what
+    the stand-in register_model was handed."""
+    settings = pipeline.resolve_experiment_settings(DEMO_PROJECT / "experiments" / f"{name}.yaml")
+    pipeline.run_experiment(settings, demo_table, tmp_path / "record")
+    snowflake_calls["record_folder"] = tmp_path / "record"
+
+    job.run_register_job(None, PROJECT, project_folder(tmp_path), "register.yaml", tmp_path / "register")
+
+    [registered] = snowflake_calls["register_model"]
+    return registered
+
+
+def test_the_demo_lightgbm_run_is_registered_with_a_signature_of_its_features_and_no_rows(
+    tmp_path, snowflake_calls, demo_table
+):
+    registered = registered_demo_experiment(tmp_path, snowflake_calls, demo_table, "base")
+
+    # Each feature the categories step made a category is text; tenure_months is an integer, the others decimals.
+    text = "string"
+    assert registered["signature"] == [
+        ("plan", text),
+        ("autopay", text),
+        ("tenure_months", "int64"),
+        ("income", "double"),
+        ("referral_source", text),
+        ("device_os", text),
+        ("app_version", text),
+        ("channel", text),
+        ("offer", text),
+        ("channel_and_offer", text),
+        ("days_to_last_update", "double"),
+    ]
+    assert snowflake_calls["read_table"] == []
+
+
+def test_the_demo_logistic_run_is_registered_with_a_signature_of_its_treated_features_and_no_rows(
+    tmp_path, snowflake_calls, demo_table
+):
+    registered = registered_demo_experiment(tmp_path, snowflake_calls, demo_table, "logistic")
+
+    # The one_hot step's columns are integers, 0 or 1; the three numbers, imputed and scaled, are decimals.
+    scaled = ["tenure_months", "income", "days_to_last_update"]
+    names = list(registered["model"].feature_names_in_)
+    assert len(names) > len(scaled)
+    assert registered["signature"] == [(name, "double" if name in scaled else "int64") for name in names]
+    assert snowflake_calls["read_table"] == []
+
+
+def test_a_run_whose_run_facts_hold_no_dtypes_stops_the_stage_with_one_line_before_its_model_is_read_back(
+    tmp_path, snowflake_calls
+):
+    # A run recorded before the run facts held the features' dtypes.
+    run(tmp_path, copy.deepcopy(EXPERIMENT), name="record")
+    facts_file = tmp_path / "record" / "run_facts.yaml"
+    facts = yaml.safe_load(facts_file.read_text(encoding="utf-8"))
+    del facts["feature_dtypes"]
+    facts_file.write_text(yaml.safe_dump(facts), encoding="utf-8")
+    snowflake_calls["record_folder"] = tmp_path / "record"
+
+    message = (
+        r"^The run BASE_20261215_150427 recorded no dtypes of its features, which its model's signature is built "
+        r"from: run its experiment again, and register the new run\.$"
+    )
+    with pytest.raises(ValueError, match=message):
+        job.run_register_job(None, PROJECT, project_folder(tmp_path), "register.yaml", tmp_path / "register")
+
+    assert snowflake_calls["downloaded"] == ["settings.yaml", "run_facts.yaml"]
+    assert snowflake_calls["register_model"] == []
 
 
 @pytest.mark.parametrize("status", ["FAILED", "RUNNING", None])
@@ -203,3 +292,48 @@ def test_the_job_entry_runs_the_register_stage_from_one_settings_file():
     arguments = job.parse_arguments(["register", "register.yaml", "--role", "DS_ROLE"])
 
     assert (arguments.stage, arguments.settings) == ("register", "register.yaml")
+
+
+# --- the Snowflake module's register_model, with a stand-in for the Model Registry ---------------------------------
+
+
+def stand_in_registry(logged: list[dict]) -> type:
+    """A stand-in for snowflake-ml-python's Registry class that adds the keyword arguments of each log_model call to
+    ``logged``."""
+
+    class StandInRegistry:
+        def __init__(self, session):
+            self.session = session
+
+        def log_model(self, model, **kwargs):
+            logged.append(kwargs)
+
+    return StandInRegistry
+
+
+@pytest.mark.parametrize("settings", [EXPERIMENT, LOGISTIC], ids=["lightgbm", "logistic"])
+def test_register_model_gives_the_registry_the_signature_it_would_infer_from_treated_rows_and_no_rows(
+    tmp_path, monkeypatch, settings
+):
+    # A run, and its model's signature as the register stage builds it from the run facts.
+    run(tmp_path, copy.deepcopy(settings), name="record")
+    record = tmp_path / "record"
+    facts = yaml.safe_load((record / "run_facts.yaml").read_text(encoding="utf-8"))
+    signature = job.model_signature(facts["feature_dtypes"])
+    logged_calls = []
+    monkeypatch.setattr(job.snowflake, "Registry", stand_in_registry(logged_calls))
+
+    job.snowflake.register_model(None, saved_model(record), "CHURN", "V1", signature, [], tmp_path, "A comment.")
+
+    [logged] = logged_calls
+    assert "sample_input_data" not in logged
+    # What snowflake-ml-python itself infers from the treated rows and the model's predictions, as it did when the
+    # register stage handed it rows: the same names, types and outputs, for each function registered.
+    model = saved_model(record)
+    rows = experiment_rows().head(100)
+    treated = apply_treatment(rows[settings["features"]], read_json(record / "treatment.json"))
+    inferred = {
+        function: infer_signature(treated, getattr(model, function)(treated))
+        for function in ["predict", "predict_proba"]
+    }
+    assert logged["signatures"] == inferred
