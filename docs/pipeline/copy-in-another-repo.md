@@ -46,7 +46,7 @@ The rule files are those that hold or run the job rules, or check what an agent 
 
 ### Switch the pre-commit hook on, where the repo allows it
 
-The pre-commit hook runs the linter, the formatter in check mode, `clear --check` and `check_project` on the demo project before each commit (see [the guardrails page](../guardrails.md#the-pre-commit-hook)). Git runs a hook from the repo's root folder, so the hook works as written only when the toolkit's files sit at the other repo's root; and git keeps one hooks folder per repo, so switching it on replaces the other repo's own hooks. Where the toolkit's files sit at the root, and the other repo has no hooks of its own or allows these in their place, switch it on once, from the root:
+The pre-commit hook runs the linter, the formatter in check mode, `clear --check` on every notebook of the repo, the data file check, `scripts/check_data_files.py`, on the files the commit adds, and `check_project` on the demo project before each commit (see [the guardrails page](../guardrails.md#the-pre-commit-hook)). Git runs a hook from the repo's root folder, so the hook works as written only when the toolkit's files sit at the other repo's root; and git keeps one hooks folder per repo, so switching it on replaces the other repo's own hooks. Where the toolkit's files sit at the root, and the other repo has no hooks of its own or allows these in their place, switch it on once, from the root:
 
 ```bash
 git config core.hooksPath .githooks
