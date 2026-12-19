@@ -88,9 +88,7 @@ def test_learn_categories_says_two_levels_of_a_feature_have_the_same_text():
     # The category of each level is its text, so 1 and "1" would be one category.
     training = pd.DataFrame({"plan": [1, "1", 1, "1", "2"]})
 
-    message = (
-        r"^Feature 'plan' has two levels whose text is '1', so the categories step cannot make a category of each\.$"
-    )
+    message = r"^Feature 'plan' has two levels whose text is the same, so the categories step cannot make a category of each\.$"
     with pytest.raises(ValueError, match=message):
         pipeline.learn_categories(training)
 
@@ -242,7 +240,11 @@ def test_every_one_hot_column_is_a_name_the_snowflake_model_registry_takes_as_a_
 def test_learn_one_hot_says_two_top_levels_of_a_feature_have_the_same_text():
     training = pd.DataFrame({"plan": [1, "1", 1, "1", "2"]})
 
-    with pytest.raises(ValueError, match=r"^The one_hot step would name two columns 'plan_1'"):
+    message = (
+        r"^The one_hot step would give two columns the same name, with case ignored: "
+        r"a level of 'plan' and a level of 'plan'\.$"
+    )
+    with pytest.raises(ValueError, match=message):
         pipeline.learn_one_hot(training, top_n=10)
 
 
@@ -250,21 +252,44 @@ def test_learn_one_hot_says_two_top_levels_of_a_feature_differ_only_in_case():
     # Snowflake reads a plain name in upper case, so plan_Basic and plan_basic would be one column there.
     training = pd.DataFrame({"plan": ["Basic", "basic", "Basic", "basic", "pro"]})
 
-    with pytest.raises(ValueError, match=r"^The one_hot step would name two columns 'plan_basic'"):
+    message = (
+        r"^The one_hot step would give two columns the same name, with case ignored: "
+        r"a level of 'plan' and a level of 'plan'\.$"
+    )
+    with pytest.raises(ValueError, match=message):
         pipeline.learn_one_hot(training, top_n=10)
 
 
 def test_learn_one_hot_says_a_one_hot_column_would_take_the_name_of_another_column():
     training = pd.DataFrame({"plan": ["basic", "basic", "pro"], "plan_basic": [1.0, 2.0, 3.0]})
 
-    with pytest.raises(ValueError, match=r"^The one_hot step would name two columns 'plan_basic'"):
+    message = (
+        r"^The one_hot step would give two columns the same name, with case ignored: "
+        r"a level of 'plan' and the column 'plan_basic'\.$"
+    )
+    with pytest.raises(ValueError, match=message):
+        pipeline.learn_one_hot(training, top_n=10)
+
+
+def test_learn_one_hot_says_a_label_column_would_take_the_name_of_another_column():
+    training = pd.DataFrame({"plan": ["basic", "basic", None], "plan__missing": [1.0, 2.0, 3.0]})
+
+    message = (
+        r"^The one_hot step would give two columns the same name, with case ignored: "
+        r"the label \(missing\) of 'plan' and the column 'plan__missing'\.$"
+    )
+    with pytest.raises(ValueError, match=message):
         pipeline.learn_one_hot(training, top_n=10)
 
 
 def test_learn_one_hot_says_the_one_hot_columns_of_two_features_would_take_the_same_name():
     training = pd.DataFrame({"a_b": ["c", "c", "d"], "a": ["b_c", "b_c", "e"]})
 
-    with pytest.raises(ValueError, match=r"^The one_hot step would name two columns 'a_b_c'"):
+    message = (
+        r"^The one_hot step would give two columns the same name, with case ignored: "
+        r"a level of 'a_b' and a level of 'a'\.$"
+    )
+    with pytest.raises(ValueError, match=message):
         pipeline.learn_one_hot(training, top_n=10)
 
 
@@ -409,7 +434,7 @@ def test_learn_woe_says_two_levels_of_a_feature_have_the_same_text():
     training = pd.DataFrame({"plan": [1, "1", 1, "1", "2"]})
     target = pd.Series([1, 0, 0, 1, 0])
 
-    message = r"^Feature 'plan' has two levels whose text is '1', so the woe step cannot give each its own WoE\.$"
+    message = r"^Feature 'plan' has two levels whose text is the same, so the woe step cannot give each its own WoE\.$"
     with pytest.raises(ValueError, match=message):
         pipeline.learn_woe(training, target, n_buckets=10, top_n=10, edges={})
 

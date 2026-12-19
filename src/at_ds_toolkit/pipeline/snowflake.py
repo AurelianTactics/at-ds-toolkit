@@ -17,7 +17,9 @@ read the runs back into the comparison table; the proving job did not
 prove reading a run's settings, metrics and status back
 (docs/pipeline/comparison.md). For the register stage, the job entry reads
 a run's file back and registers a model; registering was not proved either
-(docs/pipeline/register.md).
+(docs/pipeline/register.md). The list_tables command reads the schema's
+tables and the runs' settings with statements that read and create nothing
+(docs/pipeline/jobs.md, "List the tables the pipeline wrote").
 
 Every session is checked as it starts (``check_session``, called by
 ``connect`` and ``job_session``), and every read, write and check that a
@@ -278,6 +280,53 @@ def table_row_count(session: Session, database: str, schema: str, name: str) -> 
     """
     query = f"select row_count from {database}.information_schema.tables where table_schema = ? and table_name = ?"
     return session.sql(query, params=[schema, name]).collect()[0][0]
+
+
+def read_schema_tables(session: Session, database: str, schema: str) -> pd.DataFrame:
+    """Return every table of the schema ``schema``, in the database ``database``: a row per table, with its
+    ``table_name``, ``comment``, ``created`` and ``row_count``.
+
+    One query of ``database``'s own ``information_schema.tables``, with the
+    schema bound as a parameter, as ``table_exists`` counts a table; only its
+    base tables, the type a transient table is too, so no view. No row of a
+    table is read. The list_tables command calls it. Not yet proven in the
+    account.
+    """
+    query = (
+        f"select table_name, comment, created, row_count from {database}.information_schema.tables "
+        "where table_schema = ? and table_type = 'BASE TABLE'"
+    )
+    rows = session.sql(query, params=[schema]).collect()
+    return pd.DataFrame([tuple(row) for row in rows], columns=["table_name", "comment", "created", "row_count"])
+
+
+def show_run_settings(session: Session, database: str, schema: str, snowflake_experiment: str) -> pd.DataFrame:
+    """Return the settings logged to each run of the Snowflake experiment ``snowflake_experiment``, as
+    ``read_run_settings`` does, creating nothing.
+
+    A row per run that logged a setting: its ``run_name``, then one column
+    per setting by its dotted name, each as text. ``read_run_settings``
+    creates the Snowflake experiment when it is missing; this sends only
+    ``SHOW`` statements, for the list_tables command, which changes nothing:
+    ``SHOW EXPERIMENTS`` first, and a Snowflake experiment that does not
+    exist gives no run; then ``SHOW RUN PARAMETERS``, as snowflake-ml-python
+    reads them, whose rows give each setting's run, name and value. Not yet
+    proven in the account.
+    """
+    experiments = session.sql(f"SHOW EXPERIMENTS LIKE '{snowflake_experiment}' IN SCHEMA {database}.{schema}").collect()
+    if not any(row["name"] == snowflake_experiment for row in experiments):
+        return pd.DataFrame(columns=["run_name"], dtype=object)
+    query = f"SHOW RUN PARAMETERS IN EXPERIMENT {database}.{schema}.{snowflake_experiment}"
+    rows = [(row["run_name"], row["name"], row["value"]) for row in session.sql(query).collect()]
+    if not rows:
+        return pd.DataFrame(columns=["run_name"], dtype=object)
+    # A setting a run gives twice keeps its last value, as snowflake-ml-python keeps it.
+    settings = pd.DataFrame(rows, columns=["run_name", "name", "value"]).drop_duplicates(
+        ["run_name", "name"], keep="last"
+    )
+    table = settings.pivot(index="run_name", columns="name", values="value").reset_index()
+    table.columns.name = None
+    return table
 
 
 def experiment_tracking(session: Session, snowflake_experiment: str) -> ExperimentTracking:

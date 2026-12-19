@@ -31,7 +31,13 @@ what these tests check:
   proven in the account, docs/pipeline/jobs.md);
 - the query of ``information_schema.tables`` for a table's ``row_count``
   gives its rows, with no row for a table that does not exist (not yet
-  proven in the account).
+  proven in the account);
+- the query of ``information_schema.tables`` for every table of a schema
+  gives each one's name, comment, creation time (``CREATED`` for every
+  table) and rows; ``SHOW EXPERIMENTS LIKE`` gives each Snowflake experiment
+  of that name that exists, and ``SHOW RUN PARAMETERS IN EXPERIMENT`` each
+  setting of each run, as its ``run_name``, ``name`` and ``value``, and
+  fails on one that does not exist (not yet proven in the account).
 
 Every statement sent with ``sql``, and each ``use schema``, is kept in
 ``statements``, in order.
@@ -39,6 +45,7 @@ Every statement sent with ``sql``, and each ``use schema``, is kept in
 
 import json
 import re
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pandas as pd
@@ -57,6 +64,14 @@ SET_COMMENT = re.compile(r"ALTER TABLE (\w+)\.(\w+)\.(\w+) SET COMMENT = '(.*)'"
 COMMENT_QUERY = "select comment from "
 # The start of the query that reads a table's rows from its database's information_schema.tables.
 ROW_COUNT_QUERY = "select row_count from "
+# The start of the query that reads every table of a schema from its database's information_schema.tables.
+SCHEMA_TABLES_QUERY = "select table_name, comment, created, row_count from "
+# The time every table of the stand-in session was created, as the query of a schema's tables gives it.
+CREATED = datetime(2026, 12, 1, 9, 30, 0, tzinfo=UTC)
+# The statement that shows the Snowflake experiments of a name in a schema, and the one that shows the settings of the
+# runs of a Snowflake experiment named in full.
+SHOW_EXPERIMENTS = re.compile(r"SHOW EXPERIMENTS LIKE '(\w+)' IN SCHEMA (\w+)\.(\w+)")
+SHOW_RUN_PARAMETERS = re.compile(r"SHOW RUN PARAMETERS IN EXPERIMENT (\w+)\.(\w+)\.(\w+)")
 
 
 class StandInSession:
@@ -125,6 +140,25 @@ class StandInSession:
         elif query.startswith(ROW_COUNT_QUERY):
             key = (TABLES_COUNT.search(query).group(1), *params)
             rows = [(len(self.tables[key]),)] if key in self.tables else []
+        elif query.startswith(SCHEMA_TABLES_QUERY):
+            schema_key = (TABLES_COUNT.search(query).group(1), *params)
+            in_schema = [key for key in self.tables if key[:2] == schema_key]
+            rows = [(key[2], self.comments.get(key), CREATED, len(self.tables[key])) for key in in_schema]
+        elif SHOW_EXPERIMENTS.fullmatch(query):
+            name = SHOW_EXPERIMENTS.fullmatch(query).group(1)
+            rows = [{"name": name}] if name in self.runs else []
+        elif SHOW_RUN_PARAMETERS.fullmatch(query):
+            experiment = SHOW_RUN_PARAMETERS.fullmatch(query).group(3)
+            if experiment not in self.runs:
+                raise RuntimeError(
+                    f"SQL compilation error: Experiment '{experiment}' does not exist or not authorized."
+                )
+            params_of = self.params.get(experiment, {})
+            rows = [
+                {"run_name": run, "name": name, "value": value}
+                for run, settings in params_of.items()
+                for name, value in settings.items()
+            ]
         elif TABLES_COUNT.search(query):
             schema, name = params
             rows = [(int((TABLES_COUNT.search(query).group(1), schema, name) in self.tables),)]
