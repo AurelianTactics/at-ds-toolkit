@@ -988,6 +988,28 @@ def test_under_keep_rows_temporary_tables_the_lines_say_each_table_is_temporary_
     ]
 
 
+def test_under_keep_rows_none_the_lines_say_the_job_reads_only_its_source_writes_no_table_and_none_remains():
+    in_memory = PROJECT | {"keep_rows": "none"}
+
+    lines = approval_lines(
+        DEMO_PROJECT, in_memory, "end_to_end", ["pull.yaml", "features.yaml", "experiments/base.yaml"], ROLE, {}
+    )
+
+    assert lines == [
+        "The job runs as the role AT_DS_TOOLKIT_ROLE.",
+        "It runs with keep_rows: none.",
+        "It reads AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN_RAW.",
+        "It writes no table.",
+        "No table remains after the job: under keep_rows: none the rows pass from stage to stage in the job's memory.",
+    ]
+
+
+def test_under_keep_rows_none_a_job_writes_no_table_so_no_table_is_decided():
+    in_memory = PROJECT | {"keep_rows": "none"}
+
+    assert table_writes(DEMO_PROJECT, in_memory, "end_to_end", ["pull.yaml", "features.yaml", "base.yaml"], None) == []
+
+
 def test_the_lines_say_which_table_will_be_replaced_with_when_it_was_written_and_its_rows():
     replaced = {
         "AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN_FEATURES_V1": {"written": "2026-12-01T09:30:00+00:00", "rows": 4985}
@@ -1059,31 +1081,31 @@ def test_the_name_to_type_is_the_first_kept_table_written_or_the_models_and_none
         ("register", ["register.yaml"], "CUSTOMER_CHURN"),
     ],
 )
-def test_under_keep_rows_temporary_tables_only_the_register_stage_asks_for_a_name(stage, settings_paths, name):
-    temporary = PROJECT | {"keep_rows": "temporary_tables"}
+@pytest.mark.parametrize("keep_rows", ["temporary_tables", "none"])
+def test_under_keep_rows_temporary_tables_or_none_only_the_register_stage_asks_for_a_name(
+    stage, settings_paths, name, keep_rows
+):
+    assert approval_name(DEMO_PROJECT, PROJECT | {"keep_rows": keep_rows}, stage, settings_paths) == name
 
-    assert approval_name(DEMO_PROJECT, temporary, stage, settings_paths) == name
 
-
+@pytest.mark.parametrize("keep_rows", ["temporary_tables", "none"])
 @pytest.mark.parametrize("stage", ["pull", "features", "experiment"])
-def test_under_keep_rows_temporary_tables_a_stage_alone_is_refused_with_one_line(stage):
+def test_under_keep_rows_temporary_tables_or_none_a_stage_alone_is_refused_with_one_line(stage, keep_rows):
     with pytest.raises(ValueError) as refused:
-        check_stage_allowed("temporary_tables", stage)
+        check_stage_allowed(keep_rows, stage)
 
     assert str(refused.value) == (
-        f"Under keep_rows: temporary_tables no table outlives the job, so the {stage} stage cannot run alone: "
+        f"Under keep_rows: {keep_rows} no table outlives the job, so the {stage} stage cannot run alone: "
         "submit an end-to-end run."
     )
 
 
 @pytest.mark.parametrize(
     ("keep_rows", "stage"),
-    [("temporary_tables", "end_to_end"), ("temporary_tables", "register")]
+    [(keep_rows, stage) for keep_rows in ["temporary_tables", "none"] for stage in ["end_to_end", "register"]]
     + [("tables", stage) for stage in ["pull", "features", "experiment", "end_to_end", "register"]],
 )
-def test_keep_rows_tables_allows_every_stage_and_temporary_tables_an_end_to_end_run_and_the_register_stage(
-    keep_rows, stage
-):
+def test_keep_rows_tables_allows_every_stage_and_the_others_an_end_to_end_run_and_the_register_stage(keep_rows, stage):
     check_stage_allowed(keep_rows, stage)
 
 

@@ -23,7 +23,7 @@ account and no credential is in a settings file.
 The command first runs every job rule on the project folder, with no
 connection (``check_project``), and stops at a fault, and stops at a stage
 the project's ``keep_rows`` does not allow (``check_stage_allowed``): under
-``temporary_tables`` only an end-to-end run and the register stage. It then checks that
+``temporary_tables`` and ``none`` only an end-to-end run and the register stage. It then checks that
 each settings file is in the project folder, and reads the project folder's
 git commit. It then connects, which checks the session
 (``snowflake.connect``): it prints the role, database, schema and secondary

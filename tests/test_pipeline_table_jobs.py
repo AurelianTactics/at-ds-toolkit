@@ -591,18 +591,19 @@ def test_every_experiment_of_the_demo_projects_folder_reads_the_table_its_featur
     job.check_end_to_end_settings(DEMO_PROJECT, END_TO_END_FOLDER)
 
 
-# --- keep_rows: temporary_tables allows only an end-to-end run --------------
+# --- keep_rows: temporary_tables and none allow only an end-to-end run ------
 
 
+@pytest.mark.parametrize("keep_rows", ["temporary_tables", "none"])
 @pytest.mark.parametrize(
     ("stage", "settings"),
     [("pull", "pull.yaml"), ("features", "features.yaml"), ("experiment", "experiments/base.yaml"),
      ("experiment", "experiments")],
 )  # fmt: skip
-def test_under_keep_rows_temporary_tables_the_job_refuses_a_stage_alone_before_its_session_starts(
-    monkeypatch, tmp_path, stage, settings
+def test_under_keep_rows_temporary_tables_or_none_the_job_refuses_a_stage_alone_before_its_session_starts(
+    monkeypatch, tmp_path, stage, settings, keep_rows
 ):
-    folder = demo_project_with(tmp_path, "project.yaml", {"keep_rows": "temporary_tables"})
+    folder = demo_project_with(tmp_path, "project.yaml", {"keep_rows": keep_rows})
     directory = tmp_path / "job"
     directory.mkdir()
     submit.job_directory(folder, directory)
@@ -614,7 +615,7 @@ def test_under_keep_rows_temporary_tables_the_job_refuses_a_stage_alone_before_i
         job_in_directory.main([stage, settings, "--role", "AT_DS_TOOLKIT_ROLE"])
 
     assert str(refused.value) == (
-        f"Under keep_rows: temporary_tables no table outlives the job, so the {stage} stage cannot run alone: "
+        f"Under keep_rows: {keep_rows} no table outlives the job, so the {stage} stage cannot run alone: "
         "submit an end-to-end run."
     )
     assert session.statements == []

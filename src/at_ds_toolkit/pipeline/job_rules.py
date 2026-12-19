@@ -89,6 +89,10 @@ TABLE_TYPES = {"tables": "transient", "temporary_tables": "temporary"}
 # The stages a job may run when keep_rows is not tables, so that no table outlives the job: an end-to-end run, and the
 # register stage, which reads a run and no table.
 STAGES_WITHOUT_KEPT_TABLES = ["end_to_end", "register"]
+# The approval prompt's last line under keep_rows: none, which writes no table at all.
+NO_TABLE_IN_MEMORY = (
+    "No table remains after the job: under keep_rows: none the rows pass from stage to stage in the job's memory."
+)
 
 
 def settings_count_fault(stage: str, more_settings: list[str]) -> str | None:
@@ -862,16 +866,20 @@ def approval_lines(
     lines: the submit command stops first. Under ``temporary_tables`` each
     table written is said to be temporary (``written_line``). A job that
     writes a table ends with the line of the tables that remain after it
-    (``remaining_line``). The register stage's lines are its own
+    (``remaining_line``). Under ``none`` the job reads only the tables of
+    its pull's SQL and writes none, and its last line says that no table
+    remains (``NO_TABLE_IN_MEMORY``). The register stage's lines are its own
     (``register_lines``).
     """
     lines = [f"The job runs as the role {role}.", f"It runs with keep_rows: {project['keep_rows']}."]
     if stage == "register":
         return lines + register_lines(Path(project_folder), project, settings_paths[0])
-    kind = table_type(project["keep_rows"])
     read = tables_read(project_folder, project, stage, settings_paths)
-    written = tables_written(project_folder, project, stage, settings_paths)
     lines += [f"It reads {table}." for table in read] or ["It reads no table."]
+    if project["keep_rows"] == "none":
+        return lines + ["It writes no table.", NO_TABLE_IN_MEMORY]
+    kind = table_type(project["keep_rows"])
+    written = tables_written(project_folder, project, stage, settings_paths)
     lines += [written_line(table, replaced.get(table), kind) for table in written] or ["It writes no table."]
     if written:
         lines.append(remaining_line(written, kind))
@@ -930,6 +938,8 @@ def tables_read(project_folder: str | Path, project: dict, stage: str, settings_
     A pull reads the tables of its SQL (``sql_tables``), the features
     stage its ``read_table``, and an experiment its ``table``, or each
     experiment of a batch its own. The register stage reads no table.
+    Under ``keep_rows: none`` the features stage and the experiments are
+    handed the rows in the job's memory, so only the pull reads a table.
     """
     found = []
     for one_stage, settings_path in job_stages(stage, settings_paths):
@@ -946,6 +956,8 @@ def tables_a_stage_reads(project_folder: Path, project: dict, stage: str, settin
         settings = read_settings(project_folder / settings_path)
         sql = (project_folder / settings["sql"]).read_text(encoding="utf-8")
         return [table.upper() for table in sql_tables(sql)]
+    if project["keep_rows"] == "none":
+        return []
     if stage == "features":
         return [in_schema + read_settings(project_folder / settings_path)["read_table"]]
     if stage == "experiment":
@@ -976,8 +988,11 @@ def table_writes(
     project's Snowflake experiment and ``git_commit``; the stage's
     ``overwrite``; and the ``table_type`` ``keep_rows`` gives it
     (``table_type``). The submit command decides each, as ``write_table``
-    will (``write_decision``), before it prompts.
+    will (``write_decision``), before it prompts. Under ``keep_rows: none``
+    the job writes no table, so the list is empty.
     """
+    if project["keep_rows"] == "none":
+        return []
     writes = []
     for one_stage, settings_path in job_stages(stage, settings_paths):
         if one_stage in ["pull", "features"]:
@@ -999,8 +1014,8 @@ def approval_name(project_folder: str | Path, project: dict, stage: str, setting
     It is the model's name, ``model_name``, for the register stage, and
     otherwise the first kept table the job writes, by its name in its
     settings file, as ``CUSTOMER_CHURN``. A table is kept only under
-    ``keep_rows: tables``, so under ``temporary_tables`` only the register
-    stage asks. A job that writes no kept table and registers nothing, an
+    ``keep_rows: tables``, so under ``temporary_tables`` and ``none`` only
+    the register stage asks. A job that writes no kept table and registers nothing, an
     experiment alone among them, needs none.
     """
     if stage == "register":

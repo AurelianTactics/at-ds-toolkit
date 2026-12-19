@@ -552,6 +552,14 @@ def run_end_to_end_job(
     experiment ends, and the closing table printed at the end; then the run
     fails when any experiment failed (``fail_when_any_failed``). The
     register stage is never part of an end-to-end run.
+
+    How the rows move depends on ``keep_rows``. Under ``tables`` and
+    ``temporary_tables`` each stage reads the table the stage before wrote,
+    so the experiments see the rows, and the dtypes, Snowflake gives back.
+    Under ``none`` no table is written or read: the pull's rows are handed
+    to the features stage, and the features stage's to each experiment, in
+    the job's memory, with the dtypes pandas gave them. The table names
+    stay in the settings files, and are still checked to match.
     """
     check_end_to_end_settings(project_folder, settings_paths)
     pull_path, features_path, experiment_path = settings_paths
@@ -576,8 +584,8 @@ def main(argv: list[str] | None = None) -> None:
     Every job rule is run on the project folder first (``check_project``),
     before anything is read or written, and a fault stops the job. Then a
     stage ``keep_rows`` does not allow stops it, before its session starts
-    (``check_stage_allowed``): under ``temporary_tables`` only an
-    end-to-end run and the register stage run. A folder
+    (``check_stage_allowed``): under ``temporary_tables`` and ``none`` only
+    an end-to-end run and the register stage run. A folder
     of experiment settings files runs as an experiment batch, and the job
     then fails when any experiment of it failed, after the closing table.
     """

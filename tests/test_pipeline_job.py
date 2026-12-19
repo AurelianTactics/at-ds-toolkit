@@ -911,29 +911,30 @@ def test_an_experiment_prints_the_same_lines_and_asks_nothing(monkeypatch, submi
     assert "Type " not in out
 
 
-# --- keep_rows: temporary_tables, through the submit command -------------------------------
+# --- keep_rows: temporary_tables and none, through the submit command ----------------------
 
 
-def project_with_temporary_tables(tmp_path: Path) -> Path:
-    """A copy of the demo project in tmp_path whose project.yaml says keep_rows: temporary_tables."""
+def project_with_temporary_tables(tmp_path: Path, keep_rows: str = "temporary_tables") -> Path:
+    """A copy of the demo project in tmp_path whose project.yaml says keep_rows: temporary_tables, or ``keep_rows``."""
     project = tmp_path / "customer_churn"
     shutil.copytree(DEMO_PROJECT, project)
     text = (project / "project.yaml").read_text(encoding="utf-8")
     (project / "project.yaml").write_text(
-        text.replace("keep_rows: tables", "keep_rows: temporary_tables"), encoding="utf-8"
+        text.replace("keep_rows: tables", f"keep_rows: {keep_rows}"), encoding="utf-8"
     )
     return project
 
 
+@pytest.mark.parametrize("keep_rows", ["temporary_tables", "none"])
 @pytest.mark.parametrize(
     ("stage", "settings"),
     [("pull", "pull.yaml"), ("features", "features.yaml"), ("experiment", "experiments/base.yaml"),
      ("experiment", "experiments")],
 )  # fmt: skip
-def test_under_keep_rows_temporary_tables_a_stage_alone_is_refused_before_the_submit_command_connects(
-    monkeypatch, submitted, tmp_path, stage, settings
+def test_under_keep_rows_temporary_tables_or_none_a_stage_alone_is_refused_before_the_submit_command_connects(
+    monkeypatch, submitted, tmp_path, stage, settings, keep_rows
 ):
-    project = project_with_temporary_tables(tmp_path)
+    project = project_with_temporary_tables(tmp_path, keep_rows)
     session = StandInSession(database="AT_DS_TOOLKIT")
     monkeypatch.setattr(submit.snowflake, "Session", stand_in_session_class(session))
 
@@ -941,11 +942,33 @@ def test_under_keep_rows_temporary_tables_a_stage_alone_is_refused_before_the_su
         submit.main([str(project), stage, settings])
 
     assert str(refused.value) == (
-        f"Under keep_rows: temporary_tables no table outlives the job, so the {stage} stage cannot run alone: "
+        f"Under keep_rows: {keep_rows} no table outlives the job, so the {stage} stage cannot run alone: "
         "submit an end-to-end run."
     )
     assert session.statements == []
     assert submitted == []
+
+
+def test_under_keep_rows_none_an_end_to_end_run_says_it_writes_no_table_and_none_remains_and_asks_nothing(
+    monkeypatch, submitted, capsys, tmp_path
+):
+    project = project_with_temporary_tables(tmp_path, "none")
+    # A kept table of the pull's name stops nothing: under none no table is written.
+    monkeypatch.setattr(submit.snowflake, "Session", stand_in_session_class(session_with_the_pulls_table(PULL_STAMP)))
+    # Standard input is pytest's, not a terminal: a job that asked would be refused.
+
+    submit.main([str(project), "end_to_end", "pull.yaml", "features.yaml", "experiments"])
+
+    assert len(submitted) == 1
+    out = capsys.readouterr().out
+    assert (
+        "The job runs as the role AT_DS_TOOLKIT_ROLE.\n"
+        "It runs with keep_rows: none.\n"
+        "It reads AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN_RAW.\n"
+        "It writes no table.\n"
+        "No table remains after the job: under keep_rows: none the rows pass from stage to stage in the job's memory.\n"
+    ) in out
+    assert "Type " not in out
 
 
 def test_under_keep_rows_temporary_tables_an_end_to_end_run_says_no_table_remains_and_asks_nothing(
