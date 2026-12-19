@@ -81,6 +81,14 @@ PLAIN_SQL_NAME = r"[A-Za-z_][A-Za-z0-9_$]*"
 STAMP_KEYS = ["project", "stage", "settings_file", "git_commit", "written"]
 STAMP_OWNER = ["project", "stage", "settings_file"]
 
+# The table type the pull's and the features stage's tables are written as under each value of keep_rows, as
+# write_pandas takes it: a kept table is transient, and under temporary_tables a table is temporary, gone when the
+# job's session ends (ADR 0009).
+TABLE_TYPES = {"tables": "transient", "temporary_tables": "temporary"}
+# The stages a job may run when keep_rows is not tables, so that no table outlives the job: an end-to-end run, and the
+# register stage, which reads a run and no table.
+STAGES_WITHOUT_KEPT_TABLES = ["end_to_end", "register"]
+
 
 def settings_count_fault(stage: str, more_settings: list[str]) -> str | None:
     """Return the one line that says ``stage`` was given the wrong number of settings files, or None when it was not.
@@ -145,13 +153,42 @@ def read_stamp(comment: str | None) -> dict | None:
     return stamp
 
 
-def write_decision(table: str, exists: bool, existing_stamp: dict | None, stamp: dict, overwrite: bool) -> str:
+def table_type(keep_rows: str) -> str:
+    """Return the table type the pull's and the features stage's tables are written as under ``keep_rows``:
+    ``transient`` under ``tables``, ``temporary`` under ``temporary_tables`` (``TABLE_TYPES``)."""
+    return TABLE_TYPES[keep_rows]
+
+
+def check_stage_allowed(keep_rows: str, stage: str) -> None:
+    """Raise a ValueError, one line that says to submit an end-to-end run, when ``keep_rows`` does not allow ``stage``.
+
+    Under ``tables`` every stage is allowed. Under any other value no table
+    outlives the job, so a pull, a features stage, an experiment or an
+    experiment batch alone would write a table no later job can read, or
+    look for one that is gone: only an end-to-end run and the register
+    stage are allowed (``STAGES_WITHOUT_KEPT_TABLES``). The submit command
+    calls it before it connects, and the job entry again.
+    """
+    if keep_rows != "tables" and stage not in STAGES_WITHOUT_KEPT_TABLES:
+        raise ValueError(
+            f"Under keep_rows: {keep_rows} no table outlives the job, so the {stage} stage cannot run alone: "
+            "submit an end-to-end run."
+        )
+
+
+def write_decision(
+    table: str, exists: bool, existing_stamp: dict | None, stamp: dict, overwrite: bool, table_type: str
+) -> str:
     """Decide whether a stage may write the table ``table``: return ``write`` or ``replace``, or raise a ValueError.
 
     ``exists`` says whether the table exists, ``existing_stamp`` is the
     table stamp it carries, None when it has none (``read_stamp``),
-    ``stamp`` the stamp the stage would give it (``table_stamp``), and
-    ``overwrite`` the stage's setting. A table that does not exist is
+    ``stamp`` the stamp the stage would give it (``table_stamp``),
+    ``overwrite`` the stage's setting, and ``table_type`` the type it would
+    be written as (``table_type``). A temporary table is written only when
+    no table of its name exists: one that exists, kept or not, would be
+    hidden behind it for the job's session, so it raises, whatever its
+    stamp and ``overwrite``. A table that does not exist is
     written. One that exists is replaced only when its stamp names the same
     project, stage and settings file (``STAMP_OWNER``) and ``overwrite`` is
     true, whatever its git commit and time. Otherwise the ValueError is one
@@ -161,6 +198,11 @@ def write_decision(table: str, exists: bool, existing_stamp: dict | None, stamp:
     """
     if not exists:
         return "write"
+    if table_type == "temporary":
+        raise ValueError(
+            f"The table {table} already exists, and under keep_rows: temporary_tables a temporary table of "
+            "that name would hide it for the job's session: give the table a new name."
+        )
     if existing_stamp is None:
         raise ValueError(
             f"The table {table} has no table stamp, so the pipeline did not write it, and it is never replaced: "
@@ -781,7 +823,8 @@ def approval_lines(
     role: str,
     replaced: dict,
 ) -> list[str]:
-    """Return the lines the submit command prints before every job: the role, each table read and each table written.
+    """Return the lines the submit command prints before every job: the role, the value of ``keep_rows``, each table
+    read, each table written and the tables that remain after the job.
 
     ``project`` is the project settings, ``stage`` the stage, and
     ``settings_paths`` its settings files, each a path in
@@ -791,17 +834,36 @@ def approval_lines(
     ``write_decision`` decided it, named in full, to its ``written``, the
     time its table stamp gives, and its ``rows``; a table written that is
     not in it is new. A table the job may not write never reaches these
-    lines: the submit command stops first. The register stage's lines are
-    its own (``register_lines``).
+    lines: the submit command stops first. Under ``temporary_tables`` each
+    table written is said to be temporary (``written_line``). A job that
+    writes a table ends with the line of the tables that remain after it
+    (``remaining_line``). The register stage's lines are its own
+    (``register_lines``).
     """
-    lines = [f"The job runs as the role {role}."]
+    lines = [f"The job runs as the role {role}.", f"It runs with keep_rows: {project['keep_rows']}."]
     if stage == "register":
         return lines + register_lines(Path(project_folder), project, settings_paths[0])
+    kind = table_type(project["keep_rows"])
     read = tables_read(project_folder, project, stage, settings_paths)
     written = tables_written(project_folder, project, stage, settings_paths)
     lines += [f"It reads {table}." for table in read] or ["It reads no table."]
-    lines += [written_line(table, replaced.get(table)) for table in written] or ["It writes no table."]
+    lines += [written_line(table, replaced.get(table), kind) for table in written] or ["It writes no table."]
+    if written:
+        lines.append(remaining_line(written, kind))
     return lines
+
+
+def remaining_line(written: list[str], table_type: str) -> str:
+    """Return the line of the tables that remain after a job that writes the tables ``written``, of ``table_type``.
+
+    A transient table remains, until it is dropped; a temporary table is
+    removed by Snowflake when the job's session ends, so none remains.
+    """
+    if table_type == "temporary":
+        return "No table remains after the job: Snowflake removes its temporary tables when the job's session ends."
+    if len(written) == 1:
+        return f"The tables that remain after the job: {written[0]}, a transient table."
+    return f"The tables that remain after the job: {', '.join(written[:-1])} and {written[-1]}, transient tables."
 
 
 def register_lines(project_folder: Path, project: dict, settings_path: str) -> list[str]:
@@ -819,9 +881,12 @@ def register_lines(project_folder: Path, project: dict, settings_path: str) -> l
     ]
 
 
-def written_line(table: str, replaced: dict | None) -> str:
-    """Return the line of a table the job writes: a new table, or, when ``replaced`` is given, one it replaces, with
-    the time its table stamp says it was written and its rows."""
+def written_line(table: str, replaced: dict | None, table_type: str) -> str:
+    """Return the line of a table the job writes: a temporary table, when ``table_type`` is ``temporary``; else a new
+    table, or, when ``replaced`` is given, one it replaces, with the time its table stamp says it was written and its
+    rows."""
+    if table_type == "temporary":
+        return f"It writes {table}, a temporary table."
     if replaced is None:
         return f"It writes {table}, a new table."
     return f"It replaces {table}, a table that exists: written {replaced['written']}, {replaced['rows']:,} rows."
@@ -883,8 +948,9 @@ def table_writes(
 
     Each is a dict of the ``table``, named in full, as ``tables_written``
     names it; the ``stamp`` its stage gives it (``table_stamp``), with the
-    project's Snowflake experiment and ``git_commit``; and the stage's
-    ``overwrite``. The submit command decides each, as ``write_table``
+    project's Snowflake experiment and ``git_commit``; the stage's
+    ``overwrite``; and the ``table_type`` ``keep_rows`` gives it
+    (``table_type``). The submit command decides each, as ``write_table``
     will (``write_decision``), before it prompts.
     """
     writes = []
@@ -896,6 +962,7 @@ def table_writes(
                     "table": f"{project['database']}.{project['schema']}.{settings['write_table']}",
                     "stamp": table_stamp(project["snowflake_experiment"], one_stage, settings_path, git_commit),
                     "overwrite": settings["overwrite"],
+                    "table_type": table_type(project["keep_rows"]),
                 }
             )
     return writes
@@ -906,11 +973,14 @@ def approval_name(project_folder: str | Path, project: dict, stage: str, setting
 
     It is the model's name, ``model_name``, for the register stage, and
     otherwise the first kept table the job writes, by its name in its
-    settings file, as ``CUSTOMER_CHURN``. Until ``keep_rows`` exists
-    (#207), every table a job writes is kept. A job that writes no table
-    and registers nothing, an experiment alone among them, needs none.
+    settings file, as ``CUSTOMER_CHURN``. A table is kept only under
+    ``keep_rows: tables``, so under ``temporary_tables`` only the register
+    stage asks. A job that writes no kept table and registers nothing, an
+    experiment alone among them, needs none.
     """
     if stage == "register":
         return read_settings(Path(project_folder) / settings_paths[0])["model_name"]
+    if project["keep_rows"] != "tables":
+        return None
     written = tables_written(project_folder, project, stage, settings_paths)
     return written[0].split(".")[-1] if written else None

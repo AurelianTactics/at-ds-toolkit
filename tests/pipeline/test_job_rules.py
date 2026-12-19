@@ -25,6 +25,7 @@ from at_ds_toolkit.pipeline.job_rules import (
     check_end_to_end_settings,
     check_row_count,
     check_sql,
+    check_stage_allowed,
     functions_faults,
     limited_sql,
     project_faults,
@@ -78,18 +79,18 @@ def test_a_comment_that_is_not_a_whole_table_stamp_reads_as_no_stamp(comment):
 
 
 def test_a_table_that_does_not_exist_is_written():
-    assert write_decision("CUSTOMER_CHURN", False, None, STAMP, overwrite=False) == "write"
-    assert write_decision("CUSTOMER_CHURN", False, None, STAMP, overwrite=True) == "write"
+    assert write_decision("CUSTOMER_CHURN", False, None, STAMP, overwrite=False, table_type="transient") == "write"
+    assert write_decision("CUSTOMER_CHURN", False, None, STAMP, overwrite=True, table_type="transient") == "write"
 
 
 def test_a_table_its_own_settings_file_wrote_is_replaced_when_that_file_says_overwrite_true():
     # The git commit and the time written may differ: the project, the stage and the settings file are what count.
-    assert write_decision("CUSTOMER_CHURN", True, EARLIER, STAMP, overwrite=True) == "replace"
+    assert write_decision("CUSTOMER_CHURN", True, EARLIER, STAMP, overwrite=True, table_type="transient") == "replace"
 
 
 def test_a_table_its_own_settings_file_wrote_is_refused_without_overwrite_true():
     with pytest.raises(ValueError) as refused:
-        write_decision("CUSTOMER_CHURN", True, EARLIER, STAMP, overwrite=False)
+        write_decision("CUSTOMER_CHURN", True, EARLIER, STAMP, overwrite=False, table_type="transient")
 
     assert str(refused.value) == (
         "The table CUSTOMER_CHURN already exists: give the table a new name, or set overwrite: true to replace it."
@@ -102,7 +103,7 @@ def test_a_table_its_own_settings_file_wrote_is_refused_without_overwrite_true()
 )
 def test_a_table_another_settings_file_wrote_is_refused_even_with_overwrite_true(other):
     with pytest.raises(ValueError) as refused:
-        write_decision("CUSTOMER_CHURN", True, EARLIER | other, STAMP, overwrite=True)
+        write_decision("CUSTOMER_CHURN", True, EARLIER | other, STAMP, overwrite=True, table_type="transient")
 
     message = str(refused.value)
     assert "\n" not in message
@@ -110,9 +111,21 @@ def test_a_table_another_settings_file_wrote_is_refused_even_with_overwrite_true
     assert "only the settings file its table stamp names may replace it" in message
 
 
+@pytest.mark.parametrize("existing_stamp", [EARLIER, None])
+def test_a_temporary_table_is_refused_when_any_table_of_its_name_exists_even_with_overwrite_true(existing_stamp):
+    with pytest.raises(ValueError) as refused:
+        write_decision("CUSTOMER_CHURN", True, existing_stamp, STAMP, overwrite=True, table_type="temporary")
+
+    assert str(refused.value) == (
+        "The table CUSTOMER_CHURN already exists, and under keep_rows: temporary_tables a temporary table of "
+        "that name would hide it for the job's session: give the table a new name."
+    )
+    assert write_decision("CUSTOMER_CHURN", False, None, STAMP, overwrite=False, table_type="temporary") == "write"
+
+
 def test_a_table_with_no_table_stamp_is_refused_even_with_overwrite_true():
     with pytest.raises(ValueError) as refused:
-        write_decision("CUSTOMER_CHURN", True, None, STAMP, overwrite=True)
+        write_decision("CUSTOMER_CHURN", True, None, STAMP, overwrite=True, table_type="transient")
 
     assert str(refused.value) == (
         "The table CUSTOMER_CHURN has no table stamp, so the pipeline did not write it, and it is never replaced: "
@@ -903,8 +916,10 @@ ROLE = "AT_DS_TOOLKIT_ROLE"
 def test_the_lines_of_a_pull_name_the_role_the_tables_its_sql_reads_and_the_new_table_it_writes():
     assert approval_lines(DEMO_PROJECT, PROJECT, "pull", ["pull.yaml"], ROLE, {}) == [
         "The job runs as the role AT_DS_TOOLKIT_ROLE.",
+        "It runs with keep_rows: tables.",
         "It reads AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN_RAW.",
         "It writes AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN, a new table.",
+        "The tables that remain after the job: AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN, a transient table.",
     ]
 
 
@@ -917,6 +932,10 @@ def test_the_lines_of_a_pull_name_the_role_the_tables_its_sql_reads_and_the_new_
             [
                 "It reads AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN.",
                 "It writes AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN_FEATURES_V1, a new table.",
+                (
+                    "The tables that remain after the job: AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN_FEATURES_V1, "
+                    "a transient table."
+                ),
             ],
         ),
         (
@@ -938,6 +957,10 @@ def test_the_lines_of_a_pull_name_the_role_the_tables_its_sql_reads_and_the_new_
                 "It reads AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN_FEATURES_V1.",
                 "It writes AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN, a new table.",
                 "It writes AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN_FEATURES_V1, a new table.",
+                (
+                    "The tables that remain after the job: AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN and "
+                    "AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN_FEATURES_V1, transient tables."
+                ),
             ],
         ),
     ],
@@ -945,7 +968,23 @@ def test_the_lines_of_a_pull_name_the_role_the_tables_its_sql_reads_and_the_new_
 def test_the_lines_of_each_stage_name_the_tables_its_settings_read_and_write(stage, settings_paths, lines):
     assert approval_lines(DEMO_PROJECT, PROJECT, stage, settings_paths, ROLE, {}) == [
         "The job runs as the role AT_DS_TOOLKIT_ROLE.",
+        "It runs with keep_rows: tables.",
         *lines,
+    ]
+
+
+def test_under_keep_rows_temporary_tables_the_lines_say_each_table_is_temporary_and_none_remains():
+    temporary = PROJECT | {"keep_rows": "temporary_tables"}
+
+    lines = approval_lines(
+        DEMO_PROJECT, temporary, "end_to_end", ["pull.yaml", "features.yaml", "experiments/base.yaml"], ROLE, {}
+    )
+
+    assert lines[1] == "It runs with keep_rows: temporary_tables."
+    assert lines[-3:] == [
+        "It writes AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN, a temporary table.",
+        "It writes AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN_FEATURES_V1, a temporary table.",
+        "No table remains after the job: Snowflake removes its temporary tables when the job's session ends.",
     ]
 
 
@@ -958,7 +997,7 @@ def test_the_lines_say_which_table_will_be_replaced_with_when_it_was_written_and
         DEMO_PROJECT, PROJECT, "end_to_end", ["pull.yaml", "features.yaml", "experiments/base.yaml"], ROLE, replaced
     )
 
-    assert lines[-2:] == [
+    assert lines[-3:-1] == [
         "It writes AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN, a new table.",
         (
             "It replaces AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN_FEATURES_V1, a table that exists: "
@@ -973,11 +1012,13 @@ def test_each_table_written_comes_with_its_stamp_and_its_overwrite_for_the_write
             "table": "AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN",
             "stamp": table_stamp("CUSTOMER_CHURN", "pull", "pull.yaml", "abc123"),
             "overwrite": False,
+            "table_type": "transient",
         },
         {
             "table": "AT_DS_TOOLKIT.PIPELINE.CUSTOMER_CHURN_FEATURES_V1",
             "stamp": table_stamp("CUSTOMER_CHURN", "features", "features.yaml", "abc123"),
             "overwrite": False,
+            "table_type": "transient",
         },
     ]
 
@@ -987,6 +1028,7 @@ def test_the_lines_of_the_register_stage_name_the_run_it_reads_no_table_and_the_
 
     assert lines == [
         "The job runs as the role AT_DS_TOOLKIT_ROLE.",
+        "It runs with keep_rows: tables.",
         "It reads the run TUNED_20261216_185125 of the Snowflake experiment CUSTOMER_CHURN, and no table.",
         "It writes no table.",
         "It registers the model CUSTOMER_CHURN, version V1, from the run TUNED_20261216_185125.",
@@ -1008,6 +1050,41 @@ def test_the_name_to_type_is_the_first_kept_table_written_or_the_models_and_none
     stage, settings_paths, name
 ):
     assert approval_name(DEMO_PROJECT, PROJECT, stage, settings_paths) == name
+
+
+@pytest.mark.parametrize(
+    ("stage", "settings_paths", "name"),
+    [
+        ("end_to_end", ["pull.yaml", "features.yaml", "experiments/base.yaml"], None),
+        ("register", ["register.yaml"], "CUSTOMER_CHURN"),
+    ],
+)
+def test_under_keep_rows_temporary_tables_only_the_register_stage_asks_for_a_name(stage, settings_paths, name):
+    temporary = PROJECT | {"keep_rows": "temporary_tables"}
+
+    assert approval_name(DEMO_PROJECT, temporary, stage, settings_paths) == name
+
+
+@pytest.mark.parametrize("stage", ["pull", "features", "experiment"])
+def test_under_keep_rows_temporary_tables_a_stage_alone_is_refused_with_one_line(stage):
+    with pytest.raises(ValueError) as refused:
+        check_stage_allowed("temporary_tables", stage)
+
+    assert str(refused.value) == (
+        f"Under keep_rows: temporary_tables no table outlives the job, so the {stage} stage cannot run alone: "
+        "submit an end-to-end run."
+    )
+
+
+@pytest.mark.parametrize(
+    ("keep_rows", "stage"),
+    [("temporary_tables", "end_to_end"), ("temporary_tables", "register")]
+    + [("tables", stage) for stage in ["pull", "features", "experiment", "end_to_end", "register"]],
+)
+def test_keep_rows_tables_allows_every_stage_and_temporary_tables_an_end_to_end_run_and_the_register_stage(
+    keep_rows, stage
+):
+    check_stage_allowed(keep_rows, stage)
 
 
 def test_the_name_to_type_for_the_register_stage_is_the_models_not_the_runs(tmp_path):

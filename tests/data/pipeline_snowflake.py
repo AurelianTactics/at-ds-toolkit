@@ -22,7 +22,8 @@ what these tests check:
 - a table is kept by its database, schema and name: ``write_pandas`` and
   ``table`` with no database or schema work in the session's own;
 - ``write_pandas`` with ``overwrite`` makes the table anew, with no
-  comment, and without it adds its rows to a table that exists;
+  comment and with the ``table_type`` it is given, such as ``transient``
+  or ``temporary``, and without it adds its rows to a table that exists;
 - ``ALTER TABLE ... SET COMMENT = '...'`` sets a table's comment, its text
   written with two quotes for a quote and two backslashes for a backslash,
   and the query of ``information_schema.tables`` for a table's comment
@@ -66,8 +67,9 @@ class StandInSession:
     empty text for none: a user's are active until switched off, so the
     default has one. With ``keeps_secondary_roles``, ``USE SECONDARY ROLES
     NONE`` leaves them active. ``tables`` maps each table's database,
-    schema and name to its rows, and ``comments`` maps it to its comment,
-    or None when it has none. ``runs`` maps each Snowflake experiment
+    schema and name to its rows, ``comments`` maps it to its comment,
+    or None when it has none, and ``table_types`` to the ``table_type``
+    ``write_pandas`` made it with, empty text for a permanent table. ``runs`` maps each Snowflake experiment
     that exists to its runs, each run's name to its status, such as
     ``FINISHED``. ``params`` maps a Snowflake experiment to the settings
     of its runs, each run's name to its settings by dotted name, as a test
@@ -94,6 +96,7 @@ class StandInSession:
         self.statements = []
         self.tables = {}
         self.comments = {}
+        self.table_types = {}
         self.runs = {}
         self.params = {}
         self.active = None
@@ -150,17 +153,20 @@ class StandInSession:
         database: str | None = None,
         schema: str | None = None,
         overwrite: bool = False,
+        table_type: str = "",
         **options,
     ):
         """Keep ``df`` as the table ``table_name``, in ``database`` and ``schema``, or the session's own when None.
 
         With ``overwrite``, or when the table does not exist, the table is
-        made anew, with no comment; otherwise the rows are added to it.
+        made anew, with no comment and of the type ``table_type``; otherwise
+        the rows are added to it.
         """
         key = (database or self.database, schema or self.schema, table_name)
         if overwrite or key not in self.tables:
             self.tables[key] = df.copy()
             self.comments[key] = None
+            self.table_types[key] = table_type
         else:
             self.tables[key] = pd.concat([self.tables[key], df], ignore_index=True)
 
