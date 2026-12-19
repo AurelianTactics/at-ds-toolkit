@@ -174,10 +174,22 @@ def read_stamp(comment: str | None) -> dict | None:
     return stamp
 
 
-def table_type(keep_rows: str) -> str:
+def table_type_for(keep_rows: str) -> str:
     """Return the table type the pull's and the features stage's tables are written as under ``keep_rows``:
     ``transient`` under ``tables``, ``temporary`` under ``temporary_tables`` (``TABLE_TYPES``)."""
     return TABLE_TYPES[keep_rows]
+
+
+def writes_tables(keep_rows: str) -> bool:
+    """Return whether the pull and the features stage write their tables under ``keep_rows``: true under ``tables``
+    and ``temporary_tables`` (``TABLE_TYPES``), false under ``none``, which passes the rows on in the job's memory."""
+    return keep_rows in TABLE_TYPES
+
+
+def keeps_tables(keep_rows: str) -> bool:
+    """Return whether the tables the job writes are kept tables, which outlive the job, under ``keep_rows``: true
+    only under ``tables``."""
+    return keep_rows == "tables"
 
 
 def check_stage_allowed(keep_rows: str, stage: str) -> None:
@@ -190,7 +202,7 @@ def check_stage_allowed(keep_rows: str, stage: str) -> None:
     stage are allowed (``STAGES_WITHOUT_KEPT_TABLES``). The submit command
     calls it before it connects, and the job entry again.
     """
-    if keep_rows != "tables" and stage not in STAGES_WITHOUT_KEPT_TABLES:
+    if not keeps_tables(keep_rows) and stage not in STAGES_WITHOUT_KEPT_TABLES:
         raise ValueError(
             f"Under keep_rows: {keep_rows} no table outlives the job, so the {stage} stage cannot run alone: "
             "submit an end-to-end run."
@@ -206,7 +218,7 @@ def write_decision(
     table stamp it carries, None when it has none (``read_stamp``),
     ``stamp`` the stamp the stage would give it (``table_stamp``),
     ``overwrite`` the stage's setting, and ``table_type`` the type it would
-    be written as (``table_type``). A temporary table is written only when
+    be written as (``table_type_for``). A temporary table is written only when
     no table of its name exists: one that exists, kept or not, would be
     hidden behind it for the job's session, so it raises, whatever its
     stamp and ``overwrite``. A table that does not exist is
@@ -891,13 +903,13 @@ def approval_lines(
         return lines + register_lines(Path(project_folder), project, settings_paths[0])
     read = tables_read(project_folder, project, stage, settings_paths)
     lines += [f"It reads {table}." for table in read] or ["It reads no table."]
-    if project["keep_rows"] == "none":
+    if not writes_tables(project["keep_rows"]):
         return lines + ["It writes no table.", NO_TABLE_IN_MEMORY]
-    kind = table_type(project["keep_rows"])
+    table_type = table_type_for(project["keep_rows"])
     written = tables_written(project_folder, project, stage, settings_paths)
-    lines += [written_line(table, replaced.get(table), kind) for table in written] or ["It writes no table."]
+    lines += [written_line(table, replaced.get(table), table_type) for table in written] or ["It writes no table."]
     if written:
-        lines.append(remaining_line(written, kind))
+        lines.append(remaining_line(written, table_type))
     return lines
 
 
@@ -971,7 +983,7 @@ def tables_a_stage_reads(project_folder: Path, project: dict, stage: str, settin
         settings = read_settings(project_folder / settings_path)
         sql = (project_folder / settings["sql"]).read_text(encoding="utf-8")
         return [table.upper() for table in sql_tables(sql)]
-    if project["keep_rows"] == "none":
+    if not writes_tables(project["keep_rows"]):
         return []
     if stage == "features":
         return [in_schema + read_settings(project_folder / settings_path)["read_table"]]
@@ -1002,7 +1014,7 @@ def table_writes(
     names it; the ``stamp`` its stage gives it (``table_stamp``), with the
     project's Snowflake experiment and ``git_commit``; the stage's
     ``overwrite``; and the ``table_type`` ``keep_rows`` gives it
-    (``table_type``). The submit command decides each, as ``write_table``
+    (``table_type_for``). The submit command decides each, as ``write_table``
     will (``write_decision``), before it prompts. Under ``keep_rows: none``
     the job writes no table, so the list is empty.
 
@@ -1013,7 +1025,7 @@ def table_writes(
     stamp here has none; the decision does not depend on it, only on the
     project, stage and settings file (``STAMP_OWNER``).
     """
-    if project["keep_rows"] == "none":
+    if not writes_tables(project["keep_rows"]):
         return []
     writes = []
     limit_rows = None
@@ -1028,7 +1040,7 @@ def table_writes(
                     "table": f"{project['database']}.{project['schema']}.{settings['write_table']}",
                     "stamp": stamp,
                     "overwrite": settings["overwrite"],
-                    "table_type": table_type(project["keep_rows"]),
+                    "table_type": table_type_for(project["keep_rows"]),
                 }
             )
     return writes
@@ -1046,7 +1058,7 @@ def approval_name(project_folder: str | Path, project: dict, stage: str, setting
     """
     if stage == "register":
         return read_settings(Path(project_folder) / settings_paths[0])["model_name"]
-    if project["keep_rows"] != "tables":
+    if not keeps_tables(project["keep_rows"]):
         return None
     written = tables_written(project_folder, project, stage, settings_paths)
     return written[0].split(".")[-1] if written else None

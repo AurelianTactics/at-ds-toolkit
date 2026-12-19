@@ -69,7 +69,8 @@ from at_ds_toolkit.pipeline.job_rules import (
     settings_count_fault,
     skip_finished_fault,
     table_stamp,
-    table_type,
+    table_type_for,
+    writes_tables,
 )
 from at_ds_toolkit.pipeline.record import (
     MODEL_FILE,
@@ -443,7 +444,7 @@ def run_pull_job(
     result is written as that table, with that stamp, which records
     ``limit_rows`` for a subset (``snowflake.write_table``, which checks
     again). The table is transient under ``keep_rows: tables`` and
-    temporary, with no stamp, under ``temporary_tables`` (``table_type``).
+    temporary, with no stamp, under ``temporary_tables`` (``table_type_for``).
     Under ``none`` no table is written: the rows are only returned, for an
     end-to-end run to hand on to the features stage.
     """
@@ -452,10 +453,10 @@ def run_pull_job(
     database, schema, table = project["database"], project["schema"], settings["write_table"]
     max_rows, limit_rows = settings["max_rows"], settings.get("limit_rows")
     stamp = table_stamp(project["snowflake_experiment"], "pull", settings_path, git_commit, limit_rows)
-    writes = project["keep_rows"] != "none"
+    writes = writes_tables(project["keep_rows"])
     if writes:
-        kind = table_type(project["keep_rows"])
-        snowflake.table_write_decision(session, database, schema, table, stamp, settings["overwrite"], kind)
+        table_type = table_type_for(project["keep_rows"])
+        snowflake.table_write_decision(session, database, schema, table, stamp, settings["overwrite"], table_type)
     sql = (Path(project_folder) / settings["sql"]).read_text(encoding="utf-8")
     check_sql(sql, project["source_database"], database)
     df = snowflake.run_sql(session, limited_sql(sql, max_rows, limit_rows))
@@ -463,7 +464,7 @@ def run_pull_job(
     print(row_count_line(len(df), max_rows, limit_rows))
     pulled = run_pull(settings, df, project_folder)
     if writes:
-        snowflake.write_table(session, pulled, database, schema, table, stamp, settings["overwrite"], kind)
+        snowflake.write_table(session, pulled, database, schema, table, stamp, settings["overwrite"], table_type)
         print(f"The pull wrote the table {table}: {len(pulled):,} rows and {pulled.shape[1]} columns.")
     else:
         print(
@@ -498,7 +499,7 @@ def run_features_job(
     (``snowflake.read_table``), the feature functions are applied to it
     (``run_features``), and the result is written as that table, with that
     stamp (``snowflake.write_table``, which checks again), of the type
-    ``keep_rows`` gives it, as the pull's is (``table_type``).
+    ``keep_rows`` gives it, as the pull's is (``table_type_for``).
 
     Under ``keep_rows: none`` the stage is given ``rows``, the rows the
     pull handed on in an end-to-end run, in place of its ``read_table``:
@@ -507,7 +508,7 @@ def run_features_job(
     """
     settings = read_settings(Path(project_folder) / settings_path)
     check_features_settings(settings)
-    if project["keep_rows"] == "none":
+    if not writes_tables(project["keep_rows"]):
         featured = run_features(settings, rows, project_folder)
         print(
             f"The features stage handed on {len(featured):,} rows and {featured.shape[1]} columns to the experiments, "
@@ -518,11 +519,11 @@ def run_features_job(
     pull_stamp = snowflake.read_table_stamp(session, database, schema, settings["read_table"])
     limit_rows = None if pull_stamp is None else pull_stamp.get("limit_rows")
     stamp = table_stamp(project["snowflake_experiment"], "features", settings_path, git_commit, limit_rows)
-    kind = table_type(project["keep_rows"])
-    snowflake.table_write_decision(session, database, schema, table, stamp, settings["overwrite"], kind)
+    table_type = table_type_for(project["keep_rows"])
+    snowflake.table_write_decision(session, database, schema, table, stamp, settings["overwrite"], table_type)
     df = snowflake.read_table(session, database, schema, settings["read_table"])
     featured = run_features(settings, df, project_folder)
-    snowflake.write_table(session, featured, database, schema, table, stamp, settings["overwrite"], kind)
+    snowflake.write_table(session, featured, database, schema, table, stamp, settings["overwrite"], table_type)
     print(f"The features stage wrote the table {table}: {len(featured):,} rows and {featured.shape[1]} columns.")
     return featured
 
@@ -568,7 +569,7 @@ def run_end_to_end_job(
     """
     check_end_to_end_settings(project_folder, settings_paths)
     pull_path, features_path, experiment_path = settings_paths
-    in_memory = project["keep_rows"] == "none"
+    in_memory = not writes_tables(project["keep_rows"])
     pulled = run_pull_job(session, project, project_folder, pull_path, git_commit)
     featured = run_features_job(
         session, project, project_folder, features_path, git_commit, rows=pulled if in_memory else None

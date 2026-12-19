@@ -185,7 +185,7 @@ def write_table(
     ``table_type`` is passed to ``write_pandas``: ``transient`` for a kept
     table, under ``keep_rows: tables``, or ``temporary`` under
     ``temporary_tables``, a table Snowflake removes when the job's session
-    ends (``table_type`` of the job rules). Not yet proven in the account.
+    ends (``table_type_for`` of the job rules). Not yet proven in the account.
     Written as the proving job's fact 2 wrote its table, so the column
     names keep their case and a date column stays a date. Then ``stamp``,
     with the time written, is set as the table's comment in a second
