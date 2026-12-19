@@ -8,7 +8,9 @@
 - ``add_one`` then ``double_amount`` gives 2 * (amount + 1): 12.0 and 6.0,
   so the order of the functions shows in the result;
 - ``add_amount_band`` adds ``amount_band``, "high" for an amount of 5 or
-  more and "low" below it, and fits nothing.
+  more and "low" below it, and fits nothing;
+- ``add_email_domain`` adds ``email_domain``, the text after the ``@`` of
+  ``email``, so a treatment function can read a PII column.
 
 ``returns_a_list`` returns something other than a DataFrame, and
 ``LIMIT`` is a name of the file that is not a function.
@@ -40,6 +42,10 @@ def add_amount_band(df: pd.DataFrame) -> pd.DataFrame:
     return df.assign(amount_band=df["amount"].ge(5).map({True: "high", False: "low"}))
 
 
+def add_email_domain(df: pd.DataFrame) -> pd.DataFrame:
+    return df.assign(email_domain=df["email"].str.split("@").str[1])
+
+
 def returns_a_list(df: pd.DataFrame) -> list:
     return list(df.columns)
 '''
@@ -51,6 +57,8 @@ PULL = {
     "treatment_functions": ["drop_negative_amounts", "double_amount", "add_one"],
     "write_table": "CHURN",
     "overwrite": False,
+    "pii_columns": [],
+    "not_pii": [],
 }
 
 FEATURES = {

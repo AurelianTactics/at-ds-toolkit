@@ -318,6 +318,8 @@ sql: pull.sql
 treatment_functions: [drop_duplicate_rows, drop_reused_customer_ids, mark_sentinels_missing, tidy_referral_source]
 write_table: CUSTOMER_CHURN
 overwrite: false
+pii_columns: [full_name, email, phone, dob, contact]
+not_pii: []
 ```
 
 ### `sql`
@@ -335,6 +337,14 @@ Required. The name of the table the pull writes its treated rows to. It must be 
 ### `overwrite`
 
 Required, with no default, so that replacing a table is always written down: `true` or `false`. With `false`, the pull stops when `write_table` already exists, so data other experiments ran on is never silently replaced ([ADR 0005](../adr/0005-every-snowflake-call-sits-in-one-module.md)); with `true`, it replaces the table, but only when the table's table stamp names this pull's settings file: a table another settings file wrote, or one with no table stamp, is never replaced (see [The table stamp](jobs.md#the-table-stamp)). The job checks the rule before it runs the SQL (see [Running a stage as a Snowflake job](jobs.md#what-a-job-does)).
+
+### `pii_columns`
+
+Required, with no default: the pull's PII columns, by name, a list, which may be empty. Each is dropped after the treatment functions, so a treatment function can still read one, and before the rows are written or handed on, so it never reaches a table (see [PII columns](pull.md#pii-columns)). A name the treated rows do not have stops the pull with one line that names it, so a misspelt name never leaves a PII column in.
+
+### `not_pii`
+
+Required, with no default: the columns that look like PII and are not, by name, a list, which may be empty. The pull stops on any column left after `pii_columns` is dropped that looks like PII and is not in this list (see [PII columns](pull.md#pii-columns)). A name the treated rows do not have stops the pull with one line that names it.
 
 ## Features settings
 

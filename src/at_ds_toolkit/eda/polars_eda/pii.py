@@ -95,15 +95,25 @@ def _print_suggestions(df: pl.DataFrame, columns: list[str]) -> None:
     for name in df.columns:
         if name in columns:
             continue
-        reasons = _name_reasons(name)
-        # Only text (String) columns are checked by value; Categorical is not, as category is not in pandas.
-        if df[name].dtype == pl.String:
-            reasons += _value_reasons(df[name])
+        reasons = _pii_reasons(df, name)
         if reasons:
             print(f"Not screened, may be PII: {name} ({', '.join(reasons)})")
             suggested = True
     if not suggested:
         print("No other column looks like PII.")
+
+
+def _pii_reasons(df: pl.DataFrame, name: str) -> list[str]:
+    """Why the column ``name`` of df looks like PII, by its name and, for a text column, its values; empty if it does not.
+
+    Each reason says what was found, such as "values look like emails",
+    and never quotes a value.
+    """
+    reasons = _name_reasons(name)
+    # Only text (String) columns are checked by value; Categorical is not, as category is not in pandas.
+    if df[name].dtype == pl.String:
+        reasons += _value_reasons(df[name])
+    return reasons
 
 
 def _name_reasons(name: str) -> list[str]:

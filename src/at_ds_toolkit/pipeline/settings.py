@@ -717,6 +717,8 @@ PULL_SETTINGS = {
     "treatment_functions": True,
     "write_table": True,
     "overwrite": True,
+    "pii_columns": True,
+    "not_pii": True,
 }
 
 
@@ -727,13 +729,16 @@ def check_pull_settings(settings: dict) -> None:
     unknown or a missing setting, a TypeError for a value of the wrong
     type, and a ValueError for a table name that is not upper case
     (``_check_table_name``). Whether the treatment functions are in the
-    project's Python file is checked when the pull runs.
+    project's Python file, and whether the rows have the columns
+    ``pii_columns`` and ``not_pii`` name, are checked when the pull runs.
     """
     _check_names(settings, PULL_SETTINGS, "", "pull")
     _check_name(settings["sql"], "sql", "a file name")
     _check_list_of_names(settings["treatment_functions"], "treatment_functions", "function")
     _check_table_name(settings["write_table"], "write_table")
     _check_true_or_false(settings["overwrite"], "overwrite")
+    _check_list_of_names(settings["pii_columns"], "pii_columns", "column")
+    _check_list_of_names(settings["not_pii"], "not_pii", "column")
 
 
 # The features settings, each with whether it must be given.

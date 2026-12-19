@@ -179,7 +179,7 @@ Set up once, as for the proving job (see [What to set up](proving-job.md#what-to
    uv run python scripts/submit_job.py projects/customer_churn pull pull.yaml --connection at_ds_toolkit
    ```
 
-   The command prints what the job reads and writes, and waits: type `CUSTOMER_CHURN` and press Enter (see [The approval prompt](#the-approval-prompt)). The job's log shows a line for each treatment function, ending `The pull wrote the table CUSTOMER_CHURN: 4,978 rows and 26 columns.`, and the command ends with `Job ... ended with status DONE.` Submit it again and it ends failed, with `The table CUSTOMER_CHURN already exists: ...` in its log, and the table is left as it was.
+   The command prints what the job reads and writes, and waits: type `CUSTOMER_CHURN` and press Enter (see [The approval prompt](#the-approval-prompt)). The job's log shows a line for each treatment function, ending `The pull wrote the table CUSTOMER_CHURN: 4,978 rows and 21 columns.`, and the command ends with `Job ... ended with status DONE.` Submit it again and it ends failed, with `The table CUSTOMER_CHURN already exists: ...` in its log, and the table is left as it was.
 
 4. **Run the features stage.**
 

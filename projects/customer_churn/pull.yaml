@@ -9,3 +9,8 @@ treatment_functions:
   - tidy_referral_source
 write_table: CUSTOMER_CHURN
 overwrite: false
+# Dropped after the treatment functions, so they never reach a table: a name, an email, a phone number, a date of
+# birth, and contact, which holds emails.
+pii_columns: [full_name, email, phone, dob, contact]
+# The other columns that look like PII and are not: none in the demo data.
+not_pii: []
