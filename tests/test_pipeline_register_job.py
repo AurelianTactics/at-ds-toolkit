@@ -14,11 +14,13 @@ from pathlib import Path
 import pandas as pd
 import pytest
 import yaml
+from snowflake.ml.model.model_signature import infer_signature
 
 from at_ds_toolkit import pipeline
+from at_ds_toolkit.pipeline.treatment import apply_treatment
 
 from data.pipeline_experiment import experiment_rows
-from data.pipeline_runs import load_script, model_scores, run, saved_model
+from data.pipeline_runs import load_script, model_scores, read_json, run, saved_model
 from data.pipeline_settings import EXPERIMENT, LOGISTIC, SCORECARD_EXPERIMENT
 from data.pipeline_snowflake import StandInSession, StandInTracking
 
@@ -290,3 +292,48 @@ def test_the_job_entry_runs_the_register_stage_from_one_settings_file():
     arguments = job.parse_arguments(["register", "register.yaml", "--role", "DS_ROLE"])
 
     assert (arguments.stage, arguments.settings) == ("register", "register.yaml")
+
+
+# --- the Snowflake module's register_model, with a stand-in for the Model Registry ---------------------------------
+
+
+def stand_in_registry(logged: list[dict]) -> type:
+    """A stand-in for snowflake-ml-python's Registry class that adds the keyword arguments of each log_model call to
+    ``logged``."""
+
+    class StandInRegistry:
+        def __init__(self, session):
+            self.session = session
+
+        def log_model(self, model, **kwargs):
+            logged.append(kwargs)
+
+    return StandInRegistry
+
+
+@pytest.mark.parametrize("settings", [EXPERIMENT, LOGISTIC], ids=["lightgbm", "logistic"])
+def test_register_model_gives_the_registry_the_signature_it_would_infer_from_treated_rows_and_no_rows(
+    tmp_path, monkeypatch, settings
+):
+    # A run, and its model's signature as the register stage builds it from the run facts.
+    run(tmp_path, copy.deepcopy(settings), name="record")
+    record = tmp_path / "record"
+    facts = yaml.safe_load((record / "run_facts.yaml").read_text(encoding="utf-8"))
+    signature = job.model_signature(facts["feature_dtypes"])
+    logged_calls = []
+    monkeypatch.setattr(job.snowflake, "Registry", stand_in_registry(logged_calls))
+
+    job.snowflake.register_model(None, saved_model(record), "CHURN", "V1", signature, [], tmp_path, "A comment.")
+
+    [logged] = logged_calls
+    assert "sample_input_data" not in logged
+    # What snowflake-ml-python itself infers from the treated rows and the model's predictions, as it did when the
+    # register stage handed it rows: the same names, types and outputs, for each function registered.
+    model = saved_model(record)
+    rows = experiment_rows().head(100)
+    treated = apply_treatment(rows[settings["features"]], read_json(record / "treatment.json"))
+    inferred = {
+        function: infer_signature(treated, getattr(model, function)(treated))
+        for function in ["predict", "predict_proba"]
+    }
+    assert logged["signatures"] == inferred
