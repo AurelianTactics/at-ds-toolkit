@@ -70,6 +70,12 @@ After the row sets are assigned and their row counts logged (`check_row_sets`):
 | Every row set has rows, and its target holds both classes. The line names the first row set at fault, in the order test, training, validation, and the one class it holds. | `Row set 'test' has no rows.` or `Row set 'validation' holds a single class, 0: it needs both.` |
 | No listed feature is a constant column in the training rows: a single distinct non-missing value. The line names every one that is. A feature constant only in the held-out rows is fitted on. | `Features that are constant columns in the training rows: 'country', 'data_version'.` |
 
+### No error quotes a value
+
+No error of the toolkit quotes a value of the data: an error about the rows gives a count or a column name, never a value, so no value reaches the log, the record or the terminal through one ([ADR 0009](../adr/0009-rows-rest-only-in-tables-a-settings-file-names.md)). So the duplicate key error gives the number of duplicate keys and not one of them, and the errors about a level, such as two levels with the same text, name the feature and not the level's text. An error may name a setting's value, a column, a file or a table, which are not values of the data. A test raises each error about the rows on rows that hold a marker value and checks that the message does not hold it. Two errors quote text the toolkit fixes, not a value the rows could hide anything in: a row set that holds a single class names it, 0 or 1, and a value whose text is one of the toolkit's own labels, such as `(other)`, is named by that label.
+
+The one gap: an error raised by a library inside a project's function, such as a pandas error in a treatment function of the pull or a feature function, may quote a value. It reaches the job's log, and the record's `traceback.txt` when it stops an experiment. The toolkit does not hide it, as a failed job would then be too hard to fix. The same holds for an error a library raises inside a step of the toolkit, such as one in `failed_outputs.txt`.
+
 ## Row sets
 
 `split.method` says how the rows are assigned to the training rows, the validation rows and the test rows: `random`, by a hash, or `dates`, by each row's date ([ADR 0004](../adr/0004-rows-are-assigned-to-row-sets-by-a-hash.md)). `assign_row_sets(df, split, key, date=None)` returns each row's row set.
