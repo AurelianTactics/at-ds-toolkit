@@ -24,7 +24,7 @@ import yaml
 from at_ds_toolkit.pipeline.job_rules import stamp_text, table_stamp
 
 from data.pipeline_runs import load_script
-from data.pipeline_snowflake import StandInSession
+from data.pipeline_snowflake import StandInSession, stand_in_session_class
 
 REPO_DIR = Path(__file__).parent.parent
 DEMO_PROJECT = REPO_DIR / "projects" / "customer_churn"
@@ -34,14 +34,17 @@ job = load_script(REPO_DIR / "scripts" / "job_entry.py")
 submit = load_script(REPO_DIR / "scripts" / "submit_job.py")
 
 # The project settings the job entry is handed: the database and schema every table is in, the source database a
-# pull's SQL may read beside it, and the Snowflake experiment an end-to-end run logs to, whose name is the project a
-# table stamp names.
+# pull's SQL may read beside it, the Snowflake experiment an end-to-end run logs to, whose name is the project a
+# table stamp names, and keep_rows, which keeps the tables the job writes.
 PROJECT = {
     "database": "AT_DS_TOOLKIT",
     "schema": "PIPELINE",
     "source_database": "SOURCE",
     "snowflake_experiment": "CUSTOMER_CHURN",
+    "keep_rows": "tables",
 }
+# The same project with keep_rows: temporary_tables, whose tables Snowflake removes when the job's session ends.
+TEMPORARY = PROJECT | {"keep_rows": "temporary_tables"}
 # The git commit the submit command passes to the job.
 GIT_COMMIT = "abc123"
 
@@ -68,8 +71,8 @@ def schema(monkeypatch):
         limit = re.search(r"\) limit (\d+)$", sql)
         return demo_rows() if limit is None else demo_rows().head(int(limit.group(1)))
 
-    def recorded_write_table(session, df, database, schema, name, stamp, overwrite):
-        write_table(session, df, database, schema, name, stamp, overwrite)
+    def recorded_write_table(session, df, database, schema, name, stamp, overwrite, table_type):
+        write_table(session, df, database, schema, name, stamp, overwrite, table_type)
         kept["calls"].append(("write_table", name))
 
     def recorded_read_table(session, database, schema, name):
@@ -97,6 +100,11 @@ def put_table(schema: dict, name: str, df: pd.DataFrame, stamp: dict | None = No
     key = (PROJECT["database"], PROJECT["schema"], name)
     schema["session"].tables[key] = df
     schema["session"].comments[key] = None if stamp is None else stamp_text(stamp, datetime(2026, 12, 1, tzinfo=UTC))
+
+
+def table_type_of(schema: dict, name: str) -> str:
+    """The table type the table ``name`` was written as, as ``write_pandas`` was given it, such as ``transient``."""
+    return schema["session"].table_types[(PROJECT["database"], PROJECT["schema"], name)]
 
 
 def stamp_of(schema: dict, name: str) -> dict:
@@ -324,6 +332,54 @@ def test_an_end_to_end_run_runs_the_pull_the_features_stage_and_the_experiment_i
     ]
 
 
+def test_under_keep_rows_tables_an_end_to_end_run_writes_both_tables_as_transient_tables_with_their_stamps(
+    schema, tmp_path
+):
+    job.run_end_to_end_job(schema["session"], PROJECT, DEMO_PROJECT, END_TO_END, None, tmp_path / "record")
+
+    assert table_type_of(schema, "CUSTOMER_CHURN") == "transient"
+    assert table_type_of(schema, "CUSTOMER_CHURN_FEATURES_V1") == "transient"
+    assert stamp_of(schema, "CUSTOMER_CHURN")["stage"] == "pull"
+    assert stamp_of(schema, "CUSTOMER_CHURN_FEATURES_V1")["stage"] == "features"
+
+
+def test_under_keep_rows_temporary_tables_an_end_to_end_run_writes_both_tables_as_temporary_tables_with_no_stamp(
+    schema, tmp_path
+):
+    job.run_end_to_end_job(schema["session"], TEMPORARY, DEMO_PROJECT, END_TO_END, None, tmp_path / "record")
+
+    assert table_type_of(schema, "CUSTOMER_CHURN") == "temporary"
+    assert table_type_of(schema, "CUSTOMER_CHURN_FEATURES_V1") == "temporary"
+    assert stamp_of(schema, "CUSTOMER_CHURN") is None
+    assert stamp_of(schema, "CUSTOMER_CHURN_FEATURES_V1") is None
+    # Each stage still reads the table the stage before wrote, and the experiment finishes.
+    assert schema["calls"][1:] == [
+        ("write_table", "CUSTOMER_CHURN"),
+        ("read_table", "CUSTOMER_CHURN"),
+        ("write_table", "CUSTOMER_CHURN_FEATURES_V1"),
+        ("read_table", "CUSTOMER_CHURN_FEATURES_V1"),
+        ("log_record", "finished"),
+    ]
+
+
+@pytest.mark.parametrize("stamp", [PULL_STAMP, None])
+def test_under_keep_rows_temporary_tables_a_name_a_kept_table_has_stops_the_pull_before_its_sql_runs(
+    schema, tmp_path, stamp
+):
+    # The demo pull says overwrite: false; under tables its own table would be refused for that, here for its name.
+    put_table(schema, "CUSTOMER_CHURN", KEPT, stamp)
+
+    with pytest.raises(ValueError) as refused:
+        job.run_end_to_end_job(schema["session"], TEMPORARY, DEMO_PROJECT, END_TO_END, None, tmp_path / "record")
+
+    assert str(refused.value) == (
+        "The table CUSTOMER_CHURN already exists, and under keep_rows: temporary_tables a temporary table of "
+        "that name would hide it for the job's session: give the table a new name."
+    )
+    assert schema["calls"] == []
+    assert table(schema, "CUSTOMER_CHURN").equals(KEPT)
+
+
 def test_an_end_to_end_run_stops_at_the_first_stage_that_fails(schema, tmp_path):
     put_table(schema, "CUSTOMER_CHURN_FEATURES_V1", KEPT, FEATURES_STAMP)
 
@@ -475,8 +531,58 @@ def test_an_experiment_of_the_folder_that_fails_its_check_stops_the_run_before_t
     assert schema["calls"] == []
 
 
+def test_under_keep_rows_temporary_tables_every_experiment_of_the_folder_reads_the_temporary_features_table(
+    schema, tmp_path
+):
+    drop_income = (DEMO_PROJECT / "experiments" / "drop_income.yaml").read_text(encoding="utf-8")
+    folder = demo_project_with_experiments(tmp_path, {"drop_income.yaml": drop_income})
+
+    closing = job.run_end_to_end_job(
+        schema["session"], TEMPORARY, folder, END_TO_END_FOLDER, None, tmp_path / "records"
+    )
+
+    assert table_type_of(schema, "CUSTOMER_CHURN_FEATURES_V1") == "temporary"
+    assert schema["calls"][3:] == [
+        ("write_table", "CUSTOMER_CHURN_FEATURES_V1"),
+        ("read_table", "CUSTOMER_CHURN_FEATURES_V1"),
+        ("log_record", "finished"),
+        ("read_table", "CUSTOMER_CHURN_FEATURES_V1"),
+        ("log_record", "finished"),
+    ]
+    assert closing["status"].tolist() == ["finished", "finished"]
+
+
 def test_every_experiment_of_the_demo_projects_folder_reads_the_table_its_features_stage_writes():
     job.check_end_to_end_settings(DEMO_PROJECT, END_TO_END_FOLDER)
+
+
+# --- keep_rows: temporary_tables allows only an end-to-end run --------------
+
+
+@pytest.mark.parametrize(
+    ("stage", "settings"),
+    [("pull", "pull.yaml"), ("features", "features.yaml"), ("experiment", "experiments/base.yaml"),
+     ("experiment", "experiments")],
+)  # fmt: skip
+def test_under_keep_rows_temporary_tables_the_job_refuses_a_stage_alone_before_its_session_starts(
+    monkeypatch, tmp_path, stage, settings
+):
+    folder = demo_project_with(tmp_path, "project.yaml", {"keep_rows": "temporary_tables"})
+    directory = tmp_path / "job"
+    directory.mkdir()
+    submit.job_directory(folder, directory)
+    job_in_directory = load_script(directory / "job_entry.py")
+    session = StandInSession()
+    monkeypatch.setattr(job_in_directory.snowflake, "Session", stand_in_session_class(session))
+
+    with pytest.raises(ValueError) as refused:
+        job_in_directory.main([stage, settings, "--role", "AT_DS_TOOLKIT_ROLE"])
+
+    assert str(refused.value) == (
+        f"Under keep_rows: temporary_tables no table outlives the job, so the {stage} stage cannot run alone: "
+        "submit an end-to-end run."
+    )
+    assert session.statements == []
 
 
 # --- the command lines ------------------------------------------------------

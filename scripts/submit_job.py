@@ -20,7 +20,9 @@ file (the connection named by ``--connection``, or the default one), so no
 account and no credential is in a settings file.
 
 The command first runs every job rule on the project folder, with no
-connection (``check_project``), and stops at a fault. It then checks that
+connection (``check_project``), and stops at a fault, and stops at a stage
+the project's ``keep_rows`` does not allow (``check_stage_allowed``): under
+``temporary_tables`` only an end-to-end run and the register stage. It then checks that
 each settings file is in the project folder, and reads the project folder's
 git commit. It then connects, which checks the session
 (``snowflake.connect``): it prints the role, database, schema and secondary
@@ -28,8 +30,9 @@ roles, and stops when a secondary role is still active or the connection's
 database is not the project's. It decides each table the job writes, as
 ``write_table`` will (``replaced_tables``), and stops at one the job may
 not write, with the one-line reason. It prints the approval prompt's lines, the
-role and each table the job reads and writes (``approval_lines``), and,
-before a job that writes a kept table or registers a model, waits for the
+role, the value of ``keep_rows``, each table the job reads and writes, and
+the tables that remain after it (``approval_lines``), and,
+before a job that writes a kept table, only under ``keep_rows: tables``, or registers a model, waits for the
 user to type a name (``approval_name``, ``ask_for_name``): any other
 answer, or no terminal on standard input, stops it before anything is
 uploaded, and no argument skips it. It builds the job's directory: the job
@@ -54,6 +57,7 @@ from at_ds_toolkit.pipeline.job_rules import (
     approval_lines,
     approval_name,
     check_project,
+    check_stage_allowed,
     settings_count_fault,
     skip_finished_fault,
     table_writes,
@@ -154,7 +158,7 @@ def replaced_tables(session, writes: list[dict]) -> dict:
     written and its rows; raise, before any prompt, at a table it may not write.
 
     ``writes`` is each table, named in full, with the table stamp its stage
-    gives it and its ``overwrite`` (``table_writes``). Each is decided by
+    gives it, its ``overwrite`` and its ``table_type`` (``table_writes``). Each is decided by
     the same decision ``write_table`` makes (``snowflake.table_write_decision``):
     a table it may not write raises that decision's ValueError, one line
     naming the table and the reason, so the submit command stops before it
@@ -167,7 +171,9 @@ def replaced_tables(session, writes: list[dict]) -> dict:
     replaced = {}
     for write in writes:
         database, schema, name = write["table"].split(".")
-        decision = snowflake.table_write_decision(session, database, schema, name, write["stamp"], write["overwrite"])
+        decision = snowflake.table_write_decision(
+            session, database, schema, name, write["stamp"], write["overwrite"], write["table_type"]
+        )
         if decision == "replace":
             stamp = snowflake.read_table_stamp(session, database, schema, name)
             rows = snowflake.table_row_count(session, database, schema, name)
@@ -208,6 +214,7 @@ def main(argv: list[str] | None = None) -> None:
     arguments = parse_arguments(argv)
     check_project(arguments.project)
     project = read_project_settings(arguments.project)
+    check_stage_allowed(project["keep_rows"], arguments.stage)
     for settings in [arguments.settings, *arguments.more_settings]:
         check_settings_path(arguments.project, settings)
     check_skip_finished(arguments.project, arguments.settings, arguments.skip_finished)
