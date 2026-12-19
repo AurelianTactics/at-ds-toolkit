@@ -319,6 +319,8 @@ treatment_functions: [drop_duplicate_rows, drop_reused_customer_ids, mark_sentin
 write_table: CUSTOMER_CHURN
 overwrite: false
 max_rows: 10000
+pii_columns: [full_name, email, phone, dob, contact]
+not_pii: []
 ```
 
 ### `sql`
@@ -344,6 +346,14 @@ Required, with no default, so that every pull has a size you chose: a whole numb
 ### `limit_rows`
 
 Optional: when not given, the pull takes every row its SQL returns, up to `max_rows`. A whole number, 1 or more, and not above `max_rows`. When given, the pull takes only that many rows, for a try with the same SQL file: whichever rows Snowflake returned first, not a random sample. The pull prints that its rows are a subset, and its table's table stamp records `limit_rows` (see [Row limits](pull.md#row-limits)).
+
+### `pii_columns`
+
+Required, with no default: the pull's PII columns, by name, a list, which may be empty. Each is dropped after the treatment functions, so a treatment function can still read one, and before the rows are written or handed on, so it never reaches a table (see [PII columns](pull.md#pii-columns)). A name the treated rows do not have stops the pull with one line that names it, so a misspelt name never leaves a PII column in.
+
+### `not_pii`
+
+Required, with no default: the columns that look like PII and are not, by name, a list, which may be empty. The pull stops on any column left after `pii_columns` is dropped that looks like PII and is not in this list (see [PII columns](pull.md#pii-columns)). A name the treated rows do not have stops the pull with one line that names it.
 
 ## Features settings
 

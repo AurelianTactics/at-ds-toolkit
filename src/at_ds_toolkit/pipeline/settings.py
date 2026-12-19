@@ -719,6 +719,8 @@ PULL_SETTINGS = {
     "overwrite": True,
     "max_rows": True,
     "limit_rows": False,
+    "pii_columns": True,
+    "not_pii": True,
 }
 
 
@@ -730,8 +732,10 @@ def check_pull_settings(settings: dict) -> None:
     type, and a ValueError for a table name that is not upper case
     (``_check_table_name``). ``max_rows`` is a whole number, 1 or more,
     with no default; ``limit_rows`` may be left out, and when given is a
-    whole number, 1 or more, not above ``max_rows``. Whether the treatment
-    functions are in the project's Python file is checked when the pull
+    whole number, 1 or more, not above ``max_rows``. ``pii_columns`` and
+    ``not_pii`` are lists of column names. Whether the treatment functions
+    are in the project's Python file, and whether the rows have the
+    columns ``pii_columns`` and ``not_pii`` name, are checked when the pull
     runs.
     """
     _check_names(settings, PULL_SETTINGS, "", "pull")
@@ -747,6 +751,8 @@ def check_pull_settings(settings: dict) -> None:
                 f"Setting 'limit_rows' must not be above 'max_rows', {settings['max_rows']}, "
                 f"and it is {settings['limit_rows']}."
             )
+    _check_list_of_names(settings["pii_columns"], "pii_columns", "column")
+    _check_list_of_names(settings["not_pii"], "not_pii", "column")
 
 
 # The features settings, each with whether it must be given.

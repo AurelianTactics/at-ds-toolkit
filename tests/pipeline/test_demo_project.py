@@ -105,6 +105,21 @@ def test_the_demo_pull_drops_the_duplicate_rows_and_reused_ids_and_treats_the_se
     ]
 
 
+def test_the_demo_pull_drops_its_pii_columns_and_keeps_every_other_column(churn_pd):
+    pulled = pipeline.run_pull(pipeline.read_settings(PULL_SETTINGS), churn_pd, DEMO_PROJECT)
+
+    pii = ["full_name", "email", "phone", "dob", "contact"]
+    assert list(pulled.columns) == [name for name in churn_pd.columns if name not in pii]
+
+
+def test_the_demo_pull_stops_on_a_pii_column_its_settings_leave_out(churn_pd):
+    settings = pipeline.read_settings(PULL_SETTINGS)
+    settings["pii_columns"].remove("contact")
+
+    with pytest.raises(ValueError, match=r"^These columns look like PII .*: contact \(values look like emails\)\. "):
+        pipeline.run_pull(settings, churn_pd, DEMO_PROJECT)
+
+
 def test_each_demo_feature_of_a_row_depends_on_that_row_only_so_nothing_is_fitted(churn_pd):
     settings = pipeline.read_settings(FEATURES_SETTINGS)
 
